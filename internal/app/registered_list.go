@@ -349,16 +349,22 @@ func collectListIterator[T any](list *registeredList, source PreparedListIterato
 		list.display = previous
 		list.mu.Unlock()
 	}()
+	emitted := false
 	for rows.Next() {
 		if !loadedPage && len(list.rows) >= list.pageSize && !list.yieldPending() {
 			return context.Canceled
 		}
 		list.rows = append(list.rows, rows.Current().Result)
+		emitted = true
 	}
 	if rows.LimitReached() {
 		list.unknownTotal = true
 	}
-	return rows.Err()
+	err := rows.Err()
+	if err == nil && !emitted && list.notice == "" && len(list.rows) == 0 {
+		list.notice = keyInventoryEmptyMessage(opts)
+	}
+	return err
 }
 
 func (list *registeredList) collectResponse(value gjson.Result, opts ShowJSONOpts) error {

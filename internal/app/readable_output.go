@@ -40,6 +40,13 @@ func configureReadableOutput(root *cli.Command) {
 // Assembly supplies destination classification and the current diagnostic policy.
 func readableOutputOptions(opts ShowJSONOpts) clioutput.ReadableOptions {
 	emptyText, _ := vectorStoreSearchEmptyText(opts)
+	if emptyText == "" {
+		emptyText = keyInventoryEmptyMessage(opts)
+	}
+	heading := ""
+	if kind, scope := keyInventoryScope(opts); kind != "" {
+		heading = kind + " · " + scope
+	}
 	return clioutput.ReadableOptions{
 		Context:            opts.Context,
 		Route:              transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind},
@@ -49,5 +56,6 @@ func readableOutputOptions(opts ShowJSONOpts) clioutput.ReadableOptions {
 		Terminal:           isTerminal(opts.Stdout),
 		DiagnosticsAllowed: outputDiagnosticsAllowed(opts.Context),
 		EmptyText:          emptyText,
+		ResourceHeading:    heading,
 	}
 }

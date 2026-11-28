@@ -35,6 +35,11 @@ func ProjectRecordTable(ctx context.Context, operation string, items []gjson.Res
 	if err := ctx.Err(); err != nil {
 		return ListTableProjection{}, err
 	}
+	// Inventory labels include the selected scope and mask credential fields.
+	// A generic scalar table would omit the scope and use the raw record.
+	if KeyInventoryResource(Route{Operation: operation, OutputKind: OutputPageItem}) != "" {
+		return ListTableProjection{}, nil
+	}
 	var object string
 	var headers, fields []string
 	switch operation {
