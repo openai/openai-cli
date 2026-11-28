@@ -22,8 +22,8 @@ import (
 // The console is isolated and hidden; no terminal application or desktop input is used.
 func TestMainDispatchWelcomeWindowsConsole(t *testing.T) {
 	control := runWelcomeWindowsConsole(t, []string{"--help"}, nil)
-	const description = "Use the OpenAI API from your terminal."
-	if !strings.HasPrefix(control, "OpenAI CLI") || !strings.Contains(control, description) {
+	const descriptionStart = "Use the OpenAI API"
+	if !strings.HasPrefix(control, "OpenAI CLI") || !strings.Contains(control, descriptionStart) {
 		t.Fatalf("complete help control missing: %q", control)
 	}
 	for _, tc := range []struct {
@@ -45,7 +45,7 @@ func TestMainDispatchWelcomeWindowsConsole(t *testing.T) {
 				t.Fatalf("classic console help contains terminal controls: %q", got)
 			}
 			if tc.banner {
-				at := strings.Index(got, description)
+				at := strings.Index(got, descriptionStart)
 				if at < 0 {
 					t.Fatalf("welcome lost complete help: %q", got)
 				}
@@ -59,7 +59,7 @@ func TestMainDispatchWelcomeWindowsConsole(t *testing.T) {
 					}
 				}
 				got = got[at:]
-				want = withoutWelcomeReference(control[strings.Index(control, description):])
+				want = withoutWelcomeReference(t, control[strings.Index(control, descriptionStart):])
 			}
 			if got != want {
 				t.Fatalf("existing help changed: got=%q want=%q", got, want)
@@ -68,15 +68,19 @@ func TestMainDispatchWelcomeWindowsConsole(t *testing.T) {
 	}
 }
 
-func withoutWelcomeReference(help string) string {
-	help = strings.Replace(help, "\nUSAGE\n  openai [GLOBAL FLAGS] COMMAND\n", "", 1)
-	before, rest, _ := strings.Cut(help, "\nSTART HERE\n")
-	examples, after, _ := strings.Cut(rest, "\n\n")
-	lines := strings.Split(examples, "\n")
-	lines = slices.DeleteFunc(lines, func(line string) bool {
-		return strings.HasPrefix(line, "  openai models list ") || strings.HasPrefix(line, "  openai help piping ")
-	})
-	return before + "\nSTART HERE\n" + strings.Join(lines, "\n") + "\n\n" + after
+func withoutWelcomeReference(t *testing.T, help string) string {
+	t.Helper()
+	const startHere = "\nSTART HERE\n"
+	const shortcuts = "\nSHORTCUTS\n"
+	intro, usageAndRest, hasUsage := strings.Cut(help, "\nUSAGE\n")
+	_, startAndRest, hasStartHere := strings.Cut(usageAndRest, startHere)
+	examples, reference, hasShortcuts := strings.Cut(startAndRest, shortcuts)
+	startup, fullOnlyExamples, hasModels := strings.Cut(examples, "\n  openai models list")
+	if !hasUsage || !hasStartHere || !hasShortcuts || !hasModels ||
+		!strings.Contains(fullOnlyExamples, "\n  openai help piping") {
+		t.Fatalf("explicit help lacks the expected sections or examples: %q", help)
+	}
+	return intro + startHere + strings.TrimRight(startup, "\n") + "\n" + shortcuts + reference
 }
 
 func runWelcomeWindowsConsole(t *testing.T, args, extra []string) string {

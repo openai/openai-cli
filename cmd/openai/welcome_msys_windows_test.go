@@ -70,7 +70,7 @@ func TestMainDispatchWelcomeMSYSPipes(t *testing.T) {
 				}
 				got.stdout = description + rest
 				_, reference, _ := strings.Cut(control.stdout, description)
-				want.stdout = withoutWelcomeReference(description + reference)
+				want.stdout = withoutWelcomeReference(t, description+reference)
 			}
 			got.stdout = ansi.Strip(got.stdout)
 			if got != want {
