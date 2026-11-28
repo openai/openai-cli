@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.2](https://github.com/openai/openai-cli/compare/v1.57.1...v1.57.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#793](https://github.com/openai/openai-cli/issues/793)) ([f0db96c](https://github.com/openai/openai-cli/commit/f0db96ccf90311905ed7db11d5e44af79d9a9d84))
+
 ## [1.57.1](https://github.com/openai/openai-cli/compare/v1.57.0...v1.57.1) (2026-11-28)
 
 
