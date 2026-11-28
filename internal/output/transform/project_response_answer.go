@@ -26,7 +26,11 @@ func ProjectResponseAnswer(ctx context.Context, value gjson.Result, route Route)
 		value.Get("error").Type != gjson.Null || value.Get("incomplete_details").Type != gjson.Null || !gjson.Valid(value.Raw) {
 		return result, ctx.Err()
 	}
-	if format := value.Get("text.format"); format.Type != gjson.Null && format.Get("type").Str != "text" {
+	if config := value.Get("text"); config.Type != gjson.Null && !batchKnownFields(config, "format verbosity") {
+		return result, ctx.Err()
+	}
+	if format := value.Get("text.format"); format.Type != gjson.Null &&
+		(!batchKnownFields(format, "type") || format.Get("type").Str != "text") {
 		return result, ctx.Err()
 	}
 	id, model, output := value.Get("id"), value.Get("model"), value.Get("output")

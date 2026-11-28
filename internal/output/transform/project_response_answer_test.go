@@ -36,6 +36,7 @@ func TestProjectResponseAnswer(t *testing.T) {
 		{"refusal", prefix + strings.Replace(message, `"output_text"`, `"refusal"`, 1) + suffix},
 		{"annotations", prefix + strings.Replace(message, `[ ]`, `[{"type":"url_citation"}]`, 1) + suffix},
 		{"structured output", prefix + message + `],"text":{"format":{"type":"json_schema","name":"fixture"}}}`},
+		{"duplicate format", prefix + message + `],"text":{"format":{"type":"text","type":"json_schema"}}}`},
 		{"malformed annotations", prefix + strings.Replace(message, `[ ]`, `{}`, 1) + suffix},
 		{"duplicate text", prefix + strings.Replace(message, `"logprobs":null`, `"text":"other"`, 1) + suffix},
 		{"unexpected message ID", prefix + strings.Replace(message, `"msg_fixture"`, `{"extra":1}`, 1) + suffix},
