@@ -78,6 +78,57 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 	}
 }
 
+func TestMainModelCompletion(t *testing.T) {
+	textModels := []string{"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"}
+	imageModels := []string{"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"}
+	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
+		for _, tc := range []struct {
+			name string
+			args []string
+			want []string
+		}{
+			{"responses empty value", []string{"responses", "create", "--model", ""}, textModels},
+			{"responses empty assignment", []string{"responses", "create", "--model="}, textModels},
+			{"responses prefix", []string{"responses", "create", "--model", "gpt-6.2"}, []string{"gpt-6.2-astra", "gpt-6.2-sol"}},
+			{"responses assigned prefix", []string{"responses", "create", "--model=gpt-6.2-s"}, []string{"gpt-6.2-sol"}},
+			{"unknown model", []string{"responses", "create", "--model", "future-model"}, nil},
+			{"chat", []string{"chat", "completions", "create", "--model", ""}, textModels},
+			{"chat compatibility route", []string{"chat:completions", "create", "--model", ""}, textModels},
+			{"chat filter", []string{"chat", "completions", "list", "--model", ""}, nil},
+			{"embedding", []string{"embeddings", "create", "--model", "text-"}, []string{"text-embedding-3-large", "text-embedding-3-small"}},
+			{"moderation", []string{"moderations", "create", "--model", ""}, []string{"omni-moderation-latest"}},
+			{"image generation", []string{"images", "generate", "--model", "gpt-"}, imageModels},
+			{"image editing", []string{"images", "edit", "--model", "gpt-"}, imageModels},
+			{"retired image variation", []string{"images", "create-variation", "--model", ""}, nil},
+			{"speech", []string{"audio", "speech", "create", "--model", ""}, []string{"gpt-realtime-2.1-mini", "gpt-4o-mini-tts"}},
+			{"speech shortcut", []string{"speak", "--model", "gpt-4o"}, []string{"gpt-4o-mini-tts"}},
+			{"transcription", []string{"audio", "transcriptions", "create", "--model", ""}, []string{"gpt-transcribe"}},
+			{"transcription shortcut", []string{"transcribe", "--model", ""}, []string{"gpt-transcribe"}},
+			{"model lookup", []string{"models", "retrieve", "--model", ""}, nil},
+			{"beta responses", []string{"beta", "responses", "create", "--model", ""}, nil},
+		} {
+			t.Run(style+"/"+tc.name, func(t *testing.T) {
+				want := mainDispatchResult{code: 11}
+				if len(tc.want) != 0 {
+					want.code = 0
+				}
+				prefix := ""
+				if name, _, assigned := strings.Cut(tc.args[len(tc.args)-1], "="); assigned && style != "bash" {
+					prefix = name + "="
+				}
+				for _, value := range tc.want {
+					want.stdout += prefix + value + "\n"
+				}
+				env := []string{"OPENAI_CLI_COMPLETION_STATIC_VALUES=1"}
+				got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, tc.args...)...)
+				if got != want {
+					t.Fatalf("model completion got %+v; want %+v", got, want)
+				}
+			})
+		}
+	}
+}
+
 func TestMainCompletionValuesPreserveWordBoundaries(t *testing.T) {
 	env := []string{
 		"OPENAI_CLI_COMPLETION_STATIC_VALUES=1",
@@ -603,6 +654,7 @@ func TestMainCompletionValuesStayLocal(t *testing.T) {
 				}{
 					{[]string{"files", "upload", "--purpose", "u"}, "user_data\n"},
 					{[]string{"responses", "create", "--input", ":", "--format", "y"}, "yaml\n"},
+					{[]string{"responses", "create", "--model", "gpt-6.2-s"}, "gpt-6.2-sol\n"},
 					{[]string{"--organization", ":", "files", "upload", "--purpose", "u"}, "user_data\n"},
 					{[]string{"chat:completions", "create", "--format", "y"}, "yaml\n"},
 				} {

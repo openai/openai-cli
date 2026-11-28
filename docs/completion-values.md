@@ -21,6 +21,9 @@ json  jsonl
 
 openai files upload sample.jsonl --purpose b<Tab>
 batch
+
+openai responses create --model gpt-6.2<Tab>
+gpt-6.2-astra  gpt-6.2-sol
 ```
 
 Suggestions cover these existing flags:
@@ -29,18 +32,21 @@ Suggestions cover these existing flags:
 - Local Codex, tokenizer, image preview, and image preference commands suggest their supported `--format` values.
 - `files upload --purpose` and `files create --purpose` suggest supported upload purposes.
 - `files list --purpose` also suggests known output purposes, such as `batch_output`.
+- `--model` suggests model IDs for Responses and Chat Completions creation,
+  embeddings, moderation, image generation and editing, speech, and transcription.
 
 Upload purposes are `assistants`, `batch`, `evals`, `fine-tune`, `user_data`, and `vision`.
 The [Files upload contract](https://developers.openai.com/api/reference/resources/files/methods/create) defines these values.
 The [Files list contract](https://developers.openai.com/api/reference/resources/files/methods/list) accepts a free-form purpose filter.
 Suggestions do not restrict request values or choose a default purpose.
 
-Both `--format json` and `--format=json` support completion.
+Both `--format json` and `--format=json` support completion. Model values also
+support both forms. You can type any model ID your endpoint accepts.
 Root flags also complete after nested commands, such as `openai responses create --format j`.
 Colon arguments keep their boundaries, such as `openai responses create --input : --format j`.
 Existing file completion, command aliases, and free-form flags keep their behavior.
 No new command, flag, shell setup, or request validation is added.
 
-This feature covers only the flags listed above.
-Profile names, remote resource IDs, and permission-aware suggestions remain outside this static feature.
-Completion does not fetch resource lists or confirm access to an API operation.
+Model suggestions are a short offline list from the public model catalog.
+Use `openai models list` to check which model IDs your project can see.
+Model visibility and endpoint compatibility are separate.
