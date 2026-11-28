@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.57.1](https://github.com/openai/openai-cli/compare/v1.57.0...v1.57.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* bump the golang-x group across 1 directory with 2 updates ([#792](https://github.com/openai/openai-cli/issues/792)) ([c4b1537](https://github.com/openai/openai-cli/commit/c4b153704c9c202bbea264db27ccba2110589704))
+
+
+### Chores
+
+* **api:** correct metadata documentation ([#799](https://github.com/openai/openai-cli/issues/799)) ([6334136](https://github.com/openai/openai-cli/commit/6334136d330ebe2126c3d3b4a085f7c7f6190702))
+* **deps:** update openai-go to v3.108.0 ([#794](https://github.com/openai/openai-cli/issues/794)) ([450bd20](https://github.com/openai/openai-cli/commit/450bd20c5dfa8806dc796c65bcdc3b240c76e714))
+
 ## [1.57.0](https://github.com/openai/openai-cli/compare/v1.56.1...v1.57.0) (2026-11-24)
 
 
