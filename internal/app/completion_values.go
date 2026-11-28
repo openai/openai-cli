@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 
+	"github.com/openai/openai-cli/internal/modeldefaults"
 	"github.com/openai/openai-go/v3"
 	"github.com/urfave/cli/v3"
 )
@@ -23,6 +24,26 @@ func configureCompletionValues(root *cli.Command) {
 	}
 	bind(root, "format", OutputFormats)
 	bind(root, "format-error", OutputFormats)
+	// Bind the original API flags. Nested routes and task shortcuts share them.
+	bindCreateModel := func(resource string, models ...string) {
+		if command := root.Command(resource); command != nil {
+			bind(command.Command("create"), "model", models)
+		}
+	}
+	// Offer a short list of documented choices for each operation. The SDK
+	// model types also include older IDs and IDs for other endpoints.
+	textModels := []string{
+		openai.ChatModelGPT6Luna,
+		openai.ChatModelGPT6_1Terra,
+		openai.ChatModelGPT6_2Astra,
+		openai.ChatModelGPT6_2Sol,
+	}
+	bindCreateModel("responses", textModels...)
+	bindCreateModel("chat:completions", textModels...)
+	bindCreateModel("embeddings", openai.EmbeddingModelTextEmbedding3Large, openai.EmbeddingModelTextEmbedding3Small)
+	bindCreateModel("moderations", openai.ModerationModelOmniModerationLatest)
+	bindCreateModel("audio:transcriptions", openai.AudioModelGPTTranscribe)
+	bindCreateModel("audio:speech", modeldefaults.Speech, openai.SpeechModelGPT4oMiniTTS)
 	// Local command format contracts are narrower than API output formats.
 	formats := func(command *cli.Command, choices ...string) {
 		if command == nil {
@@ -46,6 +67,9 @@ func configureCompletionValues(root *cli.Command) {
 		}
 	}
 	if images := root.Command("images"); images != nil {
+		imageModels := []string{openai.ImageModelGPTImage2_6Flare, openai.ImageModelGPTImage2_6Sunburst}
+		bind(images.Command("generate"), "model", imageModels)
+		bind(images.Command("edit"), "model", imageModels)
 		formats(images.Command("preview"), "auto", "text")
 		if inline := images.Command("inline"); inline != nil {
 			formats(inline.Command("on"), "auto", "text")
