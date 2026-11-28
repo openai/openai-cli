@@ -36,7 +36,7 @@ func TestMainExploreRootHelpIntroducesOfflineSearch(t *testing.T) {
 			}
 			_, start, found := strings.Cut(got.stdout, "\nSTART HERE\n")
 			rows := strings.SplitN(start, "\n", 3)
-			if !found || len(rows) < 2 || !strings.HasPrefix(rows[0], "  openai help setup ") {
+			if !found || len(rows) < 3 || !strings.HasPrefix(rows[0], "  openai help setup ") {
 				t.Fatalf("root help does not introduce setup and local search: %s", got.stdout)
 			}
 			example, _, _ := strings.Cut(strings.TrimSpace(rows[1]), "  ")
@@ -47,6 +47,15 @@ func TestMainExploreRootHelpIntroducesOfflineSearch(t *testing.T) {
 			if search.code != 0 || search.stderr != "" || !strings.HasPrefix(search.stdout, "MATCHING COMMANDS\n  openai batches browse ") {
 				t.Fatalf("copied command did not find Batch Browser first: %+v", search)
 			}
+			adminRow, _, _ := strings.Cut(rows[2], "\n")
+			admin, description, _ := strings.Cut(strings.TrimSpace(adminRow), "  ")
+			require.Equal(t, "openai admin", admin)
+			require.Equal(t, "Admin commands for keys and limits.", strings.TrimSpace(description))
+			help := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url", "OPENAI_ADMIN_KEY="}, strings.Fields(admin)...)
+			require.Zero(t, help.code, "%+v", help)
+			require.Empty(t, help.stderr)
+			require.Contains(t, help.stdout, "\nACCESS\n  admin-api-keys ")
+			require.Contains(t, help.stdout, "\nUSAGE AND SPENDING\n  limits ")
 		})
 	}
 }

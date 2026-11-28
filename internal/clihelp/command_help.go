@@ -111,13 +111,14 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		summary = commandSummary(plainUsage)
 	}
 	native, exampleRun := commandHelpInvocations(command, invocation)
+	startup := path == "" && welcomeScreen(command)
 	if path == "" {
 		banner := ""
-		if command.Metadata["help-welcome"] == true {
+		if startup {
 			banner = welcomeHeader(command)
 		}
 		if banner != "" {
-			out.WriteString(banner)
+			out.WriteString(strings.TrimSuffix(banner, "\n"))
 		} else {
 			out.WriteString(style.render(style.title, welcomeTitle))
 			if version := welcomeVersion(command.Version); version != "" {
@@ -130,8 +131,10 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			out.WriteByte('\n')
 		}
 		out.WriteString(style.render(style.note, wrapDescription(usage, "", width)))
-		out.WriteString("\n" + heading("USAGE") + "\n")
-		out.WriteString(style.synopsis(name, []string{"[GLOBAL FLAGS]", "COMMAND"}, width))
+		if !startup {
+			out.WriteString("\n" + heading("USAGE") + "\n")
+			out.WriteString(style.synopsis(name, []string{"[GLOBAL FLAGS]", "COMMAND"}, width))
+		}
 	} else if fullReferenceRequested(command) {
 		out.WriteString(heading("NAME") + "\n")
 		writeCommandIdentity(&out, style.render(style.title, name), strings.TrimSuffix(summary, "."), width)
@@ -167,11 +170,16 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		content.Examples = []Example{{"Set up your API key:", "help setup"}}
 		if explore := command.Command("explore"); explore != nil && !explore.Hidden {
 			showSearch = true
-			content.Examples = append(content.Examples, Example{"Search by keyword. Try another word:", "explore browse"})
+			content.Examples = append(content.Examples, Example{"Find commands. Replace browse with a keyword:", "explore browse"})
 		}
-		content.Examples = append(content.Examples, Example{"List available models:", "models list"})
-		if help := command.Command("help"); help != nil && help.Command("piping") != nil {
-			content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
+		if admin := command.Command("admin"); admin != nil && !admin.Hidden {
+			content.Examples = append(content.Examples, Example{"Admin commands for keys and limits:", "admin"})
+		}
+		if !startup {
+			content.Examples = append(content.Examples, Example{"List available models:", "models list"})
+			if help := command.Command("help"); help != nil && help.Command("piping") != nil {
+				content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
+			}
 		}
 	}
 	if len(content.Examples) > 0 && exampleRun != "" {

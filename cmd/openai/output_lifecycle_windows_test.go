@@ -362,6 +362,19 @@ func readOutputConsole(console *os.File) (string, error) {
 	return string(utf16.Decode(cells)), nil
 }
 
+// ReadConsoleOutputCharacterW returns adjacent UTF-16 cells without newlines.
+// Recover physical rows before decoding: a surrogate pair occupies two cells.
+func windowsConsoleRows(cells []uint16, width int) string {
+	var screen strings.Builder
+	for len(cells) > 0 {
+		n := min(width, len(cells))
+		screen.WriteString(strings.TrimRight(string(utf16.Decode(cells[:n])), " "))
+		screen.WriteByte('\n')
+		cells = cells[n:]
+	}
+	return screen.String()
+}
+
 func readOutputConsoleCells(console *os.File) ([]uint16, int, error) {
 	var info windows.ConsoleScreenBufferInfo
 	if err := windows.GetConsoleScreenBufferInfo(windows.Handle(console.Fd()), &info); err != nil {

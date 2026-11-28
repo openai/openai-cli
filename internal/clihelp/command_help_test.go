@@ -171,7 +171,7 @@ func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 			root := &cli.Command{Name: "openai", Commands: []*cli.Command{{Name: "explore"}}}
 			got := commandHelpAtWidth(root, invocation, "", width)
 			_, start, found := strings.Cut(got, "\nSTART HERE\n")
-			if !found || !strings.Contains(strings.Join(strings.Fields(start), " "), "Search by keyword. Try another word.") {
+			if !found || !strings.Contains(strings.Join(strings.Fields(start), " "), "Find commands. Replace browse with a keyword.") {
 				t.Errorf("invocation=%q width=%d: local search is missing from the introduction:\n%s", invocation, width, got)
 			}
 			setup, models := strings.Index(start, "  "+invocation+" help setup"), strings.Index(start, "  "+invocation+" models list")
@@ -190,6 +190,25 @@ func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 		if strings.Contains(got, "openai explore") {
 			t.Errorf("root help advertised unavailable command search:\n%s", got)
 		}
+	}
+}
+
+func TestRootHelpShowsOneAdminEntry(t *testing.T) {
+	const invocation = "'/tmp/CLI build/openai'"
+	admin := &cli.Command{Name: "admin"}
+	root := &cli.Command{Name: "openai", Commands: []*cli.Command{admin}}
+
+	for _, width := range []int{40, 80} {
+		help := commandHelpAtWidth(root, invocation, "", width)
+		if strings.Count(help, invocation+" admin") != 1 {
+			t.Errorf("width %d: expected one Admin command in %s", width, help)
+		}
+	}
+
+	admin.Hidden = true
+	help := commandHelpAtWidth(root, invocation, "", 80)
+	if strings.Contains(help, invocation+" admin") {
+		t.Errorf("help advertised a hidden Admin group: %s", help)
 	}
 }
 
