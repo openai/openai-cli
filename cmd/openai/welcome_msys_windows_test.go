@@ -56,8 +56,9 @@ func TestMainDispatchWelcomeMSYSPipes(t *testing.T) {
 				want.stdout = strings.TrimSuffix(want.stdout, "\n")
 			}
 			if tc.banner {
-				header, rest, found := strings.Cut(got.stdout, "\n\n")
-				plain := ansi.Strip(header)
+				const description = "Use the OpenAI API from your terminal."
+				header, rest, found := strings.Cut(ansi.Strip(got.stdout), description)
+				plain := strings.TrimSuffix(header, "\n")
 				if !found || strings.Count(plain, "What are we making today?") != 1 ||
 					!strings.Contains(plain, "OpenAI CLI") || !strings.Contains(plain, ">_") {
 					t.Fatalf("MSYS welcome missing or malformed: %q", header)
@@ -67,8 +68,9 @@ func TestMainDispatchWelcomeMSYSPipes(t *testing.T) {
 						t.Fatalf("welcome exceeds the existing unknown-width fallback: %q", line)
 					}
 				}
-				got.stdout = rest
-				_, want.stdout, _ = strings.Cut(control.stdout, "\n")
+				got.stdout = description + rest
+				_, reference, _ := strings.Cut(control.stdout, description)
+				want.stdout = withoutWelcomeReference(description + reference)
 			}
 			got.stdout = ansi.Strip(got.stdout)
 			if got != want {

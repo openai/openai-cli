@@ -129,9 +129,9 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Beta APIs", "beta"},
 	},
 	"admin organization": {
-		{"Access", "users groups roles invites admin-api-keys"},
+		{"Access", "admin-api-keys users groups roles invites"},
 		{"Projects", "projects"},
-		{"Usage and spending", "usage spend-limit spend-alerts"},
+		{"Usage and spending", "limits usage spend-limit spend-alerts"},
 		{"Security and data", "audit-logs certificates data-retention external-storage external-keys"},
 	},
 	"admin organization projects": {

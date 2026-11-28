@@ -171,7 +171,7 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 	}
 	configureCommandHelp(root, root.Metadata["help-invocation"].(string), "")
 	if len(args) <= 1 {
-		// Bare startup adds the existing terminal banner to the complete reference.
+		// The framework renders the welcome screen for an eligible terminal.
 		return []string{root.Name, "--help"}, true, nil
 	}
 	if args[1] == "__complete" {

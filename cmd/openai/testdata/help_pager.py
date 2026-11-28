@@ -122,7 +122,9 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
 
         try:
             if action is not None:
-                read_until(b"q: end")
+                # A long command can wrap across the page break. The pager
+                # omits its footer there to keep the command copyable.
+                read_until(b"START HERE" if launcher != "openai" else b"q: end")
                 assert b"\x1b[?1049h" not in data and b"\x1b[?1006h" in data, (name, "first page must enter native scrollback")
                 assert b"What are we making today?" in data, (name, "banner not visible at startup")
                 assert b"Use the OpenAI API" in data, (name, "missing purpose below banner")
@@ -130,7 +132,8 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
                 if name == "navigation":
                     start = len(data)
                     os.write(master, b" ")
-                    read_until(b"LOCAL TOOLS", start)
+                    read_until(b"GENERATE CONTENT", start)
+                    read_until(b"q: end", start)
                     start = len(data)
                     os.write(master, b"g")
                     read_until(b"What are we making today?", start)
@@ -139,8 +142,10 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
                     child.send_signal(signal.SIGWINCH)
                     read_until(b"q: end", start)
                 if name == "resize to bottom":
+                    start = len(data)
                     os.write(master, b" ")
-                    read_until(b"LOCAL TOOLS", start=len(data))
+                    read_until(b"GENERATE CONTENT", start)
+                    read_until(b"q: end", start)
                     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 400, width, 0, 0))
                     child.send_signal(signal.SIGWINCH)
                 elif cancel_context:

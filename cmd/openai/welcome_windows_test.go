@@ -59,13 +59,24 @@ func TestMainDispatchWelcomeWindowsConsole(t *testing.T) {
 					}
 				}
 				got = got[at:]
-				want = control[strings.Index(control, description):]
+				want = withoutWelcomeReference(control[strings.Index(control, description):])
 			}
 			if got != want {
 				t.Fatalf("existing help changed: got=%q want=%q", got, want)
 			}
 		})
 	}
+}
+
+func withoutWelcomeReference(help string) string {
+	help = strings.Replace(help, "\nUSAGE\n  openai [GLOBAL FLAGS] COMMAND\n", "", 1)
+	before, rest, _ := strings.Cut(help, "\nSTART HERE\n")
+	examples, after, _ := strings.Cut(rest, "\n\n")
+	lines := strings.Split(examples, "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool {
+		return strings.HasPrefix(line, "  openai models list ") || strings.HasPrefix(line, "  openai help piping ")
+	})
+	return before + "\nSTART HERE\n" + strings.Join(lines, "\n") + "\n\n" + after
 }
 
 func runWelcomeWindowsConsole(t *testing.T, args, extra []string) string {
