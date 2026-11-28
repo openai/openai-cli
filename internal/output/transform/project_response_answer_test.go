@@ -21,6 +21,10 @@ func TestProjectResponseAnswer(t *testing.T) {
 	require.Equal(t, "resp_fixture", answer.ID)
 	require.Equal(t, "fixture-model", answer.Model)
 	require.Equal(t, `{"usage":{"total_tokens":9007199254740993},"future":null}`, answer.Details.Raw)
+	withNormalStatus := prefix + message + `],"error":null,"incomplete_details":null}`
+	withStatus, err := ProjectResponseAnswer(t.Context(), gjson.Parse(withNormalStatus), route)
+	require.NoError(t, err)
+	require.Equal(t, answer, withStatus)
 
 	for _, tc := range []struct{ name, raw string }{
 		{"nonterminal", strings.Replace(prefix+message+suffix, `"status":"completed"`, `"status":"incomplete"`, 1)},
@@ -31,6 +35,7 @@ func TestProjectResponseAnswer(t *testing.T) {
 		{"second answer", prefix + message + "," + message + suffix},
 		{"refusal", prefix + strings.Replace(message, `"output_text"`, `"refusal"`, 1) + suffix},
 		{"annotations", prefix + strings.Replace(message, `[ ]`, `[{"type":"url_citation"}]`, 1) + suffix},
+		{"structured output", prefix + message + `],"text":{"format":{"type":"json_schema","name":"fixture"}}}`},
 		{"malformed annotations", prefix + strings.Replace(message, `[ ]`, `{}`, 1) + suffix},
 		{"duplicate text", prefix + strings.Replace(message, `"logprobs":null`, `"text":"other"`, 1) + suffix},
 		{"unexpected message ID", prefix + strings.Replace(message, `"msg_fixture"`, `{"extra":1}`, 1) + suffix},

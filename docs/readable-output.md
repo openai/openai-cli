@@ -13,8 +13,8 @@ Objects show labeled fields. Nested values stay grouped. In automatic terminal
 output, a completed plain-text result from `openai responses create` shows the
 answer first, followed by its model, response ID, and additional fields.
 The metadata labels use the CLI palette. For the detailed view, choose
-`--format text`. Results with tool calls, citations, or refusals also use the
-detailed view.
+`--format text`. Structured responses and results with tool calls, citations,
+or refusals also use the detailed view.
 
 In a terminal, list
 commands show a table below your command when the columns fit. Wider or nested

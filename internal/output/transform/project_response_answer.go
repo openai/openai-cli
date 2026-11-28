@@ -26,6 +26,9 @@ func ProjectResponseAnswer(ctx context.Context, value gjson.Result, route Route)
 		value.Get("error").Type != gjson.Null || value.Get("incomplete_details").Type != gjson.Null || !gjson.Valid(value.Raw) {
 		return result, ctx.Err()
 	}
+	if format := value.Get("text.format"); format.Type != gjson.Null && format.Get("type").Str != "text" {
+		return result, ctx.Err()
+	}
 	id, model, output := value.Get("id"), value.Get("model"), value.Get("output")
 	if id.Type != gjson.String || strings.TrimSpace(id.Str) == "" ||
 		model.Type != gjson.String || strings.TrimSpace(model.Str) == "" || !output.IsArray() {
@@ -63,7 +66,7 @@ func ProjectResponseAnswer(ctx context.Context, value gjson.Result, route Route)
 		return result, ctx.Err()
 	}
 	return ResponseAnswer{Text: text, Model: model.Str, ID: id.Str,
-		Details: streamResidual(value, nil, "id", "model", "object", "status", "output")}, ctx.Err()
+		Details: streamResidual(value, nil, "id", "model", "object", "status", "output", "error", "incomplete_details")}, ctx.Err()
 }
 
 func plainResponseText(item gjson.Result) string {
