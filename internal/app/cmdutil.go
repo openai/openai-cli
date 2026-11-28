@@ -355,7 +355,13 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	if err != nil {
 		return err
 	}
-	opts.Format = resolvedOutputFormat(opts)
+	format := resolvedOutputFormat(opts)
+	if format == "text" && opts.Transform == "" && !opts.RawOutput {
+		if handled, err := showResponseAnswer(res, opts); handled {
+			return err
+		}
+	}
+	opts.Format = format
 	projectAudio := opts.Transform == "" && !opts.RawOutput
 	res = clioutput.ApplyJSONPath(res, opts.Transform)
 

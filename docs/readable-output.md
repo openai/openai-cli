@@ -9,7 +9,14 @@ openai files retrieve --file-id file-example
 openai files retrieve --file-id file-example | cat
 ```
 
-Objects show labeled fields. Nested values stay grouped. In a terminal, list
+Objects show labeled fields. Nested values stay grouped. In automatic terminal
+output, a completed plain-text result from `openai responses create` shows the
+answer first, followed by its model, response ID, and additional fields.
+The metadata labels use the CLI palette. For the detailed view, choose
+`--format text`. Structured responses and results with tool calls, citations,
+or refusals also use the detailed view.
+
+In a terminal, list
 commands show a table below your command when the columns fit. Wider or nested
 records use labeled fields. Pipes, explicit `--format text`, and live streams
 print individual records as they arrive. An empty list shows `No results.`
