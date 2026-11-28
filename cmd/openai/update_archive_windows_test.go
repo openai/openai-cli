@@ -219,7 +219,7 @@ func TestMainWindowsArchiveConsoleOwner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			screen = windowsArchiveConsoleRows(cells, width)
+			screen = windowsConsoleRows(cells, width)
 			if reportPath := os.Getenv("OPENAI_ARCHIVE_TEST_LAUNCH_REPORT"); reportPath != "" {
 				report := windowsLauncherPresentation(cells, width)
 				report.Exit = -1
@@ -256,19 +256,6 @@ func TestMainWindowsArchiveConsoleOwner(t *testing.T) {
 	if runErr != nil {
 		t.Fatal(runErr)
 	}
-}
-
-// ReadConsoleOutputCharacterW returns adjacent UTF-16 cells without newlines.
-// Recover physical rows before decoding: a surrogate pair occupies two cells.
-func windowsArchiveConsoleRows(cells []uint16, width int) string {
-	var screen strings.Builder
-	for len(cells) > 0 {
-		n := min(width, len(cells))
-		screen.WriteString(strings.TrimRight(string(utf16.Decode(cells[:n])), " "))
-		screen.WriteByte('\n')
-		cells = cells[n:]
-	}
-	return screen.String()
 }
 
 const (

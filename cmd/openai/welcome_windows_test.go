@@ -54,7 +54,7 @@ func TestMainDispatchWelcomeWindowsConsole(t *testing.T) {
 					t.Fatalf("native Windows welcome missing: %q", header)
 				}
 				for _, char := range header {
-					if char < ' ' || char > '~' {
+					if char != '\n' && (char < ' ' || char > '~') {
 						t.Fatalf("classic console welcome contains non-ASCII text or controls: %q", header)
 					}
 				}
@@ -164,11 +164,11 @@ func TestMainDispatchWelcomeWindowsConsoleChild(t *testing.T) {
 	if err := windows.GetConsoleMode(windows.Handle(console.Fd()), &after); err != nil || after != mode {
 		t.Fatalf("welcome changed console mode: before=%d after=%d error=%v", mode, after, err)
 	}
-	screen, err := readOutputConsole(console)
+	cells, width, err := readOutputConsoleCells(console)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.NewEncoder(output).Encode(screen); err != nil {
+	if err := json.NewEncoder(output).Encode(windowsConsoleRows(cells, width)); err != nil {
 		t.Fatal(err)
 	}
 	os.Exit(0)
