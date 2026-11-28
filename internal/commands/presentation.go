@@ -19,7 +19,7 @@ var commandGroupDescriptions = map[string]string{
 	"chat completions messages":               "List messages in a stored Chat Completion.",
 	"completions":                             "Generate text completions from prompts.",
 	"images":                                  "Generate, edit, save, and preview images.",
-	"audio":                                   "Transcribe audio, generate speech, and create voices.",
+	"audio":                                   "Generate speech, transcribe audio, translate live, and create voices.",
 	"audio transcriptions":                    "Convert audio to text.",
 	"audio translations":                      "Translate supported audio to English text.",
 	"audio speech":                            "Generate spoken audio from text.",
@@ -112,6 +112,12 @@ type commandDisplaySection struct {
 // Display sections never replace Category: the subgroup adapter uses the
 // generated API RESOURCE category to recognize resource nodes safely.
 var commandDisplaySections = map[string][]commandDisplaySection{
+	"audio": {
+		{"Actions", "speak transcribe translate translate-live"},
+		{"Recordings", "history inspect play export"},
+		{"Reference", "licenses"},
+		{"Custom voices", "voices voice-consents"},
+	},
 	"images": {
 		{"Actions", "generate edit preview models"},
 		{"Settings", "inline"},

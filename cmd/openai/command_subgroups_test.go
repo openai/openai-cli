@@ -142,7 +142,7 @@ func TestMainCommandSubgroupsHelpAndCompletion(t *testing.T) {
 
 func TestMainCommandSubgroupsLegacyPrefixCompletion(t *testing.T) {
 	summaries := map[string]string{
-		"audio":                         "Transcribe audio, generate speech, and create voices.",
+		"audio":                         "Generate speech, transcribe audio, translate live, and create voices.",
 		"audio:transcriptions":          "Convert audio to text.",
 		"audio:translations":            "Translate supported audio to English text.",
 		"admin:organization:audit-logs": "List organization actions and configuration changes.",
