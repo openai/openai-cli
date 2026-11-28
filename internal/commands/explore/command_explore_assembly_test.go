@@ -65,6 +65,28 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 	}
 }
 
+func TestExploreFindsShortAudioTaskPhrases(t *testing.T) {
+	root := commands.Command
+	app.ConfigureCommand(root)
+	_, _, err := app.ConfigureHelp(root, []string{"openai", "explore"})
+	require.NoError(t, err)
+	candidates := explore.CandidatesForTest(root, "openai", "openai", "zsh")
+	for _, tc := range []struct{ query, command string }{
+		{"transcribe recording", "audio transcribe"},
+		{"recording history", "audio history"},
+		{"play recording", "audio play"},
+		{"save recording", "audio export"},
+		{"create custom voice", "audio voices create"},
+		{"delete custom voice", "audio voices delete"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			matches := commandsuggest.Search(candidates, tc.query)
+			require.NotEmpty(t, matches)
+			require.Equal(t, "openai "+tc.command, matches[0].Command)
+		})
+	}
+}
+
 func TestExploreDiscoversEveryVisibleRoute(t *testing.T) {
 	root := commands.Command
 	app.ConfigureCommand(root)
