@@ -28,9 +28,9 @@ func TestSummaryBatchLifecycle(t *testing.T) {
 	got, omitted, err := SummarizeResource(t.Context(), value, Route{"(resource) batches > (method) retrieve", OutputResponse})
 	require.NoError(t, err)
 	require.True(t, omitted)
-	require.Equal(t, "1970-01-01T00:00:00Z", got.Get("created_at").Str)
-	require.Equal(t, "1970-01-01T01:01:01Z", got.Get("completed_at").Str)
-	require.Equal(t, "1970-01-02T00:00:00Z", got.Get("expires_at").Str)
+	require.Equal(t, testLocalTimestamp(t, "1970-01-01T00:00:00Z"), got.Get("created_at").Str)
+	require.Equal(t, testLocalTimestamp(t, "1970-01-01T01:01:01Z"), got.Get("completed_at").Str)
+	require.Equal(t, testLocalTimestamp(t, "1970-01-02T00:00:00Z"), got.Get("expires_at").Str)
 	require.Equal(t, "1h 1m 1s", got.Get("completion_duration").Str)
 	previous := -1
 	for _, key := range []string{"created_at", "in_progress_at", "finalizing_at", "cancelling_at", "cancelled_at", "failed_at", "expired_at", "completed_at", "expires_at"} {
@@ -61,8 +61,8 @@ func TestSummaryBatchTimestampBoundaries(t *testing.T) {
 			got, _, err := SummarizeResource(t.Context(), value, Route{"(resource) batches > (method) retrieve", OutputResponse})
 			require.NoError(t, err)
 			require.True(t, got.Exists())
-			require.Equal(t, tc.created, got.Get("created_at").Str)
-			require.Equal(t, tc.completed, got.Get("completed_at").Str)
+			require.Equal(t, testLocalTimestamp(t, tc.created), got.Get("created_at").Str)
+			require.Equal(t, testLocalTimestamp(t, tc.completed), got.Get("completed_at").Str)
 			require.Equal(t, tc.duration, got.Get("completion_duration").Str)
 		})
 	}
@@ -70,7 +70,7 @@ func TestSummaryBatchTimestampBoundaries(t *testing.T) {
 	value := gjson.Parse(`{"id":"batch_example","object":"batch","status":"cancelled","cancelled_at":0,"cancelling_at":0,"completed_at":0,"created_at":0}`)
 	got, _, err := SummarizeResource(t.Context(), value, Route{"(resource) batches > (method) retrieve", OutputResponse})
 	require.NoError(t, err)
-	require.Equal(t, `{"id":"batch_example","status":"cancelled","created_at":"1970-01-01T00:00:00Z","completed_at":"1970-01-01T00:00:00Z","cancelling_at":"1970-01-01T00:00:00Z","cancelled_at":"1970-01-01T00:00:00Z"}`, got.Raw)
+	require.Equal(t, `{"id":"batch_example","status":"cancelled","created_at":"`+testLocalTimestamp(t, "1970-01-01T00:00:00Z")+`","completed_at":"`+testLocalTimestamp(t, "1970-01-01T00:00:00Z")+`","cancelling_at":"`+testLocalTimestamp(t, "1970-01-01T00:00:00Z")+`","cancelled_at":"`+testLocalTimestamp(t, "1970-01-01T00:00:00Z")+`"}`, got.Raw)
 	require.False(t, got.Get("completion_duration").Exists())
 }
 
@@ -113,7 +113,7 @@ func TestSummaryBatchEmptyFieldsAndCancellation(t *testing.T) {
 	got, omitted, err := SummarizeResource(t.Context(), value, route)
 	require.NoError(t, err)
 	require.True(t, omitted)
-	require.Equal(t, `{"id":"batch_example","status":"validating","created_at":"1970-01-01T00:00:00Z","request_counts":{"total":0,"completed":0,"failed":0}}`, got.Raw)
+	require.Equal(t, `{"id":"batch_example","status":"validating","created_at":"`+testLocalTimestamp(t, "1970-01-01T00:00:00Z")+`","request_counts":{"total":0,"completed":0,"failed":0}}`, got.Raw)
 	for _, after := range []int32{1, 4, 12, 25} {
 		ctx, cancel := context.WithCancel(t.Context())
 		polls := &cancelSummaryContext{Context: ctx, cancel: cancel, after: after}

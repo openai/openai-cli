@@ -99,6 +99,7 @@ func dynamicListFields(ctx context.Context, item gjson.Result, route Route) (map
 		}
 		return map[string]string{"value": listScalarText(item)}, nil
 	}
+	source := item
 	// Apply the same approved field omissions as labeled readable output.
 	// Unknown fields leave the original record available for projection.
 	summary, _, err := SummarizeResource(ctx, item, route)
@@ -107,6 +108,10 @@ func dynamicListFields(ctx context.Context, item gjson.Result, route Route) (map
 	}
 	if summary.Exists() {
 		item = summary
+	}
+	item, err = ProjectRecordTimestamps(ctx, source, item, route)
+	if err != nil {
+		return nil, err
 	}
 	fields := make(map[string]string)
 	valid := true

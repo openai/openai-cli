@@ -18,7 +18,8 @@ Project-key visibility retains the API default. `--owner-project-access any` req
 A successful empty list means that the request returned no records with those inputs.
 
 Readable results keep complete IDs, names, owners, roles, and returned metadata.
-Timestamp fields contain Unix seconds. Missing fields remain absent; explicit null remains visible.
+Known timestamps use local time in readable output. JSON preserves Unix seconds.
+Missing fields remain absent. Explicit null remains visible.
 Project-key `expires_at: null` means no expiration. Missing expiry does not establish that meaning.
 A null last-use value does not establish that a key was never used.
 Owner project access describes the owner's access. It does not establish key validity.

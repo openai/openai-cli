@@ -31,7 +31,7 @@ func OrganizationProjectDetails(ctx context.Context, value gjson.Result) (gjson.
 	if err != nil || !details.Exists() {
 		return gjson.Result{}, err
 	}
-	return formatMetadataDates(ctx, details, "archived_at", "2006-01-02 15:04:05 MST")
+	return ProjectRecordTimestamps(ctx, value, details, Route{"(resource) admin.organization.projects > (method) retrieve", OutputResponse})
 }
 
 // ProjectLifecycle selects successful lifecycle responses for readable receipts.
@@ -106,5 +106,10 @@ func ProjectLifecycle(ctx context.Context, value gjson.Result, route Route) (Pro
 	}
 	details.WriteByte('}')
 	receipt.ID, receipt.Details = id.Str, gjson.Parse(details.String())
+	formatted, err := ProjectRecordTimestamps(ctx, value, receipt.Details, route)
+	if err != nil {
+		return ProjectLifecycleReceipt{}, false, err
+	}
+	receipt.Details = formatted
 	return receipt, true, nil
 }

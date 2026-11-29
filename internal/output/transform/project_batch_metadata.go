@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/tidwall/gjson"
 )
 
@@ -32,16 +32,15 @@ func projectBatchMetadata(ctx context.Context, value gjson.Result) (gjson.Result
 			continue
 		}
 		// Accept integer Unix seconds within RFC3339's year range.
-		seconds, err := strconv.ParseInt(field.Raw, 10, 64)
-		if field.Type != gjson.Number || err != nil {
+		if field.Type != gjson.Number {
 			return gjson.Result{}, false, nil
 		}
-		date := time.Unix(seconds, 0).UTC()
-		if date.Year() < 0 || date.Year() > 9999 {
+		date, ok := parseUnixTimestamp(field.Raw, false)
+		if !ok {
 			return gjson.Result{}, false, nil
 		}
-		timestamps[key] = seconds
-		dates[key] = strconv.Quote(date.Format(time.RFC3339))
+		timestamps[key] = date.Unix()
+		dates[key] = strconv.Quote(readable.LocalTimestamp(date))
 	}
 	// Stable ties retain the declared lifecycle order, regardless of API key order.
 	sort.SliceStable(lifecycle, func(i, j int) bool {
