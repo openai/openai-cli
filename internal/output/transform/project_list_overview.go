@@ -99,7 +99,7 @@ func listOverviewFor(operation string) (listOverview, bool) {
 	case "(resource) admin.organization.projects.spend_alerts > (method) list",
 		"(resource) admin.organization.spend_alerts > (method) list":
 		return listOverview{
-			columns: []listOverviewColumn{{"id", "ID"}, {"threshold_amount", "THRESHOLD"}, {"currency", "CURRENCY"}, {"interval", "INTERVAL"}},
+			columns: []listOverviewColumn{{"id", "ID"}, {"threshold_amount", "THRESHOLD (CENTS)"}, {"currency", "CURRENCY"}, {"interval", "INTERVAL"}},
 			details: "object notification_channel",
 		}, true
 	case "(resource) admin.organization.users > (method) list":
