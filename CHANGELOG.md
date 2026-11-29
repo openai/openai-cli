@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.1](https://github.com/openai/openai-cli/compare/v1.58.0...v1.58.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* report malformed inventory list records ([#812](https://github.com/openai/openai-cli/issues/812)) ([ce7bfc8](https://github.com/openai/openai-cli/commit/ce7bfc87bca578d473d587cdb354c906937e5c9c))
+
 ## [1.58.0](https://github.com/openai/openai-cli/compare/v1.57.2...v1.58.0) (2026-11-29)
 
 
