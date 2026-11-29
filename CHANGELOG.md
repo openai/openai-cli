@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.0](https://github.com/openai/openai-cli/compare/v1.57.2...v1.58.0) (2026-11-29)
+
+
+### Features
+
+* clarify key and service-account inventory ([#422](https://github.com/openai/openai-cli/issues/422)) ([3565f80](https://github.com/openai/openai-cli/commit/3565f8027a6cd7c923f1306d4df391776868e43d))
+
 ## [1.57.2](https://github.com/openai/openai-cli/compare/v1.57.1...v1.57.2) (2026-11-28)
 
 
