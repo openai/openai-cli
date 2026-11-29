@@ -4,12 +4,17 @@ import (
 	"context"
 	"strings"
 
+	localcommands "github.com/openai/openai-cli/internal/commands"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/urfave/cli/v3"
 )
 
 type keyInventoryScopeKey struct{}
+
+var errMalformedKeyInventoryRecord = &localcommands.LocalError{
+	Message: "The API returned a malformed record in the key inventory list. Output may be incomplete.\nRetry this read command.",
+}
 
 // Decorate actions after list setup and before subgroup and task commands clone
 // them. Both the list viewer and generated output share the selected scope.
