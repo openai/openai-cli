@@ -70,7 +70,7 @@ OPENAI_UNTRUSTED_STDIN=true openai --format json decisions create < request-with
 
 ## Try it with a sample ticket
 
-Save this example as `request.json` and run the same command.
+Save this example as `request.json`.
 
 ```json
 {
@@ -96,6 +96,12 @@ Save this example as `request.json` and run the same command.
     }
   ]
 }
+```
+
+Replay the sample in Bash or Zsh.
+
+```sh
+OPENAI_UNTRUSTED_STDIN=true openai --format json decisions create < request.json
 ```
 
 The `answers` array follows the question order. If you named a question, its answer includes that `name`.
