@@ -56,7 +56,7 @@ func (resource keyInventoryResource) command(route []string, operation string) [
 }
 
 func keyInventoryRecord(resource keyInventoryResource, id string) string {
-	return fmt.Sprintf(`{"object":%q,"id":%q,"name":"Synthetic inventory","created_at":1700000000,"expires_at":null,"last_used_at":0,"owner_project_access":"inactive","owner":{"type":"user","user":{"id":"user_inventory","name":"Synthetic owner"}},"future_metadata":{"note":"preserve-future-field"},"value":"synthetic-inventory-secret","api_key":{"id":"key_nested","value":"synthetic-nested-secret"}}`, resource.object, id)
+	return fmt.Sprintf(`{"object":%q,"id":%q,"name":"Synthetic inventory","redacted_value":"synthetic-start-****************************************-synthetic-end","created_at":1700000000,"expires_at":null,"last_used_at":0,"owner_project_access":"inactive","owner":{"type":"user","user":{"id":"user_inventory","name":"Synthetic owner"}},"future_metadata":{"note":"preserve-future-field"},"value":"synthetic-inventory-secret","api_key":{"id":"key_nested","value":"synthetic-nested-secret"}}`, resource.object, id)
 }
 
 func keyInventoryPage(record, last string, more bool) string {

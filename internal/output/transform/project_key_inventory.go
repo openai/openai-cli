@@ -13,6 +13,9 @@ import (
 // retaining response bytes, which can contain credentials.
 var ErrInvalidKeyInventoryResponse = errors.New("invalid JSON inventory response")
 
+const adminAPIKeyResource = "admin.organization.admin_api_keys"
+const keyInventoryMask = "[redacted]"
+
 // KeyInventoryResource recognizes only read-only inventory boundaries. Create
 // responses can carry one-time secrets and must never use this projection.
 func KeyInventoryResource(route Route) string {
@@ -23,7 +26,7 @@ func KeyInventoryResource(route Route) string {
 		return ""
 	}
 	switch resource {
-	case "admin.organization.admin_api_keys", "admin.organization.projects.api_keys", "admin.organization.projects.service_accounts":
+	case adminAPIKeyResource, "admin.organization.projects.api_keys", "admin.organization.projects.service_accounts":
 		return resource
 	}
 	return ""
@@ -36,7 +39,8 @@ func ProjectKeyInventory(ctx context.Context, value gjson.Result, route Route) (
 	if err := ctx.Err(); err != nil {
 		return gjson.Result{}, false, err
 	}
-	if KeyInventoryResource(route) == "" {
+	resource := KeyInventoryResource(route)
+	if resource == "" {
 		return value, false, ctx.Err()
 	}
 	valid := gjson.Valid(value.Raw)
@@ -64,14 +68,15 @@ func ProjectKeyInventory(ctx context.Context, value gjson.Result, route Route) (
 	out.WriteByte('{')
 	written := 0
 	redacted := false
+	maskRedactedValue := resource == adminAPIKeyResource && route.OutputKind == OutputPageItem
 	write := func(f field) {
 		if written > 0 {
 			out.WriteByte(',')
 		}
 		out.WriteString(f.encodedKey)
 		out.WriteByte(':')
-		if f.key == "value" {
-			out.WriteString(`"[redacted]"`)
+		if f.key == "value" || maskRedactedValue && f.key == "redacted_value" && f.raw != "null" {
+			out.WriteString(`"` + keyInventoryMask + `"`)
 			redacted = true
 		} else if f.key == "api_key" && gjson.Parse(f.raw).IsObject() {
 			// A service-account create response nests its secret here. Keep
@@ -86,7 +91,7 @@ func ProjectKeyInventory(ctx context.Context, value gjson.Result, route Route) (
 				out.WriteString(key.Raw)
 				out.WriteByte(':')
 				if key.Str == "value" {
-					out.WriteString(`"[redacted]"`)
+					out.WriteString(`"` + keyInventoryMask + `"`)
 					redacted = true
 				} else {
 					out.WriteString(child.Raw)
