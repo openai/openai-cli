@@ -17,6 +17,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
+	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
 	filecommands "github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
@@ -46,6 +47,9 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	opts := requestconfig.DefaultOptions(cmd, Version, audio.CaptureText, captureSaveReceiptPolicy(cmd), webhooks.CaptureTestRequest)
 	if cmd.Metadata[listPagerMetadata] == true {
 		opts = append(opts, option.WithMiddleware(registeredListRequest))
+	}
+	if admin.IsCredentialWrite(cmd) {
+		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
 	}
 	return append(opts, agentsRequestOptions(cmd)...)
 }
