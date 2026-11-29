@@ -69,12 +69,12 @@ func ProjectResponseAnswer(ctx context.Context, value gjson.Result, route Route)
 	if !valid || text == "" || ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	value, err := ProjectRecordTimestamps(ctx, value, value, route)
+	details := streamResidual(value, nil, "id", "model", "object", "status", "output", "error", "incomplete_details")
+	details, err := ProjectRecordTimestamps(ctx, value, details, route)
 	if err != nil {
 		return result, err
 	}
-	return ResponseAnswer{Text: text, Model: model.Str, ID: id.Str,
-		Details: streamResidual(value, nil, "id", "model", "object", "status", "output", "error", "incomplete_details")}, ctx.Err()
+	return ResponseAnswer{Text: text, Model: model.Str, ID: id.Str, Details: details}, ctx.Err()
 }
 
 func plainResponseText(item gjson.Result) string {

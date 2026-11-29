@@ -22,7 +22,7 @@ func TestMainReadableResponseAnswerTerminal(t *testing.T) {
 	if err != nil {
 		t.Skip("Bash is required for the response PTY test")
 	}
-	const response = `{"id":"resp_fixture","object":"response","status":"completed","model":"fixture-model","output":[{"type":"reasoning","summary":[]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First line\nSecond line"}]}]}`
+	const response = `{"id":"resp_fixture","object":"response","status":"completed","model":"fixture-model","output":[{"type":"reasoning","summary":[]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First line\nSecond line"}]}],"created_at":1781135168.125}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost || req.URL.Path != "/responses" {
 			t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
@@ -31,7 +31,8 @@ func TestMainReadableResponseAnswerTerminal(t *testing.T) {
 		_, _ = io.WriteString(w, response)
 	}))
 	t.Cleanup(server.Close)
-	const want = "First line\nSecond line\n\nModel: fixture-model\nResponse ID: resp_fixture\n"
+	const wantDate = "Created at: 2026-06-10T23:46:08.125Z\n"
+	const want = "First line\nSecond line\n\nModel: fixture-model\nResponse ID: resp_fixture\n\nDetails\n" + wantDate
 	for _, tc := range []struct {
 		name, background, noColor, ci, color string
 		flags                                []string
@@ -46,12 +47,13 @@ func TestMainReadableResponseAnswerTerminal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := map[string]string{"COLORFGBG": tc.background, "COLORTERM": "truecolor", "NO_COLOR": tc.noColor,
-				"FORCE_COLOR": "", "CI": tc.ci, "OPENAI_CLI_NO_AUTO_UPDATE": "1", "OPENAI_CLI_NO_UPDATE_CHECK": "1"}
+				"FORCE_COLOR": "", "CI": tc.ci, "OPENAI_CLI_NO_AUTO_UPDATE": "1", "OPENAI_CLI_NO_UPDATE_CHECK": "1", "TZ": "UTC", "LC_ALL": "C"}
 			args := append([]string{"openai", "responses", "create", "--input", "test", "--model", "fixture-model"}, tc.flags...)
 			got := runFilesReceiptPTY(t, python, bash, t.TempDir(), server.URL, args, env)
 			require.Zero(t, got.code, "%+v", got)
 			if !tc.compact {
 				require.Contains(t, got.stdout, "Output:\n")
+				require.Contains(t, got.stdout, wantDate)
 				require.NotContains(t, got.stdout, "Response ID:")
 				require.Empty(t, got.stderr)
 				return
