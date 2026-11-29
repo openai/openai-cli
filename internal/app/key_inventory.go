@@ -24,10 +24,11 @@ func configureKeyInventory(root *cli.Command) {
 			if command == nil {
 				continue
 			}
-			command.Description += "\n\nReadable inventory preserves returned metadata and shows known timestamps in local time.\nMissing fields remain absent; null last-used values do not establish that a key was never used.\nUse --format json for full API data, including Unix timestamps. Creation commands retain their one-time secret responses."
+			command.Description += "\n\nDetailed readable inventory preserves returned metadata and shows known timestamps in local time.\nMissing fields remain absent; null last-used values do not establish that a key was never used.\nUse --format json for full API data, including Unix timestamps. Creation commands retain their one-time secret responses."
 			if name == "admin:organization:admin-api-keys" {
 				command.Description += "\nThis command reads the organization Admin API keys endpoint."
 				if method == "list" {
+					command.Description += "\nThe terminal table shows names, owners, masked keys, and complete key IDs. Choose --format text for details."
 					command.Usage = "List keys returned by the organization Admin API keys endpoint."
 				}
 			} else if name == "admin:organization:projects:api-keys" {

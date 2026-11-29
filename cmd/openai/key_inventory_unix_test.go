@@ -5,10 +5,61 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestMainAdminAPIKeyListTable(t *testing.T) {
+	resource := keyInventoryResources[0]
+	const firstID = "key_fixture_full_copyable_001"
+	const secondID = "key_fixture_full_copyable_002"
+	record := `{"object":"organization.admin_api_key","id":%q,"name":%q,"redacted_value":%q,"created_at":1781135168,"expires_at":null,"owner":{"object":"organization.user","type":"user","id":"user_fixture","name":"Synthetic owner","role":"owner","created_at":1781135168}}`
+	mask := "synthetic-start-" + strings.Repeat("*", 112) + "-synthetic-end"
+	body := keyInventoryPage(fmt.Sprintf(record, firstID, "First key", mask)+","+fmt.Sprintf(record, secondID, "Second key", mask), secondID, false)
+	for _, tc := range []struct {
+		name, action string
+		route        []string
+		flags        []string
+		width        int
+		compact      bool
+	}{
+		{"default shortcut", "discover", resource.routes[2], nil, 120, true},
+		{"canonical pager", "discover", resource.routes[1], []string{"--pager"}, 120, true},
+		{"print colon route", "print-return", resource.routes[0], []string{"--browse=false"}, 67, true},
+		{"narrow fallback", "print-return", resource.routes[2], []string{"--browse=false"}, 38, false},
+		{"explicit text", "print-return", resource.routes[2], []string{"--format", "text"}, 120, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, body)
+			args := append([]string{"openai"}, resource.command(tc.route, "list")...)
+			screen := runResourceListObserver(t, map[string]any{
+				"endpoint": server.URL, "home": t.TempDir(), "args": append(args, tc.flags...),
+				"mode": "populated", "action": tc.action, "expected": 0, "width": tc.width, "height": 48,
+			})
+			require.Contains(t, screen, firstID)
+			require.Contains(t, screen, secondID)
+			require.Contains(t, screen, "First key")
+			require.Contains(t, screen, "Second key")
+			require.Contains(t, screen, "[redacted]")
+			require.NotContains(t, screen, "synthetic-start")
+			require.NotContains(t, screen, "synthetic-end")
+			require.NotContains(t, screen, "******")
+			if tc.compact {
+				// The PTY observer strips cursor moves that position pager columns.
+				require.Regexp(t, `NAME *OWNER *MASKED KEY *ADMIN KEY ID`, screen)
+				require.NotContains(t, screen, "Redacted value:")
+			} else {
+				require.Contains(t, screen, "Redacted value: [redacted]")
+				require.NotContains(t, screen, "MASKED KEY")
+			}
+			request := globalFlagsOneRequest(t, requests)
+			require.Equal(t, http.MethodGet, request.method)
+			require.Equal(t, "/v1"+resource.path, request.path)
+		})
+	}
+}
 
 func TestMainKeyInventoryTerminalScope(t *testing.T) {
 	for _, resource := range keyInventoryResources {
