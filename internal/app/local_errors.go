@@ -23,6 +23,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
+	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -115,6 +116,8 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return helpPagerFailure.Error()
 	case errors.Is(failure, context.DeadlineExceeded), errors.As(failure, &timeout) && timeout.Timeout():
 		return "The request timed out. The API may have received it; check its status before repeating it."
+	case errors.Is(failure, transformers.ErrInvalidKeyInventoryResponse):
+		return "The API returned an invalid key inventory response.\nRetry this read command."
 	case responseRecovery != "":
 		return responseRecovery
 	case errors.As(failure, &modelsListFailure):

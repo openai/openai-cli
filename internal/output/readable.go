@@ -23,6 +23,8 @@ type ReadableOptions struct {
 	DiagnosticsAllowed bool
 	// EmptyText overrides the default message for a successful empty result.
 	EmptyText string
+	// ResourceHeading identifies the scope of a readable inventory record.
+	ResourceHeading string
 }
 
 const ResourceSummaryHint = "Full data: --format json."
@@ -32,6 +34,18 @@ const ResourceSummaryHint = "Full data: --format json."
 func WriteReadableResource(out io.Writer, value gjson.Result, opts ReadableOptions) (bool, error) {
 	omitted := false
 	if opts.Transform == "" && !opts.RawOutput {
+		if transformers.KeyInventoryResource(opts.Route) != "" {
+			projected, _, err := transformers.ProjectKeyInventory(opts.Context, value, opts.Route)
+			if err != nil {
+				return false, err
+			}
+			if opts.ResourceHeading != "" {
+				if err := readable.WriteText(out, opts.ResourceHeading); err != nil {
+					return false, err
+				}
+			}
+			return false, readable.Write(out, projected)
+		}
 		summary, hidden, err := transformers.SummarizeResource(opts.Context, value, opts.Route)
 		if err != nil {
 			return false, err
