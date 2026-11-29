@@ -34,6 +34,34 @@ func TestListPageContinuationObservesOnlyEnvelope(t *testing.T) {
 	}
 }
 
+func TestListPageContinuationChecksInventoryObjects(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		invalid    bool
+	}{
+		{name: "empty", body: `{"data":[],"has_more":true}`},
+		{name: "objects with nested values", body: `{"data":[{"values":[null,false,"},]"]},{}],"has_more":true}`},
+		{name: "unrelated nested data", body: `{"metadata":{"data":[0]},"data":[{}],"has_more":true}`},
+		{name: "escaped data key", body: `{"\u0064ata":[{},"synthetic-record"]}`, invalid: true},
+		{name: "null item", body: `{"data":[null]}`, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := &listPageContinuation{
+				ReadCloser:     io.NopCloser(iotest.OneByteReader(strings.NewReader(tc.body))),
+				checkInventory: true,
+			}
+			got, err := io.ReadAll(page)
+			if tc.invalid {
+				require.ErrorIs(t, err, errMalformedKeyInventoryRecord)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.body, string(got))
+			require.True(t, page.more)
+		})
+	}
+}
+
 func BenchmarkListPageContinuationLargeRecord(b *testing.B) {
 	body := []byte(`{"data":[{"text":"` + strings.Repeat("x", 8<<20) + `"}],"has_more":true}`)
 	b.SetBytes(int64(len(body)))

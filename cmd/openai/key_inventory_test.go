@@ -368,6 +368,64 @@ func TestMainKeyInventoryEmptyListsKeepScope(t *testing.T) {
 	}
 }
 
+func TestMainKeyInventoryMalformedListRecord(t *testing.T) {
+	const marker = "synthetic-malformed-record"
+	const message = "The API returned a malformed record in the key inventory list. Output may be incomplete.\nRetry this read command."
+	for _, resource := range keyInventoryResources {
+		for _, tc := range []struct {
+			name, record, format string
+			secondPage           bool
+		}{
+			{name: "first page", record: `"` + marker + `"`},
+			{name: "later page", record: `"` + marker + `"`, secondPage: true},
+			{name: "JSON output", record: `["` + marker + `"]`, format: "json"},
+		} {
+			t.Run(resource.name+"/"+tc.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					if tc.secondPage && r.URL.Query().Get("after") == "" {
+						io.WriteString(w, keyInventoryPage(keyInventoryRecord(resource, "inventory_001"), "inventory_001", true))
+						return
+					}
+					io.WriteString(w, keyInventoryPage(tc.record, "inventory_002", false))
+				}))
+				t.Cleanup(server.Close)
+				args := append([]string{"openai"}, resource.command(resource.routes[len(resource.routes)-1], "list")...)
+				if tc.format != "" {
+					args = append(args, "--format", tc.format, "--format-error", "json")
+				}
+				got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
+				if got.code != 1 || strings.Contains(got.stdout+got.stderr, marker) || strings.Contains(got.stdout, "returned") {
+					t.Fatalf("malformed list did not fail safely: %+v", got)
+				}
+				if (got.stdout != "") != tc.secondPage || tc.secondPage && !strings.Contains(got.stdout, "inventory_001") {
+					t.Fatalf("unexpected partial inventory: %q", got.stdout)
+				}
+				if tc.format == "json" {
+					var diagnostic map[string]string
+					if err := json.Unmarshal([]byte(got.stderr), &diagnostic); err != nil || diagnostic["message"] != message {
+						t.Fatalf("wrong JSON diagnostic: %q, decode error: %v", got.stderr, err)
+					}
+				} else if got.stderr != message+"\n" {
+					t.Fatalf("wrong list diagnostic: %q", got.stderr)
+				}
+			})
+		}
+	}
+
+	t.Run("raw service-account response", func(t *testing.T) {
+		resource := keyInventoryResources[2]
+		body := keyInventoryPage(`"`+marker+`"`, "inventory_002", false)
+		server, _ := globalFlagsServer(t, body)
+		args := append([]string{"openai"}, resource.command(resource.routes[len(resource.routes)-1], "list")...)
+		args = append(args, "--format", "raw")
+		got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
+		if got.code != 0 || got.stderr != "" || strings.TrimSpace(got.stdout) != body {
+			t.Fatalf("raw output changed: %+v", got)
+		}
+	})
+}
+
 func TestMainKeyInventoryCreateResponsesKeepOneTimeSecrets(t *testing.T) {
 	for _, create := range []struct {
 		name, path, response, secretPath string

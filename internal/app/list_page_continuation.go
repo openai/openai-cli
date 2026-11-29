@@ -15,25 +15,29 @@ import (
 
 // The SDK owns decoding the page and selecting its cursor. Its iterator can
 // nevertheless return EOF when the server explicitly promised another page.
-// Observe only the top-level has_more boolean as the SDK reads the original body.
-// The bounded name holds even the fully Unicode-escaped spelling, with quotes.
+// Observe the top-level has_more boolean as the SDK reads the original body.
+// For key inventory, also check that each data item starts with an object.
+// The bounded name holds even the fully Unicode-escaped spelling of has_more.
 type listPageContinuation struct {
 	io.ReadCloser
-	depth                 int
-	quoted, escaped       bool
-	matchedKey, readValue bool
-	key                   [2 + 6*len("has_more") + 1]byte
-	keyLen                int
-	hasMoreField, more    bool
-	read                  bool
-	accepted              func(*listPageContinuation)
+	depth                   int
+	quoted, escaped         bool
+	matchedField, readField string
+	key                     [2 + 6*len("has_more") + 1]byte
+	keyLen                  int
+	hasMoreField, more      bool
+	checkInventory, inData  bool
+	read                    bool
+	accepted                func(*listPageContinuation)
 }
 
 func (page *listPageContinuation) Read(p []byte) (int, error) {
 	n, err := page.ReadCloser.Read(p)
 	if n > 0 {
 		page.read = true
-		page.observe(p[:n])
+		if recordErr := page.observe(p[:n]); recordErr != nil && (err == nil || err == io.EOF) {
+			return n, recordErr
+		}
 	}
 	return n, err
 }
@@ -48,7 +52,7 @@ func (page *listPageContinuation) Close() error {
 	return page.ReadCloser.Close()
 }
 
-func (page *listPageContinuation) observe(data []byte) {
+func (page *listPageContinuation) observe(data []byte) error {
 	for i := 0; i < len(data); i++ {
 		if page.quoted {
 			// Record strings can be large. Skip their contents without keeping
@@ -56,7 +60,7 @@ func (page *listPageContinuation) observe(data []byte) {
 			if !page.escaped && (page.depth != 1 || page.keyLen == len(page.key)) {
 				offset := bytes.IndexAny(data[i:], `"\`)
 				if offset < 0 {
-					return
+					return nil
 				}
 				i += offset
 			}
@@ -72,7 +76,9 @@ func (page *listPageContinuation) observe(data []byte) {
 				page.escaped = true
 			case c == '"':
 				page.quoted = false
-				page.matchedKey = page.depth == 1 && page.isContinuationKey()
+				if page.depth == 1 {
+					page.matchedField = page.observedField()
+				}
 			}
 			continue
 		}
@@ -80,15 +86,29 @@ func (page *listPageContinuation) observe(data []byte) {
 		if c <= ' ' {
 			continue
 		}
-		if page.matchedKey && c == ':' {
-			page.matchedKey, page.readValue = false, true
+		if page.matchedField != "" && c == ':' {
+			page.matchedField, page.readField = "", page.matchedField
 			continue
 		}
-		page.matchedKey = false
-		if page.readValue {
+		page.matchedField = ""
+		switch page.readField {
+		case "has_more":
 			page.hasMoreField = true
 			page.more = c == 't'
-			page.readValue = false
+		case "data":
+			page.inData = c == '['
+		}
+		page.readField = ""
+		if page.inData && page.depth == 2 {
+			// The SDK can discard the entire data field when a record has the
+			// wrong type. Validate the item boundary before it decodes the page.
+			switch c {
+			case ']':
+				page.inData = false
+			case '{', ',':
+			default:
+				return errMalformedKeyInventoryRecord
+			}
 		}
 		switch c {
 		case '{', '[':
@@ -101,18 +121,29 @@ func (page *listPageContinuation) observe(data []byte) {
 			page.key[0] = '"'
 		}
 	}
+	return nil
 }
 
-func (page *listPageContinuation) isContinuationKey() bool {
+func (page *listPageContinuation) observedField() string {
 	if page.keyLen == len(page.key) {
-		return false
+		return ""
 	}
 	name := page.key[:page.keyLen]
-	if !bytes.ContainsRune(name, '\\') {
-		return string(name) == `"has_more"`
+	var field string
+	if bytes.ContainsRune(name, '\\') {
+		if json.Unmarshal(name, &field) != nil {
+			return ""
+		}
+	} else {
+		field = string(name[1 : len(name)-1])
 	}
-	var decoded string
-	return json.Unmarshal(name, &decoded) == nil && decoded == "has_more"
+	switch {
+	case field == "has_more":
+		return "has_more"
+	case page.checkInventory && field == "data":
+		return "data"
+	}
+	return ""
 }
 
 type listPageMetadata struct {
