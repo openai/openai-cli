@@ -39,6 +39,10 @@ func WriteReadableResource(out io.Writer, value gjson.Result, opts ReadableOptio
 			if err != nil {
 				return false, err
 			}
+			projected, err = transformers.ProjectRecordTimestamps(opts.Context, projected, projected, opts.Route)
+			if err != nil {
+				return false, err
+			}
 			if opts.ResourceHeading != "" {
 				if err := readable.WriteText(out, opts.ResourceHeading); err != nil {
 					return false, err
@@ -46,12 +50,17 @@ func WriteReadableResource(out io.Writer, value gjson.Result, opts ReadableOptio
 			}
 			return false, readable.Write(out, projected)
 		}
+		source := value
 		summary, hidden, err := transformers.SummarizeResource(opts.Context, value, opts.Route)
 		if err != nil {
 			return false, err
 		}
 		if summary.Exists() {
 			value, omitted = summary, hidden
+		}
+		value, err = transformers.ProjectRecordTimestamps(opts.Context, source, value, opts.Route)
+		if err != nil {
+			return false, err
 		}
 	}
 	return omitted, readable.Write(out, value)

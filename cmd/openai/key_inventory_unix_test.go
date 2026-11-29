@@ -22,7 +22,7 @@ func TestMainKeyInventoryTerminalScope(t *testing.T) {
 					// All-scalar records would otherwise get a dynamic table.
 					record := fmt.Sprintf(`{"object":%q,"id":"inventory_001","name":"Synthetic inventory","status":"active","expires_at":1800000000,"value":"synthetic-inventory-secret"}`, resource.object)
 					body := keyInventoryPage(record, "inventory_001", false)
-					markers := []string{resource.heading, "inventory_001", "Synthetic inventory", "Status: active", "Expires at: 1800000000"}
+					markers := []string{resource.heading, "inventory_001", "Synthetic inventory", "Status: active", "Expires at:"}
 					if empty {
 						body = `{"object":"list","data":[],"has_more":false}`
 						markers = []string{keyInventoryEmptyOutput(resource)}
@@ -42,6 +42,13 @@ func TestMainKeyInventoryTerminalScope(t *testing.T) {
 					})
 					for _, marker := range markers {
 						require.Contains(t, screen, marker)
+					}
+					if !empty {
+						if resource.object == "organization.project.service_account" {
+							require.Contains(t, screen, "Expires at: 1800000000")
+						} else {
+							require.Regexp(t, `Expires at: [0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} (AM|PM) [+-][0-9]{2}:[0-9]{2}`, screen)
+						}
 					}
 					require.NotContains(t, screen, "No results.")
 					require.NotContains(t, screen, "synthetic-inventory-secret")

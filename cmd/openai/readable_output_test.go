@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/openai/openai-cli/internal/readable"
 )
 
 const readableModelResponse = `{"id":"model_synthetic","object":"model","created":17,"owned_by":"synthetic","extra":{"note":"full API value"}}`
@@ -47,7 +49,8 @@ func TestMainReadableDefaultAndExplicitText(t *testing.T) {
 			}
 			// The process helper connects stdout to a pipe: auto must still be readable.
 			got := runReadableCommand(t, server, args...)
-			want := "ID: model_synthetic\nObject: model\nCreated: 17\nOwned by: synthetic\nExtra:\n  Note: full API value\n"
+			want := "ID: model_synthetic\nObject: model\nCreated: " + readable.LocalTimestamp(time.Unix(17, 0)) +
+				"\nOwned by: synthetic\nExtra:\n  Note: full API value\n"
 			if got.code != 0 || got.stderr != "" || got.stdout != want {
 				t.Fatalf("got %+v; want readable stdout %q", got, want)
 			}

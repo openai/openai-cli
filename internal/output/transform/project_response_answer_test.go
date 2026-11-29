@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -26,10 +28,21 @@ func TestProjectResponseAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, answer, withStatus)
 
+	withDates := prefix + message + `],"created_at":1781135168.123456789,"completed_at":1781135169,"metadata":{"created_at":1781135168}}`
+	dates, err := ProjectResponseAnswer(t.Context(), gjson.Parse(withDates), route)
+	require.NoError(t, err)
+	require.Equal(t, answer.Text, dates.Text)
+	require.Equal(t, readable.LocalTimestamp(time.Unix(1781135168, 123456789)), dates.Details.Get("created_at").Str)
+	require.Equal(t, readable.LocalTimestamp(time.Unix(1781135169, 0)), dates.Details.Get("completed_at").Str)
+	require.Equal(t, "1781135168", dates.Details.Get("metadata.created_at").Raw)
+	require.Equal(t, "9007199254740993", dates.Details.Get("usage.total_tokens").Raw)
+	require.False(t, dates.Details.Get("output").Exists())
+
 	for _, tc := range []struct{ name, raw string }{
 		{"nonterminal", strings.Replace(prefix+message+suffix, `"status":"completed"`, `"status":"incomplete"`, 1)},
 		{"error", strings.Replace(prefix+message+suffix, `"future":null`, `"error":{"message":"visible"}`, 1)},
 		{"duplicate model", prefix + message + `],"model":"other"}`},
+		{"duplicate object", prefix + message + `],"object":"other","created_at":1781135168}`},
 		{"tool call", prefix + message + `,{"type":"function_call","name":"lookup"}` + suffix},
 		{"reasoning content", prefix + strings.Replace(reasoning, `[]`, `[{"text":"detail"}]`, 1) + "," + message + suffix},
 		{"second answer", prefix + message + "," + message + suffix},

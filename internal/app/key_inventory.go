@@ -24,7 +24,7 @@ func configureKeyInventory(root *cli.Command) {
 			if command == nil {
 				continue
 			}
-			command.Description += "\n\nReadable inventory preserves returned metadata. Timestamps use Unix seconds.\nMissing fields remain absent; null last-used values do not establish that a key was never used.\nUse --format json for full API data. Creation commands retain their one-time secret responses."
+			command.Description += "\n\nReadable inventory preserves returned metadata and shows known timestamps in local time.\nMissing fields remain absent; null last-used values do not establish that a key was never used.\nUse --format json for full API data, including Unix timestamps. Creation commands retain their one-time secret responses."
 			if name == "admin:organization:admin-api-keys" {
 				command.Description += "\nThis command reads the organization Admin API keys endpoint."
 				if method == "list" {

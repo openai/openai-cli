@@ -8,12 +8,12 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-func TestProjectFileMetadataUTCAndCompleteFields(t *testing.T) {
+func TestProjectFileMetadataLocalDatesAndCompleteFields(t *testing.T) {
 	input := `{"object":"file","id":"file-full-copyable-id","filename":"upload space.txt","purpose":"user_data","bytes":9007199254740993,"created_at":1700000000,"expires_at":1700003600,"status":"error","status_details":"synthetic failure","future":{"number":9007199254740995,"nullable":null},"unknown_time":1700000000}`
 	value := gjson.Parse(input)
 	got, err := ProjectFileMetadata(t.Context(), value)
 	require.NoError(t, err)
-	require.Equal(t, `{"object":"file","id":"file-full-copyable-id","filename":"upload space.txt","purpose":"user_data","bytes":9007199254740993,"created_at":"2023-11-14T22:13:20Z","expires_at":"2023-11-14T23:13:20Z","status":"error","status_details":"synthetic failure","future":{"number":9007199254740995,"nullable":null},"unknown_time":1700000000}`, got.Raw)
+	require.Equal(t, `{"object":"file","id":"file-full-copyable-id","filename":"upload space.txt","purpose":"user_data","bytes":9007199254740993,"created_at":"`+testLocalTimestamp(t, "2023-11-14T22:13:20Z")+`","expires_at":"`+testLocalTimestamp(t, "2023-11-14T23:13:20Z")+`","status":"error","status_details":"synthetic failure","future":{"number":9007199254740995,"nullable":null},"unknown_time":1700000000}`, got.Raw)
 	require.Equal(t, input, value.Raw, "projection must not mutate original machine data")
 }
 
@@ -27,7 +27,7 @@ func TestProjectFileMetadataPreservesInvalidAndNullTimestamps(t *testing.T) {
 	for _, tc := range []struct{ timestamp, want string }{{"0", "1970-01-01T00:00:00Z"}, {"-1", "1969-12-31T23:59:59Z"}, {"253402300799", "9999-12-31T23:59:59Z"}} {
 		got, err := ProjectFileMetadata(t.Context(), gjson.Parse(`{"object":"file","created_at":`+tc.timestamp+`}`))
 		require.NoError(t, err)
-		require.Equal(t, tc.want, got.Get("created_at").Str)
+		require.Equal(t, testLocalTimestamp(t, tc.want), got.Get("created_at").Str)
 	}
 }
 
@@ -40,7 +40,7 @@ func TestProjectFileMetadataPreservesOtherShapesAndDuplicateFields(t *testing.T)
 	input := `{"object":"file","future":1,"future":9007199254740993,"created_at":0}`
 	got, err := ProjectFileMetadata(t.Context(), gjson.Parse(input))
 	require.NoError(t, err)
-	require.Equal(t, `{"object":"file","future":1,"future":9007199254740993,"created_at":"1970-01-01T00:00:00Z"}`, got.Raw)
+	require.Equal(t, `{"object":"file","future":1,"future":9007199254740993,"created_at":"`+testLocalTimestamp(t, "1970-01-01T00:00:00Z")+`"}`, got.Raw)
 }
 
 func TestProjectFileMetadataCancellation(t *testing.T) {

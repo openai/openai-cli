@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/stretchr/testify/require"
 )
 
@@ -257,7 +259,7 @@ func TestMainFilesWorkflowMachineOutput(t *testing.T) {
 					require.JSONEq(t, filesWorkflowMetadata, got.stdout)
 				case "":
 					require.Contains(t, got.stdout, filesWorkflowID)
-					require.Contains(t, got.stdout, "1700000000")
+					require.Contains(t, got.stdout, "Created at: "+readable.LocalTimestamp(time.Unix(1700000000, 0)))
 				default:
 					require.Equal(t, tc.want, got.stdout)
 				}

@@ -30,7 +30,7 @@ func TestMainFilesReceiptErrorOptionsIndependent(t *testing.T) {
 	}
 	const response = `{"id":"` + filesWorkflowID + `","object":"file","bytes":13,"created_at":1700000000,"filename":"upload space.txt","purpose":"user_data","status":"uploaded"}`
 	const apiError = `{"message":"Synthetic upload rejected.","type":"invalid_request_error","code":"synthetic_file_error"}`
-	const legacyMetadata = "ID: " + filesWorkflowID + "\nObject: file\nBytes: 13\nCreated at: 1700000000\n" +
+	const legacyMetadata = "ID: " + filesWorkflowID + "\nObject: file\nBytes: 13\nCreated at: 11/14/2023 10:13:20 PM +00:00\n" +
 		"Filename: upload space.txt\nPurpose: user_data\nStatus: uploaded\n"
 	errorJSON := []string{"--format-error", "json"}
 	errorTransform := []string{"--transform-error", "message"}
@@ -69,7 +69,7 @@ func TestMainFilesReceiptErrorOptionsIndependent(t *testing.T) {
 			}
 			args = append(args, filename, "--purpose", "user_data")
 			args = append(args, tc.flags...)
-			got := runFilesReceiptPTY(t, python, bash, work, server.URL, args)
+			got := runFilesReceiptPTY(t, python, bash, work, server.URL, args, map[string]string{"TZ": "UTC", "LC_ALL": "en_US.UTF-8"})
 			require.EqualValues(t, 1, requests.Load(), "each command must upload exactly once; result=%+v", got)
 			if tc.output == "error" {
 				require.Equal(t, 1, got.code)

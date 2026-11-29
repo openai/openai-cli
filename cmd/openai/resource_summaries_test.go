@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/openai/openai-cli/internal/readable"
 )
 
 const resourceSummaryHint = "Full data: --format json."
@@ -28,13 +30,13 @@ func TestMainResourceSummariesRetainActionFields(t *testing.T) {
 		args, want       []string
 	}{
 		{"model", "/models/model_synthetic", `{"id":"model_synthetic","object":"model","created":17,"owned_by":"synthetic","shutdown_date":"2030-01-01"}`,
-			[]string{"models", "retrieve", "model_synthetic"}, []string{"ID: model_synthetic", "Owned by: synthetic", "Shutdown date: 2030-01-01"}},
+			[]string{"models", "retrieve", "model_synthetic"}, []string{"ID: model_synthetic", "Owned by: synthetic", "Shutdown date: " + readable.LocalDate(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))}},
 		{"file", "/files/file_synthetic", `{"id":"file_synthetic","object":"file","created_at":17,"filename":"資料-é.txt","purpose":"assistants","bytes":0,"status":"processed","status_details":null,"expires_at":31}`,
-			[]string{"files", "retrieve", "file_synthetic"}, []string{"ID: file_synthetic", "Filename: 資料-é.txt", "Purpose: assistants", "Bytes: 0", "Status: processed", "Expires at: 31"}},
+			[]string{"files", "retrieve", "file_synthetic"}, []string{"ID: file_synthetic", "Filename: 資料-é.txt", "Purpose: assistants", "Bytes: 0", "Status: processed", "Expires at: " + readable.LocalTimestamp(time.Unix(31, 0))}},
 		{"batch", "/batches/batch_synthetic", `{"id":"batch_synthetic","object":"batch","created_at":17,"status":"completed","request_counts":{"completed":2,"failed":1,"total":3},"input_file_id":"file_input","output_file_id":"file_output","error_file_id":"file_error","endpoint":"/v1/responses","metadata":{"note":"retained metadata"}}`,
-			[]string{"batches", "retrieve", "batch_synthetic"}, []string{"ID: batch_synthetic", "Status: completed", "Created at: 1970-01-01T00:00:17Z", "Note: retained metadata", "Completed: 2", "Failed: 1", "Input file ID: file_input", "Output file ID: file_output", "Error file ID: file_error", "Endpoint: /v1/responses"}},
+			[]string{"batches", "retrieve", "batch_synthetic"}, []string{"ID: batch_synthetic", "Status: completed", "Created at: " + readable.LocalTimestamp(time.Unix(17, 0)), "Note: retained metadata", "Completed: 2", "Failed: 1", "Input file ID: file_input", "Output file ID: file_output", "Error file ID: file_error", "Endpoint: /v1/responses"}},
 		{"vector store", "/vector_stores/vs_synthetic", `{"id":"vs_synthetic","object":"vector_store","created_at":17,"name":"Synthetic store","status":"completed","file_counts":{"completed":3,"failed":1},"usage_bytes":9007199254740993,"expires_at":31}`,
-			[]string{"vector-stores", "retrieve", "vs_synthetic"}, []string{"ID: vs_synthetic", "Name: Synthetic store", "Status: completed", "Completed: 3", "Failed: 1", "Usage bytes: 9007199254740993", "Expires at: 31"}},
+			[]string{"vector-stores", "retrieve", "vs_synthetic"}, []string{"ID: vs_synthetic", "Name: Synthetic store", "Status: completed", "Completed: 3", "Failed: 1", "Usage bytes: 9007199254740993", "Expires at: " + readable.LocalTimestamp(time.Unix(31, 0))}},
 		{"vector file", "/vector_stores/vs_synthetic/files/file_synthetic", `{"id":"file_synthetic","object":"vector_store.file","created_at":17,"vector_store_id":"vs_synthetic","status":"failed","usage_bytes":0,"last_error":{"code":"synthetic_error","message":"Synthetic failure"},"attributes":{"enabled":false}}`,
 			[]string{"vector-stores:files", "retrieve", "--vector-store-id", "vs_synthetic", "--file-id", "file_synthetic"}, []string{"ID: file_synthetic", "Vector store ID: vs_synthetic", "Status: failed", "Usage bytes: 0", "Code: synthetic_error", "Message: Synthetic failure", "Enabled: false"}},
 		{"vector file batch", "/vector_stores/vs_synthetic/file_batches/vsfb_synthetic", `{"id":"vsfb_synthetic","object":"vector_store.files_batch","created_at":17,"vector_store_id":"vs_synthetic","status":"completed","file_counts":{"completed":2,"failed":0}}`,
@@ -42,7 +44,7 @@ func TestMainResourceSummariesRetainActionFields(t *testing.T) {
 		{"assistant", "/assistants/asst_synthetic", `{"id":"asst_synthetic","object":"assistant","created_at":17,"name":"Synthetic assistant","model":"model_synthetic","description":"Synthetic description","instructions":"hidden instructions","tools":[]}`,
 			[]string{"beta:assistants", "retrieve", "asst_synthetic"}, []string{"ID: asst_synthetic", "Name: Synthetic assistant", "Model: model_synthetic", "Description: Synthetic description"}},
 		{"thread run", "/threads/thread_synthetic/runs/run_synthetic", `{"id":"run_synthetic","object":"thread.run","created_at":17,"status":"requires_action","thread_id":"thread_synthetic","assistant_id":"asst_synthetic","model":"model_synthetic","required_action":{"type":"submit_tool_outputs","submit_tool_outputs":{"tool_calls":[{"id":"call_synthetic","type":"function","function":{"name":"synthetic_function","arguments":"{}"}}]}},"last_error":null,"usage":{"total_tokens":12},"expires_at":31}`,
-			[]string{"beta:threads:runs", "retrieve", "--thread-id", "thread_synthetic", "--run-id", "run_synthetic"}, []string{"ID: run_synthetic", "Status: requires_action", "Thread ID: thread_synthetic", "Assistant ID: asst_synthetic", "Type: submit_tool_outputs", "ID: call_synthetic", "Name: synthetic_function", "Arguments: {}", "Total tokens: 12", "Expires at: 31"}},
+			[]string{"beta:threads:runs", "retrieve", "--thread-id", "thread_synthetic", "--run-id", "run_synthetic"}, []string{"ID: run_synthetic", "Status: requires_action", "Thread ID: thread_synthetic", "Assistant ID: asst_synthetic", "Type: submit_tool_outputs", "ID: call_synthetic", "Name: synthetic_function", "Arguments: {}", "Total tokens: 12", "Expires at: " + readable.LocalTimestamp(time.Unix(31, 0))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -196,7 +198,7 @@ func TestMainResourceSummaryListNoticeForMixedRecords(t *testing.T) {
 					wantIDs = append(wantIDs, "file_summary")
 				}
 			}
-			if !slices.Equal(ids, wantIDs) || strings.Count(got.stdout, "Created at: 17\n") != fallbacks || strings.Count(got.stdout, "Future field: keep me\n") != fallbacks {
+			if !slices.Equal(ids, wantIDs) || strings.Count(got.stdout, "Created at: "+readable.LocalTimestamp(time.Unix(17, 0))+"\n") != fallbacks || strings.Count(got.stdout, "Future field: keep me\n") != fallbacks {
 				t.Fatalf("mixed records lost data or order: %q", got.stdout)
 			}
 		})
@@ -230,31 +232,40 @@ func TestMainResourceSummaryEmptyList(t *testing.T) {
 }
 
 func TestMainResourceSummaryUnknownFieldsAndShapesFallBack(t *testing.T) {
-	for _, body := range []string{
-		`{"id":"model_synthetic","object":"model","created":17`,
-		`{"id":"model_synthetic","object":"model" "created":17}`,
-		`{"id":"model_synthetic","object":"model","created":17,"future_field":null}`,
-		`{"id":"model_synthetic","object":"model","created":17,"future_field":{"note":"retained"}}`,
-		`{"id":"model_synthetic","object":"model","created":17,"created":18}`,
-		`{"object":"model","created":17}`,
-		`{"id":null,"object":"model","created":17}`,
-		`{"id":"","object":"model","created":17}`,
-		`{"id":12,"object":"model","created":17}`,
-		`{"id":"model_synthetic","created":17}`,
-		`{"id":"model_synthetic","object":null,"created":17}`,
-		`{"id":"model_synthetic","object":"unfamiliar","created":17}`,
+	for _, test := range []struct {
+		body  string
+		local bool
+	}{
+		{`{"id":"model_synthetic","object":"model","created":17`, false},
+		{`{"id":"model_synthetic","object":"model" "created":17}`, false},
+		{`{"id":"model_synthetic","object":"model","created":17,"future_field":null}`, true},
+		{`{"id":"model_synthetic","object":"model","created":17,"future_field":{"note":"retained"}}`, true},
+		{`{"id":"model_synthetic","object":"model","created":17,"created":18}`, false},
+		{`{"object":"model","created":17}`, true},
+		{`{"id":null,"object":"model","created":17}`, true},
+		{`{"id":"","object":"model","created":17}`, true},
+		{`{"id":12,"object":"model","created":17}`, true},
+		{`{"id":"model_synthetic","created":17}`, false},
+		{`{"id":"model_synthetic","object":null,"created":17}`, false},
+		{`{"id":"model_synthetic","object":"unfamiliar","created":17}`, false},
 	} {
-		t.Run(body, func(t *testing.T) {
+		t.Run(test.body, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, body)
+				io.WriteString(w, test.body)
 			}))
 			defer server.Close()
 			got := runReadableCommand(t, server, "models", "retrieve", "model_synthetic")
 			// Explicit extraction of the whole object bypasses summarization and
 			// provides the full labeled-output control, including duplicate keys.
 			full := runReadableCommand(t, server, "--format", "text", "--transform", "@this", "models", "retrieve", "model_synthetic")
-			if got.code != 0 || got.stderr != "" || got != full || !strings.Contains(got.stdout, "Created: 17\n") || strings.Contains(got.stdout, resourceSummaryHint) {
+			dateLine := "Created: 17\n"
+			if test.local {
+				localized := "Created: " + readable.LocalTimestamp(time.Unix(17, 0)) + "\n"
+				full.stdout = strings.Replace(full.stdout, dateLine, localized, 1)
+				dateLine = localized
+			}
+			if got.code != 0 || got.stderr != "" || got != full || !strings.Contains(got.stdout, dateLine) || strings.Contains(got.stdout, resourceSummaryHint) {
 				t.Fatalf("fallback=%+v full=%+v", got, full)
 			}
 		})

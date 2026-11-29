@@ -25,7 +25,7 @@ demo_render_options=(--renderer resvg --font-family Menlo --font-size 18 --line-
 for demo_scene in before after; do
   mkdir -p "$demo_runtime/$demo_scene-home"
   demo_capture_scene "$demo_scene" 0 "$demo_runtime/$demo_scene" "$demo_api_url" "$demo_scene: key inventory" \
-    "HOME=$demo_runtime/$demo_scene-home" OPENAI_ADMIN_KEY=synthetic-demo-admin NO_COLOR=1 FORCE_COLOR=0 GOMAXPROCS=2
+    "HOME=$demo_runtime/$demo_scene-home" OPENAI_ADMIN_KEY=synthetic-demo-admin NO_COLOR=1 FORCE_COLOR=0 GOMAXPROCS=2 TZ=UTC LC_ALL=C
 done
 demo_stop_api
 python3 - "$demo_output" <<'PY'
@@ -39,8 +39,9 @@ assert 'No results.' in before
 assert 'No keys returned by the organization Admin-key endpoint.' in after
 assert 'Project API key · proj_demo' in after
 for text in (before, after):
-    for expected in ['key_demo_complete_id', 'Owner project access: inactive', 'Last used at: (null)', 'Expires at: 1794092000']:
+    for expected in ['key_demo_complete_id', 'Owner project access: inactive', 'Last used at: (null)']:
         assert expected in text, expected
+    assert 'Expires at: 1794092000' in text or 'Expires at: 2026-11-07T22:53:20Z' in text
 requests = [json.loads(line) for line in (root / 'requests.jsonl').read_text().splitlines()]
 assert len(requests) == 4 and all(row['method'] == 'GET' for row in requests)
 (root / 'validation.txt').write_text('PASS: four synthetic GET requests; before/after scope; metadata and null preservation.\n')

@@ -19,14 +19,19 @@ import (
 // Group the existing readable projection only inside the Batch browser.
 func showBatchBrowserDetails(ctx context.Context, batch gjson.Result, out io.Writer, decorate func(batchcommands.RecordTextStyle)) error {
 	out = clioutput.Writer{Context: ctx, Sink: out}
-	value, _, err := transform.SummarizeResource(ctx, batch, transform.Route{
+	route := transform.Route{
 		Operation: "(resource) batches > (method) retrieve", OutputKind: transform.OutputResponse,
-	})
+	}
+	value, _, err := transform.SummarizeResource(ctx, batch, route)
 	if err != nil {
 		return err
 	}
 	if !value.Exists() {
-		return readable.Write(out, batch)
+		details, err := transform.ProjectRecordTimestamps(ctx, batch, batch, route)
+		if err != nil {
+			return err
+		}
+		return readable.Write(out, details)
 	}
 	w := &batchDetailWriter{out: out, decorate: decorate}
 	counts, compact := batchBrowserDetailCounts(value.Get("request_counts"))
@@ -110,8 +115,8 @@ func showBatchBrowserDetails(ctx context.Context, batch gjson.Result, out io.Wri
 		default:
 			if strings.HasSuffix(key.Str, "_at") {
 				group = "Timeline"
-				if stamp, err := time.Parse(time.RFC3339, item.Str); err == nil {
-					f.day, f.clock = stamp.UTC().Format("Jan 2, 2006"), stamp.UTC().Format("15:04:05")
+				if seconds, err := strconv.ParseInt(batch.Get(key.Str).Raw, 10, 64); err == nil {
+					f.day, f.clock = readable.LocalTimestampParts(time.Unix(seconds, 0))
 				}
 			}
 		}
@@ -138,7 +143,7 @@ func showBatchBrowserDetails(ctx context.Context, batch gjson.Result, out io.Wri
 			w.text("heading", group)
 			if group == "Timeline" && items[0].day != "" {
 				day = items[0].day
-				w.text("secondary", "  "+day+" UTC")
+				w.text("secondary", "  "+day)
 			}
 			w.text("", "\n")
 		}
@@ -149,7 +154,7 @@ func showBatchBrowserDetails(ctx context.Context, batch gjson.Result, out io.Wri
 		for _, item := range items {
 			if item.day != "" && item.day != day {
 				day = item.day
-				w.text("secondary", day+" UTC\n")
+				w.text("secondary", day+"\n")
 			}
 			if label := labels[item.key]; label != "" {
 				w.text("secondary", label+strings.Repeat(" ", width-len(label)+2))

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-go/v3"
 )
 
@@ -368,7 +369,7 @@ func displayTimestamp(value int64) string {
 	if value == 0 {
 		return "Not set"
 	}
-	return time.Unix(value, 0).UTC().Format(time.RFC3339)
+	return readable.LocalTimestamp(time.Unix(value, 0))
 }
 
 func (m *workspace) getBatch(id string) tea.Cmd {

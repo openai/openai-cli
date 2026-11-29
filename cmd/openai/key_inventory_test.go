@@ -13,12 +13,14 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/openai/openai-cli/internal/readable"
 )
 
 type keyInventoryResource struct {
@@ -176,7 +178,13 @@ func TestMainKeyInventoryRoutesPreserveRequestConfiguration(t *testing.T) {
 							t.Errorf("%s = %q; want %q", header, actual, want)
 						}
 					}
-					for _, marker := range []string{resource.heading, "inventory_001", "Synthetic inventory", "1700000000", "null", "preserve-future-field", "Owner project access: inactive", "Last used at: 0"} {
+					lastUsed := "0"
+					if resource.object != "organization.project.service_account" {
+						lastUsed = readable.LocalTimestamp(time.Unix(0, 0))
+					}
+					for _, marker := range []string{resource.heading, "inventory_001", "Synthetic inventory",
+						"Created at: " + readable.LocalTimestamp(time.Unix(1700000000, 0)), "null", "preserve-future-field",
+						"Owner project access: inactive", "Last used at: " + lastUsed + "\n"} {
 						if !strings.Contains(got.stdout, marker) {
 							t.Errorf("missing inventory metadata %q: %q", marker, got.stdout)
 						}
@@ -323,6 +331,9 @@ func TestMainKeyInventoryPreservesMetadataPresence(t *testing.T) {
 					t.Fatalf("readable metadata changed: %+v", got)
 				}
 				for label, want := range map[string]string{"Expires at": metadata.expires, "Last used at": metadata.used} {
+					if seconds, err := strconv.ParseInt(want, 10, 64); err == nil && resource.object != "organization.project.service_account" {
+						want = readable.LocalTimestamp(time.Unix(seconds, 0))
+					}
 					if want == "" {
 						if strings.Contains(got.stdout, label+":") {
 							t.Errorf("absent metadata became a value: %q", got.stdout)
