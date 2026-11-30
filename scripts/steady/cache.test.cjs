@@ -20,7 +20,7 @@ for (const key of ['SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT']) 
 }
 
 function command(binary, args, options = {}) {
-  const result = spawnSync(binary, args, { env, encoding: 'utf8', timeout: 30000, ...options });
+  const result = spawnSync(binary, args, { env, encoding: 'utf8', timeout: 30000, ...options, shell: false });
   assert.ifError(result.error);
   return result;
 }
