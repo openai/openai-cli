@@ -80,12 +80,13 @@ func showOnlyResponseAnswer(value gjson.Result, opts ShowJSONOpts) error {
 func showOnlyResponseAnswerStream(iter jsonview.Iterator[clioutput.JSON], opts ShowJSONOpts) error {
 	writer := readable.NewAnswerStreamWriter(clioutput.Writer{Context: opts.Context, Sink: opts.Stdout})
 	route := transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}
+	var answer transformers.ResponseAnswerStream
 	for iter.Next() {
 		if err := iter.Err(); err != nil {
 			return errors.Join(err, writer.Finish())
 		}
-		event, _ := transformers.ProjectTextStream(iter.Current().Result, route)
-		if err := writeResponseAnswerParts(writer, event.Parts); err != nil {
+		parts := answer.Project(iter.Current().Result, route)
+		if err := writeResponseAnswerParts(writer, parts); err != nil {
 			return errors.Join(err, writer.Finish())
 		}
 	}

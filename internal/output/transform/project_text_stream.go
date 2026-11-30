@@ -9,7 +9,7 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// ProjectResponseOutputText extracts the assistant's text parts from a completed response.
+// ProjectResponseOutputText extracts assistant answer text and refusals.
 func ProjectResponseOutputText(ctx context.Context, value gjson.Result) ([]readable.StreamPart, error) {
 	output := value.Get("output")
 	if !output.IsArray() {
@@ -21,7 +21,7 @@ func ProjectResponseOutputText(ctx context.Context, value gjson.Result) ([]reada
 		if ctx.Err() != nil {
 			return false
 		}
-		if item.Get("role").Str == "assistant" {
+		if item.Get("role").Str == "assistant" && isResponseAnswerPhase(item.Get("phase")) {
 			text, _ := projectResponseItem(item, strconv.Itoa(index))
 			parts = append(parts, text...)
 		}
@@ -29,6 +29,34 @@ func ProjectResponseOutputText(ctx context.Context, value gjson.Result) ([]reada
 		return true
 	})
 	return parts, ctx.Err()
+}
+
+// ResponseAnswerStream selects answer parts and skips commentary for each output item.
+type ResponseAnswerStream struct {
+	excludedOutputs map[string]struct{}
+}
+
+func (s *ResponseAnswerStream) Project(value gjson.Result, route Route) []readable.StreamPart {
+	if !value.IsObject() || textStreamAPI(route) != "responses" {
+		return nil
+	}
+	event, _ := projectResponseStream(value, s)
+	return event.Parts
+}
+
+func (s *ResponseAnswerStream) includes(output string, item gjson.Result) bool {
+	if s == nil {
+		return true
+	}
+	// The item event declares the phase. Later content events carry only its index.
+	if item.Get("type").Str == "message" && !isResponseAnswerPhase(item.Get("phase")) {
+		if s.excludedOutputs == nil {
+			s.excludedOutputs = make(map[string]struct{})
+		}
+		s.excludedOutputs[output] = struct{}{}
+	}
+	_, excluded := s.excludedOutputs[output]
+	return !excluded
 }
 
 // ProjectTextStream selects text components without modifying the API event.
@@ -40,7 +68,7 @@ func ProjectTextStream(value gjson.Result, route Route) (readable.StreamEvent, b
 	}
 	switch textStreamAPI(route) {
 	case "responses":
-		return projectResponseStream(value)
+		return projectResponseStream(value, nil)
 	case "chat", "completions":
 		return projectChoiceStream(value, textStreamAPI(route) == "chat")
 	}
@@ -63,7 +91,7 @@ func textStreamAPI(route Route) string {
 	return ""
 }
 
-func projectResponseStream(value gjson.Result) (readable.StreamEvent, bool) {
+func projectResponseStream(value gjson.Result, answer *ResponseAnswerStream) (readable.StreamEvent, bool) {
 	var event readable.StreamEvent
 	kind := value.Get("type").String()
 	fields := map[string]gjson.Result{}
@@ -83,6 +111,9 @@ func projectResponseStream(value gjson.Result) (readable.StreamEvent, bool) {
 		if !ok || text.Type != gjson.String {
 			return event, false
 		}
+		if !answer.includes(output, gjson.Result{}) {
+			return event, true
+		}
 		event.Parts = []readable.StreamPart{responseStreamPart(output, content, text.Str, snapshot, refusal)}
 		fields[field] = gjson.Result{}
 		if !refusal {
@@ -93,6 +124,9 @@ func projectResponseStream(value gjson.Result) (readable.StreamEvent, bool) {
 		if !ok {
 			return event, false
 		}
+		if !answer.includes(output, gjson.Result{}) {
+			return event, true
+		}
 		part, rest, ok := projectResponsePart(value.Get("part"), output, content)
 		if !ok {
 			return event, false
@@ -101,10 +135,14 @@ func projectResponseStream(value gjson.Result) (readable.StreamEvent, bool) {
 		fields["part"] = rest
 	case "response.output_item.added", "response.output_item.done":
 		output, _, ok := responseStreamIndexes(value)
-		if !ok || !value.Get("item").IsObject() {
+		item := value.Get("item")
+		if !ok || !item.IsObject() {
 			return event, false
 		}
-		event.Parts, fields["item"] = projectResponseItem(value.Get("item"), output)
+		if !answer.includes(output, item) {
+			return event, true
+		}
+		event.Parts, fields["item"] = projectResponseItem(item, output)
 	case "response.created", "response.queued", "response.in_progress", "response.completed", "response.done",
 		"response.failed", "response.incomplete", "response.cancelled", "response.canceled":
 		response := value.Get("response")
@@ -114,8 +152,13 @@ func projectResponseStream(value gjson.Result) (readable.StreamEvent, bool) {
 		var output []gjson.Result
 		if items := response.Get("output"); items.IsArray() {
 			items.ForEach(func(_, item gjson.Result) bool {
-				parts, rest := projectResponseItem(item, strconv.Itoa(len(output)))
-				event.Parts = append(event.Parts, parts...)
+				index := strconv.Itoa(len(output))
+				var rest gjson.Result
+				if answer.includes(index, item) {
+					var parts []readable.StreamPart
+					parts, rest = projectResponseItem(item, index)
+					event.Parts = append(event.Parts, parts...)
+				}
 				output = append(output, rest)
 				return true
 			})

@@ -86,6 +86,57 @@ func TestMainResponsesStreamAnswer(t *testing.T) {
 	require.Empty(t, stderr.String())
 }
 
+func TestMainResponsesSaveFinalAnswer(t *testing.T) {
+	const commentary = `{"type":"message","id":"msg_commentary","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Checking..."}]}`
+	const final = `{"type":"message","id":"msg_final","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"Final answer."}]}`
+	const response = `{"object":"response","status":"completed","output":[` + commentary + `,{"type":"reasoning"},` + final + `]}`
+
+	for _, mode := range []string{"response", "stream", "stream snapshot"} {
+		t.Run(mode, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if mode == "response" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, response)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if mode == "stream snapshot" {
+					writeStreamingTextEvent(w, `{"type":"response.completed","response":`+response+`}`)
+					return
+				}
+				for _, event := range []string{
+					`{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_commentary","role":"assistant","phase":"commentary","content":[]}}`,
+					`{"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}`,
+					`{"type":"response.output_text.delta","item_id":"msg_commentary","output_index":0,"content_index":0,"delta":"Checking..."}`,
+					`{"type":"response.output_text.done","item_id":"msg_commentary","output_index":0,"content_index":0,"text":"Checking..."}`,
+					`{"type":"response.content_part.done","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Checking..."}}`,
+					`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_commentary","role":"assistant","content":[{"type":"output_text","text":"Checking..."}]}}`,
+					`{"type":"response.output_item.added","output_index":2,"item":{"type":"message","id":"msg_final","role":"assistant","phase":"final_answer","content":[]}}`,
+					`{"type":"response.output_text.delta","item_id":"msg_final","output_index":2,"content_index":0,"delta":"Final answer."}`,
+					`{"type":"response.completed","response":` + response + `}`,
+				} {
+					writeStreamingTextEvent(w, event)
+				}
+			}))
+			defer server.Close()
+
+			args := []string{"responses", "create", "--model", "fake-model", "--input", "fixture"}
+			if mode != "response" {
+				args = append(args, "--stream=true")
+			}
+			saved := runReadableCommand(t, server, append(args, "--answer-only")...)
+			require.Equal(t, 0, saved.code, saved.stderr)
+			require.Equal(t, "Final answer.\n", saved.stdout)
+			require.Empty(t, saved.stderr)
+
+			ordinary := runReadableCommand(t, server, args...)
+			require.Equal(t, 0, ordinary.code, ordinary.stderr)
+			require.Contains(t, ordinary.stdout, "Checking...")
+			require.Contains(t, ordinary.stdout, "Final answer.")
+		})
+	}
+}
+
 func TestMainResponsesSaveAnswerFailures(t *testing.T) {
 	const delta = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Partial answer\"}\n\n"
 	for _, test := range []struct {
