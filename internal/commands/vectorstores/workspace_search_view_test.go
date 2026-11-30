@@ -44,10 +44,11 @@ func TestSearchQuestionWrapsWithoutChangingItsValue(t *testing.T) {
 	m := modelForTest(t, modelService{})
 	m.store = &openai.VectorStore{ID: "vs_demo", Name: "Demo"}
 	m.enter("home")
-	m.Update(tea.WindowSizeMsg{Width: 122, Height: 32})
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
 
 	first := "Where do volunteers meet for the moonflower"
-	m.Update(tea.PasteMsg{Content: first + " walk?"})
+	question := first + " walk?"
+	m.Update(tea.PasteMsg{Content: question})
 	left, right := searchPaneText(m.View().Content)
 	rows := strings.Split(left, "\n")
 	for i := range rows {
@@ -55,7 +56,13 @@ func TestSearchQuestionWrapsWithoutChangingItsValue(t *testing.T) {
 	}
 	require.Contains(t, strings.Join(rows, "\n"), "› "+first+"\nwalk?\n")
 	require.Contains(t, right, "vs_demo")
-	require.Equal(t, first+" walk?", m.editor.Value())
+	require.Equal(t, question, m.editor.Value())
+
+	// The wider editor fits the full question on one line.
+	m.Update(tea.WindowSizeMsg{Width: 122, Height: 32})
+	left, _ = searchPaneText(m.View().Content)
+	require.Contains(t, left, "› "+question)
+	require.Equal(t, question, m.editor.Value())
 
 	for range len(" walk?") {
 		modelKey(m, tea.KeyBackspace)
