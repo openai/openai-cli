@@ -158,6 +158,24 @@ Only processes that inherit the setting use it.
 Configure containers, SSH sessions, and environment-clearing launchers separately.
 An explicit `literal` assignment overrides inherited `legacy` for that process.
 
+## Whole-request input and retries
+
+`responses create --request-file PATH` reads a JSON or YAML request object;
+use `--request-file -` for stdin. It buffers the full input before validation and
+waits for **EOF**, even after a complete JSON object. Pipe producers must close
+their output. There is no input-read timeout flag; use your process supervisor
+if you need to bound the invocation. HTTP timeouts do not cover input reading.
+
+- **`responses create`** uses the SDK default of up to two retries for eligible
+  failures. Retries resend the prepared body without rereading stdin or rerunning
+  the producer; they do not resume an interrupted response event stream.
+- **`batches submit`** disables SDK retries for upload and creation. Its
+  `--wait-timeout` applies only to local waiting after creation. Follow the
+  [recovery guidance](batches.md#prepare-and-submit) before repeating a failed submission.
+
+A lost response can leave the remote outcome unknown. Neither stopping the local
+process nor disabling retries guarantees that the operation did not execute.
+
 ## Passing files as arguments
 
 Ordinary text operands retain `@myfile.ext`, `@-`, and escaped `\@` source syntax.
