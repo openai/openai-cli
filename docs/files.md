@@ -1,6 +1,7 @@
 # Upload, inspect, and download files
 
-Use a project API key with Files Write to upload and Files Read to inspect and download.
+Use a project with access to Batch input downloads.
+Your project API key needs Files Write to upload and Files Read to inspect and download.
 Run the commands in the same project from an empty working directory in Bash or Zsh.
 See [Files permissions](https://developers.openai.com/api/docs/guides/rbac).
 
