@@ -142,14 +142,15 @@ A successful upload does not mean that downstream processing has finished.
 When the returned status is `error`, the suggested inspection requests JSON to retain complete processing details.
 An upload can return success while its status reports a processing error.
 
-`files get` shows metadata, including the full ID and timestamps in UTC.
-For example, `created_at: 1700000000` becomes:
+`files get` shows metadata, including the full ID and timestamps in your local time zone.
+The date format depends on your shell locale.
+For example, this ISO-style timestamp shows `created_at: 1700000000` in Los Angeles.
 
 ```text
-Created at: 2023-11-14T22:13:20Z
+Created at: 2023-11-14T14:13:20-08:00
 ```
 
-The `Z` suffix means UTC. The displayed fields depend on the API response.
+The displayed fields depend on the API response.
 `files get` retrieves metadata. Use `files download` for the file contents.
 
 The receipt and readable timestamps appear with automatic or text output when stdout and stderr are terminals.
