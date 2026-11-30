@@ -44,6 +44,7 @@ func ConfigureCommand(root *cli.Command) {
 	clihelp.DescribeRequestInputs(root)
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
+	configureResponseAnswerOutput(root)
 	configureModelsList(root)
 	images.ConfigureSaving(root, ImageSavingOptions())
 	images.ConfigureCompletion(root)

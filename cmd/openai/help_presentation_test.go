@@ -266,6 +266,9 @@ func TestMainHelpPresentationPreservesDetailsAfterShortName(t *testing.T) {
 	if !strings.Contains(overview, "openai responses create [FLAGS]") || strings.Count(overview, "Creates a model response") != 1 {
 		t.Fatalf("missing usage or one-line purpose: %s", overview)
 	}
+	if !strings.Contains(strings.Join(strings.Fields(got.stdout), " "), "Use --answer-only to save just the answer text.") {
+		t.Error("ordinary help lost the answer-only note")
+	}
 	for _, absent := range []string{"https://", "NAME\n", "SYNOPSIS\n", "DESCRIPTION\n", "web search", "--access-programs=", "echo '"} {
 		if strings.Contains(got.stdout, absent) {
 			t.Errorf("ordinary help included %q", absent)
@@ -304,6 +307,9 @@ func TestMainHelpPresentationPreservesDetailsAfterShortName(t *testing.T) {
 		}
 	}
 	plain := strings.Join(strings.Fields(got.stdout), " ")
+	if !strings.Contains(plain, "--answer-only Write only the answer text to stdout") {
+		t.Error("full help lost the answer-only flag description")
+	}
 	if !strings.Contains(plain, "'flex' (https://developers.openai.com/api/docs/guides/flex-processing)") {
 		t.Error("quoted service-tier value must retain its reference outside the quotes")
 	}

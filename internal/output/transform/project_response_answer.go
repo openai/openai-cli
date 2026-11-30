@@ -84,7 +84,7 @@ func plainResponseText(item gjson.Result) string {
 	}
 	id, status, phase := item.Get("id"), item.Get("status"), item.Get("phase")
 	if id.Type != gjson.Null && id.Type != gjson.String || status.Exists() && status.Str != "completed" ||
-		phase.Type != gjson.Null && phase.Str != "final_answer" {
+		!isResponseAnswerPhase(phase) {
 		return ""
 	}
 	content := item.Get("content")
@@ -99,6 +99,10 @@ func plainResponseText(item gjson.Result) string {
 		return ""
 	}
 	return text.Str
+}
+
+func isResponseAnswerPhase(phase gjson.Result) bool {
+	return phase.Type == gjson.Null || phase.Str == "final_answer"
 }
 
 func emptyResponseReasoning(item gjson.Result) bool {

@@ -16,6 +16,19 @@ The metadata labels use the CLI palette. For the detailed view, choose
 `--format text`. Structured responses and results with tool calls, citations,
 or refusals also use the detailed view.
 
+Use `--answer-only` with `responses create` to save only the assistant's text
+to a file. Ordinary redirection still saves the detailed response.
+
+```sh
+openai responses create --input "Write a short welcome message." --answer-only > welcome.txt
+openai responses create --input "Write a short welcome message." --stream=true --answer-only > welcome.txt
+```
+
+This option omits commentary, response IDs, usage, and tool details.
+It reports refusals and responses with no answer on stderr and exits with an error.
+A stream that fails leaves any text it already wrote in the file.
+Use the exit status to check whether the answer is complete.
+
 In a terminal, list commands show a table below your command when the columns
 fit. Records that need more space or have unfamiliar fields use labeled text.
 Pipes, explicit `--format text`, and live streams print individual records as

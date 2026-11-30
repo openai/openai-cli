@@ -50,13 +50,13 @@ func TestMainStreamingTextClosedStdoutPipe(t *testing.T) {
 			name: "consumer closed",
 			// Reach buffered machine output while the remote stream stays open.
 			event:   `{"type":"response.output_text.delta","item_id":"msg_pipe","output_index":0,"content_index":0,"delta":"` + strings.Repeat("x", 8000) + `"}`,
-			formats: []string{"text", "jsonl", "raw"},
+			formats: []string{"text", "jsonl", "raw", "answer-only"},
 		},
 		{
 			name:    "upstream failed",
 			event:   `{"type":"response.failed","response":{"status":"failed","error":{"message":"synthetic-private-detail https://secret.invalid/?token=fake\u001b[2J"}}}`,
 			message: "the streamed response failed\nOutput may be incomplete.",
-			formats: []string{"text", "json", "jsonl", "raw"},
+			formats: []string{"text", "json", "jsonl", "raw", "answer-only"},
 			code:    1,
 		},
 	} {
@@ -83,7 +83,11 @@ func TestMainStreamingTextClosedStdoutPipe(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				defer cancel()
-				args := append([]string{"-test.run=^TestMainDispatchProcess$", "--", "openai"}, streamingTextArgs("responses", "--format", format)...)
+				command := streamingTextArgs("responses", "--format", format)
+				if format == "answer-only" {
+					command = append(streamingTextArgs("responses"), "--answer-only")
+				}
+				args := append([]string{"-test.run=^TestMainDispatchProcess$", "--", "openai"}, command...)
 				child := exec.CommandContext(ctx, binary, args...)
 				child.Env = []string{"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_API_KEY=sk-fake-streaming-pipe-test", "OPENAI_BASE_URL=" + server.URL, "FORCE_COLOR=0"}
 				var stderr bytes.Buffer
@@ -92,7 +96,7 @@ func TestMainStreamingTextClosedStdoutPipe(t *testing.T) {
 					t.Fatalf("closed stdout must exit %d: %v; stderr=%q", tc.code, err, stderr.String())
 				}
 				message := strings.TrimSpace(stderr.String())
-				if format != "text" && tc.message != "" {
+				if format != "text" && format != "answer-only" && tc.message != "" {
 					var diagnostic struct {
 						Message string `json:"message"`
 					}
