@@ -127,7 +127,7 @@ class ObserverTests(unittest.TestCase):
                     del sys.modules[name]
             try:
                 pyte = observer._verified_packages(self.directory)
-                snapshot = Path(observer._source_snapshot.name)
+                snapshot = Path(observer._source_snapshot.name).resolve()
                 self.assertTrue(Path(pyte.__file__).is_relative_to(snapshot))
                 self.assertEqual({str(p.relative_to(snapshot / "sources"))
                                   for p in snapshot.rglob("*.py")}, set(files))
@@ -142,6 +142,14 @@ class ObserverTests(unittest.TestCase):
                 if observer._source_snapshot is not None:
                     observer._source_snapshot.cleanup()
             self.assertFalse(snapshot.exists())
+
+    def test_dependency_snapshot_under_symlinked_temporary_directory(self):
+        real = self.directory / "real-temp"
+        real.mkdir()
+        alias = self.directory / "temp-alias"
+        alias.symlink_to(real, target_is_directory=True)
+        with patch.object(tempfile, "tempdir", str(alias)):
+            self.test_dependency_snapshot_excludes_executable_extras_and_supports_lazy_imports()
 
     def test_scrollback_saturation_cannot_pass_cleanup(self):
         screen = observer.NavigationObserver.__new__(observer.NavigationObserver)

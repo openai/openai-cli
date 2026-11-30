@@ -57,7 +57,7 @@ def main():
             raise SystemExit("Navigation observer adapter is missing from the selected source")
         adapter_source = adapter_path.read_bytes()
         adapter_sha256 = hashlib.sha256(adapter_source).hexdigest()
-        repository_adapter = "7561c463213e7e1ba7e373dfb9a291dce74790f164adc417a34e179a71f1423e"
+        repository_adapter = "5ed034e5f82bb23bfd79650134e028bf3e31db0b6aaea4037db0bce245207be6"
         legacy_adapter = "6b97dfa956642d7fe3c26bde091b9e932775e72c20973b128923389de4dae79e"
         if adapter_sha256 not in (repository_adapter, legacy_adapter):
             raise SystemExit("Navigation observer adapter does not match the reviewed source")

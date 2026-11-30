@@ -66,7 +66,7 @@ def verify_sources(package_directory=None):
 def _verified_packages(package_directory=None):
     global _source_snapshot
     _, verified = _read_verified_sources(package_directory)
-    sources = Path(_source_snapshot.name) / "sources" if _source_snapshot else None
+    sources = (Path(_source_snapshot.name) / "sources").resolve() if _source_snapshot else None
     for name, module in list(sys.modules.items()):
         if any(name == package or name.startswith(package + ".") for package in COMMITS):
             path = getattr(module, "__file__", None)
@@ -84,7 +84,7 @@ def _verified_packages(package_directory=None):
             snapshot.cleanup()
             raise
         _source_snapshot = snapshot
-        sources = Path(snapshot.name) / "sources"
+        sources = (Path(_source_snapshot.name) / "sources").resolve()
     os.environ["UNICODE_VERSION"] = UNICODE_VERSION
     sys.dont_write_bytecode = True
     if str(sources) not in sys.path:
