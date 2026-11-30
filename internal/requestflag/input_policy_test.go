@@ -2,6 +2,7 @@ package requestflag
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -85,7 +86,7 @@ func TestInputPolicyModeBelongsToCommandTree(t *testing.T) {
 	require.Equal(t, "key: value", literal.Get())
 	for _, typed := range []*Flag[any]{legacyTyped, literalTyped} {
 		require.NoError(t, typed.Set("count", "1024"))
-		require.Equal(t, uint64(1024), typed.Get())
+		require.Equal(t, json.Number("1024"), typed.Get())
 	}
 	require.NoError(t, ConfigureInputMode(legacyTree, "literal"))
 	require.NoError(t, legacy.Set("input", "null"))

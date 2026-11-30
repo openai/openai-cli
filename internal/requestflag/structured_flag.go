@@ -51,7 +51,7 @@ func inputAsType(value any, typ reflect.Type) (reflect.Value, error) {
 	if v.Type().AssignableTo(typ) {
 		return v, nil
 	}
-	if typ.Kind() == reflect.Pointer && typ.Elem().Kind() == reflect.String && v.Kind() == reflect.String {
+	if typ.Kind() == reflect.Pointer && typ.Elem().Kind() == reflect.String && v.Type() == reflect.TypeFor[string]() {
 		result := reflect.New(typ.Elem())
 		result.Elem().SetString(v.String())
 		return result, nil
