@@ -122,16 +122,15 @@ Use `--output-dir` for an existing destination directory or `--name` for a filen
 Supported terminals can preview the result. See the [image guide](docs/image-generation-saving.md)
 for editing, model selection, and preview settings.
 
-### Upload a file and retrieve it later
+### Upload a file and inspect its metadata
 
 ```sh
 openai files upload report.txt --purpose user_data
 openai files get file-example
-openai files download file-example --output downloaded-report.txt
 ```
 
 Use your own local file and replace `file-example` with the ID returned by the upload.
-See [working with files](docs/files.md) for more examples.
+Use the [Files guide](docs/files.md) to upload and download a Batch input file.
 
 ### Run requests in a batch
 
