@@ -246,7 +246,12 @@ Git, Node.js, curl, unzip, and sha256sum or shasum. The installation supports
 macOS and Linux on x64/ARM64, and Windows x64 through Git Bash.
 
 `./scripts/run-steady` verifies the local source and runtime, then runs without
-downloading dependencies. Pass a local OpenAPI specification path or a trusted URL.
+downloading dependencies. It bypasses emitted JavaScript and V8 execution caches;
+dependency sources remain cached for offline use and checked against the frozen
+lockfile.
+The emit-cache switch is specific to the pinned Deno runtime and is covered by
+`node scripts/steady/cache.test.cjs` (requires the installed pinned runtime).
+Pass a local OpenAPI specification path or a trusted URL.
 Remote specifications may be fetched by Steady at runtime, using its network
 access; inspect remote content and references before using them. To update
 Steady, review the fork commit and run

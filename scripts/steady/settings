@@ -24,6 +24,10 @@ DENO_BINARY=deno
 [[ "$DENO_TARGET" != *windows* ]] || DENO_BINARY=deno.exe
 export DENO_DIR="$STEADY_CACHE/deps-$STEADY_REVISION-$DENO_VERSION"
 export DENO_NO_UPDATE_CHECK=1
+# The pinned runtime supports bypassing emitted JavaScript. Its cache metadata
+# is mutable alongside the code, so it is not an integrity check. Keep remote
+# dependency source caching (authenticated by the frozen lockfile) for offline use.
+export DENO_EMIT_CACHE_MODE=disable
 
 steady_fail() {
   echo "$* Run ./scripts/steady/install to install the pinned mock tool." >&2
@@ -46,6 +50,7 @@ steady_sha256() {
 steady_verify() {
   [[ -d "$STEADY_CACHE" && "$(cd "$STEADY_CACHE" && pwd -P)" == "$STEADY_CACHE" ]] || steady_fail 'Missing or linked Steady cache.'
   [[ -d "$STEADY_SOURCE" && ! -L "$STEADY_SOURCE" ]] || steady_fail 'Missing local Steady source.'
+  [[ ! -L "$DENO_DIR" && ( ! -e "$DENO_DIR" || -d "$DENO_DIR" ) ]] || steady_fail 'Invalid or linked Deno dependency cache.'
   # Hash bytes directly; cached Git metadata must never execute hooks or filters.
   [[ "$(node "$STEADY_ROOT/scripts/steady/source-sha256.cjs" "$STEADY_SOURCE")" == "$STEADY_SOURCE_SHA256" ]] || steady_fail 'Steady source has local changes; remove its cache directory before reinstalling.'
   [[ -f "$DENO_DIRECTORY/deno.zip" && -x "$DENO_DIRECTORY/$DENO_BINARY" && ! -L "$DENO_DIRECTORY" && ! -L "$DENO_DIRECTORY/$DENO_BINARY" ]] || steady_runtime_fail 'Missing or invalid local Deno runtime.'
