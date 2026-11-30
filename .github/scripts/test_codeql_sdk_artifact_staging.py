@@ -93,7 +93,7 @@ class ArtifactStagingTest(unittest.TestCase):
                     output = directory / "ci-sdk.zip"
                     self.staged_data = output.read_bytes() if output.exists() else None
                     return error, output.exists()
-        self.fail("Staging did not terminate")
+        raise AssertionError("Staging did not terminate")
 
     def assert_staged(self):
         error, staged = self.stage()
