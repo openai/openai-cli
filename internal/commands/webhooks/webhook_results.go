@@ -189,5 +189,9 @@ func webhookFollowupCommand(ctx context.Context, args ...string) string {
 	if prefix == "" {
 		return ""
 	}
-	return prefix + strings.TrimPrefix(terminal.FormatCommand(args, shell), "openai")
+	formatted := terminal.FormatCommand(args, shell)
+	if formatted == "" {
+		return ""
+	}
+	return prefix + strings.TrimPrefix(formatted, "openai")
 }
