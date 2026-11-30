@@ -53,3 +53,44 @@ func TestJSONNumbersValidation(t *testing.T) {
 	require.NoError(t, UnmarshalYAMLOrJSON([]byte("value: &value 1.5\nalias: *value\ninteger: 42\n"), &yamlObject))
 	require.Equal(t, map[string]any{"value": 1.5, "alias": 1.5, "integer": uint64(42)}, yamlObject)
 }
+
+func TestJSONIntegerBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		input   string
+		want    int64
+		invalid bool
+	}{
+		{"1e0", 1, false}, {"1.0", 1, false}, {"10e-1", 1, false}, {"0.0100e2", 1, false},
+		{"100e1", 1000, false}, {"9007199254740993.0", 9007199254740993, false},
+		{"9223372036854775807.0", 9223372036854775807, false},
+		{"-9223372036854775808e0", -9223372036854775808, false},
+		{"0e999999999999999999999999999", 0, false}, {"-0.0e-999999999999999999999999", 0, false},
+		{"1.1", 0, true}, {"9007199254740993.1", 0, true}, {"1e-400", 0, true},
+		{"1e400", 0, true}, {"9223372036854775808", 0, true}, {"-9223372036854775809", 0, true},
+		{"1e999999999999999999999999999", 0, true}, {"1e-999999999999999999999999999", 0, true},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			flag := &Flag[int64]{Name: "value", QueryPath: "value", Default: 7}
+			err := ApplyStdinDataToFlags(&cli.Command{Flags: []cli.Flag{flag}}, map[string]any{"value": json.Number(tc.input)})
+			if tc.invalid {
+				require.Error(t, err)
+				require.False(t, flag.IsSet())
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.want, flag.Get())
+			}
+		})
+	}
+	pointer := &Flag[*int64]{Name: "value", QueryPath: "value"}
+	require.NoError(t, ApplyStdinDataToFlags(&cli.Command{Flags: []cli.Flag{pointer}}, map[string]any{"value": json.Number("1.0")}))
+	require.Equal(t, Ptr(int64(1)), pointer.Get())
+	collection := &Flag[[]int64]{Name: "value", QueryPath: "value"}
+	require.NoError(t, ApplyStdinDataToFlags(&cli.Command{Flags: []cli.Flag{collection}}, map[string]any{"value": []any{json.Number("1e0"), json.Number("9007199254740993.0")}}))
+	require.Equal(t, []int64{1, 9007199254740993}, collection.Get())
+	// Numeric-looking strings and untyped values retain their existing rules.
+	text := &Flag[int64]{Name: "value", QueryPath: "value"}
+	require.Error(t, ApplyStdinDataToFlags(&cli.Command{Flags: []cli.Flag{text}}, map[string]any{"value": "1.0"}))
+	untyped := &Flag[any]{Name: "value", QueryPath: "value", InputPolicy: InputPolicyTyped}
+	require.NoError(t, ApplyStdinDataToFlags(&cli.Command{Flags: []cli.Flag{untyped}}, map[string]any{"value": json.Number("1.0")}))
+	require.Equal(t, json.Number("1.0"), untyped.Get())
+}

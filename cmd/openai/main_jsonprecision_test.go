@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +76,33 @@ func TestMainLargeJSONRequestNumbers(t *testing.T) {
 			require.NoError(t, decoder.Decode(&body))
 			require.True(t, padding == body["padding"], "large request text changed")
 			require.Equal(t, json.Number("9007199254740993.0"), body["schema"].(map[string]any)["const"])
+		})
+	}
+}
+
+func TestMainJSONIntegralQuery(t *testing.T) {
+	for _, number := range []string{"1e0", "1.0", "10e-1", "9007199254740993.0"} {
+		t.Run(number, func(t *testing.T) {
+			queries := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				queries <- r.URL.Query().Get("limit")
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, `{"object":"list","data":[],"has_more":false}`)
+			}))
+			defer server.Close()
+			stdin := shellFileInput(t, []byte(`{"limit":`+number+`}`))
+			got := runShellFileCommand(t, server, stdin, nil, "files", "list")
+			require.Equal(t, 0, got.code, got.stderr)
+			want := "1"
+			if number == "9007199254740993.0" {
+				want = "9007199254740993"
+			}
+			select {
+			case query := <-queries:
+				require.Equal(t, want, query)
+			default:
+				t.Fatal("no request sent")
+			}
 		})
 	}
 }
