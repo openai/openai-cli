@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.2](https://github.com/openai/openai-cli/compare/v1.58.1...v1.58.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* show compact tables for role and resource lists ([#816](https://github.com/openai/openai-cli/issues/816)) ([fed79b9](https://github.com/openai/openai-cli/commit/fed79b9ade973f526cd53aeec2ff6b04f80a6f95))
+
 ## [1.58.1](https://github.com/openai/openai-cli/compare/v1.58.0...v1.58.1) (2026-11-29)
 
 
