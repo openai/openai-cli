@@ -21,7 +21,7 @@ func ReadPipedInput(cmd *cli.Command, stdin io.Reader, contents *requestflag.Req
 
 	if len(pipeData) > 0 {
 		var bodyData any
-		if err := requestflag.UnmarshalYAMLOrJSON(pipeData, &bodyData); err != nil {
+		if err := requestflag.UnmarshalSingleDocument(pipeData, &bodyData); err != nil {
 			return true, fmt.Errorf("Failed to parse piped data as YAML/JSON:\n%w", err)
 		}
 		if bodyMap, ok := bodyData.(map[string]any); ok {

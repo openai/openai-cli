@@ -85,6 +85,14 @@ func TestReadPipedInputPreservesBodyShapesAndErrors(t *testing.T) {
 	}{
 		{"empty", "", "", true, map[string]any{}, false, ""},
 		{"empty with explicit body", "", "synthetic-explicit", true, map[string]any{"input": "synthetic-explicit"}, false, ""},
+		{"whitespace", " \n", "", true, nil, true, ""},
+		{"comment", "# synthetic\n", "", true, nil, true, ""},
+		{"empty YAML document", "---\n", "", true, nil, true, ""},
+		{"YAML array", "- synthetic\n", "", true, []any{"synthetic"}, true, ""},
+		{"literal separator", "|\n  ---\n", "", true, "---\n", true, ""},
+		{"YAML directive scalar", "%YAML 1.2\n---\ntrue\n", "", true, true, true, ""},
+		{"YAML directive empty", "%YAML 1.2\n---\n", "", true, nil, true, ""},
+		{"BOM scalar", "\ufefftrue", "", true, true, true, ""},
 		{"array", `["synthetic"]`, "", true, []any{"synthetic"}, true, ""},
 		{"scalar", "true", "", true, true, true, ""},
 		{"null", "null", "", true, nil, true, ""},
@@ -181,6 +189,24 @@ func TestReadPipedInputPreservesAliasedObjectSiblings(t *testing.T) {
 				require.NoError(t, err)
 				require.JSONEq(t, `{"parent":{"field":`+wantField+`,"future_field":123}}`, string(encoded))
 			})
+		}
+	}
+}
+
+func TestReadPipedInputRejectsAdditionalDocuments(t *testing.T) {
+	for _, acceptBody := range []bool{false, true} {
+		for _, input := range []string{
+			"input: synthetic-private-first\n---\ninput: synthetic-private-second\n",
+			"input: synthetic-private-first\n---\n",
+			"---\n---\ninput: synthetic-private-second\n",
+			"true\n---\nfalse\n",
+		} {
+			contents := requestflag.RequestContents{Body: map[string]any{"existing": "synthetic"}}
+			consumed, err := ReadPipedInput(&cli.Command{}, strings.NewReader(input), &contents, &StdinSecurity{}, acceptBody)
+			require.True(t, consumed)
+			require.ErrorContains(t, err, "piped data", "input=%q", input)
+			require.NotContains(t, err.Error(), "synthetic-private")
+			require.Equal(t, map[string]any{"existing": "synthetic"}, contents.Body)
 		}
 	}
 }
