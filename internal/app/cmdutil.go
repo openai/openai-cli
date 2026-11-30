@@ -526,9 +526,10 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 	if !processStdout || stdout != os.Stdout {
 		return writeUnpaged(opts.Stdout)
 	}
-	// Event streams cannot wait for a page of output. Preserve stdout's
-	// signal/error handling while delivering each formatted event.
-	if opts.OutputKind == OutputStreamEvent {
+	// Only terminals need a pager preview. Redirected output and event streams
+	// must deliver each record without waiting for later pages or events, while
+	// preserving stdout's signal/error handling.
+	if !isTerminal(stdout) || opts.OutputKind == OutputStreamEvent {
 		return clioutput.StreamToStdout(func(out *os.File) error { return writeUnpaged(out) })
 	}
 
