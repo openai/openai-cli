@@ -23,10 +23,10 @@ func TestPlayerProgressUsesCompleteAudioClockRecords(t *testing.T) {
 	var positions []time.Duration
 	output := playerOutput{ctx: t.Context(), offset: 1250 * time.Millisecond,
 		report: func(position time.Duration) { positions = append(positions, position) }}
-	input := "    nan    :    nan fd=   0 aq=    0KB vq=    0KB sq=    0B \r" +
+	input := "    nan    :    nan fd=   0 aq=    0KB vq=    0KB sq=    0B \r\x1b[2K\r" +
 		playerClock("nan") + playerClock("-nan") + playerClock("inf") + playerClock("-0.10") +
 		strings.Replace(playerClock("0.00"), "B \r", "B f=0/0   \r\n", 1) +
-		playerClock("0.23") + playerClock("0.23") + playerClock("0.10") + playerClock("0.50")
+		playerClock("0.23") + playerClock("0.23") + playerClock("0.10") + "\x1b[2K\r" + playerClock("0.50")
 	// Separate writes split every field and delimiter. No report uses elapsed
 	// wall time or decoder byte counts.
 	for _, value := range []byte(input) {
@@ -47,6 +47,8 @@ func TestPlayerProgressUsesCompleteAudioClockRecords(t *testing.T) {
 func TestPlayerProgressPreservesDiagnostics(t *testing.T) {
 	for _, diagnostic := range []string{
 		"private device failed\n", "\n", " \r", "\x1b[31mprivate path\r",
+		"\x1b[2K", "\x1b[2K\n", "\x1b[2Kprivate device failed\r",
+		"\x1b[2K\rprivate device failed\n",
 		strings.Repeat("private", 10000) + "\r", strings.TrimSuffix(playerClock("1.00"), "\r"),
 		strings.Replace(playerClock("1.00"), "M-A", "bad", 1),
 		playerClock("1.00") + "private device failed",
@@ -147,11 +149,14 @@ func TestAudioProgressHelperProcess(t *testing.T) {
 	if mode == "quiet" || !progress {
 		os.Exit(0)
 	}
-	if _, err := fmt.Fprint(os.Stderr, playerClock("0.00"), playerClock("0.20")); err != nil {
+	if _, err := fmt.Fprint(os.Stderr, "\x1b[2K\r", playerClock("0.00"), playerClock("0.20")); err != nil {
 		os.Exit(24)
 	}
 	if mode == "error" {
 		fmt.Fprint(os.Stderr, "private device failed\n")
+	}
+	if mode == "nonzero" {
+		os.Exit(25)
 	}
 	if mode == "hold" {
 		for {
@@ -197,7 +202,7 @@ func TestPlaybackProgressPreservesOffsetAndHelperBoundaries(t *testing.T) {
 
 func TestPlaybackProgressFallbackAndZeroExitFailure(t *testing.T) {
 	for _, format := range []string{"pcm", "mp3"} {
-		for _, mode := range []string{"quiet", "error"} {
+		for _, mode := range []string{"quiet", "error", "nonzero"} {
 			t.Run(format+"/"+mode, func(t *testing.T) {
 				var positions []time.Duration
 				err := playWithProgress(t.Context(), testFile(t, []byte{0, 0}), format, 0,
@@ -205,8 +210,8 @@ func TestPlaybackProgressFallbackAndZeroExitFailure(t *testing.T) {
 				if mode == "quiet" && (err != nil || len(positions) != 0) {
 					t.Fatalf("fallback fabricated progress or failed: %v %v", positions, err)
 				}
-				if mode == "error" && !errors.Is(err, ErrPlaybackFailed) {
-					t.Fatalf("zero-exit failure disappeared: %v", err)
+				if mode != "quiet" && !errors.Is(err, ErrPlaybackFailed) {
+					t.Fatalf("%s failure disappeared: %v", mode, err)
 				}
 			})
 		}

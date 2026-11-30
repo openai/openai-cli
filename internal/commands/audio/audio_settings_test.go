@@ -470,6 +470,59 @@ func TestAudioFormatPickerShowsEncodingAndPreservesAPIValue(t *testing.T) {
 	}
 }
 
+func TestAudioModelPickerShowsOffscreenChoices(t *testing.T) {
+	for _, size := range [][2]int{{40, 12}, {60, 12}, {133, 39}} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			m := audioInlineSettingsModel(t, size[0], size[1], 0)
+			audioReviewKey(m, tea.KeyEnter)
+			view := ansi.Strip(m.View().Content)
+			require.Contains(t, view, "› "+realtimeSpeechModel)
+			require.NotContains(t, view, "↑ Realtime")
+			if size[1] == 12 {
+				require.Contains(t, view, "↓ more")
+			} else {
+				require.NotContains(t, view, "↓ more")
+			}
+
+			for range audioModels[1 : len(audioModels)-1] {
+				audioReviewKey(m, tea.KeyDown)
+			}
+			view = ansi.Strip(m.View().Content)
+			require.Contains(t, view, "› tts-1-hd")
+			if size[1] == 12 {
+				require.Contains(t, view, "↑ Realtime")
+				require.Contains(t, view, "↓ more")
+			}
+			require.Contains(t, view, "Retirement  Jan 6, 2027")
+			audioReviewKey(m, tea.KeyDown)
+			audioReviewKey(m, tea.KeyEnter)
+			audioReviewKey(m, tea.KeyEnter)
+			legacy := audioModels[len(audioModels)-1]
+			view = ansi.Strip(m.View().Content)
+			require.Contains(t, view, "Current  "+legacy)
+			require.Contains(t, view, "› "+legacy)
+			require.NotContains(t, view, "↓ more")
+			if size[1] == 12 {
+				require.Contains(t, view, "↑ Realtime")
+				require.NotContains(t, view, realtimeSpeechModel)
+			} else {
+				require.NotContains(t, view, "↑ Realtime")
+				require.Contains(t, view, realtimeSpeechModel)
+			}
+
+			for range audioModels[1:] {
+				audioReviewKey(m, tea.KeyUp)
+			}
+			view = ansi.Strip(m.View().Content)
+			require.Contains(t, view, "› "+realtimeSpeechModel)
+			require.NotContains(t, view, "↑ Realtime")
+			require.Equal(t, legacy, m.settings.Model)
+			audioReviewKey(m, tea.KeyEnter)
+			require.Equal(t, realtimeSpeechModel, m.settings.Model)
+		})
+	}
+}
+
 func TestRealtimeSpeechFormSettings(t *testing.T) {
 	m := audioInlineSettingsModel(t, 90, 34, 3)
 	require.Equal(t, "gpt-realtime-2.1-mini", m.settings.Model)
