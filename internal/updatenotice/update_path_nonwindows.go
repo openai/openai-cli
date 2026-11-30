@@ -19,8 +19,11 @@ func managedExecutablePath(_ bool) (string, error) {
 	}
 	path := filepath.Join(home, ".openai", "bin", "openai")
 	executable, err := os.Executable()
-	if err != nil || filepath.Clean(executable) != path {
-		return "", errCache
+	if err != nil {
+		return "", err
+	}
+	if filepath.Clean(executable) != path {
+		return "", ErrUnmanagedInstallation
 	}
 	return path, nil
 }
