@@ -106,3 +106,26 @@ func TestMainJSONIntegralQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestMainJSONNestedIntegralBody(t *testing.T) {
+	for _, number := range []string{"3600.0", "36e2"} {
+		for _, mode := range []string{"false", "true"} {
+			t.Run(number+"/"+mode, func(t *testing.T) {
+				server, requests := globalFlagsServer(t, `{"id":"batch_synthetic","object":"batch","status":"validating"}`)
+				stdin := shellFileInput(t, []byte(`{"input_file_id":"file_synthetic","endpoint":"/v1/responses","completion_window":"24h","output_expires_after":{"anchor":"created_at","seconds":`+number+`},"schema":{"const":9007199254740993.0}}`))
+				args := []string{"batches", "create"}
+
+				got := runShellFileCommand(t, server, stdin, []string{"OPENAI_UNTRUSTED_STDIN=" + mode}, args...)
+				require.Equal(t, 0, got.code, got.stderr)
+				req := globalFlagsOneRequest(t, requests)
+				require.Equal(t, "/batches", req.path)
+				decoder := json.NewDecoder(bytes.NewReader(req.body))
+				decoder.UseNumber()
+				var body map[string]any
+				require.NoError(t, decoder.Decode(&body))
+				require.Equal(t, json.Number("3600"), body["output_expires_after"].(map[string]any)["seconds"])
+				require.Equal(t, json.Number("9007199254740993.0"), body["schema"].(map[string]any)["const"])
+			})
+		}
+	}
+}

@@ -94,3 +94,18 @@ func TestJSONIntegerBoundary(t *testing.T) {
 	require.NoError(t, ApplyStdinDataToFlags(&cli.Command{Flags: []cli.Flag{untyped}}, map[string]any{"value": json.Number("1.0")}))
 	require.Equal(t, json.Number("1.0"), untyped.Get())
 }
+
+func TestJSONNestedIntegerBoundary(t *testing.T) {
+	for _, nullable := range []bool{false, true} {
+		outer := &Flag[map[string]any]{Name: "outer", BodyPath: "outer"}
+		var inner cli.Flag = &InnerFlag[int64]{Name: "outer.seconds", OuterFlag: outer, InnerField: "seconds", DataAliases: []string{"duration"}}
+		var want any = int64(3600)
+		if nullable {
+			inner = &InnerFlag[*int64]{Name: "outer.seconds", OuterFlag: outer, InnerField: "seconds", DataAliases: []string{"duration"}}
+			want = Ptr(int64(3600))
+		}
+		cmd := &cli.Command{Flags: []cli.Flag{outer, inner}}
+		require.NoError(t, ApplyStdinDataToFlags(cmd, map[string]any{"outer": map[string]any{"duration": json.Number("36e2")}}))
+		require.Equal(t, want, outer.Get().(map[string]any)["seconds"])
+	}
+}

@@ -128,7 +128,8 @@ func (f *Flag[T]) setStdinCollection(value any) (bool, error) {
 func formatStdinFlagValue(flag cli.Flag, value any) (string, error) {
 	if number, ok := value.(json.Number); ok {
 		switch flag.(type) {
-		case *Flag[int64], *Flag[*int64], *Flag[[]int64]:
+		case *Flag[int64], *Flag[*int64], *Flag[[]int64],
+			*InnerFlag[int64], *InnerFlag[*int64]:
 			integer, err := jsonInteger(number)
 			if err != nil {
 				return "", err
