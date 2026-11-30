@@ -143,7 +143,7 @@ func clearEntry(ctx context.Context, root *os.Root, id string, remove func(*os.R
 		return err
 	}
 	if err := verifyDirectory(root, id, identity); err == nil {
-		if err := remove(root, id); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeClearPath(ctx, root, id, remove); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -162,8 +162,25 @@ func removeClearFile(ctx context.Context, root *os.Root, name string, identity o
 		}
 		return err
 	}
-	if err := remove(root, name); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	return removeClearPath(ctx, root, name, remove)
+}
+
+// The caller verifies ownership before removal. Windows can report access
+// denied if another clear removes the path between that check and Remove.
+// Only confirmed absence makes a failed removal successful; never retry a
+// deletion that could now target a replacement.
+func removeClearPath(ctx context.Context, root *os.Root, name string, remove func(*os.Root, string) error) error {
+	err := remove(root, name)
+	if ctx.Err() != nil {
+		return errors.Join(err, ctx.Err())
 	}
-	return nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		if _, statErr := root.Lstat(name); !errors.Is(statErr, os.ErrNotExist) {
+			return err
+		}
+	}
+	return ctx.Err()
 }
