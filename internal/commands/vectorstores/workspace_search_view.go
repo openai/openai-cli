@@ -145,7 +145,7 @@ func (m *workspace) matchExcerpt(width, rows int) []string {
 		}
 		limit := width * rows * utf8.UTFMax
 		if len(text) > limit {
-			for !utf8.RuneStart(text[limit]) {
+			for limit > 0 && !utf8.RuneStart(text[limit]) {
 				limit--
 			}
 			text = text[:limit] + "…"
