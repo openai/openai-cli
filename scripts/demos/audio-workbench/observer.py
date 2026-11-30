@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 
 MANIFEST_SHA256 = "9d048014421425452323fff126d2b460d33357aef64692d07f9e142b6b9888ad"
 COMMITS = {
@@ -13,6 +14,9 @@ COMMITS = {
 }
 UNICODE_VERSION = "15.1.0"
 HISTORY_ROWS = 100000
+
+# Retain the private source tree until interpreter shutdown for lazy imports.
+_source_snapshot = None
 
 
 def default_source_directory():
@@ -30,10 +34,10 @@ def load_manifest():
     return manifest
 
 
-def verify_sources(package_directory=None):
+def _read_verified_sources(package_directory=None):
     directory = Path(package_directory or default_source_directory()).resolve()
     manifest = load_manifest()
-    expected = set()
+    verified = {}
     for package in manifest["packages"].values():
         for entry in package["files"].values():
             path = directory / entry["stored_path"]
@@ -47,23 +51,42 @@ def verify_sources(package_directory=None):
             if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
                 raise ValueError("Pinned navigation observer source changed")
             if entry["stored_path"].startswith("sources/"):
-                expected.add(entry["stored_path"])
+                verified[entry["stored_path"]] = data
     sources = directory / "sources"
     actual = {str(path.relative_to(directory)) for path in sources.rglob("*.py")}
-    if actual != expected:
+    if actual != set(verified):
         raise ValueError("Navigation observer import directory contains unreviewed Python files")
-    return sources
+    return sources, verified
+
+
+def verify_sources(package_directory=None):
+    return _read_verified_sources(package_directory)[0]
 
 
 def _verified_packages(package_directory=None):
-    sources = verify_sources(package_directory)
-    os.environ["UNICODE_VERSION"] = UNICODE_VERSION
-    sys.dont_write_bytecode = True
+    global _source_snapshot
+    _, verified = _read_verified_sources(package_directory)
+    sources = Path(_source_snapshot.name) / "sources" if _source_snapshot else None
     for name, module in list(sys.modules.items()):
         if any(name == package or name.startswith(package + ".") for package in COMMITS):
             path = getattr(module, "__file__", None)
-            if path is None or not Path(path).resolve().is_relative_to(sources):
+            if sources is None or path is None or not Path(path).resolve().is_relative_to(sources):
                 raise ValueError("An unpinned observer package was already imported")
+    if _source_snapshot is None:
+        snapshot = tempfile.TemporaryDirectory(prefix="audio-observer-")
+        try:
+            # Copy the bytes we hashed, never reopen the mutable installation.
+            for relative, data in verified.items():
+                target = Path(snapshot.name) / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+        except BaseException:
+            snapshot.cleanup()
+            raise
+        _source_snapshot = snapshot
+        sources = Path(snapshot.name) / "sources"
+    os.environ["UNICODE_VERSION"] = UNICODE_VERSION
+    sys.dont_write_bytecode = True
     if str(sources) not in sys.path:
         sys.path.insert(0, str(sources))
     import pyte
