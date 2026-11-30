@@ -246,8 +246,44 @@ func (it *speechEventIterator) Next() bool {
 
 // SSE permits CR, LF and CRLF. Scan buffered chunks rather than imposing a
 // scanner ceiling or reading an entire CR-only stream before its first event.
+// Only data fields need their complete contents. Keep short prefixes for named
+// errors and discard the rest of ignored fields as their bytes arrive.
 func (it *speechEventIterator) readLine() (string, error) {
 	var line []byte
+	dataLine, discarded := false, false
+	appendChunk := func(chunk []byte) {
+		if discarded {
+			return
+		}
+		for len(chunk) > 0 && !dataLine {
+			line = append(line, chunk[0])
+			chunk = chunk[1:]
+			prefix := string(line)
+			if !it.started {
+				if strings.HasPrefix("\ufeff", prefix) {
+					continue
+				}
+				prefix = strings.TrimPrefix(prefix, "\ufeff")
+			}
+			if prefix == "data:" {
+				dataLine = true
+				break
+			}
+			if strings.HasPrefix("data:", prefix) || strings.HasPrefix("event:error", prefix) || strings.HasPrefix("event: error", prefix) {
+				continue
+			}
+			// A non-error event name must still replace an earlier error name.
+			// Other ignored fields must remain nonempty to avoid ending an event.
+			if strings.HasPrefix(prefix, "event:") {
+				line = []byte("event:")
+			} else {
+				line = []byte(":")
+			}
+			discarded = true
+			return
+		}
+		line = append(line, chunk...)
+	}
 	for {
 		if _, err := it.reader.Peek(1); err != nil {
 			return string(line), err
@@ -261,12 +297,12 @@ func (it *speechEventIterator) readLine() (string, error) {
 			}
 		}
 		if end := bytes.IndexAny(chunk, "\r\n"); end >= 0 {
-			line = append(line, chunk[:end]...)
+			appendChunk(chunk[:end])
 			it.skipLF = chunk[end] == '\r'
 			_, _ = it.reader.Discard(end + 1)
 			return string(line), nil
 		}
-		line = append(line, chunk...)
+		appendChunk(chunk)
 		_, _ = it.reader.Discard(len(chunk))
 	}
 }
