@@ -55,7 +55,18 @@ func ProjectRecordTable(ctx context.Context, operation string, items []gjson.Res
 	case "(resource) admin.organization.projects > (method) list":
 		object, fields = "organization.project", []string{"name", "status", "id"}
 		headers = []string{"NAME", "STATUS", "ID"}
+	case "(resource) admin.organization.roles > (method) list",
+		"(resource) admin.organization.projects.roles > (method) list":
+		return projectRoleListTable(ctx, items, false)
+	case "(resource) admin.organization.users.roles > (method) list",
+		"(resource) admin.organization.groups.roles > (method) list",
+		"(resource) admin.organization.projects.users.roles > (method) list",
+		"(resource) admin.organization.projects.groups.roles > (method) list":
+		return projectRoleListTable(ctx, items, true)
 	default:
+		if table, handled, err := projectListOverview(ctx, operation, items); handled {
+			return table, err
+		}
 		return projectCompactListTable(ctx, operation, items)
 	}
 	rows := make([][]string, 0, len(items))
