@@ -112,8 +112,11 @@ They leave Enter generation and the existing repeat-submit guard unchanged.
 
 Navigation and failure cases use the repository-owned `observer.py` by default.
 The default all-cases run includes both groups and never silently skips them.
-The checker verifies the adapter hash before loading it.
+The checker verifies the adapter hash and executes those same source bytes without loading cached bytecode.
 Observer construction verifies the manifest, dependency hashes, import inventory, and loaded module origins.
+It imports only verified source bytes copied into a private temporary directory, excluding cached bytecode
+and native extensions from the installation. The temporary directory remains available for lazy imports
+until interpreter shutdown.
 Missing sources stop execution before a PTY starts and identify the setup command.
 The optional `--navigation-observer` override preserves the previously reviewed external adapter's exact hash.
 It is unnecessary for a fresh checkout and cannot bypass dependency integrity checks.
