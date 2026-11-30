@@ -1,6 +1,8 @@
 package requestflag
 
 import (
+	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -29,4 +31,48 @@ func parseInteger(value string) (int64, error) {
 		numErr.Num = value
 	}
 	return parsed, err
+}
+
+// jsonInteger converts a valid JSON number to int64 without rounding or expanding
+// an unbounded exponent. Only exactly integral, in-range values are accepted.
+func jsonInteger(number json.Number) (int64, error) {
+	invalid := errors.New("expected an exact integer in int64 range")
+	raw := string(number)
+	negative := strings.HasPrefix(raw, "-")
+	raw = strings.TrimPrefix(raw, "-")
+	mantissa, exponent := raw, "0"
+	if i := strings.IndexAny(raw, "eE"); i >= 0 {
+		mantissa, exponent = raw[:i], raw[i+1:]
+	}
+	fraction := 0
+	if i := strings.IndexByte(mantissa, '.'); i >= 0 {
+		fraction = len(mantissa) - i - 1
+		mantissa = mantissa[:i] + mantissa[i+1:]
+	}
+	digits := strings.TrimLeft(mantissa, "0")
+	if digits == "" {
+		return 0, nil
+	}
+	trimmed := strings.TrimRight(digits, "0")
+	fraction -= len(digits) - len(trimmed)
+	digits = trimmed
+	exp, err := strconv.Atoi(exponent)
+	// A nonzero value with an exponent beyond the input length cannot be an
+	// in-range integer. Check before subtraction, and never allocate its zeros.
+	if err != nil || exp < -len(raw) || exp > len(raw)+19 {
+		return 0, invalid
+	}
+	power := exp - fraction
+	if power < 0 || power > 19 || len(digits) > 19-power {
+		return 0, invalid
+	}
+	digits += strings.Repeat("0", power)
+	if negative {
+		digits = "-" + digits
+	}
+	value, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		return 0, invalid
+	}
+	return value, nil
 }

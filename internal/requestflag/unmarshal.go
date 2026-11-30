@@ -12,17 +12,16 @@ import (
 
 // UnmarshalYAMLOrJSON decodes YAML or JSON input into v.
 //
-// JSON is valid YAML, but go-yaml only decodes a number as a float when it has
-// a decimal point. A JSON number with an exponent and no fraction would
-// otherwise decode as a string (https://github.com/goccy/go-yaml/issues/916).
-// Python, JavaScript, and Go all emit that form for small floats, such as
-// 1e-05 or 1e-7.
+// Valid JSON uses json.Number for untyped numbers so request schemas retain
+// exact decimals, integers, and exponents. Typed destinations retain their
+// encoding/json conversions. YAML keeps its existing decoder semantics.
 func UnmarshalYAMLOrJSON(data []byte, v any) error {
-	// A YAML stream may start with a byte order mark, and JSON parsers may ignore
-	// one (RFC 8259, section 8.1). Windows tools often write it, but go-yaml
-	// decodes it as content (https://github.com/goccy/go-yaml/issues/906).
+	// Windows tools may prefix either format with a UTF-8 byte order mark.
 	data = bytes.TrimPrefix(data, utf8BOM)
-	return yaml.Unmarshal(addJSONExponentFractions(data), v)
+	if json.Valid(data) {
+		return unmarshalJSONNumbers(data, v)
+	}
+	return yaml.Unmarshal(data, v)
 }
 
 // UnmarshalRequestObject requires exactly one object for an explicit request file.
@@ -32,8 +31,16 @@ func UnmarshalRequestObject(data []byte) (map[string]any, error) {
 	if !utf8.Valid(data) {
 		return nil, invalid
 	}
+	data = bytes.TrimPrefix(data, utf8BOM)
+	if json.Valid(data) {
+		var object map[string]any
+		if err := unmarshalJSONNumbers(data, &object); err != nil || object == nil {
+			return nil, invalid
+		}
+		return object, nil
+	}
 	// The stream decoder skips empty YAML documents. Count them before decoding.
-	file, err := parser.ParseBytes(addJSONExponentFractions(bytes.TrimPrefix(data, utf8BOM)), 0)
+	file, err := parser.ParseBytes(data, 0)
 	if err != nil || len(file.Docs) != 1 || file.Docs[0].Body == nil {
 		return nil, invalid
 	}
@@ -47,47 +54,55 @@ func UnmarshalRequestObject(data []byte) (map[string]any, error) {
 // utf8BOM is U+FEFF encoded as UTF-8.
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
-// addJSONExponentFractions rewrites numbers such as 1e-05 in valid JSON as
-// 1.0e-05, which go-yaml decodes to the same float64. All other input,
-// including YAML, is returned unchanged so the rest of decoding is unaffected.
-func addJSONExponentFractions(data []byte) []byte {
-	if !json.Valid(data) {
-		return data
+// unmarshalJSONNumbers receives one valid JSON value. Check duplicate keys
+// before decoding: encoding/json otherwise silently keeps the last value,
+// unlike the YAML decoder. Use JSON tokens so numeric range and escaped keys
+// are interpreted by the same decoder that supplies the request value.
+func unmarshalJSONNumbers(data []byte, v any) error {
+	if !utf8.Valid(data) {
+		return errors.New("invalid UTF-8 in JSON input")
 	}
-
-	var out []byte
-	copied := 0
-	for i := 0; i < len(data); i++ {
-		switch c := data[i]; {
-		case c == '"':
-			// Skip the string, including escaped quotes. json.Valid guarantees
-			// that it is terminated.
-			for i++; data[i] != '"'; i++ {
-				if data[i] == '\\' {
-					i++
-				}
-			}
-		case c == '-' || c >= '0' && c <= '9':
-			start := i
-			for i+1 < len(data) && isJSONNumberByte(data[i+1]) {
-				i++
-			}
-			number := data[start : i+1]
-			exponent := bytes.IndexAny(number, "eE")
-			if exponent < 0 || bytes.IndexByte(number, '.') >= 0 {
-				continue
-			}
-			out = append(out, data[copied:start+exponent]...)
-			out = append(out, ".0"...)
-			copied = start + exponent
-		}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := checkJSONKeys(decoder); err != nil {
+		return err
 	}
-	if out == nil {
-		return data
-	}
-	return append(out, data[copied:]...)
+	decoder = json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode(v)
 }
 
-func isJSONNumberByte(c byte) bool {
-	return c >= '0' && c <= '9' || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E'
+func checkJSONKeys(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	switch token {
+	case json.Delim('{'):
+		keys := make(map[string]struct{})
+		for decoder.More() {
+			key, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			name := key.(string)
+			if _, exists := keys[name]; exists {
+				return errors.New("duplicate key in JSON input")
+			}
+			keys[name] = struct{}{}
+			if err := checkJSONKeys(decoder); err != nil {
+				return err
+			}
+		}
+	case json.Delim('['):
+		for decoder.More() {
+			if err := checkJSONKeys(decoder); err != nil {
+				return err
+			}
+		}
+	default:
+		return nil
+	}
+	_, err = decoder.Token()
+	return err
 }

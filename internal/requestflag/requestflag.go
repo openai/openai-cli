@@ -192,17 +192,7 @@ func applyStdinDataToFlags(cmd *cli.Command, data map[string]any, onSet func(cli
 			if innerFieldIsSet(inner) {
 				continue
 			}
-			if handled, err := setUntypedFlagFromStdin(flag, val, onSet); handled {
-				if err != nil {
-					return err
-				}
-				continue
-			}
-			setVal, err := formatForFlagSet(val)
-			if err != nil {
-				return stdinValueError(flag, fmt.Errorf("cannot format piped value for flag %q: %w", flag.Names()[0], err))
-			}
-			if err := setFlagFromStdin(flag, setVal, onSet); err != nil {
+			if err := setRequestFlagFromStdin(flag, val, onSet); err != nil {
 				return err
 			}
 			continue

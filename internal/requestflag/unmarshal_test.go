@@ -1,6 +1,7 @@
 package requestflag
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,7 +20,7 @@ func TestUnmarshalRequestObject(t *testing.T) {
 		data string
 		want map[string]any
 	}{
-		{"\ufeff{\"top_p\":1e-05}", map[string]any{"top_p": 1e-05}},
+		{"\ufeff{\"top_p\":1e-05}", map[string]any{"top_p": json.Number("1e-05")}},
 		{"---\ninput: |\n  ---\n", map[string]any{"input": "---\n"}},
 		{"model: &name example\ninput: *name\n", map[string]any{"model": "example", "input": "example"}},
 		{"{}", map[string]any{}},
@@ -41,27 +42,27 @@ func TestUnmarshalYAMLOrJSONExponentNumbers(t *testing.T) {
 		{
 			name:  "Python json.dumps small float",
 			input: `{"top_p": 1e-05}`,
-			want:  map[string]any{"top_p": 1e-05},
+			want:  map[string]any{"top_p": json.Number("1e-05")},
 		},
 		{
 			name:  "uppercase exponent with explicit sign",
 			input: `{"n":2E+3}`,
-			want:  map[string]any{"n": float64(2000)},
+			want:  map[string]any{"n": json.Number("2E+3")},
 		},
 		{
 			name:  "negative and zero mantissas",
 			input: `[-5e-7,0e0,-0E-0]`,
-			want:  []any{-5e-7, float64(0), float64(0)},
+			want:  []any{json.Number("-5e-7"), json.Number("0e0"), json.Number("-0E-0")},
 		},
 		{
 			name:  "top-level number",
 			input: `1e-06`,
-			want:  1e-06,
+			want:  json.Number("1e-06"),
 		},
 		{
 			name:  "nested schema keeps fractional exponents",
 			input: `{"schema":{"minimum":1e-07,"maximum":1.5e-3}}`,
-			want:  map[string]any{"schema": map[string]any{"minimum": 1e-07, "maximum": 1.5e-3}},
+			want:  map[string]any{"schema": map[string]any{"minimum": json.Number("1e-07"), "maximum": json.Number("1.5e-3")}},
 		},
 		{
 			name:  "strings and keys that look like numbers are unchanged",
@@ -69,13 +70,13 @@ func TestUnmarshalYAMLOrJSONExponentNumbers(t *testing.T) {
 			want: map[string]any{
 				"1e5":     "1e-05",
 				"quoted":  `a"1e5"`,
-				"escaped": []any{`\`, float64(100)},
+				"escaped": []any{`\`, json.Number("1e2")},
 			},
 		},
 		{
-			name:  "other numbers keep their existing types",
+			name:  "other JSON numbers retain their text",
 			input: `{"unsigned":42,"signed":-42,"fraction":1.5}`,
-			want:  map[string]any{"unsigned": uint64(42), "signed": int64(-42), "fraction": 1.5},
+			want:  map[string]any{"unsigned": json.Number("42"), "signed": json.Number("-42"), "fraction": json.Number("1.5")},
 		},
 	}
 
@@ -93,12 +94,6 @@ func TestUnmarshalYAMLOrJSONExponentNumbers(t *testing.T) {
 func TestUnmarshalYAMLOrJSONPreservesDecoderRules(t *testing.T) {
 	t.Parallel()
 
-	// Only valid JSON is rewritten, so YAML and malformed input reach the
-	// decoder byte for byte.
-	for _, input := range []string{"top_p: 1e-05\n", "{top_p: 1e-05}", `{"top_p": 1e-05`} {
-		assert.Equal(t, input, string(addJSONExponentFractions([]byte(input))))
-	}
-
 	var got any
 	assert.Error(t, UnmarshalYAMLOrJSON([]byte(`{"k":1e-05,"k":2}`), &got), "duplicate keys are still rejected")
 }
@@ -112,7 +107,7 @@ func TestJSONExponentNumbersInFlagValues(t *testing.T) {
 		cv := &cliValue[map[string]any]{}
 		require.NoError(t, cv.Set(`{"format":{"type":"json_schema","schema":{"type":"number","minimum":1e-07}}}`))
 		schema := cv.Get().(map[string]any)["format"].(map[string]any)["schema"].(map[string]any)
-		assert.Equal(t, 1e-07, schema["minimum"])
+		assert.Equal(t, json.Number("1e-07"), schema["minimum"])
 	})
 
 	t.Run("repeated object flag", func(t *testing.T) {
@@ -121,7 +116,7 @@ func TestJSONExponentNumbersInFlagValues(t *testing.T) {
 		cv := &cliValue[[]map[string]any]{}
 		require.NoError(t, cv.Set(`{"type":"function","parameters":{"multipleOf":2E-3}}`))
 		parameters := cv.Get().([]map[string]any)[0]["parameters"].(map[string]any)
-		assert.Equal(t, 2e-3, parameters["multipleOf"])
+		assert.Equal(t, json.Number("2E-3"), parameters["multipleOf"])
 	})
 
 	t.Run("piped value reformatted for a flag", func(t *testing.T) {
@@ -133,7 +128,7 @@ func TestJSONExponentNumbersInFlagValues(t *testing.T) {
 		require.NoError(t, flag.PreParse())
 		cmd := &cli.Command{Flags: []cli.Flag{flag}}
 		require.NoError(t, ApplyStdinDataToFlags(cmd, map[string]any{"filter": map[string]any{"min": 1e-07}}))
-		assert.Equal(t, map[string]any{"min": 1e-07}, flag.Get())
+		assert.Equal(t, map[string]any{"min": json.Number("1e-7")}, flag.Get())
 	})
 }
 
@@ -159,12 +154,12 @@ func TestUnmarshalYAMLOrJSONByteOrderMark(t *testing.T) {
 		{
 			name:  "JSON array",
 			input: bom + `[1,2]`,
-			want:  []any{uint64(1), uint64(2)},
+			want:  []any{json.Number("1"), json.Number("2")},
 		},
 		{
-			name:  "JSON exponent numbers are still decoded as floats",
+			name:  "JSON exponent numbers retain their text",
 			input: bom + `{"top_p":1e-05}`,
-			want:  map[string]any{"top_p": 1e-05},
+			want:  map[string]any{"top_p": json.Number("1e-05")},
 		},
 		{
 			name:  "U+FEFF inside a value is content",
