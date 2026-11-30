@@ -2,6 +2,7 @@ package request
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -151,5 +152,35 @@ func TestReadPipedInputPreservesBorrowedReaderAndReadCause(t *testing.T) {
 				require.Equal(t, map[string]any{"input": "synthetic"}, contents.Body)
 			}
 		})
+	}
+}
+
+func TestReadPipedInputPreservesAliasedObjectSiblings(t *testing.T) {
+	for _, input := range []string{
+		`{"parent_alias":{"field_alias":{"old":true},"future_field":123}}`,
+		"parent_alias:\n  field_alias:\n    old: true\n  future_field: 123\n",
+	} {
+		for _, override := range []string{"", `{"new":true}`, `null`, `[]`} {
+			t.Run(input+"/"+override, func(t *testing.T) {
+				outer := &requestflag.Flag[map[string]any]{Name: "parent", BodyPath: "parent", DataAliases: []string{"parent_alias"}}
+				inner := &requestflag.InnerFlag[any]{Name: "parent.field", InnerField: "field", OuterFlag: outer, DataAliases: []string{"field_alias"}}
+				require.NoError(t, outer.PreParse())
+				if override != "" {
+					require.NoError(t, inner.Set("parent.field", override))
+				}
+				command := &cli.Command{Flags: []cli.Flag{outer, inner}}
+				contents := requestflag.ExtractRequestContents(command)
+				consumed, err := ReadPipedInput(command, strings.NewReader(input), &contents, &StdinSecurity{}, true)
+				require.NoError(t, err)
+				require.True(t, consumed)
+				wantField := override
+				if wantField == "" {
+					wantField = `{"old":true}`
+				}
+				encoded, err := json.Marshal(contents.Body)
+				require.NoError(t, err)
+				require.JSONEq(t, `{"parent":{"field":`+wantField+`,"future_field":123}}`, string(encoded))
+			})
+		}
 	}
 }
