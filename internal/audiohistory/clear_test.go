@@ -218,3 +218,126 @@ func TestConcurrentClearFinishesRetainedDeletion(t *testing.T) {
 		t.Fatalf("concurrent clear left artifacts: children=%d err=%v", len(children), err)
 	}
 }
+
+// Inject the Windows failure mode after another clear has completed, without
+// relying on platform-specific timing or filesystem error selection.
+func TestClearAcceptsConcurrentRemovalAfterPermissionError(t *testing.T) {
+	for _, boundary := range []string{"manifest", "audio", "directory", "marker"} {
+		t.Run(boundary, func(t *testing.T) {
+			store := Store{Directory: filepath.Join(t.TempDir(), "history")}
+			entry := testCapture(t, store, "synthetic concurrent audio")
+			target := map[string]string{"manifest": "manifest.json", "audio": "audio",
+				"directory": entry.ID, "marker": clearPrefix + entry.ID}[boundary]
+			injected := false
+			err := store.clear(t.Context(), func(root *os.Root, name string) error {
+				if name != target {
+					return root.Remove(name)
+				}
+				injected = true
+				if err := store.Clear(t.Context()); err != nil {
+					t.Fatalf("second clear: %v", err)
+				}
+				return &os.PathError{Op: "remove", Path: name, Err: os.ErrPermission}
+			})
+			if !injected || err != nil {
+				t.Fatalf("completed removal rejected: injected=%v err=%v", injected, err)
+			}
+			children, err := os.ReadDir(store.Directory)
+			if err != nil || len(children) != 0 {
+				t.Fatalf("clear left artifacts: children=%d err=%v", len(children), err)
+			}
+		})
+	}
+}
+
+func TestRemoveClearFilePreservesFailedRemoval(t *testing.T) {
+	for _, change := range []string{"present", "replaced", "unverifiable", "canceled"} {
+		t.Run(change, func(t *testing.T) {
+			directory := t.TempDir()
+			path := filepath.Join(directory, "audio")
+			if err := os.WriteFile(path, []byte("synthetic audio"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			identity, err := root.Lstat("audio")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			err = removeClearFile(ctx, root, "audio", identity, func(root *os.Root, name string) error {
+				switch change {
+				case "replaced":
+					if err := os.Rename(path, path+".old"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte("replacement audio"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				case "unverifiable":
+					if err := root.Close(); err != nil {
+						t.Fatal(err)
+					}
+				case "canceled":
+					if err := root.Remove(name); err != nil {
+						t.Fatal(err)
+					}
+					cancel()
+				}
+				return os.ErrPermission
+			})
+			if change == "canceled" {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("lost cancellation: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("lost removal failure: %v", err)
+			}
+			want := "synthetic audio"
+			if change == "replaced" {
+				want = "replacement audio"
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != want {
+				t.Fatalf("failed removal changed retained file: %v", err)
+			}
+		})
+	}
+}
+
+func TestClearPreservesDirectoryReplacementAfterRemovalFailure(t *testing.T) {
+	store := Store{Directory: filepath.Join(t.TempDir(), "history")}
+	entry := testCapture(t, store, "synthetic audio")
+	protected := filepath.Join(store.Directory, entry.ID, "unrelated")
+	err := store.clear(t.Context(), func(root *os.Root, name string) error {
+		if name != entry.ID {
+			return root.Remove(name)
+		}
+		if err := root.Rename(name, name+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := root.Mkdir(name, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(protected, []byte("keep replacement"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return os.ErrPermission
+	})
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("lost directory removal failure: %v", err)
+	}
+	data, err := os.ReadFile(protected)
+	if err != nil || string(data) != "keep replacement" {
+		t.Fatalf("changed replacement directory: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(store.Directory, clearPrefix+entry.ID)); err != nil {
+		t.Fatalf("failed removal lost retry marker: %v", err)
+	}
+}
