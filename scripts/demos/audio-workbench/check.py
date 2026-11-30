@@ -12,10 +12,10 @@ import re
 import shutil
 
 
-def load(name, path):
+def load(name, path, source=None):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    exec(compile(path.read_bytes() if source is None else source, str(path), "exec"), module.__dict__)
     return module
 
 
@@ -55,12 +55,13 @@ def main():
         adapter_path = args.navigation_observer or Path(__file__).with_name("observer.py")
         if not adapter_path.is_file():
             raise SystemExit("Navigation observer adapter is missing from the selected source")
-        adapter_sha256 = hashlib.sha256(adapter_path.read_bytes()).hexdigest()
-        repository_adapter = "dff1c3441e77ca8016f1dbbb87b82e2478f0387d48b6bf17d80904f3815cfc86"
+        adapter_source = adapter_path.read_bytes()
+        adapter_sha256 = hashlib.sha256(adapter_source).hexdigest()
+        repository_adapter = "5ed034e5f82bb23bfd79650134e028bf3e31db0b6aaea4037db0bce245207be6"
         legacy_adapter = "6b97dfa956642d7fe3c26bde091b9e932775e72c20973b128923389de4dae79e"
         if adapter_sha256 not in (repository_adapter, legacy_adapter):
             raise SystemExit("Navigation observer adapter does not match the reviewed source")
-        navigation_adapter = load("audio_navigation_observer", adapter_path)
+        navigation_adapter = load("audio_navigation_observer", adapter_path, adapter_source)
         if not callable(getattr(navigation_adapter, "create_observer", None)):
             raise SystemExit("Navigation observer adapter has no supported factory")
         if adapter_sha256 == repository_adapter:

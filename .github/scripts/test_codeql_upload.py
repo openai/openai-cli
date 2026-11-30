@@ -24,6 +24,9 @@ class PublisherTest(unittest.TestCase):
                         path=publisher.WORKFLOW, status="completed", conclusion="success", run_started_at=START2,
                         event="pull_request", head_sha=HEAD, head_branch="feature",
                         pull_requests=[{"number": 3, "base": {"sha": BASE}}])
+        self.run["referenced_workflows"] = [{
+            "path": f"test/cli/{publisher.SOURCE_WORKFLOW}@{MERGE}",
+            "ref": "refs/pull/3/merge", "sha": MERGE}]
         self.pr = dict(number=3, state="open", merge_commit_sha=MERGE,
                        head=dict(sha=HEAD, ref="feature", repo=REPO),
                        base=dict(sha=BASE, ref="main", repo=REPO))
@@ -79,6 +82,75 @@ class PublisherTest(unittest.TestCase):
         self.run["pull_requests"] = []
         self.responses[f"commits/{HEAD}/pulls?per_page=100&page=1"] = [{"number": 3}]
         self.assertEqual(self.destination(), self.target)
+
+    def stage_reports(self):
+        artifacts = []
+        for index, language in enumerate(publisher.CATEGORIES):
+            artifacts.append(dict(id=index, name=f"codeql-sarif-42-2-{language}", expired=False))
+            self.responses[f"actions/artifacts/{index}/zip"] = self.archive(language)
+        self.responses["actions/runs/42/artifacts?per_page=100&page=1"] = {"artifacts": artifacts}
+
+    def replace_merge(self, base):
+        replacement = "e" * 40
+        self.pr["base"]["sha"] = base
+        self.pr["merge_commit_sha"] = replacement
+        self.responses["git/ref/pull/3/merge"]["object"]["sha"] = replacement
+        self.responses["git/commits/" + replacement] = {"parents": [{"sha": base}, {"sha": HEAD}]}
+        # Candidate-authored context agrees with the current target, even though
+        # the authenticated original run and workflow revision have not changed.
+        self.target["sha"] = replacement
+        return replacement
+
+    def test_fallback_rejects_base_advance_even_with_forged_context(self):
+        for discovery in ("commit", "branch"):
+            with self.subTest(discovery=discovery):
+                self.setUp()
+                self.run["pull_requests"] = []
+                fork = dict(id=9, owner={"login": "fork"})
+                self.run["head_repository"] = self.pr["head"]["repo"] = fork
+                self.responses[f"commits/{HEAD}/pulls?per_page=100&page=1"] = (
+                    [{"number": 3}] if discovery == "commit" else [])
+                self.responses["pulls?state=open&head=fork%3Afeature&per_page=100&page=1"] = [{"number": 3}]
+                self.replace_merge("d" * 40)
+                self.stage_reports()
+                with self.assertRaises(publisher.StaleRun):
+                    publisher.report(self.get, "test/cli", 1, dict(id=42, run_attempt=2))
+                self.assertEqual(self.writes, [])
+
+    def test_fallback_accepts_regenerated_merge_with_original_parents(self):
+        self.run["pull_requests"] = []
+        self.responses[f"commits/{HEAD}/pulls?per_page=100&page=1"] = [{"number": 3}]
+        replacement = self.replace_merge(BASE)
+        self.stage_reports()
+        publisher.report(self.get, "test/cli", 1, dict(id=42, run_attempt=2))
+        self.assertEqual([p["commit_sha"] for p in self.writes if "sarif" in p],
+                         [replacement] * len(publisher.CATEGORIES))
+        self.assertEqual([p["state"] for p in self.writes if "state" in p],
+                         ["pending"] * len(publisher.CATEGORIES) + ["success"] * len(publisher.CATEGORIES))
+
+    def test_unverifiable_codeql_source_cannot_write(self):
+        original = self.run["referenced_workflows"][0]
+        for references in ([], [original, original], [dict(original, sha="invalid")],
+                           [dict(original, path=original["path"].replace("test/cli/", "other/cli/"))],
+                           [dict(original, ref="refs/pull/4/merge")]):
+            with self.subTest(references=references):
+                self.run["referenced_workflows"] = references
+                with self.assertRaises(publisher.StaleRun):
+                    publisher.report(self.get, "test/cli", 1, dict(id=42, run_attempt=2))
+                self.assertEqual(self.writes, [])
+
+    def test_partial_rerun_rejects_old_language_source_with_forged_context(self):
+        self.partial_rerun()
+        # The latest execution describes this merge, but an earlier language
+        # execution describes a different base and cannot be carried forward.
+        old = "f" * 40
+        self.responses["git/commits/" + old] = {"parents": [{"sha": "d" * 40}, {"sha": HEAD}]}
+        self.responses["actions/runs/42/attempts/1"]["referenced_workflows"] = [{
+            "path": f"test/cli/{publisher.SOURCE_WORKFLOW}@{old}",
+            "ref": self.target["ref"], "sha": old}]
+        with self.assertRaises(publisher.StaleRun):
+            publisher.report(self.get, "test/cli", 1, dict(id=42, run_attempt=2))
+        self.assertEqual([p["state"] for p in self.writes], ["pending"] * len(publisher.CATEGORIES))
 
     def test_rejects_changed_attempt_head_base_and_parents(self):
         for mutate in [lambda: self.run.update(run_attempt=3),

@@ -79,9 +79,9 @@ func (w *imagePickerWorkspace) fitITermImage(index int, size interactiveImageSiz
 		// layouts, even if only a few source rows fit below the editor.
 		if entry.columns > 0 {
 			columns = min(entry.columns, imagePickerInlinePreviewWidth(size))
-		} else {
-			columns = max(1, columns)
 		}
+		// A never-fitted image must retain zero columns: forcing even one
+		// column can turn an extreme aspect ratio into millions of gallery rows.
 	}
 	count := imagePickerITermRows(entry.itermBounds, columns, size)
 	if entry.columns != columns || entry.nativeRows != count {

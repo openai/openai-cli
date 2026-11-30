@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/stretchr/testify/require"
@@ -53,6 +54,39 @@ func TestSpeechEventIteratorNamedErrorStopsAfterOriginalEvent(t *testing.T) {
 	require.EqualError(t, iter.Err(), "the API reported an error while streaming")
 	require.False(t, iter.Next())
 	require.Equal(t, value, iter.Current().RawJSON())
+}
+
+func TestSpeechEventIteratorIgnoredFieldsPreserveBoundaries(t *testing.T) {
+	const value = `{"type":"speech.audio.done","usage":{"input_tokens":9007199254740993}}`
+	split := strings.IndexByte(value, ',') + 1
+	for _, newline := range []string{"\n", "\r", "\r\n"} {
+		for _, field := range []string{": comment", "id: ignored", "datax: ignored", "eventx: error", "unknown", "\ufeffdata: ignored"} {
+			// A comment or unknown field between data lines cannot dispatch the
+			// incomplete JSON before the remaining data arrives.
+			wire := "\ufeffdata: " + value[:split] + newline + field + newline + "data: " + value[split:]
+			iter := &speechEventIterator{reader: bufio.NewReader(iotest.OneByteReader(strings.NewReader(wire)))}
+			require.True(t, iter.Next(), "field %q: %v", field, iter.Err())
+			require.Equal(t, value[:split]+"\n"+value[split:], iter.Current().RawJSON())
+			require.False(t, iter.Next())
+			require.NoError(t, iter.Err())
+		}
+	}
+}
+
+func TestSpeechEventIteratorMatchesExactErrorName(t *testing.T) {
+	for _, name := range []string{"error", " error", "  error", "error ", "errors", "", "other"} {
+		for _, newline := range []string{"\n", "\r", "\r\n"} {
+			wire := "\ufeffevent: error" + newline + "event:" + name + newline + `data: {"message":"synthetic"}`
+			iter := &speechEventIterator{reader: bufio.NewReader(iotest.OneByteReader(strings.NewReader(wire)))}
+			require.True(t, iter.Next(), "name %q: %v", name, iter.Err())
+			if name == "error" || name == " error" {
+				require.EqualError(t, iter.Err(), "the API reported an error while streaming")
+			} else {
+				require.NoError(t, iter.Err())
+			}
+			require.False(t, iter.Next())
+		}
+	}
 }
 
 func TestSpeechEventIteratorReadAndParseFailures(t *testing.T) {

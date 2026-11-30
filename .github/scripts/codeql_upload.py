@@ -102,6 +102,8 @@ def destination(get, repository, repository_id, source, workflow=WORKFLOW):
         commit = get(f"{root}/git/commits/{sha}")
         if [p["sha"] for p in commit["parents"]] != [pr["base"]["sha"], run["head_sha"]]:
             raise StaleRun("Pull request merge parents changed")
+        if workflow == WORKFLOW:
+            codeql_source_revision(get, root, run, repository, ref, commit["parents"])
     else:
         branch = run["head_branch"]
         if (run["head_repository"]["id"] != repository_id or
@@ -123,6 +125,26 @@ def destination(get, repository, repository_id, source, workflow=WORKFLOW):
                 continue
         raise StaleRun("A newer CodeQL run superseded this run")
     return run, {"sha": sha, "ref": ref}
+
+
+def codeql_source_revision(get, root, run, repository, ref, parents):
+    """Bind the PR base/head to GitHub's original reusable-workflow revision."""
+    references = [entry for entry in run.get("referenced_workflows", [])
+                  if SOURCE_WORKFLOW in entry.get("path", "")]
+    if len(references) != 1:
+        raise StaleRun("No unique CodeQL source workflow revision")
+    source = references[0]
+    sha = source.get("sha")
+    if (not isinstance(sha, str) or not SHA.fullmatch(sha) or
+            source.get("path") != f"{repository}/{SOURCE_WORKFLOW}@{sha}" or
+            source.get("ref") != ref):
+        raise StaleRun("Unexpected CodeQL source workflow revision")
+    original = get(f"{root}/git/commits/{sha}", missing_ok=True)
+    # Preparation permits a regenerated merge, but verifies its parents against
+    # the original event. Unlike candidate context.json, this server-recorded
+    # revision cannot be rewritten by the analysis job when the base advances.
+    if [p["sha"] for p in original["parents"]] != [p["sha"] for p in parents]:
+        raise StaleRun("CodeQL source merge parents changed")
 
 
 def read_artifact(data, run, target, language):
@@ -201,6 +223,10 @@ def publish(get, repository, repository_id, source, sleep=time.sleep):
     jobs_by_attempt = {}
     for language in CATEGORIES:
         attempt = analysis_attempt(get, root, run, language, jobs_by_attempt)
+        if run["event"] == "pull_request":
+            execution = get(f"{root}/actions/runs/{run['id']}/attempts/{attempt}")
+            commit = get(f"{root}/git/commits/{target['sha']}")
+            codeql_source_revision(get, root, execution, repository, target["ref"], commit["parents"])
         name = f"codeql-sarif-{run['id']}-{attempt}-{language}"
         matches = [a for a in artifacts if a["name"] == name and not a["expired"]]
         if len(matches) != 1:

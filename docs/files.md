@@ -1,30 +1,35 @@
 # Upload, inspect, and download files
 
-Upload a local file with an explicit purpose:
+Use a project with access to Batch input downloads.
+Your project API key needs Files Write to upload and Files Read to inspect and download.
+Run the commands in the same project from an empty working directory in Bash or Zsh.
+See [Files permissions](https://developers.openai.com/api/docs/guides/rbac).
 
-```sh
-openai files upload "upload space.txt" --purpose user_data
+Save this line as `batch requests.jsonl`.
+
+```jsonl
+{"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-4.1-mini","input":"Return the word blue."}}
 ```
 
-Use the returned file ID to inspect its metadata:
+Upload the Batch input file, inspect its metadata, and download the same file two ways.
+These commands use only the Files API.
+The `cmp` commands check that both downloads match the original bytes.
 
 ```sh
-openai files get file-example
+file_id=$(openai files upload "batch requests.jsonl" --purpose batch --transform id --raw-output) &&
+  if [[ "$file_id" == file-?* && "$file_id" != *[^a-zA-Z0-9_-]* ]]; then
+    openai files get "$file_id" &&
+      openai files download "$file_id" --output "downloaded copy.jsonl" &&
+      openai files download "$file_id" > "redirected copy.jsonl" &&
+      cmp "batch requests.jsonl" "downloaded copy.jsonl" &&
+      cmp "batch requests.jsonl" "redirected copy.jsonl"
+  else
+    printf '%s\n' 'Upload returned no usable file ID. Check recent files before retrying.' >&2
+    false
+  fi
 ```
 
-Download its contents to a local path:
-
-```sh
-openai files download file-example --output "downloaded copy.txt"
-```
-
-You can also redirect the contents:
-
-```sh
-openai files download file-example > copy.txt
-```
-
-Replace `file-example` with the full ID from your upload response.
+The API rejects downloads of `user_data` files. Use a downloadable file ID for content requests.
 
 ## Browse files in the terminal
 
@@ -113,7 +118,7 @@ Only one parameter can consume stdin. File paths avoid shell conversion of binar
 See [shell and file input](shell-file-input.md) for stdin metadata and Windows shell differences.
 
 Provide an explicit purpose through `--purpose` or supported JSON/YAML input. The CLI does not select a purpose for you.
-The example uses `user_data`; select the purpose required by your API workflow.
+The upload examples in this section use `user_data`. Select the purpose required by your API workflow.
 The API applies purpose, file type, and size requirements.
 See the [Files upload reference](https://developers.openai.com/api/reference/resources/files/methods/create) for current requirements.
 
@@ -142,15 +147,16 @@ A successful upload does not mean that downstream processing has finished.
 When the returned status is `error`, the suggested inspection requests JSON to retain complete processing details.
 An upload can return success while its status reports a processing error.
 
-`files get` shows metadata, including the full ID and timestamps in UTC.
-For example, `created_at: 1700000000` becomes:
+`files get` shows metadata, including the full ID and timestamps in your local time zone.
+The date format depends on your shell locale.
+For example, this ISO-style timestamp shows `created_at: 1700000000` in Los Angeles.
 
 ```text
-Created at: 2023-11-14T22:13:20Z
+Created at: 2023-11-14T14:13:20-08:00
 ```
 
-The `Z` suffix means UTC. The displayed fields depend on the API response.
-`files get` retrieves metadata. Use `files download` for the file contents.
+The displayed fields depend on the API response.
+`files get` retrieves metadata. Use `files download` for files that the API allows you to download.
 
 The receipt and readable timestamps appear with automatic or text output when stdout and stderr are terminals.
 Pipes, redirected stderr, and the existing `create` and `retrieve` commands keep their existing output.
@@ -162,10 +168,10 @@ Its parent directory must already exist. An existing destination file is overwri
 The CLI stages the complete transfer before changing an existing ordinary file.
 A failed network transfer leaves that file unchanged.
 The final local copy preserves links and permissions, but local write failures can leave partial contents.
-The `-o` alias remains available:
+The `-o` alias remains available. Replace `file-download-id` with the full ID of a downloadable file.
 
 ```sh
-openai files download file-example -o "downloaded copy.bin"
+openai files download file-download-id -o "downloaded copy.bin"
 ```
 
 Redirected stdout receives the exact contents, including binary bytes.
@@ -184,7 +190,7 @@ A receipt-write failure returns a nonzero status while retaining the completed d
 ```sh
 openai files create --file "upload space.txt" --purpose user_data
 openai files retrieve --file-id file-example
-openai files content --file-id file-example --output "downloaded copy.txt"
+openai files content --file-id file-download-id --output "downloaded copy.bin"
 ```
 
 Choose JSON explicitly when a script parses metadata:
@@ -231,6 +237,7 @@ Treat unexpected output as unconfirmed, even when the process succeeds.
 | Missing `--purpose` | Supply the purpose required by your workflow. The CLI does not choose it. |
 | Missing local file or a directory instead of a file | Check the path relative to your current directory. Pass a readable file. Preserve a real leading `@`. |
 | Permission denied | Check access to the source file or destination directory. Choose a location you can access. |
+| HTTP 400 with `Not allowed to download files of purpose: user_data` | Use `files get` for metadata. Use a downloadable file ID to retrieve contents. |
 | HTTP 400 or 422 | Correct the rejected parameter, purpose, or file contents before another upload. Consult the Files upload requirements. |
 | HTTP 401 or 403 | Use `openai help setup` for credential instructions. Check the selected project and its resource permissions. |
 | HTTP 404 | Check the complete file ID and selected project. A deleted, expired, or inaccessible file might be unavailable. |
@@ -276,7 +283,7 @@ Shell redirection can truncate its destination before the CLI starts, even when 
 Choose an unused destination when recovering:
 
 ```sh
-openai files download file-example --output "downloaded retry.bin"
+openai files download file-download-id --output "downloaded retry.bin"
 ```
 
 The parent directory must already exist.

@@ -122,16 +122,15 @@ Use `--output-dir` for an existing destination directory or `--name` for a filen
 Supported terminals can preview the result. See the [image guide](docs/image-generation-saving.md)
 for editing, model selection, and preview settings.
 
-### Upload a file and retrieve it later
+### Upload a file and inspect its metadata
 
 ```sh
 openai files upload report.txt --purpose user_data
 openai files get file-example
-openai files download file-example --output downloaded-report.txt
 ```
 
 Use your own local file and replace `file-example` with the ID returned by the upload.
-See [working with files](docs/files.md) for more examples.
+Use the [Files guide](docs/files.md) to upload and download a Batch input file.
 
 ### Run requests in a batch
 
@@ -180,6 +179,11 @@ To read about one flag, append it after `-h`, as in `openai responses create -h 
 For every flag's description, use `openai help --all responses create`.
 Existing colon-separated commands, such as `openai admin:organization:usage completions`,
 also work.
+
+Scalar integer request flags use decimal even with leading zeros: for example,
+`--max-output-tokens 0100` sends `100`. Explicit `0x`, `0o`, and `0b` prefixes
+select hexadecimal, octal, and binary; use `0o100` to request octal `64`.
+An optional sign and underscores between digits are supported.
 
 ### Admin requests
 

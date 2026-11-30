@@ -32,7 +32,7 @@ if [[ "$use_list_fixtures" == 1 ]]; then
   source scripts/steady/settings
   fixture="$(mktemp)"
   trap 'rm -f "$fixture"' EXIT
-  "$DENO_DIRECTORY/$DENO_BINARY" run --cached-only --frozen --config "$STEADY_SOURCE/deno.json" \
+  "$DENO_DIRECTORY/$DENO_BINARY" run --no-code-cache --cached-only --frozen --config "$STEADY_SOURCE/deno.json" \
     --allow-read="$URL" scripts/steady/list-fixtures.mjs "$URL" > "$fixture"
   URL="$fixture"
 fi
