@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // QuoteProperties reports whether a value is shell-safe without quotes and contains controls.
@@ -27,7 +28,15 @@ func FishQuote(value string) string {
 	// single quotes escape backslashes and quotes, unlike POSIX single quotes.
 	var b strings.Builder
 	b.WriteByte('\'')
-	for _, r := range value {
+	for i := 0; i < len(value); {
+		r, size := utf8.DecodeRuneInString(value[i:])
+		if r == utf8.RuneError && size == 1 {
+			// Uppercase X preserves a raw byte even in older fish versions.
+			fmt.Fprintf(&b, "'\\X%02x'", value[i])
+			i++
+			continue
+		}
+		i += size
 		switch {
 		case r == '\\' || r == '\'':
 			b.WriteByte('\\')
@@ -42,8 +51,12 @@ func FishQuote(value string) string {
 	return b.String()
 }
 
-// PowerShellQuote quotes one argument for PowerShell 7.
+// PowerShellQuote quotes one argument for PowerShell 7. It returns an empty
+// string for invalid UTF-8: PowerShell's Unicode strings cannot preserve it.
 func PowerShellQuote(value string) string {
+	if !utf8.ValidString(value) {
+		return ""
+	}
 	plain, control := QuoteProperties(value)
 	if plain {
 		return value
