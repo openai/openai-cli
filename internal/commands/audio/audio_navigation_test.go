@@ -693,8 +693,8 @@ func TestAudioNavigationSubmissionRemainsExplicit(t *testing.T) {
 	}
 }
 
-func TestAudioNavigationTextareaPaddingControl(t *testing.T) {
-	// Control for the pinned dependency: bypass audio Update and its workaround.
+func TestAudioNavigationTextareaReachesTrailingWrappedRow(t *testing.T) {
+	// Exercise the dependency directly, without audio navigation.
 	editor := textarea.New()
 	editor.ShowLineNumbers = false
 	editor.Prompt = ""
@@ -707,9 +707,7 @@ func TestAudioNavigationTextareaPaddingControl(t *testing.T) {
 	require.Equal(t, 2, editor.LineInfo().RowOffset)
 	for range 2 {
 		editor, _ = editor.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-		require.Equal(t, 2, editor.LineInfo().RowOffset, "dependency control must reproduce the unreachable padding row")
+		require.Equal(t, 3, editor.LineInfo().RowOffset)
+		require.Equal(t, 0, editor.LineInfo().RowOffset-editor.ScrollYOffset())
 	}
-	editor, _ = editor.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
-	require.Equal(t, 3, editor.LineInfo().RowOffset)
-	require.Equal(t, 0, editor.LineInfo().RowOffset-editor.ScrollYOffset())
 }
