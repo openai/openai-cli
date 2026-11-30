@@ -10,7 +10,7 @@ import (
 
 // FFplay 4.4 and 8.0 write audio-clock status to stderr at loglevel error with
 // -stats. Older versions append frame-correction counts. Startup clocks can be NaN
-// before the audio stream exists. Only complete status records suppress errors.
+// before the audio stream exists.
 // Keep this grammar narrow: device failures can otherwise exit successfully.
 var playerStatus = regexp.MustCompile(`^[ \t]*([+-]?(?:[0-9]+\.[0-9]+|nan|inf))[ \t]+(M-A|M-V|A-V|[ \t]*):[ \t]*[+-]?(?:[0-9]+\.[0-9]+|nan|inf)[ \t]+fd=[ \t]*[0-9]+[ \t]+aq=[ \t]*[0-9]+KB[ \t]+vq=[ \t]*[0-9]+KB[ \t]+sq=[ \t]*[0-9]+B(?:[ \t]+f=[0-9]+/[0-9]+)?[ \t]*$`)
 
@@ -36,7 +36,7 @@ func (p *playerOutput) Write(data []byte) (int, error) {
 	for _, value := range data {
 		if value == '\r' || value == '\n' {
 			if p.length > 0 && !p.dropping {
-				p.consume()
+				p.consume(value)
 			} else if p.length == 0 && !(value == '\n' && p.afterCR) {
 				p.present = true
 			}
@@ -59,8 +59,14 @@ func (p *playerOutput) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func (p *playerOutput) consume() {
-	fields := playerStatus.FindSubmatch(p.record[:p.length])
+func (p *playerOutput) consume(delimiter byte) {
+	record := p.record[:p.length]
+	// FFplay 8.1 writes this standalone clear-line frame with -stats.
+	// Leave other control sequences and diagnostic text intact.
+	if delimiter == '\r' && string(record) == "\x1b[2K" {
+		return
+	}
+	fields := playerStatus.FindSubmatch(record)
 	if fields == nil {
 		p.present = true
 		return
