@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -29,6 +30,8 @@ import (
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
+
+const credentialWriteRecovery = "The API may have applied the credential write.\nCheck the key or service-account inventory before trying again."
 
 // Local diagnostics can contain rejected values, file names, and credentialed
 // URLs. Classify them into local prose; terminal escaping is not redaction.
@@ -78,6 +81,8 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	var jsonStorageFailure *readable.JSONStreamStorageError
 	var spendResponseFailure *spendMutationResponseError
 	var spendPresentationFailure *spendMutationPresentationError
+	var credentialWriteResponseFailure *requestconfig.CredentialWriteResponseReadError
+	credentialWriteResponseFailed := human && errors.As(failure, &credentialWriteResponseFailure)
 	responseRecovery := ""
 	if human && errors.As(failure, &spendResponseFailure) {
 		responseRecovery = readableSpendMutationFailure(root, command)
@@ -114,8 +119,17 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return utilityFailure.Error()
 	case errors.As(failure, &helpPagerFailure):
 		return helpPagerFailure.Error()
+	case credentialWriteResponseFailed && (credentialWriteResponseFailure.StatusCode == http.StatusUnauthorized ||
+		credentialWriteResponseFailure.StatusCode == http.StatusForbidden):
+		return fmt.Sprintf("The API rejected the credential write (HTTP %d).\nCheck your Admin API key and permissions.",
+			credentialWriteResponseFailure.StatusCode)
 	case errors.Is(failure, context.DeadlineExceeded), errors.As(failure, &timeout) && timeout.Timeout():
+		if human && admin.IsCredentialWrite(command) {
+			return "The request timed out.\n" + credentialWriteRecovery
+		}
 		return "The request timed out. The API may have received it; check its status before repeating it."
+	case credentialWriteResponseFailed:
+		return credentialWriteRecovery
 	case errors.Is(failure, transformers.ErrInvalidKeyInventoryResponse):
 		return "The API returned an invalid key inventory response.\nRetry this read command."
 	case responseRecovery != "":
@@ -191,6 +205,9 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	// Transport wrappers can contain a vetted local configuration error, such
 	// as the mTLS proxy restriction. Keep that guidance before this fallback.
 	if human && (errors.As(failure, &networkError) || errors.As(failure, &connectionError) || errors.Is(failure, io.ErrUnexpectedEOF)) {
+		if admin.IsCredentialWrite(command) && (!errors.As(failure, &connectionError) || connectionError.Op != "dial") {
+			return credentialWriteRecovery
+		}
 		if message := readableSpendMutationFailure(root, command); message != "" {
 			return message
 		}
