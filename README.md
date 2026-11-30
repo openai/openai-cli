@@ -181,6 +181,11 @@ For every flag's description, use `openai help --all responses create`.
 Existing colon-separated commands, such as `openai admin:organization:usage completions`,
 also work.
 
+Scalar integer request flags use decimal even with leading zeros: for example,
+`--max-output-tokens 0100` sends `100`. Explicit `0x`, `0o`, and `0b` prefixes
+select hexadecimal, octal, and binary; use `0o100` to request octal `64`.
+An optional sign and underscores between digits are supported.
+
 ### Admin requests
 
 Admin endpoints use `OPENAI_ADMIN_KEY`, a separate

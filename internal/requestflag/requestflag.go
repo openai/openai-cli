@@ -628,7 +628,7 @@ func parseCLIArg[
 	case string:
 		parsedValue = value
 	case int64:
-		parsedValue, err = strconv.ParseInt(value, 0, 64)
+		parsedValue, err = parseInteger(value)
 	case float64:
 		parsedValue, err = parseFiniteFloat(value)
 	case bool:
@@ -661,7 +661,7 @@ func parseCLIArg[
 		parsedValue = &v
 	case *int64:
 		var v int64
-		v, err = strconv.ParseInt(value, 0, 64)
+		v, err = parseInteger(value)
 		if err == nil {
 			parsedValue = &v
 		}
