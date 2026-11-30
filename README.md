@@ -229,8 +229,11 @@ openai files upload report.txt --purpose user_data
 openai responses create --model gpt-5.5 --input @prompt.txt
 ```
 
-For a complete request, `responses create` and `chat completions create` accept `--request-file request.json`.
+For a complete request, `responses create`, `chat completions create`, and
+`responses input-tokens count` accept `--request-file request.json`.
 Use `--request-file -` to wait for a pipeline, including delayed producers.
+For API token counting, use `openai responses input-tokens count --request-file request.json`;
+the local `tokenize` command counts text without an API request.
 Run `openai help piping` for tokenizer, upload, and script examples.
 
 Use `OPENAI_UNTRUSTED_STDIN=1` when piping JSON or YAML from an untrusted source
