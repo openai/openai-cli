@@ -60,11 +60,11 @@ func ConfigureCommand(root *cli.Command) {
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)
-	// Configure both generated resources before compatibility routes clone their flags.
-	for _, name := range []string{"responses", "chat:completions"} {
-		if resource := root.Command(name); resource != nil {
-			if create := resource.Command("create"); create != nil {
-				requestconfig.EnableRequestFile(create)
+	// Configure reviewed generated actions before compatibility routes clone their flags.
+	for _, route := range [][2]string{{"responses", "create"}, {"chat:completions", "create"}, {"responses:input-tokens", "count"}} {
+		if resource := root.Command(route[0]); resource != nil {
+			if action := resource.Command(route[1]); action != nil {
+				requestconfig.EnableRequestFile(action)
 			}
 		}
 	}
