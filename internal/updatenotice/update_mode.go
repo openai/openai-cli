@@ -43,7 +43,10 @@ func SetAutomaticUpdates(ctx context.Context, current string, enabled bool) erro
 
 func configureAutomaticUpdates(ctx context.Context, current, mode string) error {
 	if _, err := managedExecutablePath(false); err != nil {
-		return ErrUnmanagedInstallation
+		if errors.Is(err, ErrUnmanagedInstallation) {
+			return ErrUnmanagedInstallation
+		}
+		return errors.New("cannot locate the private OpenAI CLI installation; check the installation and retry")
 	}
 	installation, err := managedInstallation(current, false)
 	if err != nil {
