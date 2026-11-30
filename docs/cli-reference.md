@@ -158,6 +158,51 @@ Only processes that inherit the setting use it.
 Configure containers, SSH sessions, and environment-clearing launchers separately.
 An explicit `literal` assignment overrides inherited `legacy` for that process.
 
+## Whole-request input and retries
+
+For `responses create`, use `--request-file request.json` to read a JSON or YAML
+request object from a file, or `--request-file -` to read it from stdin:
+
+```sh
+printf '%s' '{"model":"MODEL","input":"Hello"}' | openai responses create --request-file -
+```
+
+The reader consumes the source to **EOF**, buffers its full contents in memory,
+then validates that it contains one request object. A complete JSON object, a
+newline, or a YAML document terminator does not end the read. A pipe producer must
+close its output; keeping the pipe open after writing valid JSON leaves the CLI
+waiting without sending the request. This is whole-document input, not a stream
+of separate requests. Budget memory for the document and its parsed/encoded forms.
+Explicit request flags retain precedence over document values, and the existing
+[file-reference and untrusted-stdin rules](#passing-files-as-arguments) still apply.
+
+`responses create` has no CLI flag for a local input-read deadline, an overall
+invocation timeout, or a retry count. HTTP timeouts do not bound the preceding
+input read. For unattended use, have the producer close the stream and use your
+process supervisor's timeout/termination controls to bound the whole invocation.
+Ctrl+C can stop a foreground invocation; stopping the local process does not
+establish whether an already-sent request completed remotely.
+
+Retry behavior depends on the route:
+
+- **`responses create`** inherits the pinned Go SDK's default of two retries
+  (up to three SDK attempts). Connection failures and HTTP 408, 409, 429, and
+  5xx responses can trigger retries, subject to SDK retry eligibility and the
+  server's `x-should-retry` header. A retry resends the prepared request body;
+  it does not reread stdin or rerun the producer. This also applies when opening
+  a streaming response; it does not resume or replay an interrupted response
+  event stream after streaming has begun.
+- **`batches submit`** disables automatic SDK retries for both its file upload
+  and batch creation. This does not promise exactly-once server execution:
+  a lost response can leave the outcome unknown. Follow the
+  [Batch submission recovery guidance](batches.md#prepare-and-submit)
+  before manually repeating an operation. With `--wait`, `--wait-timeout` bounds
+  local waiting after creation, not input reading, upload, or creation.
+
+An HTTP retry is another transmission attempt, not proof of duplicate server-side
+execution or a guarantee of deduplication. A caller that reruns the command starts
+a new invocation, separate from any automatic retries within the previous one.
+
 ## Passing files as arguments
 
 Ordinary text operands retain `@myfile.ext`, `@-`, and escaped `\@` source syntax.
