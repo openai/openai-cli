@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/lexer"
 	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
@@ -31,7 +32,19 @@ func UnmarshalSingleDocument(data []byte, v any) error {
 		// the first is empty. Count header tokens too; quoted/block text is not
 		// a document header.
 		file, err := parser.Parse(tokens, 0)
-		if err != nil || headers > 1 || len(file.Docs) > 1 {
+		if err != nil || headers > 1 {
+			return errors.New("expected a single YAML/JSON document")
+		}
+		documents := 0
+		for _, doc := range file.Docs {
+			// The parser emits directives as separate entries. They are a
+			// preamble, not a document; nil bodies still count as empty documents.
+			if doc.Body != nil && doc.Body.Type() == ast.DirectiveType {
+				continue
+			}
+			documents++
+		}
+		if documents > 1 {
 			return errors.New("expected a single YAML/JSON document")
 		}
 	}

@@ -90,6 +90,8 @@ func TestReadPipedInputPreservesBodyShapesAndErrors(t *testing.T) {
 		{"empty YAML document", "---\n", "", true, nil, true, ""},
 		{"YAML array", "- synthetic\n", "", true, []any{"synthetic"}, true, ""},
 		{"literal separator", "|\n  ---\n", "", true, "---\n", true, ""},
+		{"YAML directive scalar", "%YAML 1.2\n---\ntrue\n", "", true, true, true, ""},
+		{"YAML directive empty", "%YAML 1.2\n---\n", "", true, nil, true, ""},
 		{"BOM scalar", "\ufefftrue", "", true, true, true, ""},
 		{"array", `["synthetic"]`, "", true, []any{"synthetic"}, true, ""},
 		{"scalar", "true", "", true, true, true, ""},
