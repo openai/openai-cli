@@ -37,8 +37,11 @@ func managedExecutablePath(worker bool) (string, error) {
 		expected = filepath.Join(filepath.Dir(path), ".update", windowsWorkerImage)
 	}
 	executable, err := os.Executable()
-	if err != nil || !sameWindowsName(executable, expected) {
-		return "", errCache
+	if err != nil {
+		return "", err
+	}
+	if !sameWindowsName(executable, expected) {
+		return "", ErrUnmanagedInstallation
 	}
 	return path, nil
 }
