@@ -11,7 +11,7 @@ const { spawnSync, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 
 const root = path.resolve(__dirname, '../..');
-const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'steady cache test '));
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "steady cache $() ' ; test "));
 const fixture = path.join(temporary, 'checkout');
 const env = { PATH: process.env.PATH, HOME: temporary, DENO_NO_UPDATE_CHECK: '1' };
 // Git Bash and the Windows runtime need these operating-system paths.
@@ -29,9 +29,10 @@ function succeeds(result) {
   return result.stdout.trim();
 }
 function settings(checkout) {
-  return succeeds(command('bash', ['-c',
-    'STEADY_ROOT="$1"; source "$STEADY_ROOT/scripts/steady/settings"; printf "%s\\n%s\\n%s\\n" "$STEADY_SOURCE" "$DENO_DIRECTORY" "$DENO_DIR"',
-    'settings', checkout])).split(/\r?\n/);
+  // Keep the fixed script on stdin and checkout paths in positional arguments.
+  return succeeds(command('bash', ['-s', '--', checkout], {
+    input: 'STEADY_ROOT="$1"; source "$STEADY_ROOT/scripts/steady/settings"; printf "%s\\n%s\\n%s\\n" "$STEADY_SOURCE" "$DENO_DIRECTORY" "$DENO_DIR"',
+  })).split(/\r?\n/);
 }
 function digest(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
