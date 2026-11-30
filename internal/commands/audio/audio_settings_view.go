@@ -77,7 +77,16 @@ func (m *audioWorkbench) choiceView() tea.View {
 	}
 	visible := max(1, m.audioHeight()-len(lines)-len(footer)-len(notes))
 	start := max(0, min(choice-visible+1, count-visible))
-	for i := start; i < min(count, start+visible); i++ {
+	end := min(count, start+visible)
+	if m.setting == 0 {
+		if start > 0 {
+			lines[0] += m.muted().Render("  ↑ Realtime")
+		}
+		if end < count {
+			lines[0] += m.muted().Render("  ↓ more")
+		}
+	}
+	for i := start; i < end; i++ {
 		label := audioChoiceLabel(m.setting, m.choices[i])
 		row := m.primaryText().Render(label)
 		if sideBySide {
