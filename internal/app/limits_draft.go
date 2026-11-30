@@ -349,7 +349,11 @@ func limitsCommand(c limitsChange, projectID string, requestArgs []string, omit 
 		return "", "Command printing needs Bash, zsh, fish or PowerShell 7."
 	}
 	if len(executable) > 0 && executable[0] != "" {
-		command = terminal.ShellQuoter(shell)(executable[0]) + strings.TrimPrefix(command, "openai")
+		quoted := terminal.ShellQuoter(shell)(executable[0])
+		if quoted == "" {
+			return "", "Command preview omitted: the shell cannot preserve the executable path."
+		}
+		command = quoted + strings.TrimPrefix(command, "openai")
 		if shell == "pwsh" {
 			command = "& " + command
 		}
