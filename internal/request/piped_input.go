@@ -76,6 +76,26 @@ func mergeRequestObject(cmd *cli.Command, bodyMap map[string]any, contents *requ
 	}
 	if acceptBody {
 		if flagMap, ok := contents.Body.(map[string]any); ok {
+			// Nested flags describe only named fields, not a replacement object.
+			// Preserve document siblings after provenance protection; explicit whole
+			// values and arrays retain the existing top-level replacement semantics.
+			for _, flag := range cmd.Flags {
+				partial, ok := flag.(interface{ IsSetOnlyByInnerFlags() bool })
+				if !ok || !partial.IsSetOnlyByInnerFlags() {
+					continue
+				}
+				inReq, ok := flag.(requestflag.InRequest)
+				if !ok || inReq.GetBodyPath() == "" || inReq.IsBodyRoot() {
+					continue
+				}
+				path := inReq.GetBodyPath()
+				documentFields, documentObject := bodyMap[path].(map[string]any)
+				flagFields, flagObject := flagMap[path].(map[string]any)
+				if documentObject && flagObject {
+					maps.Copy(documentFields, flagFields)
+					flagMap[path] = documentFields
+				}
+			}
 			maps.Copy(bodyMap, flagMap)
 			contents.Body = bodyMap
 		}

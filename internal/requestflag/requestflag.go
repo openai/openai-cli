@@ -405,6 +405,12 @@ func (f *Flag[T]) IsSet() bool {
 	return f.hasBeenSet || f.Const
 }
 
+// IsSetOnlyByInnerFlags distinguishes a partial object assembled by nested flags
+// from an explicitly supplied whole value (including empty objects and null).
+func (f *Flag[T]) IsSetOnlyByInnerFlags() bool {
+	return f.innerSet && f.count == 0 && !f.structured && !f.Const
+}
+
 func (f *Flag[T]) Names() []string {
 	return cli.FlagNames(f.Name, f.Aliases)
 }
