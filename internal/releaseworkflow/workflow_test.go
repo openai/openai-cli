@@ -999,7 +999,7 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("real_sdk", %q)
 link = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(link)
-for name in ("REPOSITORY", "REPOSITORY_ID", "APIError", "artifact_name", "unpack_artifact"):
+for name in ("REPOSITORY", "REPOSITORY_ID", "APIError", "artifact_name", "unpack_artifact", "trusted_run"):
     globals()[name] = getattr(link, name)
 context = dict(repository_id=link.REPOSITORY_ID, pr=1, head_sha="a"*40, branch="feature", updated_at="now")
 identity = lambda event: context
@@ -1022,11 +1022,13 @@ class GitHub:
                 self.deleted_once = False
                 raise link.APIError(404)
             return buffer.getvalue()
-        assert route.endswith("/attempts/1"), "must verify the original attempt"
+        original_attempt = route.endswith("/attempts/1")
+        assert original_attempt or route.endswith("/runs/7"), "must verify producer identity and the original attempt"
         return dict(event="pull_request_target", path=link.WORKFLOW,
                     repository={"id":link.REPOSITORY_ID}, head_repository={"id":link.REPOSITORY_ID},
                     head_branch="feature", head_sha="b"*40 if os.environ["CASE"] == "wrong-head" else "a"*40,
-                    run_attempt=1, status="completed", conclusion="failure" if os.environ["CASE"] == "failed-original" else "success")
+                    run_attempt=1 if original_attempt else 2, status="completed",
+                    conclusion="failure" if not original_attempt or os.environ["CASE"] == "failed-original" else "success")
 `, helper)
 	for _, name := range []string{"successful-original", "replacement", "failed-original", "wrong-head"} {
 		t.Run(name, func(t *testing.T) {
