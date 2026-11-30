@@ -1,0 +1,93 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func TestMainBatchesWaitResponseIdentity(t *testing.T) {
+	for _, route := range []string{"wait", "retrieve"} {
+		for _, tc := range []struct{ name, field string }{
+			{"missing", ""}, {"null", `"id":null,`}, {"number", `"id":123,`},
+			{"object", `"id":{"private":"synthetic-private"},`}, {"empty", `"id":"",`},
+			{"mismatch", `"id":"batch_other",`}, {"controls", `"id":"batch_\u001b[31m\nother",`},
+		} {
+			for _, existing := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/existing=%v", route, tc.name, existing), func(t *testing.T) {
+					directory := filepath.Join(t.TempDir(), "results")
+					if existing {
+						if err := os.Mkdir(directory, 0700); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(filepath.Join(directory, "output.jsonl"), []byte("preserved"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					var requests atomic.Int32
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						requests.Add(1)
+						if r.URL.Path != "/batches/batch_synthetic" {
+							t.Errorf("unexpected request: %s", r.URL.Path)
+						}
+						w.Header().Set("Content-Type", "application/json")
+						body := strings.Replace(batchesWorkflowResponse("completed", batchesWorkflowCounts), `"id":"batch_synthetic",`, tc.field, 1)
+						fmt.Fprint(w, body)
+					}))
+					defer server.Close()
+					args := []string{"batches", route, "batch_synthetic", "--format", "json", "--wait-timeout", "1s"}
+					if route == "wait" {
+						args = append(args, "--output-dir", directory)
+					} else {
+						args = append(args, "--wait")
+					}
+					got := runReadableCommand(t, server, args...)
+					if got.code != 1 || got.stdout != "" || requests.Load() != 1 {
+						t.Fatalf("result=%+v requests=%d", got, requests.Load())
+					}
+					var diagnostic struct {
+						Identity struct {
+							Requested string  `json:"requested_batch_id"`
+							Returned  *string `json:"returned_batch_id"`
+						} `json:"batch_identity"`
+					}
+					if err := json.Unmarshal([]byte(got.stderr), &diagnostic); err != nil {
+						t.Fatal(err)
+					}
+					if diagnostic.Identity.Requested != "batch_synthetic" {
+						t.Fatalf("missing requested ID: %s", got.stderr)
+					}
+					var fields map[string]any
+					if err := json.Unmarshal([]byte("{"+strings.TrimSuffix(tc.field, ",")+"}"), &fields); err != nil {
+						t.Fatal(err)
+					}
+					returned, isString := fields["id"].(string)
+					if isString && (diagnostic.Identity.Returned == nil || *diagnostic.Identity.Returned != returned) || !isString && diagnostic.Identity.Returned != nil {
+						t.Fatalf("incorrect returned ID: %s", got.stderr)
+					}
+					if strings.Contains(got.stderr, "synthetic-private") || strings.ContainsAny(got.stderr, "\x1b") {
+						t.Fatalf("unsafe diagnostic: %q", got.stderr)
+					}
+					if existing {
+						data, err := os.ReadFile(filepath.Join(directory, "output.jsonl"))
+						if err != nil || string(data) != "preserved" {
+							t.Fatalf("destination changed: %q %v", data, err)
+						}
+						entries, err := os.ReadDir(directory)
+						if err != nil || len(entries) != 1 {
+							t.Fatalf("destination changed: %v %v", entries, err)
+						}
+					} else if _, err := os.Stat(directory); !os.IsNotExist(err) {
+						t.Fatalf("destination created: %v", err)
+					}
+				})
+			}
+		}
+	}
+}

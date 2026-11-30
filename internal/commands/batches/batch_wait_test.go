@@ -1,13 +1,20 @@
 package batches
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
+	"github.com/openai/openai-go/v3/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -139,6 +146,50 @@ func TestBatchWaitOptInPreservesGeneratedAction(t *testing.T) {
 		}
 		if called != 1 {
 			t.Fatalf("generated action calls=%d", called)
+		}
+	}
+}
+
+func TestPollBatchIdentityBeforeProgressAndState(t *testing.T) {
+	for _, status := range []string{"in_progress", "completed"} {
+		for _, matchingFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/matchingFirst=%v", status, matchingFirst), func(t *testing.T) {
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+					request := requests.Add(1)
+					if r.URL.Path != "/batches/batch_requested" {
+						t.Errorf("unexpected request: %s", r.URL.Path)
+					}
+					out.Header().Set("Content-Type", "application/json")
+					if matchingFirst && request == 1 {
+						fmt.Fprint(out, `{"id":"batch_requested","status":"validating"}`)
+						return
+					}
+					fmt.Fprintf(out, `{"id":"batch_other","status":%q,"request_counts":{"total":0,"completed":0,"failed":0}}`, status)
+				}))
+				defer server.Close()
+				opts := testOptions()
+				opts.DefaultRequestOptions = func(*cli.Command) []option.RequestOption {
+					return []option.RequestOption{option.WithBaseURL(server.URL), option.WithAPIKey("synthetic"), option.WithMaxRetries(0)}
+				}
+				var progress bytes.Buffer
+				var state batchWaitState
+				w := workflow{options: opts}
+				err := w.pollBatchID(t.Context(), &cli.Command{}, nil, "batch_requested", time.Millisecond, &progress, nil, &state)
+				var identity *batchIdentityError
+				if !errors.As(err, &identity) || state != (batchWaitState{}) {
+					t.Fatalf("error=%v state=%+v", err, state)
+				}
+				wantProgress := ""
+				wantRequests := 1
+				if matchingFirst {
+					wantProgress = "Batch status: validating\n"
+					wantRequests = 2
+				}
+				if progress.String() != wantProgress || requests.Load() != int32(wantRequests) {
+					t.Fatalf("progress=%q requests=%d", progress.String(), requests.Load())
+				}
+			})
 		}
 	}
 }
