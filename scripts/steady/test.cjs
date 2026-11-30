@@ -51,6 +51,8 @@ async function main() {
 
   const installed = spawnSync('bash', [path.join(root, 'scripts/steady/install')], { stdio: 'inherit' });
   assert.equal(installed.status, 0, 'Pinned source installation must succeed');
+  const cache = spawnSync(process.execPath, [path.join(__dirname, 'cache.test.cjs')], { stdio: 'inherit' });
+  assert.equal(cache.status, 0, 'Executable cache poisoning regression must pass');
   const copied = spawnSync('cp', ['-R', path.join(root, 'scripts/steady/.cache'), path.join(fixture, 'scripts/steady/.cache')]);
   assert.equal(copied.status, 0);
   const version = run();
@@ -116,9 +118,9 @@ async function main() {
     openapi: '3.0.3', info: { title: 'Synthetic test', version: '1' },
     paths,
   }));
-  const generated = spawnSync(binary, ['run', '--cached-only', '--frozen', '--config',
+  const generated = spawnSync(binary, ['run', '--no-code-cache', '--cached-only', '--frozen', '--config',
     path.join(source, 'deno.json'), '--allow-read=' + input, path.join(__dirname, 'list-fixtures.mjs'), input],
-  { env: { ...process.env, DENO_DIR: deps }, encoding: 'utf8' });
+  { env: { ...process.env, DENO_DIR: deps, DENO_EMIT_CACHE_MODE: 'disable' }, encoding: 'utf8' });
   assert.equal(generated.status, 0, generated.stderr);
   fs.writeFileSync(path.join(temporary, spec), generated.stdout);
   const listener = net.createServer();
