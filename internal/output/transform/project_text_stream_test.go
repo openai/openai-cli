@@ -26,9 +26,9 @@ func TestProjectResponseTextStream(t *testing.T) {
 		{"snapshot", `{"type":"response.output_text.done","text":"Hello world","output_index":2,"content_index":1}`,
 			[]readable.StreamPart{{Key: "response:2:1", Text: "Hello world", Snapshot: true, Label: "Output 2, part 1"}}, ""},
 		{"refusal delta", `{"type":"response.refusal.delta","delta":"Cannot "}`,
-			[]readable.StreamPart{{Key: "response:0:0", Text: "Cannot ", Label: "Refusal"}}, ""},
+			[]readable.StreamPart{{Key: "response:0:0", Text: "Cannot ", Label: "Refusal", Refusal: true}}, ""},
 		{"refusal snapshot", `{"type":"response.refusal.done","refusal":"Cannot help","output_index":1,"content_index":0}`,
-			[]readable.StreamPart{{Key: "response:1:0", Text: "Cannot help", Snapshot: true, Label: "Output 1, part 0: Refusal"}}, ""},
+			[]readable.StreamPart{{Key: "response:1:0", Text: "Cannot help", Snapshot: true, Label: "Output 1, part 0: Refusal", Refusal: true}}, ""},
 		{"part snapshot", `{"type":"response.content_part.done","part":{"type":"output_text","text":"Hello","annotations":[]}}`,
 			[]readable.StreamPart{{Key: "response:0:0", Text: "Hello", Snapshot: true}}, ""},
 		{"empty item", `{"type":"response.output_item.added","item":{"type":"message","role":"assistant","status":"in_progress","content":[]}}`, nil, ""},
@@ -68,7 +68,7 @@ func TestProjectResponseStreamPreservesPartPositionsAndResidualContent(t *testin
 	require.True(t, ok)
 	require.Equal(t, []readable.StreamPart{
 		{Key: "response:1:0", Text: "One", Snapshot: true, Label: "Output 1, part 0"},
-		{Key: "response:1:2", Text: "No", Snapshot: true, Label: "Output 1, part 2: Refusal"},
+		{Key: "response:1:2", Text: "No", Snapshot: true, Label: "Output 1, part 2: Refusal", Refusal: true},
 		{Key: "response:3:0", Text: "Three", Snapshot: true, Label: "Output 3, part 0"},
 	}, event.Parts)
 	require.Equal(t, "Reasoning", event.Details.Get("response.output.0.summary.0.text").Str)

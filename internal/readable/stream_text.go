@@ -3,6 +3,7 @@ package readable
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"hash"
 	"io"
 	"strings"
@@ -15,6 +16,8 @@ import (
 type StreamPart struct {
 	Key, Text, Label string
 	Snapshot         bool
+	// Refusal identifies a Responses API refusal.
+	Refusal bool
 }
 
 // StreamEvent carries projected text and any accompanying structured details.
@@ -38,10 +41,22 @@ type StreamWriter struct {
 	textOpen    bool
 	lineEnded   bool
 	emitted     bool
+	answerOnly  bool
 }
+
+var (
+	ErrAnswerTextRevised     = errors.New("stream revised previously emitted answer text")
+	ErrAnswerTextInterleaved = errors.New("stream returned to an earlier answer part")
+)
 
 func NewStreamWriter(out io.Writer) *StreamWriter {
 	return &StreamWriter{out: out, parts: make(map[string]*streamTextPart)}
+}
+
+func NewAnswerStreamWriter(out io.Writer) *StreamWriter {
+	writer := NewStreamWriter(out)
+	writer.answerOnly = true
+	return writer
 }
 
 func (w *StreamWriter) HasOutput() bool { return w.emitted }
@@ -84,6 +99,16 @@ func (w *StreamWriter) emit(value StreamPart) error {
 	if text == "" && !revised {
 		return nil
 	}
+	if w.answerOnly {
+		// Once text reaches a pipe or file, the writer cannot replace it or
+		// insert more text before the next part it has already written.
+		if revised {
+			return ErrAnswerTextRevised
+		}
+		if part != nil && w.previousKey != value.Key {
+			return ErrAnswerTextInterleaved
+		}
+	}
 	continuation := w.textOpen && w.previousKey == value.Key && !revised
 	if !continuation {
 		if err := w.Finish(); err != nil {
@@ -104,7 +129,7 @@ func (w *StreamWriter) emit(value StreamPart) error {
 		} else if label == "" && w.emitted && w.previousKey != value.Key {
 			label = "Text"
 		}
-		if label != "" {
+		if !w.answerOnly && label != "" {
 			if err := w.write(Text(label) + ":\n"); err != nil {
 				return err
 			}

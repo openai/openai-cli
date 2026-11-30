@@ -1,16 +1,122 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"io"
 	"os"
 
+	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/tidwall/gjson"
+	"github.com/urfave/cli/v3"
 )
+
+type responseAnswerOnlyKey struct{}
+
+func configureResponseAnswerOutput(root *cli.Command) {
+	resource := root.Command("responses")
+	if resource == nil {
+		return
+	}
+	create := resource.Command("create")
+	if create == nil || create.Action == nil {
+		return
+	}
+	create.Flags = append(create.Flags, &cli.BoolFlag{
+		Name:  "answer-only",
+		Usage: "Write only the answer text to stdout, including when streaming. Use > to save it.",
+	})
+	next := create.Action
+	create.Action = func(ctx context.Context, cmd *cli.Command) error {
+		if !cmd.Bool("answer-only") {
+			return next(ctx, cmd)
+		}
+		root := cmd.Root()
+		switch {
+		case root.IsSet("format") && root.String("format") != "auto":
+			return &localcommands.LocalError{Message: "--answer-only requires --format auto or no --format option."}
+		case root.String("transform") != "", root.Bool("raw-output"), cmd.IsSet("max-items"):
+			return &localcommands.LocalError{Message: "--answer-only cannot be combined with --transform, --raw-output, or --max-items."}
+		}
+		return next(context.WithValue(ctx, responseAnswerOnlyKey{}, true), cmd)
+	}
+}
+
+func responseAnswerOnly(ctx context.Context) bool {
+	enabled, _ := ctx.Value(responseAnswerOnlyKey{}).(bool)
+	return enabled
+}
+
+func showOnlyResponseAnswer(value gjson.Result, opts ShowJSONOpts) error {
+	switch value.Get("status").Str {
+	case "completed":
+		if value.Get("error").Type != gjson.Null || value.Get("incomplete_details").Type != gjson.Null {
+			return &localcommands.LocalError{Message: "The response contains an error or incomplete result."}
+		}
+	case "failed":
+		return &localcommands.LocalError{Message: "The response failed."}
+	case "incomplete":
+		return &localcommands.LocalError{Message: "The response is incomplete."}
+	default:
+		return &localcommands.LocalError{Message: "The response has not completed. Use the default output to see its status."}
+	}
+	parts, err := transformers.ProjectResponseOutputText(opts.Context, value)
+	if err != nil {
+		return err
+	}
+	writer := readable.NewAnswerStreamWriter(clioutput.Writer{Context: opts.Context, Sink: opts.Stdout})
+	if err := writeResponseAnswerParts(writer, parts); err != nil {
+		return err
+	}
+	return finishResponseAnswer(writer)
+}
+
+func showOnlyResponseAnswerStream(iter jsonview.Iterator[clioutput.JSON], opts ShowJSONOpts) error {
+	writer := readable.NewAnswerStreamWriter(clioutput.Writer{Context: opts.Context, Sink: opts.Stdout})
+	route := transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}
+	for iter.Next() {
+		if err := iter.Err(); err != nil {
+			return errors.Join(err, writer.Finish())
+		}
+		event, _ := transformers.ProjectTextStream(iter.Current().Result, route)
+		if err := writeResponseAnswerParts(writer, event.Parts); err != nil {
+			return errors.Join(err, writer.Finish())
+		}
+	}
+	if err := iter.Err(); err != nil {
+		return errors.Join(err, writer.Finish())
+	}
+	return finishResponseAnswer(writer)
+}
+
+func writeResponseAnswerParts(writer *readable.StreamWriter, parts []readable.StreamPart) error {
+	for _, part := range parts {
+		if part.Refusal {
+			return &localcommands.LocalError{Message: "The response contains a refusal. Use JSON output to inspect the full response."}
+		}
+	}
+	err := writer.Write(readable.StreamEvent{Parts: parts})
+	switch {
+	case errors.Is(err, readable.ErrAnswerTextRevised):
+		return &localcommands.LocalError{Message: "The stream revised text already written to stdout. Output may be incomplete."}
+	case errors.Is(err, readable.ErrAnswerTextInterleaved):
+		return &localcommands.LocalError{Message: "The stream interleaved answer text. Output may be incomplete."}
+	}
+	return err
+}
+
+func finishResponseAnswer(writer *readable.StreamWriter) error {
+	if !writer.HasOutput() {
+		return &localcommands.LocalError{Message: "The response did not contain answer text. Use JSON output to inspect the full response."}
+	}
+	return writer.Finish()
+}
 
 func showResponseAnswer(value gjson.Result, opts ShowJSONOpts) (bool, error) {
 	format := opts.Format

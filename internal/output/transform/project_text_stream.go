@@ -1,12 +1,35 @@
 package transform
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/tidwall/gjson"
 )
+
+// ProjectResponseOutputText extracts the assistant's text parts from a completed response.
+func ProjectResponseOutputText(ctx context.Context, value gjson.Result) ([]readable.StreamPart, error) {
+	output := value.Get("output")
+	if !output.IsArray() {
+		return nil, ctx.Err()
+	}
+	var parts []readable.StreamPart
+	index := 0
+	output.ForEach(func(_, item gjson.Result) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		if item.Get("role").Str == "assistant" {
+			text, _ := projectResponseItem(item, strconv.Itoa(index))
+			parts = append(parts, text...)
+		}
+		index++
+		return true
+	})
+	return parts, ctx.Err()
+}
 
 // ProjectTextStream selects text components without modifying the API event.
 // Unknown content stays in Details; a false result preserves the complete event.
@@ -186,7 +209,7 @@ func responseStreamPart(output, content, text string, snapshot, refusal bool) re
 		}
 		label += "Refusal"
 	}
-	return readable.StreamPart{Key: "response:" + output + ":" + content, Text: text, Snapshot: snapshot, Label: label}
+	return readable.StreamPart{Key: "response:" + output + ":" + content, Text: text, Snapshot: snapshot, Label: label, Refusal: refusal}
 }
 
 func responseStreamIndexes(value gjson.Result) (string, string, bool) {
