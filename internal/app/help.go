@@ -426,13 +426,14 @@ func configureHelpGroups(root *cli.Command) {
 		case "responses", "beta:responses":
 			if create := command.Command("create"); create != nil {
 				path := strings.ReplaceAll(resource, ":", " ") + " create"
-				setCompleteHelpContent(create, clihelp.Content{
+				content := clihelp.Content{
 					Summary:     "Creates a model response.",
 					Description: create.Description,
 					Examples:    clihelp.CommandExamples(create, path),
-				})
+				}
 				modelBrief := "Model ID to use."
 				if resource == "responses" {
+					content.CompactNote = "Use --answer-only to save just the answer text."
 					modelBrief = "Fresh requests with input default to " + modeldefaults.Responses + " on global, US, and EU OpenAI endpoints."
 					for _, flag := range create.Flags {
 						if model, ok := flag.(*requestflag.Flag[string]); ok && model.Name == "model" {
@@ -441,6 +442,7 @@ func configureHelpGroups(root *cli.Command) {
 						}
 					}
 				}
+				setCompleteHelpContent(create, content)
 				setBriefFlagDescriptions(create, map[string]string{
 					"model":             modelBrief,
 					"input":             "Text, image, or file input.",

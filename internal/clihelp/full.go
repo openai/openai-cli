@@ -146,7 +146,7 @@ func commonFlagRows(command *cli.Command, example string, width int) (string, bo
 	for _, name := range []string{
 		"end-time", "bucket-width", "group-by", "limit",
 		"input", "model", "instructions", "size", "quality", "language", "response-format",
-		"stream", "answer-only", "max-output-tokens", "max-completion-tokens", "temperature", "name",
+		"stream", "max-output-tokens", "max-completion-tokens", "temperature", "name",
 	} {
 		add(byName[name])
 	}
