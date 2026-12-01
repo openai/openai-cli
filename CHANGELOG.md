@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.5](https://github.com/openai/openai-cli/compare/v1.58.4...v1.58.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **cli:** make tables the default for new list commands ([#851](https://github.com/openai/openai-cli/issues/851)) ([9fd6b9f](https://github.com/openai/openai-cli/commit/9fd6b9ff1d894094b8c301d55ce2d58b50046fa6))
+
 ## [1.58.4](https://github.com/openai/openai-cli/compare/v1.58.3...v1.58.4) (2026-12-01)
 
 
