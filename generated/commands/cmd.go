@@ -833,6 +833,26 @@ func init() {
 				},
 			},
 			{
+				Name:     "admin:organization:projects:health:alerts",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationProjectsHealthAlertsRetrieve,
+				},
+			},
+			{
+				Name:     "admin:organization:projects:health:alert-rules",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationProjectsHealthAlertRulesCreate,
+					&adminOrganizationProjectsHealthAlertRulesRetrieve,
+					&adminOrganizationProjectsHealthAlertRulesUpdate,
+					&adminOrganizationProjectsHealthAlertRulesList,
+					&adminOrganizationProjectsHealthAlertRulesDelete,
+				},
+			},
+			{
 				Name:     "admin:organization:external-keys",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -842,6 +862,26 @@ func init() {
 					&adminOrganizationExternalKeysList,
 					&adminOrganizationExternalKeysDelete,
 					&adminOrganizationExternalKeysValidate,
+				},
+			},
+			{
+				Name:     "admin:organization:health:alerts",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationHealthAlertsRetrieve,
+				},
+			},
+			{
+				Name:     "admin:organization:health:alert-rules",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationHealthAlertRulesCreate,
+					&adminOrganizationHealthAlertRulesRetrieve,
+					&adminOrganizationHealthAlertRulesUpdate,
+					&adminOrganizationHealthAlertRulesList,
+					&adminOrganizationHealthAlertRulesDelete,
 				},
 			},
 			{

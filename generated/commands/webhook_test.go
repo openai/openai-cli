@@ -15,7 +15,7 @@ func TestWebhooksCreate(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"webhooks", "create",
-			"--event-type", "batch.completed",
+			"--event-type", "health.alert.triggered",
 			"--name", "x",
 			"--url", "https://",
 		)
@@ -25,7 +25,7 @@ func TestWebhooksCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"event_types:\n" +
-			"  - batch.completed\n" +
+			"  - health.alert.triggered\n" +
 			"name: x\n" +
 			"url: https://\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
@@ -57,7 +57,7 @@ func TestWebhooksUpdate(t *testing.T) {
 			"--admin-api-key", "string",
 			"webhooks", "update",
 			"--webhook-endpoint-id", "whe_123",
-			"--event-type", "batch.completed",
+			"--event-type", "health.alert.triggered",
 			"--name", "x",
 			"--url", "https://",
 		)
@@ -67,7 +67,7 @@ func TestWebhooksUpdate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"event_types:\n" +
-			"  - batch.completed\n" +
+			"  - health.alert.triggered\n" +
 			"name: x\n" +
 			"url: https://\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
@@ -139,13 +139,13 @@ func TestWebhooksTest(t *testing.T) {
 			"--admin-api-key", "string",
 			"webhooks", "test",
 			"--webhook-endpoint-id", "whe_123",
-			"--event-type", "batch.completed",
+			"--event-type", "health.alert.triggered",
 		)
 	})
 
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
-		pipeData := []byte("event_type: batch.completed")
+		pipeData := []byte("event_type: health.alert.triggered")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--api-key", "string",

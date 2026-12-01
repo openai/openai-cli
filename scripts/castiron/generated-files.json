@@ -73,6 +73,22 @@
       "mode": "100644",
       "sha256": "0efdedffc6d26a94270e2d8dc589e6730a6d562710f1427f5d5e2cdb5d36ad8f"
     },
+    "generated/commands/adminorganizationhealthalert.go": {
+      "mode": "100644",
+      "sha256": "5a669a82c16ccb35c1bc6dcd152202dd885b5308ad85281d9b32b5b15996ef82"
+    },
+    "generated/commands/adminorganizationhealthalert_test.go": {
+      "mode": "100644",
+      "sha256": "1e3316424f0755cbdffecc121b85bebc6a1a09458898a9cff067fcd34c296899"
+    },
+    "generated/commands/adminorganizationhealthalertrule.go": {
+      "mode": "100644",
+      "sha256": "9226c6f3008877ecbcba08c360534fbcb1120df38b44364289117cd8a53c2278"
+    },
+    "generated/commands/adminorganizationhealthalertrule_test.go": {
+      "mode": "100644",
+      "sha256": "3e0ba02cb070ca3981d7ad3a2ea861cd327255bc39e6cf9d58d34543e13f387e"
+    },
     "generated/commands/adminorganizationinvite.go": {
       "mode": "100644",
       "sha256": "7e5c6c8412e1f4afd6f31b3fa6842e49e1815c54199233bd1dc20589fa2e04d5"
@@ -128,6 +144,22 @@
     "generated/commands/adminorganizationprojectgrouprole_test.go": {
       "mode": "100644",
       "sha256": "75b257ebf32562664b66ef817cc512f7b22a3ef9f699250eb6929e6993af7a3e"
+    },
+    "generated/commands/adminorganizationprojecthealthalert.go": {
+      "mode": "100644",
+      "sha256": "0e63274646e59042c3f088b57db01bf70e7c86c3d2a9c18f9133d7e824c9e7c0"
+    },
+    "generated/commands/adminorganizationprojecthealthalert_test.go": {
+      "mode": "100644",
+      "sha256": "9ba23a1b2abe152b84949e9b9720140da46ef4fa798b30ca7cde5146adc1501f"
+    },
+    "generated/commands/adminorganizationprojecthealthalertrule.go": {
+      "mode": "100644",
+      "sha256": "573d9dc7fb369081e166b10894a011e3c465c4e262b7336e0c36a3a1f18e403d"
+    },
+    "generated/commands/adminorganizationprojecthealthalertrule_test.go": {
+      "mode": "100644",
+      "sha256": "7b899a8f5f321bb002263f972b066470df9c070bbb8fba6aef1c9ee90ef9996b"
     },
     "generated/commands/adminorganizationprojecthostedtoolpermission.go": {
       "mode": "100644",
@@ -419,7 +451,7 @@
     },
     "generated/commands/cmd.go": {
       "mode": "100644",
-      "sha256": "06580692f202747c49264a82b533951e11683b7548657001f8de838026b0f5f1"
+      "sha256": "2901bc0f3ea0dab4e722d35418416b43d50967c0d03b15790af35ebac35dd1cb"
     },
     "generated/commands/completion.go": {
       "mode": "100644",
@@ -707,7 +739,7 @@
     },
     "generated/commands/webhook_test.go": {
       "mode": "100644",
-      "sha256": "2c42dcf1216aa926d59435283b061c145e455c5c9be3816db14f824697dbdf37"
+      "sha256": "f1bc1b27b0340b1272f0d325ad811b445f7771e9207ee3fc5eebe807d000cd36"
     }
   }
 }

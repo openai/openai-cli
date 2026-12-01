@@ -73,6 +73,15 @@ func registerListPager(command *cli.Command, parent, title, method string) {
 	resource := strings.ReplaceAll(strings.ReplaceAll(parent, " ", "."), "-", "_")
 	operation := "(resource) " + resource + " > (method) " + strings.ReplaceAll(method, "-", "_")
 	next := command.Action
+	// These generated actions construct a single token pager. Bind its requests
+	// before the first GET because a single Next can traverse multiple empty pages.
+	if parent == "admin organization health alert-rules" || parent == "admin organization projects health alert-rules" {
+		action := next
+		next = func(ctx context.Context, cmd *cli.Command) error {
+			ctx, _ = withListHistory(ctx, registeredListState(ctx))
+			return action(ctx, cmd)
+		}
+	}
 	command.Action = func(ctx context.Context, cmd *cli.Command) error {
 		if cmd.Bool("watch") || cmd.Bool("stream") || parent == "batches" && (cmd.IsSet("watch-count") || cmd.IsSet("poll-interval")) {
 			return next(ctx, cmd)
