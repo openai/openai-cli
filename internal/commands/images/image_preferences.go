@@ -42,6 +42,10 @@ func imageInlineMode(ctx context.Context, command *cli.Command, terminal bool) (
 	if command.IsSet("inline") || !terminal {
 		return mode, nil
 	}
+	return storedImageInlineMode(ctx)
+}
+
+func storedImageInlineMode(ctx context.Context) (string, error) {
 	path, err := imageInlinePreferencePath()
 	if err != nil {
 		return "off", err
