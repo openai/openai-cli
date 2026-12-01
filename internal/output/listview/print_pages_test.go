@@ -40,7 +40,7 @@ func TestPrintedPagesPreserveRowsBeforeFetchingOrReportingFailure(t *testing.T) 
 		},
 		RenderRecordLabels: func(item gjson.Result, _ bool) (string, error) { return "ID: " + item.Str + "\n", nil },
 	}
-	ids := []string{"short", "longer-second-id", strings.Repeat("x", 65)}
+	ids := []string{"short", "longer-second-id", strings.Repeat("x", 85)}
 	calls := 0
 	err := printPages(opts, 80, func() (Page, error) {
 		if calls > 0 {
@@ -61,4 +61,28 @@ func TestPrintedPagesPreserveRowsBeforeFetchingOrReportingFailure(t *testing.T) 
 	for _, id := range ids {
 		require.Equal(t, 1, strings.Count(text, id))
 	}
+}
+
+func TestPrintedPagesRestartTablesWhenColumnsChange(t *testing.T) {
+	pages := []string{
+		`{"id":"a","name":"Build"}`,
+		`{"id":"b","name":"Deploy","region":"west"}`,
+		`{"id":"c","details":{"nested":"keep this"}}`,
+		`{"id":"d","name":"Test"}`,
+	}
+	var out strings.Builder
+	opts := Options{Context: t.Context(), Stdout: &out, PrintOnly: true,
+		ProjectPrintTable: func(items []gjson.Result) (transform.ListTableProjection, error) {
+			return transform.ProjectRecordTable(t.Context(), "", items)
+		},
+		RenderRecordLabels: func(item gjson.Result, _ bool) (string, error) { return item.Raw + "\n", nil },
+	}
+	next := 0
+	err := printPages(opts, 80, func() (Page, error) {
+		record := gjson.Parse(pages[next])
+		next++
+		return Page{Items: []gjson.Result{record}, More: next < len(pages)}, nil
+	})
+	require.NoError(t, err)
+	require.Regexp(t, `(?s)ID +NAME\na +Build.*ID +NAME +REGION\nb +Deploy +west.*keep this.*ID +NAME\nd +Test`, out.String())
 }

@@ -146,16 +146,22 @@ func fitInitialListColumns(widths, minimum []int, width, protectedColumn int, tr
 }
 
 func (l *ListTableLayout) start(headers []string, widths []int, spare, protectedColumn int, fullValues bool) {
-	// Allocate spare cells to the protected ID first, then to the remaining
-	// columns in display order. No future page is read.
-	grow := func(col int) {
-		added := min(spare, max(0, compactColumnWidth-widths[col]))
-		widths[col] += added
-		spare -= added
-	}
-	grow(protectedColumn)
-	for col := range widths {
-		grow(col)
+	// Reserve room for complete IDs first. Share remaining space between
+	// columns so an early short name cannot starve owners on later pages.
+	added := min(spare, max(0, compactColumnWidth-widths[protectedColumn]))
+	widths[protectedColumn] += added
+	spare -= added
+	for spare > 0 {
+		before := spare
+		for col := range widths {
+			if spare > 0 && widths[col] < compactColumnWidth {
+				widths[col]++
+				spare--
+			}
+		}
+		if spare == before {
+			break
+		}
 	}
 	l.headers, l.widths = slices.Clone(headers), widths
 	l.protectedColumn, l.fullValues = protectedColumn, fullValues

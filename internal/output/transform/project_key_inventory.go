@@ -14,6 +14,8 @@ import (
 var ErrInvalidKeyInventoryResponse = errors.New("invalid JSON inventory response")
 
 const adminAPIKeyResource = "admin.organization.admin_api_keys"
+const projectAPIKeyResource = "admin.organization.projects.api_keys"
+const projectServiceAccountResource = "admin.organization.projects.service_accounts"
 const keyInventoryMask = "[redacted]"
 
 // KeyInventoryResource recognizes only read-only inventory boundaries. Create
@@ -26,7 +28,7 @@ func KeyInventoryResource(route Route) string {
 		return ""
 	}
 	switch resource {
-	case adminAPIKeyResource, "admin.organization.projects.api_keys", "admin.organization.projects.service_accounts":
+	case adminAPIKeyResource, projectAPIKeyResource, projectServiceAccountResource:
 		return resource
 	}
 	return ""
@@ -34,8 +36,9 @@ func KeyInventoryResource(route Route) string {
 
 // ProjectKeyInventory orders inventory metadata without dropping null, empty,
 // duplicate, or unfamiliar fields. Machine output formats bypass this function.
-// A value field is a one-time secret, not inventory metadata.
-func ProjectKeyInventory(ctx context.Context, value gjson.Result, route Route) (gjson.Result, bool, error) {
+// A value field is a one-time secret. The interactive project-key list also
+// masks the API-provided preview, including in its narrow or detailed fallback.
+func ProjectKeyInventory(ctx context.Context, value gjson.Result, route Route, maskProjectPreview bool) (gjson.Result, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return gjson.Result{}, false, err
 	}
@@ -68,7 +71,7 @@ func ProjectKeyInventory(ctx context.Context, value gjson.Result, route Route) (
 	out.WriteByte('{')
 	written := 0
 	redacted := false
-	maskRedactedValue := resource == adminAPIKeyResource && route.OutputKind == OutputPageItem
+	maskRedactedValue := route.OutputKind == OutputPageItem && (resource == adminAPIKeyResource || resource == projectAPIKeyResource && maskProjectPreview)
 	write := func(f field) {
 		if written > 0 {
 			out.WriteByte(',')

@@ -39,6 +39,7 @@ func configureKeyInventory(root *cli.Command) {
 			} else if name == "admin:organization:projects:api-keys" {
 				command.Description += "\nOwner project access describes the owner's access, not key validity."
 				if method == "list" {
+					command.Description += "\nThe terminal table shows names, owners, masked keys, and complete key IDs. Choose --format text for details."
 					command.Description += "\nList visibility follows the API default; --owner-project-access any requests all enabled project keys."
 				}
 			} else {

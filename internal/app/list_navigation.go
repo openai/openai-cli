@@ -56,10 +56,10 @@ func listViewerOptions(opts ShowJSONOpts) listview.Options {
 	}
 	result.Singular, result.Plural = listRangeNames(opts.Operation, opts.Title)
 	result.ProjectPrintTable = func(items []gjson.Result) (transformers.ListTableProjection, error) {
-		return transformers.ProjectRecordTable(opts.Context, opts.Operation, items)
+		return projectNavigationTable(opts, items)
 	}
 	result.RenderTable = func(items []gjson.Result, width int) (string, bool, error) {
-		return listview.RenderRecordTable(opts.Context, opts.Operation, items, width, style)
+		return renderNavigationTable(opts, items, width, false, style)
 	}
 	result.RenderRecordLabels = func(item gjson.Result, _ bool) (string, error) {
 		return renderListNavigationLabels(opts, []gjson.Result{item}, false)
@@ -79,6 +79,25 @@ func listViewerOptions(opts ShowJSONOpts) listview.Options {
 	return result
 }
 
+// Keep the selected project in the pinned ID heading, including in scrollback.
+func projectNavigationTable(opts ShowJSONOpts, items []gjson.Result) (transformers.ListTableProjection, error) {
+	table, err := transformers.ProjectRecordTable(opts.Context, opts.Operation, items)
+	if err == nil && len(table.Headers) > 0 {
+		if kind, scope := keyInventoryScope(opts); kind == "Project API key" || kind == "Service account" {
+			table.Headers[table.ProtectedColumn] += " · " + scope
+		}
+	}
+	return table, err
+}
+
+func renderNavigationTable(opts ShowJSONOpts, items []gjson.Result, width int, diagnostics bool, style listview.Style) (string, bool, error) {
+	table, err := projectNavigationTable(opts, items)
+	if err != nil {
+		return "", false, err
+	}
+	return listview.RenderProjection(table, width, diagnostics, style)
+}
+
 // Rendering only consumes loaded items. The table integration can replace this
 // bounded presentation call without owning fetch timing or keyboard input.
 func renderListNavigationPage(opts ShowJSONOpts, items []gjson.Result, width int, diagnostics bool, style listview.Style) (string, error) {
@@ -93,7 +112,7 @@ func renderListNavigationPage(opts ShowJSONOpts, items []gjson.Result, width int
 				return content, err
 			}
 		}
-		content, supported, err := listview.RenderTable(opts.Context, opts.Operation, items, width, diagnostics, style)
+		content, supported, err := renderNavigationTable(opts, items, width, diagnostics, style)
 		if err != nil {
 			return "", err
 		}
@@ -172,6 +191,7 @@ func resourceColorProfile(opts ShowJSONOpts) colorprofile.Profile {
 func renderListNavigationLabels(opts ShowJSONOpts, items []gjson.Result, diagnostics bool) (string, error) {
 	readable := readableOutputOptions(opts)
 	readable.DiagnosticsAllowed = diagnostics
+	readable.MaskProjectKeyPreview = true
 	return listview.RenderLabels(items, selectOutputTransformer(opts, transformers.Select), readable)
 }
 

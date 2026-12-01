@@ -15,6 +15,7 @@ func TestAdminAPIKeyTableProjectsNormalRecords(t *testing.T) {
 		gjson.Parse(`{"object":"organization.admin_api_key","id":"key_fixture_001","name":"First key","redacted_value":"synthetic-****************-tail","created_at":1781135168,"expires_at":null,"last_used_at":0,"owner":{"object":"organization.user","type":"user","name":"Synthetic owner","id":"user_fixture","role":"owner","created_at":1781135168}}`),
 		gjson.Parse(`{"object":"organization.admin_api_key","id":"key_fixture_002","name":null,"redact\u0065d_value":"synthetic-****************-tail","owner":{"id":"user_fixture"}}`),
 		gjson.Parse(`{"object":"organization.admin_api_key","id":"key_fixture_003","name":"","redacted_value":null,"owner":null}`),
+		gjson.Parse(`{"object":"organization.admin_api_key","id":"key_fixture_004","name":"Automation","redacted_value":"synthetic-preview","owner":{"type":"service_account","object":"organization.service_account","id":"sa_fixture","name":"CI bot","role":"member","created_at":1700000000}}`),
 	}
 	table, err := ProjectListTable(t.Context(), adminAPIKeysListOperation, items)
 	require.NoError(t, err)
@@ -24,6 +25,7 @@ func TestAdminAPIKeyTableProjectsNormalRecords(t *testing.T) {
 		{"First key", "Synthetic owner", "[redacted]", "key_fixture_001"},
 		{"-", "user_fixture", "[redacted]", "key_fixture_002"},
 		{"-", "-", "-", "key_fixture_003"},
+		{"Automation", "CI bot", "[redacted]", "key_fixture_004"},
 	}, table.Rows)
 	require.Equal(t, "synthetic-****************-tail", items[0].Get("redacted_value").Str)
 }
@@ -51,14 +53,30 @@ func TestAdminAPIKeyTableFallsBackForUnfamiliarRecords(t *testing.T) {
 func TestAdminAPIKeyLabelsUseShortMaskOnlyForList(t *testing.T) {
 	const raw = `{"redact\u0065d_value":"synthetic-***","redacted_value":{"unexpected":"synthetic-other"},"value":"synthetic-secret","api_key":{"value":"synthetic-nested"}}`
 	item := gjson.Parse(raw)
-	got, masked, err := ProjectKeyInventory(t.Context(), item, Route{adminAPIKeysListOperation, OutputPageItem})
+	got, masked, err := ProjectKeyInventory(t.Context(), item, Route{adminAPIKeysListOperation, OutputPageItem}, false)
 	require.NoError(t, err)
 	require.True(t, masked)
 	require.Equal(t, 4, strings.Count(got.Raw, "[redacted]"))
 	require.NotContains(t, got.Raw, "synthetic-")
 	require.Equal(t, raw, item.Raw)
-	got, _, err = ProjectKeyInventory(t.Context(), item, Route{"(resource) admin.organization.admin_api_keys > (method) retrieve", OutputResponse})
+	got, _, err = ProjectKeyInventory(t.Context(), item, Route{"(resource) admin.organization.admin_api_keys > (method) retrieve", OutputResponse}, false)
 	require.NoError(t, err)
 	require.Equal(t, "synthetic-***", got.Get("redacted_value").Str)
 	require.NotContains(t, got.Raw, "synthetic-secret")
+}
+
+func TestProjectKeyTableKeepsUnfamiliarOwnersInDetail(t *testing.T) {
+	const op = "(resource) admin.organization.projects.api_keys > (method) list"
+	for _, owner := range []string{
+		`{"type":"user","user":{"name":"Avery"},"service_account":"unexpected"}`,
+		`{"type":"user","user":{"name":"Avery","extra":"keep"} }`,
+		`{"type":"user","user":{"name":"Avery","id":"old","id":"new"}}`,
+		`{"type":"service_account","service_account":{}}`,
+		`{"type":"future","future":{"name":"keep"}}`,
+	} {
+		item := gjson.Parse(`{"object":"organization.project.api_key","id":"key_demo","owner":` + owner + `}`)
+		table, err := ProjectListTable(t.Context(), op, []gjson.Result{item})
+		require.NoError(t, err)
+		require.Empty(t, table.Headers, owner)
+	}
 }

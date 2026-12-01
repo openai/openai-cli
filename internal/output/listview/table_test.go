@@ -16,7 +16,7 @@ func TestProjectTableProtectsIDAfterRelabeling(t *testing.T) {
 	require.NoError(t, err)
 	for _, headers := range [][]string{{"Name", "Status", "Project ID"}, {"ID", "ID", "Project ID"}} {
 		projection.Headers = headers
-		text, fits, err := renderProjection(projection, 80, false, Style{})
+		text, fits, err := RenderProjection(projection, 80, false, Style{})
 		require.NoError(t, err)
 		require.True(t, fits)
 		require.Contains(t, text, id)
