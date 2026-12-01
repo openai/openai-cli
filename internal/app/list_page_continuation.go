@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
@@ -235,12 +236,17 @@ type PreparedListIterator[T any] interface {
 // for each pager and the callback's context only for that pager's constructor.
 func PrepareListIterator[T any, I jsonview.Iterator[T]](ctx context.Context, prepare func(context.Context) I) PreparedListIterator[T] {
 	list := registeredListState(ctx)
+	ctx, history := withListHistory(ctx, list)
+	return checkListPagination[T](prepare(ctx), list, history)
+}
+
+func withListHistory(ctx context.Context, list *registeredList) (context.Context, *listCursorHistory) {
 	var history *listCursorHistory
 	if list != nil {
 		history = new(listCursorHistory)
 		ctx = context.WithValue(ctx, listCursorKey{list}, history)
 	}
-	return checkListPagination[T](prepare(ctx), list, history)
+	return ctx, history
 }
 
 // SDK pagers can report EOF despite a promised continuation. Check EOF in
@@ -403,5 +409,9 @@ func (it *listPageIterator[T]) Err() error {
 	if it.err != nil {
 		return it.err
 	}
-	return it.Iterator.Err()
+	err := it.Iterator.Err()
+	if errors.Is(err, pagination.ErrRepeatedContinuationToken) {
+		return &listview.PaginationError{}
+	}
+	return err
 }

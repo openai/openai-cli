@@ -429,7 +429,8 @@ type hasRawJSON interface {
 // ShowJSONIterator displays an iterator of values to the user. Use itemsToDisplay = -1 for no limit.
 func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, opts ShowJSONOpts) error {
 	if list := registeredListState(opts.Context); list != nil && opts.OutputKind != OutputStreamEvent {
-		source := checkListPagination(iter, list, nil)
+		history, _ := opts.Context.Value(listCursorKey{list}).(*listCursorHistory)
+		source := checkListPagination(iter, list, history)
 		if list.yield != nil {
 			return collectListIterator(list, source, itemsToDisplay, opts)
 		}
