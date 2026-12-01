@@ -188,15 +188,15 @@ func isAdminAPICommand(command *cli.Command) bool {
 	if command == nil {
 		return false
 	}
-	// Resource metadata follows the generated admin commands into nested groups
-	// and the projects shortcut. Credential availability cannot select a route.
-	resource := localcommands.ResourceName(command)
-	if strings.HasPrefix(resource, "admin:") || isCostReportCommand(command) {
+	if isCostReportCommand(command) {
 		return true
 	}
+	// Task shortcuts retain their canonical resource on the promoted ancestor.
+	// Their handwritten descendants can be several levels below that ancestor.
 	root := command.Root()
 	for _, ancestor := range command.Lineage() {
-		if ancestor != root && (ancestor.Name == "admin" || strings.HasPrefix(ancestor.Name, "admin:")) {
+		if strings.HasPrefix(localcommands.ResourceName(ancestor), "admin:") ||
+			(ancestor != root && (ancestor.Name == "admin" || strings.HasPrefix(ancestor.Name, "admin:"))) {
 			return true
 		}
 	}
