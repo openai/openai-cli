@@ -871,3 +871,9 @@ func TestPreparedListIteratorsDoNotSharePages(t *testing.T) {
 		})
 	}
 }
+
+func TestHealthRulePageMaximum(t *testing.T) {
+	for _, resource := range []string{"admin organization health alert-rules", "admin organization projects health alert-rules"} {
+		require.Equal(t, 100, listPageMaximum(resource), resource)
+	}
+}

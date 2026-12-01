@@ -85,6 +85,9 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization external-keys":        "Manage and validate organization external encryption keys.",
 	"admin organization spend-limit":          "Inspect and update the organization spend limit.",
 	"admin organization spend-alerts":         "Manage organization spend alerts.",
+	"admin health":                            "Manage organization API health monitoring.",
+	"admin organization health alert-rules":   "Create and manage organization API health alert rules.",
+	"admin organization health alerts":        "Retrieve organization API health alert notifications.",
 	"admin organization certificates":         "Manage organization certificates.",
 	"admin organization projects":             "Manage projects and their scoped resources.",
 	"admin organization projects users":       "Manage project users and their roles.",
@@ -101,6 +104,10 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization projects data-retention":            "Inspect and update project data retention.",
 	"admin organization projects spend-limit":               "Inspect and update the project spend limit.",
 	"admin organization projects spend-alerts":              "Manage project spend alerts.",
+	"admin projects health":                                 "Manage project API health monitoring.",
+	"projects health":                                       "Manage project API health monitoring.",
+	"admin organization projects health alert-rules":        "Create and manage project API health alert rules.",
+	"admin organization projects health alerts":             "Retrieve project API health alert notifications.",
 	"admin organization projects certificates":              "Manage project certificates.",
 }
 
