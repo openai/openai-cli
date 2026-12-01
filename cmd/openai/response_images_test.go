@@ -163,3 +163,41 @@ func TestMainResponseImagesMalformedFinal(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, files, 1)
 }
+
+func TestResponseSaveFailurePreservesOriginalOutput(t *testing.T) {
+	bad := responseImageItem("ig_bad", "invalid-base64")
+	good := responseImageItem("ig_good", responseImageFixture)
+	body := strings.Replace(answerOnlyResponse, `"output":[`, `"output":[`+bad+","+good+",", 1)
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%v", stream), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !stream {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, body)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				for i, item := range []string{bad, good} {
+					writeStreamingTextEvent(w, fmt.Sprintf(`{"type":"response.output_item.done","output_index":%d,"item":%s}`, i, item))
+				}
+				writeStreamingTextEvent(w, `{"type":"response.completed","response":`+body+"}")
+			}))
+			defer server.Close()
+			args := []string{"--format", "json", "responses", "retrieve", "resp_fixture"}
+			if stream {
+				args = append(args, "--stream=true")
+			}
+			baseline := runReadableCommand(t, server, args...)
+			require.Zero(t, baseline.code, baseline.stderr)
+			require.Contains(t, baseline.stdout, "Hello!")
+			dir := t.TempDir()
+			result := runReadableCommand(t, server, append(args, "--image-output-dir", dir)...)
+			require.NotZero(t, result.code)
+			require.Contains(t, result.stderr, "Could not save")
+			require.Equal(t, baseline.stdout, result.stdout)
+			actual, err := os.ReadFile(filepath.Join(dir, "response-image-1.png"))
+			require.NoError(t, err)
+			require.Equal(t, responseImageFixture, base64.StdEncoding.EncodeToString(actual))
+		})
+	}
+}

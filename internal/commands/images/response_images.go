@@ -25,6 +25,7 @@ type ResponseImageSaver struct {
 	completed      map[string]bool
 	previews       map[string]int64
 	count          int
+	firstError     error
 	diagnostics    io.Writer
 	mode, protocol string
 }
@@ -73,7 +74,11 @@ func ConfigureResponseSaving(root *cli.Command, diagnosticsAllowed func(context.
 					defer func() { result = errors.Join(result, closeOutput()) }()
 				}
 			}
-			return next(context.WithValue(ctx, responseSavingKey{}, saver), cmd)
+			actionErr := next(context.WithValue(ctx, responseSavingKey{}, saver), cmd)
+			if saver.firstError == nil {
+				return actionErr
+			}
+			return errors.Join(actionErr, saver.firstError)
 		}
 	}
 }
@@ -89,31 +94,35 @@ func responseImageTerminal(cmd *cli.Command) bool {
 	}
 }
 
-func (s *ResponseImageSaver) SaveOutput(ctx context.Context, response gjson.Result) error {
-	output := response.Get("output")
-	if !output.IsArray() {
-		return nil
+// Record the first local failure without interrupting the provider's stream
+// or suppressing unrelated text and images. Cancellation still stops the caller.
+func (s *ResponseImageSaver) record(err error) {
+	if s.firstError == nil {
+		s.firstError = err
 	}
-	var failures []error
-	output.ForEach(func(index, item gjson.Result) bool {
-		if err := s.saveItem(ctx, item, index); err != nil {
-			failures = append(failures, err)
-		}
-		return ctx.Err() == nil
-	})
-	return errors.Join(append(failures, ctx.Err())...)
 }
 
-func (s *ResponseImageSaver) ObserveEvent(ctx context.Context, event gjson.Result) error {
+func (s *ResponseImageSaver) SaveOutput(ctx context.Context, response gjson.Result) {
+	if output := response.Get("output"); output.IsArray() {
+		output.ForEach(func(index, item gjson.Result) bool {
+			if ctx.Err() != nil {
+				return false
+			}
+			s.record(s.saveItem(ctx, item, index))
+			return true
+		})
+	}
+}
+
+func (s *ResponseImageSaver) ObserveEvent(ctx context.Context, event gjson.Result) {
 	switch event.Get("type").String() {
 	case "response.image_generation_call.partial_image":
-		return s.preview(ctx, event)
+		s.record(s.preview(ctx, event))
 	case "response.output_item.done":
-		return s.saveItem(ctx, event.Get("item"), event.Get("output_index"))
+		s.record(s.saveItem(ctx, event.Get("item"), event.Get("output_index")))
 	case "response.completed", "response.done", "response.incomplete":
-		return s.SaveOutput(ctx, event.Get("response"))
+		s.SaveOutput(ctx, event.Get("response"))
 	}
-	return nil
 }
 
 // The API sends the same result in output_item.done and response.completed.

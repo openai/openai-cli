@@ -338,7 +338,8 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 		return err
 	}
 	if saver := images.ResponseSaving(opts.Context); saver != nil {
-		if err := saver.SaveOutput(opts.Context, res); err != nil {
+		saver.SaveOutput(opts.Context, res)
+		if err := opts.Context.Err(); err != nil {
 			return err
 		}
 	}
@@ -506,7 +507,8 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 	if saver := images.ResponseSaving(opts.Context); saver != nil {
 		next := render
 		render = func(ctx context.Context, event gjson.Result) (gjson.Result, error) {
-			if err := saver.ObserveEvent(ctx, event); err != nil {
+			saver.ObserveEvent(ctx, event)
+			if err := ctx.Err(); err != nil {
 				return gjson.Result{}, err
 			}
 			return next(ctx, event)
