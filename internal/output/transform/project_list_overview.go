@@ -91,7 +91,7 @@ func listOverviewFor(operation string) (listOverview, bool) {
 			columns: []listOverviewColumn{{"group_id", "GROUP ID"}, {"group_name", "NAME"}, {"group_type", "TYPE"}},
 			details: "object project_id created_at",
 		}, true
-	case "(resource) admin.organization.projects.rate_limits > (method) list_rate_limits":
+	case ProjectRateLimitList:
 		return listOverview{
 			columns: []listOverviewColumn{{"id", "ID"}, {"model", "MODEL"}, {"max_requests_per_1_minute", "REQ/MIN"}, {"max_tokens_per_1_minute", "TOKENS/MIN"}},
 			details: "object max_images_per_1_minute max_audio_megabytes_per_1_minute max_requests_per_1_day batch_1_day_max_input_tokens",
