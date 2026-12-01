@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.58.3](https://github.com/openai/openai-cli/compare/v1.58.2...v1.58.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* accept completed concurrent audio history removals ([#845](https://github.com/openai/openai-cli/issues/845)) ([59f411e](https://github.com/openai/openai-cli/commit/59f411e23c6831af1277d4a415681b1424dd7bc7))
+* accept request files for Responses input token counts ([#843](https://github.com/openai/openai-cli/issues/843)) ([482de67](https://github.com/openai/openai-cli/commit/482de679603c79ac4aa785eb0b602ac171e44afc))
+* add answer-only output to responses create ([#826](https://github.com/openai/openai-cli/issues/826)) ([dda853e](https://github.com/openai/openai-cli/commit/dda853e68ada53d47b20661f909620dab44f6b44))
+* **audio:** stream ignored SSE fields without retaining contents ([#830](https://github.com/openai/openai-cli/issues/830)) ([8a2eec3](https://github.com/openai/openai-cli/commit/8a2eec36c83437dfa989978ef4daccb6364930e0))
+* **batches:** validate response IDs before accepting wait results ([#837](https://github.com/openai/openai-cli/issues/837)) ([a254227](https://github.com/openai/openai-cli/commit/a254227e10b26d6824f434a0f2f0d5a39fc47e1a))
+* bound vector store preview UTF-8 scan ([#829](https://github.com/openai/openai-cli/issues/829)) ([752f966](https://github.com/openai/openai-cli/commit/752f96628c70a615c666dd5747bf36815cd651e5))
+* bump actions/create-github-app-token from 3.3.0 to 3.4.0 ([#824](https://github.com/openai/openai-cli/issues/824)) ([206a71b](https://github.com/openai/openai-cli/commit/206a71bfe2696d91e5d2ada8c08c426269d7dbd5))
+* bump actions/setup-go in / ([#823](https://github.com/openai/openai-cli/issues/823)) ([9d4dcb2](https://github.com/openai/openai-cli/commit/9d4dcb2685df73e9c4aaa1744199ededa6227619))
+* bump github.com/charmbracelet/x/ansi from 0.11.9 to 0.11.10 in the charmbracelet group across 1 directory ([#821](https://github.com/openai/openai-cli/issues/821)) ([8a63c56](https://github.com/openai/openai-cli/commit/8a63c569423ed62365dc804855aecf889d89ad5f))
+* bump the codeql group across 1 directory with 2 updates ([#825](https://github.com/openai/openai-cli/issues/825)) ([fda96cb](https://github.com/openai/openai-cli/commit/fda96cb206cab4ae3d995b91ad505b7aba330551))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#822](https://github.com/openai/openai-cli/issues/822)) ([745ac2b](https://github.com/openai/openai-cli/commit/745ac2b9de5a9fb9f8423273fc704beb07df4fce))
+* bypass mutable Steady executable caches ([#835](https://github.com/openai/openai-cli/issues/835)) ([d2032ce](https://github.com/openai/openai-cli/commit/d2032ce5a17af1f9a688fa961d3f6ed93ae84f28))
+* **ci:** bind CodeQL publication to original merge parents ([#834](https://github.com/openai/openai-cli/issues/834)) ([d2bb751](https://github.com/openai/openai-cli/commit/d2bb751e1d35782eb39889131c7fc23461d5069e))
+* **ci:** verify SDK artifact producer before download ([#831](https://github.com/openai/openai-cli/issues/831)) ([127c921](https://github.com/openai/openai-cli/commit/127c921b172b4d06017423f9cf361c37bd631b67))
+* deliver redirected JSONL records before fetching later pages ([#839](https://github.com/openai/openai-cli/issues/839)) ([47c548c](https://github.com/openai/openai-cli/commit/47c548c55cd6f19bad858d71fae32aff502372ff))
+* load audio observer tooling from verified source bytes ([#832](https://github.com/openai/openai-cli/issues/832)) ([ef85a18](https://github.com/openai/openai-cli/commit/ef85a18c8029bab100059ca2caedf36f7a802dd3))
+* parse leading-zero integer request flags as decimal ([#838](https://github.com/openai/openai-cli/issues/838)) ([54f8513](https://github.com/openai/openai-cli/commit/54f85133221aa952515b25ae164591b5374870d7))
+* preserve exact JSON request numbers ([#847](https://github.com/openai/openai-cli/issues/847)) ([57d3d2b](https://github.com/openai/openai-cli/commit/57d3d2bc80e1bacf7a09636bcac75de5dc48e685))
+* preserve filename bytes in shell command formatting ([#833](https://github.com/openai/openai-cli/issues/833)) ([2b37ff6](https://github.com/openai/openai-cli/commit/2b37ff68597a97ce80fd73e9e837d362f8448a8e))
+* preserve LF checkout for mock OpenAPI spec ([#844](https://github.com/openai/openai-cli/issues/844)) ([dd81e24](https://github.com/openai/openai-cli/commit/dd81e245f6077b4ceee7f6d841dbf18e0a3c53cc))
+* preserve nested request-document siblings ([#842](https://github.com/openai/openai-cli/issues/842)) ([33b0d36](https://github.com/openai/openai-cli/commit/33b0d36689ba183ebdeddc05639ab827830f2463))
+* preserve unavailable iTerm2 previews in stacked galleries ([#828](https://github.com/openai/openai-cli/issues/828)) ([0f597fb](https://github.com/openai/openai-cli/commit/0f597fbb1b0641dffec0ecb7221104ba00c4e33e))
+* reject additional YAML documents in implicit stdin ([#846](https://github.com/openai/openai-cli/issues/846)) ([0f480a4](https://github.com/openai/openai-cli/commit/0f480a41af1217185aeaf70700ed1aa75e7746c5))
+* report update preference lookup failures ([#836](https://github.com/openai/openai-cli/issues/836)) ([8edc040](https://github.com/openai/openai-cli/commit/8edc04063f2917847e0022aaf0b73c1e8a2c629a))
+
+
+### Documentation
+
+* explain whole-request EOF and retry contracts ([#841](https://github.com/openai/openai-cli/issues/841)) ([0fdf060](https://github.com/openai/openai-cli/commit/0fdf060a1326c572beb49cae27b79c0dbed15c16))
+
 ## [1.58.2](https://github.com/openai/openai-cli/compare/v1.58.1...v1.58.2) (2026-11-30)
 
 
