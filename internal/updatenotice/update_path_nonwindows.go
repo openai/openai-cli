@@ -19,8 +19,11 @@ func managedExecutablePath(_ bool) (string, error) {
 	}
 	path := filepath.Join(home, ".openai", "bin", "openai")
 	executable, err := os.Executable()
-	if err != nil || filepath.Clean(executable) != path {
-		return "", errCache
+	if err != nil {
+		return "", err
+	}
+	if filepath.Clean(executable) != path {
+		return "", ErrUnmanagedInstallation
 	}
 	return path, nil
 }
@@ -30,6 +33,7 @@ func openManagedUpdateCache(ctx context.Context, installation *updateInstallatio
 }
 
 func authorizedUpdateImage(*updateInstallation, bool) bool             { return true }
+func disablePortableWindowsUpdates(context.Context, string) error      { return nil }
 func safeOpenedUpdateFile(*os.File) bool                               { return true }
 func relayUpdateWorker(context.Context, string) bool                   { return false }
 func replaceUpdateImage(_ context.Context, replace func() error) error { return replace() }

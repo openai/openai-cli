@@ -7,7 +7,9 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -25,7 +27,7 @@ func TestProjectRetrievePreservesRedirectedOutput(t *testing.T) {
 			require.JSONEq(t, input, out.String())
 			continue
 		}
-		require.Contains(t, out.String(), "Created at: 1700000000")
+		require.Contains(t, out.String(), "Created at: "+readable.LocalTimestamp(time.Unix(1700000000, 0)))
 		require.Contains(t, out.String(), "Psp decryption key ID: (null)")
 	}
 }

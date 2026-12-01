@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
+
 	"github.com/tidwall/gjson"
 )
 
@@ -158,7 +160,7 @@ func TestMainDispatchBatchWatchSnapshotsAndOrdinaryList(t *testing.T) {
 		t.Fatalf("watch did not restart cursor: %q", actual)
 	}
 	got = runReadableCommand(t, server, watch...)
-	if got.code != 0 || got.stderr != "" || strings.Count(got.stdout, "Batch snapshot ") != 2 || strings.Count(got.stdout, "ID: batch_a\n") != 2 || !strings.Contains(got.stdout, "Created at: 2023-11-14T22:13:20Z") || strings.Contains(got.stdout+got.stderr, "Full data: --format json.") {
+	if got.code != 0 || got.stderr != "" || strings.Count(got.stdout, "Batch snapshot ") != 2 || strings.Count(got.stdout, "ID: batch_a\n") != 2 || !strings.Contains(got.stdout, "Created at: "+readable.LocalTimestamp(time.Unix(1700000000, 0))) || strings.Contains(got.stdout+got.stderr, "Full data: --format json.") {
 		t.Fatalf("readable snapshots or hint policy failed: %+v", got)
 	}
 	got = runReadableCommand(t, server, append([]string{"--format", "json"}, base...)...)

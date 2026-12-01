@@ -122,11 +122,16 @@ func TestMainWindowsArchiveMachinePathConflict(t *testing.T) {
 		}
 		run(check)
 	}
+	optIn := exec.CommandContext(ctx, filepath.Join(dir, "openai.exe"), "updates", "enable")
+	outputBytes, err := optIn.CombinedOutput()
+	if err != nil || !strings.Contains(string(outputBytes), "New terminals select the machine PATH copy first") {
+		t.Fatalf("explicit enrollment lost machine PATH guidance: %v: %s", err, outputBytes)
+	}
 }
 
 func documentedWindowsArchivePaste(t *testing.T, archive string) string {
 	t.Helper()
-	guide, err := os.ReadFile(filepath.Join(filepath.Dir(archive), "installation.md"))
+	guide, err := os.ReadFile(filepath.Join(filepath.Dir(archive), "automatic-updates.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

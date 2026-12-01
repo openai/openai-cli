@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/openai/openai-cli/internal/readable"
 )
 
 const batchesPresentationResponse = `{"id":"batch_synthetic","object":"batch","status":"completed","completed_at":1700000061,"created_at":1700000000,"finalizing_at":1700000050,"in_progress_at":1700000010,"cancelled_at":null,"completion_window":"24h","request_counts":{"total":3,"completed":3,"failed":0},"input_file_id":"file_input","output_file_id":"file_output","error_file_id":null,"endpoint":"/v1/responses","expires_at":1700086400,"errors":{"data":[{"code":"synthetic_detail","line":9007199254740993,"message":"detail\u001b[31m"}]},"usage":{"total_tokens":9007199254740993},"metadata":{"label":"資料-é\u001b[31m"}}`
@@ -60,7 +63,7 @@ func TestMainDispatchBatchesPresentation(t *testing.T) {
 				if got.code != 0 || got.stderr != wantStderr {
 					t.Fatalf("options=%v result=%+v", options, got)
 				}
-				for _, want := range []string{"ID: batch_synthetic", "Status: " + tc.status, "Created at: 2023-11-14T22:13:20Z", "Completion window: 24h", "Total: 3", "Failed: 0", "Input file ID: file_input", "Output file ID: file_output", "Total tokens: 9007199254740993", "Line: 9007199254740993", `Label: 資料-é\u001b[31m`, `Message: detail\u001b[31m`} {
+				for _, want := range []string{"ID: batch_synthetic", "Status: " + tc.status, "Created at: " + readable.LocalTimestamp(time.Unix(1700000000, 0)), "Completion window: 24h", "Total: 3", "Failed: 0", "Input file ID: file_input", "Output file ID: file_output", "Total tokens: 9007199254740993", "Line: 9007199254740993", `Label: 資料-é\u001b[31m`, `Message: detail\u001b[31m`} {
 					if !strings.Contains(got.stdout, want+"\n") {
 						t.Errorf("missing %q in %q", want, got.stdout)
 					}
@@ -218,14 +221,19 @@ metadata:
 }
 
 func TestMainDispatchBatchesPresentationFallback(t *testing.T) {
-	for _, fields := range []string{
-		`"created_at":17,"future_field":null`,
-		`"created_at":17,"created_at":18`,
-		`"created_at":"17"`, `"created_at":[]`, `"created_at":253402300800`,
-		`"created_at":17,"status":"future_status"`,
+	for _, test := range []struct {
+		fields string
+		local  bool
+	}{
+		{`"created_at":17,"future_field":null`, true},
+		{`"created_at":17,"created_at":18`, false},
+		{`"created_at":"17"`, false},
+		{`"created_at":[]`, false},
+		{`"created_at":253402300800`, false},
+		{`"created_at":17,"status":"future_status"`, true},
 	} {
-		t.Run(fields, func(t *testing.T) {
-			body := `{"id":"batch_synthetic","object":"batch",` + fields + `}`
+		t.Run(test.fields, func(t *testing.T) {
+			body := `{"id":"batch_synthetic","object":"batch",` + test.fields + `}`
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				io.WriteString(w, body)
@@ -233,6 +241,9 @@ func TestMainDispatchBatchesPresentationFallback(t *testing.T) {
 			defer server.Close()
 			got := runReadableCommand(t, server, "batches", "retrieve", "batch_synthetic")
 			full := runReadableCommand(t, server, "--format", "text", "--transform", "@this", "batches", "retrieve", "batch_synthetic")
+			if test.local {
+				full.stdout = strings.Replace(full.stdout, "Created at: 17\n", "Created at: "+readable.LocalTimestamp(time.Unix(17, 0))+"\n", 1)
+			}
 			if got != full || got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, "Object: batch\n") {
 				t.Fatalf("fallback changed API data: result=%+v control=%+v", got, full)
 			}
@@ -254,7 +265,7 @@ func TestMainDispatchBatchesPresentationPartialPageFailure(t *testing.T) {
 	}))
 	defer server.Close()
 	got := runReadableCommand(t, server, "batches", "list", "--limit", "1", "--max-items", "-1")
-	if got.code != 1 || requests.Load() != 2 || strings.Count(got.stdout, "ID: batch_synthetic\n") != 1 || strings.Count(got.stderr, resourceSummaryHint) != 1 || !strings.Contains(got.stdout, "Created at: 2023-11-14T22:13:20Z\n") || !strings.Contains(got.stderr, "The API rejected the request.") {
+	if got.code != 1 || requests.Load() != 2 || strings.Count(got.stdout, "ID: batch_synthetic\n") != 1 || strings.Count(got.stderr, resourceSummaryHint) != 1 || !strings.Contains(got.stdout, "Created at: "+readable.LocalTimestamp(time.Unix(1700000000, 0))+"\n") || !strings.Contains(got.stderr, "The API rejected the request.") {
 		t.Fatalf("partial Batch list lost output or failure: result=%+v requests=%d", got, requests.Load())
 	}
 }

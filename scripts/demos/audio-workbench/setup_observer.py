@@ -13,7 +13,8 @@ import urllib.request
 def observer_module():
     spec = importlib.util.spec_from_file_location("audio_observer", Path(__file__).with_name("observer.py"))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    path = Path(__file__).with_name("observer.py")
+    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
     return module
 
 

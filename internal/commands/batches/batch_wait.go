@@ -2,6 +2,7 @@ package batches
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -91,7 +92,11 @@ func (w workflow) configureBatchCommands(root *cli.Command) {
 				command.Action = func(ctx context.Context, cmd *cli.Command) error {
 					if !cmd.Bool("wait") {
 						if cmd.IsSet("poll-interval") || cmd.IsSet("wait-timeout") {
-							return batchError("Use --wait with --poll-interval or --wait-timeout.")
+							err := batchError("Use --wait with --poll-interval or --wait-timeout.")
+							if !cmd.IsSet("wait") {
+								return clihelp.MissingInput(err)
+							}
+							return err
 						}
 						return previous(ctx, cmd)
 					}
@@ -113,7 +118,8 @@ func (w workflow) newBatchWaitCommand() *cli.Command {
 		Description:     "Waits without submitting or canceling remote work. Use --output-dir to save available output.jsonl and error.jsonl without overwriting files.",
 		HideHelpCommand: true, Suggest: true,
 		Flags: []cli.Flag{
-			&requestflag.Flag[string]{Name: "batch-id", PathParam: "batch_id", Required: true},
+			&requestflag.Flag[string]{
+				InputPolicy: requestflag.InputPolicyText, Name: "batch-id", PathParam: "batch_id", Required: true},
 			&cli.DurationFlag{Name: "poll-interval", Value: 10 * time.Second, Usage: "Delay between successful status checks"},
 			&cli.DurationFlag{Name: "wait-timeout", Usage: "Total local duration, including downloads; 0 waits without a deadline"},
 			&cli.StringFlag{Name: "output-dir", TakesFile: true, Usage: "Save available result files in this directory; create it if absent"},
@@ -171,10 +177,12 @@ func (w workflow) waitForBatch(ctx context.Context, cmd *cli.Command) (err error
 	}
 	var destination *batchOutputDirectory
 	if cmd.Name == "wait" && cmd.IsSet("output-dir") {
-		destination, err = prepareBatchOutputDirectory(ctx, cmd.String("output-dir"))
-		if err != nil {
-			return err
+		path := cmd.String("output-dir")
+		if path == "" {
+			return batchError("Choose a nonempty --output-dir path.")
 		}
+		// Defer filesystem changes until a matching terminal response is observed.
+		destination = &batchOutputDirectory{path: path}
 	}
 	_, err = w.waitForPreparedBatch(ctx, cmd, options, cmd.String("batch-id"), interval, destination)
 	return err
@@ -222,6 +230,14 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 			return batchError("The API returned invalid batch JSON. Local waiting stopped; retrieve the batch again to check its status.")
 		}
 		batch := gjson.ParseBytes(raw)
+		returnedID := batch.Get("id")
+		if returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
+			identity := &batchIdentityError{Requested: id}
+			if returnedID.Type == gjson.String {
+				identity.Returned = &returnedID.Str
+			}
+			return &WorkflowError{message: identity.Error(), cause: identity}
+		}
 		terminal, result := batchWaitResult(batch)
 		if terminal && state != nil {
 			// Retain the observed status even if progress, downloads, or output fail.
@@ -239,6 +255,12 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 		if terminal {
 			var downloadErr error
 			if destination != nil {
+				if destination.info == nil {
+					destination, err = prepareBatchOutputDirectory(ctx, destination.path)
+					if err != nil {
+						return errors.Join(err, result)
+					}
+				}
 				downloadErr = w.collectBatchFiles(ctx, cmd, client, options, batch, destination)
 			}
 			outputErr := w.batchShowJSON(ctx, cmd, batch, "retrieve")
@@ -371,4 +393,28 @@ func batchHintNeedsRequestOptions(root *cli.Command) bool {
 		}
 	}
 	return false
+}
+
+// batchIdentityError retains only response identity, never the batch payload.
+type batchIdentityError struct {
+	Requested string  `json:"requested_batch_id"`
+	Returned  *string `json:"returned_batch_id"`
+}
+
+func (*batchIdentityError) Error() string {
+	return "The API returned a missing, invalid, or mismatched batch ID. Local waiting stopped; retrieve the requested batch again to check its status."
+}
+
+// WaitErrorValue adds response identity to the structured diagnostic without
+// interpolating server-controlled IDs into human-readable guidance.
+func WaitErrorValue(err error, value gjson.Result) gjson.Result {
+	var identity *batchIdentityError
+	if !errors.As(err, &identity) {
+		return value
+	}
+	data, _ := json.Marshal(struct {
+		Error    json.RawMessage     `json:"error"`
+		Identity *batchIdentityError `json:"batch_identity"`
+	}{json.RawMessage(value.Raw), identity})
+	return gjson.ParseBytes(data)
 }

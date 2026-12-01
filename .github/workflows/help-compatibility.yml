@@ -257,6 +257,10 @@ jobs:
           go test -p 1 ./cmd/openai -count=1 -timeout=5m -v -json -run '^(TestMainAPIErrorsFormatPrecedenceAndExtraction|TestMainAPIErrorsPreserveJSONDetailsAndExtraction|TestMainAPIErrorsStructuredAcrossCommands|TestMainAPIErrorsWithUnexpectedJSONShapes|TestMainAPIErrorsWithoutJSONDetails|TestMainCommandGroupsHaveWorkflowDescriptions|TestMainCommandSubgroupsCoverGeneratedRoutes|TestMainCommandSubgroupsHelpAndCompletion|TestMainCommandSubgroupsLegacyPrefixCompletion|TestMainCommandSubgroupsPreserveAudioAndErrors|TestMainCommandSubgroupsPreserveBodyFlagScope|TestMainCommandSubgroupsPreserveRequestsAndOutput|TestMainCommandSubgroupsStreamingStaysIncremental|TestMainLocalErrorGuidance|TestMainLocalErrorsStayOnStderr|TestMainNestedHelpErrorFormatPrecedence|TestMainPreservesWrappedExitCode|TestMainReadableAPIArgumentGuidance|TestMainReadableDefaultAndExplicitText|TestMainReadableErrorsStayOnStderr|TestMainReadablePreservesExplicitFormatsAndExtraction|TestMainReadableRawOutputStreamsBeforeNextEvent|TestMainSensitiveLocalErrors|TestMainStreamErrorsPreserveEventDetails|TestMainTaskAdminRoutesPreserveCredentialAndFlagScope|TestMainTaskAudioUploadsPreserveRequestsAndOutput|TestMainTaskFileUploadPreservesMultipartAndOutput|TestMainTaskResourceRoutesPreserveAPIErrorsAndExit|TestMainTaskRouteCompletionProtocols|TestMainTaskRouteHelpStaysLocal|TestMainTaskRoutesPreserveAPIErrorsAndExit|TestMainTaskRoutesPreserveRequiredFlags|TestMainTaskSpeechPreservesJSONInputAndBinaryOutput|TestMainTaskWindowsAudioInterruptClosesStreams)$' |
             Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'native-command-tests.jsonl') -Encoding utf8NoBOM -ErrorAction Stop
           exit $LASTEXITCODE
+      - name: Test Windows Skills folder uploads and temporary file cleanup
+        if: matrix.native-commands && runner.os == 'Windows' && matrix.shard != 'dispatch'
+        shell: pwsh
+        run: go test -p 1 ./internal/commands/skills ./internal/app ./cmd/openai -run '^(TestFolder|TestSkillFolderReplacedBeforePackaging$|TestMainSkill)' -count=1 -v
       - name: Test Windows voice validation and upload ownership
         if: (matrix.native-commands && runner.os == 'Windows') && matrix.shard != 'dispatch'
         shell: pwsh
@@ -746,6 +750,16 @@ jobs:
                       'openai_--missing=assets/lo',
                       'openai_--_--file=assets/lo',
                       "openai_--file='assets/a='",
+                      'openai_--file="assets/a="',
+                      "openai_--file='assets/colon:'",
+                      "openai_--file='assets/literal%='",
+                      "openai_--file='assets/dollar$='",
+                      "openai_--file='assets/tilde~='",
+                      "openai_--file='assets/brace{q}='",
+                      "openai_--file='assets/glob*?='",
+                      "openai_--file='assets/(sample)='",
+                      'openai_--file="$OPENAI_CLI_COMPLETION_ASSETS/colon:"',
+                      'openai_--file="$(printf_assets)/colon:"',
                       "openai_--file='assets/a=",
                       'openai_--file="assets/a=',
                       'openai_--file=assets/a\\=',
@@ -753,6 +767,15 @@ jobs:
                       'openai_--file=assets/colon:',
                       'openai_--file=assets/back\\\\slash=',
                       'openai_--file=$OPENAI_CLI_COMPLETION_ASSETS/lo',
+                      "openai_--format_@'assets/literal%='",
+                      "openai_--format_@file://'assets/a='",
+                      'openai_--format_@data://"$OPENAI_CLI_COMPLETION_ASSETS/colon:"',
+                      'openai_--format_@file://"$(printf_assets)/colon:"',
+                      "openai_--format_'@assets/literal$variable='",
+                      "openai_--format_'@file://assets/literal$variable='",
+                      'openai_--format_"@data://$OPENAI_CLI_COMPLETION_ASSETS/colon:"',
+                      "openai_--format_'attached_@file://assets/literal$variable='",
+                      'openai_--format_@data://assets/lo',
                       "openai_--format_'(touch_unsafe)'_--file=assets/lo",
                       'openai_--format_(touch_unsafe)_--file=assets/lo',
                   ],
@@ -1226,7 +1249,7 @@ jobs:
                   "TestMainResourceSummaryPreservesPartialPageOnFailure": ["text", "json"],
                   "TestMainResourceSummaryWritesBeforeNextPageArrives": [],
                   "TestMainListNavigationNoninteractive": [f"{resource}/{mode}"
-                      for resource in ["files", "batches", "projects"]
+                      for resource in ["files", "batches", "projects", "skills"]
                       for mode in ["default", "auto", "text", "json", "jsonl", "raw", "extraction", "raw_extraction",
                                    "raw_output", "unlimited", "zero", "one", "page_boundary", "partial_second_page"]],
               }
@@ -1364,7 +1387,7 @@ jobs:
                       for resource in ['files', 'batches', 'admin.organization.projects', 'models']
                       for kind in ['known', 'unfamiliar']
                   ],
-                  'TestListPagerAdvanceAtVisibleRecordBoundary': ['4', '5', '6'],
+                  'TestListPagerAdvanceAtVisibleRecordBoundary': ['24', '25', '26'],
                   'TestRenderListNavigationPageHintPolicy': [
                       'files/table', 'files/table/ordinary', 'files/table/quiet', 'files/table/quiet_verbose',
                       'files/table/machine_errors', 'files/table/inherited_machine_errors', 'files/table/extracted_errors',
@@ -1663,12 +1686,12 @@ jobs:
           if os.environ.get("CHECK_NATIVE_COMMANDS") == "true":
               inventory = json.loads(Path("scripts/native-command-tests.json").read_text())
               portable = inventory["portable"]
-              if len(portable) != 33 or sum(len(children) for children in portable.values()) != 305:
-                  raise SystemExit("native command inventory must contain 33 roots and 305 children")
+              if len(portable) != 33 or sum(len(children) for children in portable.values()) != 306:
+                  raise SystemExit("native command inventory must contain 33 roots and 306 children")
               selected = set()
               for root, children in portable.items():
                   selected.update(required_cases(root, children))
-              if len(selected) != 338:
+              if len(selected) != 339:
                   raise SystemExit("native command inventory contains duplicate names")
               if os.environ["RUNNER_OS"] == "Windows":
                   aliases = inventory["windows_aliases"]
@@ -1676,7 +1699,7 @@ jobs:
                       raise SystemExit("Windows task inventory must contain one root and eight children")
                   for root, children in aliases.items():
                       selected.update(required_cases(root, children))
-                  if len(selected) != 347:
+                  if len(selected) != 348:
                       raise SystemExit("Windows task inventory contains duplicate names")
               suites["native-command-tests.jsonl"] = selected
               strict_packages["native-command-tests.jsonl"] = "github.com/openai/openai-cli/cmd/openai"

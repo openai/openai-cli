@@ -12,6 +12,10 @@ import (
 // A zero summary asks the presenter to show the full value. Omitted reports
 // whether the projection hides fields; presentation owns any explanatory hint.
 func SummarizeResource(ctx context.Context, value gjson.Result, route Route) (gjson.Result, bool, error) {
+	return summarizeResource(ctx, value, route, false)
+}
+
+func summarizeResource(ctx context.Context, value gjson.Result, route Route, table bool) (gjson.Result, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return gjson.Result{}, false, err
 	}
@@ -39,6 +43,9 @@ func SummarizeResource(ctx context.Context, value gjson.Result, route Route) (gj
 	case object == "vector_store" && resource == "vector_stores":
 		fields = "id name status file_counts usage_bytes expires_at"
 		omitted = "object created_at last_active_at metadata expires_after"
+		if description := value.Get("description"); table && (description.Type == gjson.String || description.Type == gjson.Null) {
+			omitted += " description"
+		}
 	case object == "vector_store.file" && (resource == "vector_stores.files" || resource == "vector_stores.file_batches" && method == "list_files"):
 		fields = "id vector_store_id status last_error usage_bytes attributes"
 		omitted = "object created_at chunking_strategy"

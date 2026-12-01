@@ -4,6 +4,7 @@ package clihelp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,7 +29,7 @@ const setupHelp = `{{$guide := setupGuide .}}{{$run := $guide.AfterKeyEntry}}Set
    https://platform.openai.com/settings/organization/api-keys
 
 2. ENTER IT IN YOUR SHELL
-{{if or $guide.Full (eq $guide.Shell "bash") (eq $guide.Shell "zsh")}}   Bash or zsh (macOS / Linux)
+{{if or $guide.Full (eq $guide.Shell "bash") (eq $guide.Shell "zsh")}}   Bash or zsh{{if $guide.Full}} (macOS / Linux){{end}}
      Run this line, paste your key (hidden), then press Enter:
        {{suggestFor . "read -rs OPENAI_API_KEY" "bash" "zsh"}}
      Then run this line so the CLI can read the key:
@@ -39,7 +40,7 @@ const setupHelp = `{{$guide := setupGuide .}}{{$run := $guide.AfterKeyEntry}}Set
      Run this line, paste your key (hidden), then press Enter:
        {{suggestFor . "read --silent --global --export OPENAI_API_KEY" "fish"}}
 
-{{end}}{{if or $guide.Full (eq $guide.Shell "pwsh")}}   PowerShell (Windows, macOS, or Linux)
+{{end}}{{if or $guide.Full (eq $guide.Shell "pwsh")}}   PowerShell{{if $guide.Full}} (Windows, macOS, or Linux){{end}}
 {{if or $guide.Full $guide.StartPowerShell}}     From Command Prompt (cmd.exe), run {{suggestFor . "powershell" "cmd"}} first.
      Continue in that PowerShell session.
 {{end}}     Run this line, paste your key (hidden), then press Enter:
@@ -170,7 +171,7 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 	}
 	configureCommandHelp(root, root.Metadata["help-invocation"].(string), "")
 	if len(args) <= 1 {
-		// Bare startup adds the existing terminal banner to the complete reference.
+		// The framework renders the welcome screen for an eligible terminal.
 		return []string{root.Name, "--help"}, true, nil
 	}
 	if args[1] == "__complete" {
@@ -584,6 +585,45 @@ func showHelpTopics(ctx context.Context, command *cli.Command) error {
 		return cli.ShowRootCommandHelp(root)
 	}
 	return cli.ShowCommandHelp(ctx, parent, target.Name)
+}
+
+// WriteCommandHelp renders the selected command's normal help at the actual
+// diagnostic destination. It does not run command parsing or a help pager.
+func WriteCommandHelp(ctx context.Context, command *cli.Command, out io.Writer) error {
+	root := command.Root()
+	previous := root.Writer
+	// The framework's help printer does not report errors from its writer.
+	capture := &helpOutput{Writer: out}
+	root.Writer = capture
+	defer func() { root.Writer = previous }()
+	if command == root {
+		return errors.Join(cli.ShowRootCommandHelp(command), capture.err)
+	}
+	return errors.Join(cli.ShowCommandHelp(ctx, command.Lineage()[1], command.Name), capture.err)
+}
+
+type helpOutput struct {
+	io.Writer
+	err error
+}
+
+func (w *helpOutput) Fd() uintptr {
+	if file, ok := w.Writer.(interface{ Fd() uintptr }); ok {
+		return file.Fd()
+	}
+	return ^uintptr(0)
+}
+
+func (w *helpOutput) Write(data []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	n, err := w.Writer.Write(data)
+	if err == nil && n != len(data) {
+		err = io.ErrShortWrite
+	}
+	w.err = err
+	return n, err
 }
 
 // UnknownTopicError retains the last valid group for safe local recovery guidance.

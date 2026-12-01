@@ -56,6 +56,14 @@ func configureCommandHelp(command *cli.Command, invocation, path string) {
 	}
 }
 
+func commandContent(command *cli.Command, path string) (Content, bool) {
+	content, supplied := command.Metadata["help-content"].(Content)
+	if !supplied {
+		content = Content{Description: command.Description, Examples: examples[path]}
+	}
+	return content, supplied
+}
+
 func commandHelpAtWidth(command *cli.Command, invocation, path string, width int) string {
 	return commandHelpAtWidths(command, invocation, path, width, width)
 }
@@ -69,10 +77,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 	if path == "" {
 		usage = "Use the OpenAI API from your terminal."
 	}
-	content, supplied := command.Metadata["help-content"].(Content)
-	if !supplied {
-		content = Content{Description: command.Description, Examples: examples[path]}
-	}
+	content, supplied := commandContent(command, path)
 	if flag := requestedHelpFlag(command); flag != nil {
 		if content.InheritedFlagHelp == nil || slices.Contains(command.Flags, flag) {
 			return flagList(command, []cli.Flag{flag}, width)
@@ -106,13 +111,14 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		summary = commandSummary(plainUsage)
 	}
 	native, exampleRun := commandHelpInvocations(command, invocation)
+	startup := path == "" && welcomeScreen(command)
 	if path == "" {
 		banner := ""
-		if command.Metadata["help-welcome"] == true {
+		if startup {
 			banner = welcomeHeader(command)
 		}
 		if banner != "" {
-			out.WriteString(banner)
+			out.WriteString(strings.TrimSuffix(banner, "\n"))
 		} else {
 			out.WriteString(style.render(style.title, welcomeTitle))
 			if version := welcomeVersion(command.Version); version != "" {
@@ -125,8 +131,10 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			out.WriteByte('\n')
 		}
 		out.WriteString(style.render(style.note, wrapDescription(usage, "", width)))
-		out.WriteString("\n" + heading("USAGE") + "\n")
-		out.WriteString(style.synopsis(name, []string{"[GLOBAL FLAGS]", "COMMAND"}, width))
+		if !startup {
+			out.WriteString("\n" + heading("USAGE") + "\n")
+			out.WriteString(style.synopsis(name, []string{"[GLOBAL FLAGS]", "COMMAND"}, width))
+		}
 	} else if fullReferenceRequested(command) {
 		out.WriteString(heading("NAME") + "\n")
 		writeCommandIdentity(&out, style.render(style.title, name), strings.TrimSuffix(summary, "."), width)
@@ -157,13 +165,21 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 	if description = descriptionAfterSummary(terminalProse(description), summary); description != "" {
 		out.WriteString("\n" + heading("DESCRIPTION") + "\n" + wrapPlainDescription(description, "  ", width))
 	}
+	showSearch := false
 	if path == "" {
-		content.Examples = []Example{{"Set up your API key:", "help setup"}, {"List available models:", "models list"}}
+		content.Examples = []Example{{"Set up your API key:", "help setup"}}
 		if explore := command.Command("explore"); explore != nil && !explore.Hidden {
-			content.Examples = append(content.Examples, Example{"Find image commands and examples offline:", "explore images"})
+			showSearch = true
+			content.Examples = append(content.Examples, Example{"Find commands. Replace browse with a keyword:", "explore browse"})
 		}
-		if help := command.Command("help"); help != nil && help.Command("piping") != nil {
-			content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
+		if admin := command.Command("admin"); admin != nil && !admin.Hidden {
+			content.Examples = append(content.Examples, Example{"Admin commands for keys and limits:", "admin"})
+		}
+		if !startup {
+			content.Examples = append(content.Examples, Example{"List available models:", "models list"})
+			if help := command.Command("help"); help != nil && help.Command("piping") != nil {
+				content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
+			}
 		}
 	}
 	if len(content.Examples) > 0 && exampleRun != "" {
@@ -250,6 +266,16 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			fmt.Fprintf(&out, "  Command help: %s COMMAND --help\n", name)
 		} else {
 			out.WriteString("  Command help:\n" + style.synopsis(name, []string{"COMMAND", "--help"}, width))
+		}
+	}
+	if showSearch && native != "" {
+		const label = "Interactive search:"
+		search := native + " explore"
+		if ansi.StringWidth("  "+label+" "+search) <= width {
+			fmt.Fprintf(&out, "  %s %s\n", label, commandsuggest.Record(command, search))
+		} else {
+			out.WriteString(wrapDescription(label, "  ", width))
+			fmt.Fprintf(&out, "    %s\n", commandsuggest.Record(command, search))
 		}
 	}
 	if content.Notes != "" {
@@ -478,7 +504,7 @@ var examples = map[string][]Example{
 		{"Print model IDs for a script:", "models list --transform id --raw-output"},
 	},
 	"models retrieve":   {{"Inspect a model:", "models retrieve --model gpt-5.5"}},
-	"responses create":  {{"Create a text response:", `responses create --model gpt-5.5 --input "Say hello"`}},
+	"responses create":  {{"Create a text response:", `responses create --input "Say hello"`}},
 	"files create":      {{"Upload an existing file:", `files create --file ./example.txt --purpose assistants`}},
 	"files upload":      {{"Upload an existing file:", `files upload --file ./example.txt --purpose assistants`}},
 	"images generate":   {{"Generate an image:", `images generate --prompt "A tiny orange robot"`}},

@@ -6,6 +6,8 @@
   <p>
     <a href="#installation"><strong>Install</strong></a>
     ·
+    <a href="#explore-commands">Explore commands</a>
+    ·
     <a href="docs/cli-reference.md">CLI reference</a>
     ·
     <a href="#guides">Guides</a>
@@ -20,54 +22,78 @@
 
 ## Installation
 
-Choose your operating system. Each setup installs all CLI commands and turns on automatic updates for normal interactive use.
+<a id="macos"></a>
 
-[macOS](#macos) · [Linux](#linux) · [Windows](#windows) · [When updates run](docs/automatic-updates.md#eligible-invocations)
-
-<a id="installing-with-homebrew"></a>
-
-### macOS
-
-Using Homebrew and zsh, paste both lines together in Terminal. Use the same command for an older Homebrew installation.
-
-```zsh
-brew update && brew install --cask openai/tools/openai &&
-source "$(brew --prefix)/bin/openai-enable-updates.zsh"
-```
-
-[Other shells and Homebrew troubleshooting](docs/installation.md#installing-with-homebrew) · [Install without Homebrew](docs/installation.md#installing-a-prebuilt-binary)
-
-<a id="installing-a-prebuilt-binary"></a>
-
-### Linux
-
-On Debian, Ubuntu, or Fedora, [download `openai.sh`](https://github.com/openai/openai-cli/releases/download/v1.51.3/openai.sh).
-Open Bash or zsh in the download folder. Paste both lines together.
+### Installing with Homebrew
 
 ```sh
-echo '3b94b2ac8e73bd16f3803ceea1ba5c08b1c80a3c9b27f75c5b8a9d4d76ff7e00  openai.sh' |
-  sha256sum -c - && source ./openai.sh
+brew install openai/tools/openai
 ```
 
-Enter your password if sudo asks. [Install over SSH](docs/installation.md#install-over-ssh) · [Other Linux distributions](docs/installation.md#installing-a-prebuilt-binary)
+### Installing a prebuilt binary
 
-### Windows
+<a id="linux"></a>
+<a id="windows"></a>
 
-1. Open the [Windows installer](scripts/install-windows-release.ps1).
-2. Select **Copy raw file**.
-3. Paste it into PowerShell without administrator privileges.
+Open **Assets** for the [release you want](https://github.com/openai/openai-cli/releases).
+Choose a release with a download for your system and processor.
 
-The installer downloads the matching ZIP and makes `openai` available in this terminal. [Install with File Explorer](docs/installation.md#windows)
+| System | Release filename pattern |
+| --- | --- |
+| macOS | `*_macos_arm64.zip` for Apple silicon or `*_macos_amd64.zip` for Intel |
+| Linux | `*_linux_*.tar.gz` for your processor |
+| Windows | `*_windows_amd64.zip` for 64-bit Intel or AMD, `*_windows_arm64.zip` for Arm64, or `*_windows_386.zip` for 32-bit Windows |
 
-## Authentication
+Calculate the download’s SHA-256 with `shasum -a 256 FILE` (macOS), `sha256sum FILE` (Linux), or `Get-FileHash -LiteralPath FILE` (PowerShell).
+Replace `FILE` with the downloaded file’s path.
+Search [build attestations](https://github.com/openai/openai-cli/attestations) for the full filename. Open the `publish-release.yml` result from `refs/heads/main`.
+Match the filename and SHA-256 under **Subjects** before installing.
 
-To check your installation, run the CLI in your terminal. It lists commands without an API key.
+**macOS and Linux.** Extract the archive. Put `openai` in `$HOME/.local/bin`. Create that directory if needed.
+Add it to your shell’s `PATH` if needed.
+
+**Windows.** Choose **Extract All**. Put `openai.exe` in `%LOCALAPPDATA%\Programs\OpenAI CLI`.
+Open PowerShell in that folder and run `.\openai.exe --version`.
+Add the folder to your user `Path`. Open a new PowerShell window.
+
+**Linux packages.** Install the matching `.deb`, `.rpm`, or `.pkg.tar.zst` file with your distribution’s package manager.
+On Alpine, use the verified tarball unless your system trusts the release `.apk`.
+
+### Installing with Go
+
+With Go 1.26 or later, run:
 
 ```sh
-openai
+go install github.com/openai/openai-cli/cmd/openai@latest
 ```
 
-To make API requests, follow the instructions this command prints for your shell.
+Add `GOBIN` to your `PATH`, or use the first `GOPATH` entry’s `bin` directory when `GOBIN` is empty.
+Run `go env GOBIN GOPATH` to see your settings.
+
+### Checking and upgrading
+
+Run `openai --version` to check your installation.
+For an archive, replace the executable with the release you choose. For a Linux package, install the newer package.
+For Homebrew, run `brew upgrade --cask openai/tools/openai`. For Go, repeat the install command or replace `latest` with a release tag.
+
+Upgrades are manual by default. On a supported private installation, run `openai updates enable` to turn on automatic upgrades.
+Run `openai updates disable` to return to manual upgrades.
+
+## Quickstart
+
+### Explore commands
+
+Find a command by describing what you want to do. No API key needed.
+
+```sh
+openai explore
+```
+
+Try searching for `count tokens offline`. Use the arrow keys to highlight a command, then press **Enter** to select it.
+
+### Authentication
+
+When you're ready to make an API request, run the setup guide for your shell.
 
 ```sh
 openai help setup
@@ -80,8 +106,10 @@ For scripts, supply `OPENAI_API_KEY` through your environment or secret manager.
 ### Send a request
 
 ```sh
-openai responses create --model gpt-5.5 --input "Say this is a test"
+openai responses create --input "Say this is a test"
 ```
+
+New requests with input use `gpt-6.2-sol` on global, US, and EU OpenAI endpoints. Use `--model` to choose another model.
 
 ### Generate an image and save it locally
 
@@ -94,16 +122,15 @@ Use `--output-dir` for an existing destination directory or `--name` for a filen
 Supported terminals can preview the result. See the [image guide](docs/image-generation-saving.md)
 for editing, model selection, and preview settings.
 
-### Upload a file and retrieve it later
+### Upload a file and inspect its metadata
 
 ```sh
 openai files upload report.txt --purpose user_data
 openai files get file-example
-openai files download file-example --output downloaded-report.txt
 ```
 
 Use your own local file and replace `file-example` with the ID returned by the upload.
-See [working with files](docs/files.md) for more examples.
+Use the [Files guide](docs/files.md) to upload and download a Batch input file.
 
 ### Run requests in a batch
 
@@ -153,6 +180,11 @@ For every flag's description, use `openai help --all responses create`.
 Existing colon-separated commands, such as `openai admin:organization:usage completions`,
 also work.
 
+Scalar integer request flags use decimal even with leading zeros: for example,
+`--max-output-tokens 0100` sends `100`. Explicit `0x`, `0o`, and `0b` prefixes
+select hexadecimal, octal, and binary; use `0o100` to request octal `64`.
+An optional sign and underscores between digits are supported.
+
 ### Admin requests
 
 Admin endpoints use `OPENAI_ADMIN_KEY`, a separate
@@ -197,8 +229,11 @@ openai files upload report.txt --purpose user_data
 openai responses create --model gpt-5.5 --input @prompt.txt
 ```
 
-For a complete request, `responses create` and `chat completions create` accept `--request-file request.json`.
+For a complete request, `responses create`, `chat completions create`, and
+`responses input-tokens count` accept `--request-file request.json`.
 Use `--request-file -` to wait for a pipeline, including delayed producers.
+For API token counting, use `openai responses input-tokens count --request-file request.json`;
+the local `tokenize` command counts text without an API request.
 Run `openai help piping` for tokenizer, upload, and script examples.
 
 Use `OPENAI_UNTRUSTED_STDIN=1` when piping JSON or YAML from an untrusted source
@@ -225,6 +260,7 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 | Upload and download files | [Files](docs/files.md) |
 | Submit batches and collect results | [Batches](docs/batches.md) |
 | Create vector stores, upload files, and search | [Vector stores](docs/vector-store-workspace.md) |
+| Replay a Decisions Playground request | [Decisions](docs/decisions-playground.md) |
 | Generate speech and work with audio | [Audio](docs/audio-workbench.md) |
 | Inspect and count tokens locally | [Tokenizer](docs/local-utilities.md) |
 | Test webhook handling | [Webhooks](docs/webhook-testing.md) |
@@ -267,8 +303,6 @@ For manual installation, copy the entire `skills/openai-cli` folder into the app
 Start a new agent session in the target project. For example, ask “Upload requests.jsonl to OpenAI for a future batch.”
 
 ## Development
-
-<a id="installing-with-go"></a>
 
 To install from source, follow the [Go installation instructions](docs/installation.md#installing-with-go).
 

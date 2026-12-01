@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/stretchr/testify/require"
 )
 
@@ -257,7 +259,7 @@ func TestMainFilesWorkflowMachineOutput(t *testing.T) {
 					require.JSONEq(t, filesWorkflowMetadata, got.stdout)
 				case "":
 					require.Contains(t, got.stdout, filesWorkflowID)
-					require.Contains(t, got.stdout, "1700000000")
+					require.Contains(t, got.stdout, "Created at: "+readable.LocalTimestamp(time.Unix(1700000000, 0)))
 				default:
 					require.Equal(t, tc.want, got.stdout)
 				}
@@ -519,11 +521,18 @@ func TestMainFilesWorkflowPositionalCompletion(t *testing.T) {
 			{"files", "upload", "first.txt", ""},
 			{"files", "upload", "--file", "first.txt", ""},
 			{"files", "upload", "--file=first.txt", ""},
-			{"files", "upload", "--purpose", ""},
 		} {
 			got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, args...)...)
 			require.Equal(t, mainDispatchResult{code: 11}, got, "%s %q", style, args)
 		}
+		// Purpose values are static suggestions, never positional files.
+		// Older Bash/Zsh adapters omit the static-value capability marker.
+		wantPurpose := mainDispatchResult{code: 11}
+		if style == "fish" || style == "pwsh" {
+			wantPurpose = mainDispatchResult{stdout: "assistants\nbatch\nevals\nfine-tune\nuser_data\nvision\n"}
+		}
+		got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, "files", "upload", "--purpose", "")...)
+		require.Equal(t, wantPurpose, got, "%s purpose", style)
 	}
 }
 

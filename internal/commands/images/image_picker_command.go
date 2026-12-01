@@ -19,4 +19,4 @@ func (s imagePickerSettings) args() []string {
 	return append(args, "--prompt", prompt)
 }
 
-const imagePickerUnsupportedShell = "Command printing needs Bash, zsh, fish or PowerShell 7."
+const imagePickerUnsupportedShell = "Use Bash, zsh or fish; PowerShell 7 needs UTF-8 arguments."

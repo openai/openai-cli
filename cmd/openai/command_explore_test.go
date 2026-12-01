@@ -15,7 +15,7 @@ func TestMainExploreHelpShowsLocalOptions(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("Explore help failed: %+v", got)
 	}
-	for _, want := range []string{"--format", "--format-error", "openai help --all explore"} {
+	for _, want := range []string{"--full-screen", "Ctrl+G", "--format", "--format-error", "openai help --all explore"} {
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("Explore help omitted %q", want)
 		}
@@ -35,23 +35,27 @@ func TestMainExploreRootHelpIntroducesOfflineSearch(t *testing.T) {
 				t.Fatalf("root help failed: %+v", got)
 			}
 			_, start, found := strings.Cut(got.stdout, "\nSTART HERE\n")
-			if !found || !strings.HasPrefix(start, "  openai help setup ") || !strings.Contains(start, "Find image commands and examples offline.") {
+			rows := strings.SplitN(start, "\n", 3)
+			if !found || len(rows) < 3 || !strings.HasPrefix(rows[0], "  openai help setup ") {
 				t.Fatalf("root help does not introduce setup and local search: %s", got.stdout)
 			}
-			var example string
-			for _, line := range strings.Split(start, "\n") {
-				if strings.HasPrefix(line, "  openai explore ") {
-					example, _, _ = strings.Cut(strings.TrimSpace(line), "  ")
-					break
-				}
-			}
-			if example != "openai explore images" {
+			example, _, _ := strings.Cut(strings.TrimSpace(rows[1]), "  ")
+			if example != "openai explore browse" {
 				t.Fatalf("missing copyable search example: %q", example)
 			}
 			search := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url", "OPENAI_API_KEY="}, strings.Fields(example)...)
-			if search.code != 0 || search.stderr != "" || !strings.Contains(search.stdout, "MATCHING COMMANDS") || !strings.Contains(search.stdout, "openai images") {
-				t.Fatalf("copied command did not run offline search: %+v", search)
+			if search.code != 0 || search.stderr != "" || !strings.HasPrefix(search.stdout, "MATCHING COMMANDS\n  openai batches browse ") {
+				t.Fatalf("copied command did not find Batch Browser first: %+v", search)
 			}
+			adminRow, _, _ := strings.Cut(rows[2], "\n")
+			admin, description, _ := strings.Cut(strings.TrimSpace(adminRow), "  ")
+			require.Equal(t, "openai admin", admin)
+			require.Equal(t, "Admin commands for keys and limits.", strings.TrimSpace(description))
+			help := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url", "OPENAI_ADMIN_KEY="}, strings.Fields(admin)...)
+			require.Zero(t, help.code, "%+v", help)
+			require.Empty(t, help.stderr)
+			require.Contains(t, help.stdout, "\nACCESS\n  admin-api-keys ")
+			require.Contains(t, help.stdout, "\nUSAGE AND SPENDING\n  limits ")
 		})
 	}
 }
@@ -127,6 +131,27 @@ func TestMainExploreRanksCommandsForCommonTasks(t *testing.T) {
 		{"download file", "files download"},
 		{"list my files", "files list"},
 		{"how do I count tokens offline", "tokenizer count"},
+		{"show me all vector stores", "vector-stores list"},
+		{"look up a batch by id", "batches retrieve"},
+		{"remove a vector store", "vector-stores delete"},
+		{"list files in a vector store", "vector-stores files list"},
+		{"show service accounts in a project", "projects service-accounts list"},
+		{"start a new conversation", "conversations create"},
+		{"file expiration policy", "files upload"},
+		{"images models quota", "images models"},
+		{"files upload until deleted", "files upload"},
+		{"speech composer", "speak"},
+		{"turn text into speech", "speak"},
+		{"convert speech into text", "transcribe"},
+		{"open the speech editor", "speak"},
+		{"speech compo", "speak"},
+		{"speach composer", "speak"},
+		{"voice editor", "speak"},
+		{"image studio", "images generate"},
+		{"image quality settings", "images generate"},
+		{"upload mime type", "uploads create"},
+		{"embedding dimensions", "embeddings create"},
+		{"transcribe timestamps", "transcribe"},
 		{"text-to-speech", "speak"},
 		{"speech-to-text", "transcribe"},
 		{"count tokens offline", "tokenizer count"},

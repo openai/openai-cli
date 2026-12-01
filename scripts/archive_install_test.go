@@ -13,7 +13,15 @@ import (
 	"github.com/openai/openai-cli/internal/updatenotice"
 )
 
-const archiveBinary = "#!/bin/sh\n[ \"$1\" = --version ] || exit 2\necho 'openai version 1.2.3'\n"
+const archiveBinary = `#!/bin/sh
+case "$1" in
+    --version) echo 'openai version 1.2.3' ;;
+    __openai_initialize_update_mode)
+        [ "$OPENAI_CLI_ARCHIVE_INSTALL" = 1 ] && [ ! -e "$HOME/.openai/bin/openai" ] || exit 1
+        echo ready ;;
+    *) exit 2 ;;
+esac
+`
 
 // Go's temporary test directories can inherit a group-writable developer umask.
 func privateInstallDirectory(t *testing.T) string {
@@ -107,7 +115,7 @@ func TestArchiveInstall(t *testing.T) {
 			{"ready", "GitHub CLI supports update verification"},
 		} {
 			t.Run(tc.readiness, func(t *testing.T) {
-				staged := "#!/bin/sh\ncase \"$1\" in\n--version) echo 'openai version 1.2.3';;\n__openai_archive_verifier) echo " + tc.readiness + ";;\n*) exit 9;;\nesac\n"
+				staged := strings.Replace(archiveBinary, "    *) exit 2", "    __openai_archive_verifier) echo "+tc.readiness+" ;;\n    *) exit 2", 1)
 				if err := os.WriteFile(binary, []byte(staged), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -125,9 +133,12 @@ func TestArchiveInstall(t *testing.T) {
 						t.Fatalf("strict installer published %s: %v", target, err)
 					}
 					output, err = run(home, path).CombinedOutput()
-					if err != nil || !strings.Contains(string(output), tc.hint) || !strings.Contains(string(output), "After fixing gh") {
+					if err != nil || !strings.Contains(string(output), tc.hint) {
 						t.Fatalf("ordinary install: %v: %s", err, output)
 					}
+				}
+				if !strings.Contains(string(output), "openai updates enable") || strings.Contains(string(output), "Automatic updates are enabled") {
+					t.Fatalf("installer must offer explicit enrollment: %s", output)
 				}
 				if got, err := exec.Command(target, "--version").CombinedOutput(); err != nil || string(got) != "openai version 1.2.3\n" {
 					t.Fatalf("installed CLI: %v: %s", err, got)
@@ -381,6 +392,7 @@ func testHomebrewOptIn(t *testing.T) {
 	ready := []byte(`#!/bin/sh
 case $1 in
     --version) echo 'openai version 1.2.3' ;;
+    __openai_initialize_update_mode) echo ready ;;
     __openai_homebrew_verifier)
         echo probe >> "$HOME/formula.log"
         if [ -x "$2/bin/gh" ]; then "$2/bin/gh"; else echo missing; fi ;;
@@ -459,9 +471,13 @@ case $1 in
     --caskroom) echo "$prefix/Caskroom/openai" ;;
     --prefix) echo "$prefix" ;;
     update)
-        [ "$#" -eq 1 ] || exit 71
+        [ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = --auto-update ]; } || exit 71
         echo update >> "$HOME/brew.log"
         [ "${BREW_FAIL:-}" != update ] || exit 39
+        if [ "${BREW_FAIL:-}" = unrelated-tap ] && [ "${2-}" != --auto-update ]; then
+            echo 'Error: Fetching an unrelated tap failed!' >&2
+            exit 39
+        fi
         if [ "${BREW_FAIL:-}" = old-tap ]; then version=1.0.0; else version=1.2.3; fi
         echo "$version" > "$prefix/tap-version" ;;
     install)
@@ -490,7 +506,7 @@ esac
 			t.Fatal(err)
 		}
 		t.Run("README installation", func(t *testing.T) {
-			testHomebrewReadmeInstall(t, zsh, source, brewScript)
+			testHomebrewShellSetup(t, zsh, source, brewScript)
 		})
 		t.Run("login profile", func(t *testing.T) {
 			testZshLoginSelection(t, zsh, bin)
@@ -757,21 +773,15 @@ func testZshLoginSelection(t *testing.T, zsh, bin string) {
 	}
 }
 
-func testHomebrewReadmeInstall(t *testing.T, zsh, release, brewScript string) {
-	readme, err := os.ReadFile("../README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, start, ok := strings.Cut(string(readme), "\n```zsh\n")
-	block, _, closed := strings.Cut(start, "\n```")
-	if !ok || !closed {
-		t.Fatal("missing zsh installation block")
-	}
+// Exercise the combined cask and shell-helper command used by older releases.
+func testHomebrewShellSetup(t *testing.T, zsh, release, brewScript string) {
+	const block = `brew update --auto-update && brew install --cask openai/tools/openai &&
+source "$(brew --prefix)/bin/openai-enable-updates.zsh"`
 	guide, err := os.ReadFile("../docs/installation.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, start, ok = strings.Cut(string(guide), "\n```zsh\n")
+	_, start, ok := strings.Cut(string(guide), "\n```zsh\n")
 	recovery, _, closed := strings.Cut(start, "\n```")
 	if !ok || !closed {
 		t.Fatal("missing zsh recovery block")
@@ -779,12 +789,14 @@ func testHomebrewReadmeInstall(t *testing.T, zsh, release, brewScript string) {
 	for _, tc := range []struct {
 		name, failure, calls string
 		exitCode             int
+		missingGH            bool
 	}{
-		{"fresh without GitHub CLI", "", "update\ncask\ngh\n", 0},
-		{"old cask and earlier Go binary", "", "update\ncask\n", 0},
-		{"failed update", "update", "update\n", 39},
-		{"failed install", "install", "update\ncask\n", 40},
-		{"tap still offers a cask without setup", "old-tap", "update\ncask\n", -1}, // zsh chooses the missing-file status.
+		{"fresh without GitHub CLI", "", "update\ncask\ngh\n", 0, true},
+		{"broken unrelated tap", "unrelated-tap", "update\ncask\ngh\n", 0, true},
+		{"old cask and earlier Go binary", "", "update\ncask\n", 0, false},
+		{"failed update", "update", "update\n", 39, false},
+		{"failed install", "install", "update\ncask\n", 40, false},
+		{"tap still offers a cask without setup", "old-tap", "update\ncask\n", -1, false}, // zsh chooses the missing-file status.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := privateInstallDirectory(t)
@@ -796,7 +808,7 @@ func testHomebrewReadmeInstall(t *testing.T, zsh, release, brewScript string) {
 			if err := os.WriteFile(filepath.Join(bin, "brew"), []byte(brewScript), 0755); err != nil {
 				t.Fatal(err)
 			}
-			if tc.name != "fresh without GitHub CLI" {
+			if !tc.missingGH {
 				if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho ready\n"), 0755); err != nil {
 					t.Fatal(err)
 				}
@@ -804,7 +816,7 @@ func testHomebrewReadmeInstall(t *testing.T, zsh, release, brewScript string) {
 			available := release
 			if tc.failure == "old-tap" {
 				available = privateInstallDirectory(t)
-				const oldCaskCLI = "#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = --help ] || exit 2\necho 'Usage from cask 1.0.0: openai [command]'\n"
+				const oldCaskCLI = "#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = --version ] || exit 2\necho 'openai version 1.0.0'\n"
 				if err := os.WriteFile(filepath.Join(available, "openai"), []byte(oldCaskCLI), 0755); err != nil {
 					t.Fatal(err)
 				}
@@ -842,7 +854,7 @@ func testHomebrewReadmeInstall(t *testing.T, zsh, release, brewScript string) {
 			if calls, readErr := os.ReadFile(filepath.Join(home, "brew.log")); readErr != nil || string(calls) != tc.calls {
 				t.Fatalf("brew calls %q: %v; install output: %s", calls, readErr, out)
 			}
-			if tc.failure != "" {
+			if tc.exitCode != 0 {
 				exit, ok := err.(*exec.ExitError)
 				if !ok || (tc.exitCode > 0 && exit.ExitCode() != tc.exitCode) {
 					t.Fatalf("failed %s: %v: %s", tc.failure, err, out)
@@ -855,8 +867,8 @@ func testHomebrewReadmeInstall(t *testing.T, zsh, release, brewScript string) {
 					if !strings.Contains(string(out), missingHelper) {
 						t.Fatalf("missing setup helper path in shell error: %s", out)
 					}
-					if output, err := run(preflight + recovery); err != nil || !strings.Contains(string(output), "Usage from cask 1.0.0: openai [command]") {
-						t.Fatalf("README recovery with earlier Go binary: %v: %s", err, output)
+					if output, err := run(preflight + recovery); err != nil || !strings.Contains(string(output), "openai version 1.0.0") {
+						t.Fatalf("cask recovery with earlier Go binary: %v: %s", err, output)
 					}
 				}
 				return

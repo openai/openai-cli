@@ -1,0 +1,2 @@
+# Preserve the exact spec bytes checked against generation metadata by scripts/mock.
+/api_reference/openapi.transformed.yml text eol=lf

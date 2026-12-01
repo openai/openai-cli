@@ -17,6 +17,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
+	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
 	filecommands "github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
@@ -46,6 +47,9 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	opts := requestconfig.DefaultOptions(cmd, Version, audio.CaptureText, captureSaveReceiptPolicy(cmd), webhooks.CaptureTestRequest)
 	if cmd.Metadata[listPagerMetadata] == true {
 		opts = append(opts, option.WithMiddleware(registeredListRequest))
+	}
+	if admin.IsCredentialWrite(cmd) {
+		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
 	}
 	return append(opts, agentsRequestOptions(cmd)...)
 }
@@ -305,7 +309,7 @@ func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 		return list.collectResponse(res, opts)
 	}
 	if err := showJSON(res, opts, transformers.Select); err != nil {
-		return err
+		return spendMutationPresentationFailure(err, opts)
 	}
 	return showBatchNextCommand(res, opts)
 }
@@ -313,6 +317,16 @@ func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformerSelector) error {
 	opts.setDefaults()
 	stopModelsListLoading(opts)
+	if err := opts.Context.Err(); err != nil {
+		return err
+	}
+	if responseAnswerOnly(opts.Context) {
+		return showOnlyResponseAnswer(res, opts)
+	}
+	// Validate before projections or extraction can conceal an invalid response.
+	if err := validateSpendMutationResponse(res, opts); err != nil {
+		return errors.Join(err, opts.Context.Err())
+	}
 	if err := opts.Context.Err(); err != nil {
 		return err
 	}
@@ -348,7 +362,13 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	if err != nil {
 		return err
 	}
-	opts.Format = resolvedOutputFormat(opts)
+	format := resolvedOutputFormat(opts)
+	if format == "text" && opts.Transform == "" && !opts.RawOutput {
+		if handled, err := showResponseAnswer(res, opts); handled {
+			return err
+		}
+	}
+	opts.Format = format
 	projectAudio := opts.Transform == "" && !opts.RawOutput
 	res = clioutput.ApplyJSONPath(res, opts.Transform)
 
@@ -396,7 +416,7 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	opts.Transform = ""
 	formatted, err := formatJSON(res, opts)
 	if err != nil {
-		return err
+		return spendMutationResponseFailure(err, opts)
 	}
 	_, err = (clioutput.Writer{Context: opts.Context, Sink: opts.Stdout}).Write(formatted)
 	return err
@@ -408,8 +428,17 @@ type hasRawJSON interface {
 
 // ShowJSONIterator displays an iterator of values to the user. Use itemsToDisplay = -1 for no limit.
 func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, opts ShowJSONOpts) error {
-	if list := currentRegisteredList(opts.Context); list != nil && opts.OutputKind != OutputStreamEvent {
-		return collectListIterator(list, iter, itemsToDisplay, opts)
+	if list := registeredListState(opts.Context); list != nil && opts.OutputKind != OutputStreamEvent {
+		source := checkListPagination(iter, list, nil)
+		if list.yield != nil {
+			return collectListIterator(list, source, itemsToDisplay, opts)
+		}
+		iter = source
+	}
+	// Specialized writers recognize concrete single-response and local iterators.
+	// Their presentation-only wrapper has no cursor checks to run outside the browser.
+	if pager, ok := iter.(*listPageIterator[T]); ok && pager.history == nil && pager.err == nil {
+		iter = pager.Iterator
 	}
 	route := transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}
 	if transformers.IsAgentsStream(route) {
@@ -450,6 +479,13 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 		Route:     transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind},
 		Limit:     itemsToDisplay,
 	})
+	if responseAnswerOnly(opts.Context) {
+		write := func() error { return showOnlyResponseAnswerStream(iter, opts) }
+		if stdout, ok := opts.Stdout.(*os.File); ok && stdout == os.Stdout {
+			return clioutput.StreamToStdout(func(*os.File) error { return write() })
+		}
+		return write()
+	}
 	if handled, err := showModelsListViewer(source, iter, opts); handled {
 		return err
 	}
@@ -500,9 +536,10 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 	if !processStdout || stdout != os.Stdout {
 		return writeUnpaged(opts.Stdout)
 	}
-	// Event streams cannot wait for a page of output. Preserve stdout's
-	// signal/error handling while delivering each formatted event.
-	if opts.OutputKind == OutputStreamEvent {
+	// Only terminals need a pager preview. Redirected output and event streams
+	// must deliver each record without waiting for later pages or events, while
+	// preserving stdout's signal/error handling.
+	if !isTerminal(stdout) || opts.OutputKind == OutputStreamEvent {
 		return clioutput.StreamToStdout(func(out *os.File) error { return writeUnpaged(out) })
 	}
 

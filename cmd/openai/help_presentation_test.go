@@ -235,6 +235,7 @@ func TestMainActionHelpPreservesConsequencesAndPreconditions(t *testing.T) {
 		{"conversations delete", "Items in the conversation will not be deleted."},
 		{"vector-stores files delete", "the file itself will not be deleted. To delete the file, use the delete file endpoint."},
 		{"admin external-storage delete", "Repeating a deletion also completes any interrupted retention update. Cloud storage is unchanged."},
+		{"admin external-storage validate", "writing test files to your cloud storage. Success enables Private Safety Processing with the project's existing retention policy."},
 		{"batches cancel", "it will have partial results (if any) available in the output file."},
 		{"responses cancel", "Only responses created with the background parameter set to true can be cancelled."},
 		{"admin projects archive", "Archived projects cannot be used or updated."},
@@ -264,6 +265,9 @@ func TestMainHelpPresentationPreservesDetailsAfterShortName(t *testing.T) {
 	overview, _, _ := strings.Cut(got.stdout, "\nEXAMPLE\n")
 	if !strings.Contains(overview, "openai responses create [FLAGS]") || strings.Count(overview, "Creates a model response") != 1 {
 		t.Fatalf("missing usage or one-line purpose: %s", overview)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(got.stdout), " "), "Use --answer-only to save just the answer text.") {
+		t.Error("ordinary help lost the answer-only note")
 	}
 	for _, absent := range []string{"https://", "NAME\n", "SYNOPSIS\n", "DESCRIPTION\n", "web search", "--access-programs=", "echo '"} {
 		if strings.Contains(got.stdout, absent) {
@@ -303,6 +307,9 @@ func TestMainHelpPresentationPreservesDetailsAfterShortName(t *testing.T) {
 		}
 	}
 	plain := strings.Join(strings.Fields(got.stdout), " ")
+	if !strings.Contains(plain, "--answer-only Write only the answer text to stdout") {
+		t.Error("full help lost the answer-only flag description")
+	}
 	if !strings.Contains(plain, "'flex' (https://developers.openai.com/api/docs/guides/flex-processing)") {
 		t.Error("quoted service-tier value must retain its reference outside the quotes")
 	}

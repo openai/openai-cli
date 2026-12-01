@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/openai/openai-cli/internal/readable"
 )
 
 const readableModelResponse = `{"id":"model_synthetic","object":"model","created":17,"owned_by":"synthetic","extra":{"note":"full API value"}}`
@@ -47,9 +49,52 @@ func TestMainReadableDefaultAndExplicitText(t *testing.T) {
 			}
 			// The process helper connects stdout to a pipe: auto must still be readable.
 			got := runReadableCommand(t, server, args...)
-			want := "ID: model_synthetic\nObject: model\nCreated: 17\nOwned by: synthetic\nExtra:\n  Note: full API value\n"
+			want := "ID: model_synthetic\nObject: model\nCreated: " + readable.LocalTimestamp(time.Unix(17, 0)) +
+				"\nOwned by: synthetic\nExtra:\n  Note: full API value\n"
 			if got.code != 0 || got.stderr != "" || got.stdout != want {
 				t.Fatalf("got %+v; want readable stdout %q", got, want)
+			}
+		})
+	}
+}
+
+func TestMainReadableResponseAnswer(t *testing.T) {
+	const response = `{"id":"resp_fixture","object":"response","status":"completed","model":"fixture-model","output":[{"type":"reasoning","summary":[]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First line\nSecond\tline \u001b[31m","annotations":[]}]}],"usage":{"total_tokens":9007199254740993},"future":null}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/responses" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, response)
+	}))
+	t.Cleanup(server.Close)
+	command := []string{"responses", "create", "--input", "fixture", "--model", "fixture-model"}
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"auto", nil, ""},
+		{"text", []string{"--format", "text"}, ""},
+		{"raw", []string{"--format", "raw"}, response + "\n"},
+		{"extracted", []string{"--transform", "output.1.content.0.text", "--raw-output"}, "First line\nSecond\tline \x1b[31m\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runReadableCommand(t, server, append(tc.flags, command...)...)
+			if got.code != 0 || got.stderr != "" {
+				t.Fatalf("unexpected result: %+v", got)
+			}
+			if tc.want == "" {
+				if !strings.HasPrefix(got.stdout, "ID: resp_fixture\nObject: response\nStatus: completed\n") ||
+					!strings.Contains(got.stdout, "Total tokens: 9007199254740993") || strings.Contains(got.stdout, "Response ID:") {
+					t.Fatalf("redirected text changed: %q", got.stdout)
+				}
+				return
+			}
+			if got.stdout != tc.want {
+				t.Fatalf("unexpected output: %+v; want %q", got, tc.want)
 			}
 		})
 	}

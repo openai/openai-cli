@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"github.com/openai/openai-cli/internal/apiquery"
@@ -18,6 +19,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/tokenize"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	requestconfig "github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v3/option"
 	"github.com/urfave/cli/v3"
 )
@@ -33,6 +35,7 @@ func ConfigureCommand(root *cli.Command) {
 		return
 	}
 	root.Metadata[configuredCommandMetadata] = true
+	requestflag.ConfigureUnannotatedCommands(root, legacyTextUnionFields)
 	root.Flags = append(root.Flags, debugCaptureFlags()...)
 	configureCertificateCompatibility(root)
 	configureAudioVoices(root)
@@ -40,9 +43,11 @@ func ConfigureCommand(root *cli.Command) {
 	requestconfig.ConfigureRootFlags(root)
 	// Batch workflows preserve positional path inputs and need the same help annotations.
 	configureBatchCommands(root)
+	configureSkillFolders(root)
 	clihelp.DescribeRequestInputs(root)
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
+	configureResponseAnswerOutput(root)
 	configureModelsList(root)
 	images.ConfigureSaving(root, ImageSavingOptions())
 	images.ConfigureCompletion(root)
@@ -65,23 +70,26 @@ func ConfigureCommand(root *cli.Command) {
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)
-	// Configure both generated resources before compatibility routes clone their flags.
-	for _, name := range []string{"responses", "chat:completions"} {
-		if resource := root.Command(name); resource != nil {
-			if create := resource.Command("create"); create != nil {
-				requestconfig.EnableRequestFile(create)
+	// Configure reviewed generated actions before compatibility routes clone their flags.
+	for _, route := range [][2]string{{"responses", "create"}, {"chat:completions", "create"}, {"responses:input-tokens", "count"}} {
+		if resource := root.Command(route[0]); resource != nil {
+			if action := resource.Command(route[1]); action != nil {
+				requestconfig.EnableRequestFile(action)
 			}
 		}
 	}
 	// Cloned aliases must share the same flag definitions as their original route.
 	configureRegisteredLists(root)
+	configureKeyInventory(root)
 	localcommands.ConfigureSubgroups(root)
+	registerLimitsCommands(root)
 	localcommands.ConfigureTasks(root)
 	registerAudioCommands(root)
 	filecommands.Configure(root)
 	configureVectorStoreWorkspace(root)
 	tokenize.Register(root)
 	localcommands.RegisterArchiveInstall(root)
+	localcommands.RegisterUpdates(root, writeOutputReceipt)
 	codex.Register(root)
 	localcommands.RemoveFineTuningCommands(root)
 	localcommands.ConfigurePresentation(root)
@@ -91,12 +99,14 @@ func ConfigureCommand(root *cli.Command) {
 	// Include list actions added after alias creation. Decorated actions are skipped.
 	configureRegisteredLists(root)
 	configureOutputPolicy(root)
+	configureCompletionValues(root)
+	requestflag.AddStructuredFlags(root)
 	ConfigureCommandErrors(root)
 	root.Flags = append(root.Flags, requestconfig.MTLSClientFlags()...)
 	previousBefore := root.Before
 	root.Before = func(ctx context.Context, command *cli.Command) (context.Context, error) {
 		if _, err := debugCaptureOptions(command); err != nil {
-			return ctx, err
+			return ctx, withParsedMissingInputCommand(command, err)
 		}
 		if previousBefore != nil {
 			var err error
@@ -115,7 +125,15 @@ func ConfigureCommand(root *cli.Command) {
 		if err := requestconfig.ValidateBaseURL(baseURL, source); err != nil {
 			return ctx, err
 		}
-		return requestconfig.ConfigureMTLS(ctx, command.Root())
+		ctx, err := requestconfig.ConfigureMTLS(ctx, command.Root())
+		var missing *requestconfig.MissingMTLSOptionError
+		if errors.As(err, &missing) && !command.IsSet(missing.Flag) {
+			err = &clihelp.MissingInputError{
+				Cause:   err,
+				Message: missing.Error() + ". Add --" + missing.Flag + ".",
+			}
+		}
+		return ctx, withParsedMissingInputCommand(command, err)
 	}
 	cli.SuggestCommand = clihelp.SuggestCommand
 }

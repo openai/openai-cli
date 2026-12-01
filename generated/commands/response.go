@@ -31,6 +31,11 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Default:  requestflag.Ptr[bool](false),
 			BodyPath: "background",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "background-options",
+			Usage:    "Options for background execution on HTTP requests. The `2h` and `8h`\ncompletion windows require `background: true`, Standard processing,\nand `stream: false` or omitted.\n",
+			BodyPath: "background_options",
+		},
 		&requestflag.Flag[any]{
 			Name:     "context-management",
 			Usage:    "Context management configuration for this request.\n",
@@ -68,7 +73,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",
-			Usage:    "Set of 16 key-value pairs that can be attached to an object. This can be\nuseful for storing additional information about the object in a structured\nformat, and querying for objects via API or the dashboard.\n\nKeys are strings with a maximum length of 64 characters. Values are strings\nwith a maximum length of 512 characters.\n",
+			Usage:    "Set of 16 key-value pairs that can be attached to an object. This can be\nuseful for storing additional information about the object in a structured\nformat.\n\nKeys are strings with a maximum length of 64 characters. Values are strings\nwith a maximum length of 512 characters.\n",
 			BodyPath: "metadata",
 		},
 		&requestflag.Flag[string]{
@@ -93,7 +98,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n[Learn more](https://developers.openai.com/api/docs/guides/text?api-mode=responses#version-prompts-in-code).\n",
+			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
 			BodyPath: "prompt",
 		},
 		&requestflag.Flag[*string]{
@@ -200,6 +205,18 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "access-programs.cyber",
 			Usage:      "The Cyber access program to use for this request. Supported values are `standard`, `daybreak_blue`, and `daybreak_red`. If omitted, the API resolves the program from the model's Cyber tier and your organization and project access, subject to model-specific eligibility restrictions. By default, models without a Cyber tier use Standard. Blue-tier models use Daybreak Blue when authorized; otherwise they fall back to Standard unless the model requires Daybreak access. Red-tier models use Daybreak Red and require authorization. Requests that require unavailable Daybreak access return 403. An implicit Standard fallback is represented by null in the response's access_programs field, rather than an explicit Standard selection.",
 			InnerField: "cyber",
+		},
+	},
+	"background-options": {
+		&requestflag.InnerFlag[string]{
+			Name:       "background-options.completion-window",
+			Usage:      "The completion window for background execution. Defaults to `soonest`; `2h` and `8h` select discounted background execution.",
+			InnerField: "completion_window",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "background-options.continuation-id",
+			Usage:      "A customer-provided opaque identifier used to prioritize related background requests. It does not add prior history to the input.",
+			InnerField: "continuation_id",
 		},
 	},
 	"context-management": {

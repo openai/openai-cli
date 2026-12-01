@@ -171,13 +171,17 @@ func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 			root := &cli.Command{Name: "openai", Commands: []*cli.Command{{Name: "explore"}}}
 			got := commandHelpAtWidth(root, invocation, "", width)
 			_, start, found := strings.Cut(got, "\nSTART HERE\n")
-			if !found || strings.Index(start, "  "+invocation+" explore images") < 0 ||
-				!strings.Contains(strings.Join(strings.Fields(start), " "), "Find image commands and examples offline.") {
+			if !found || !strings.Contains(strings.Join(strings.Fields(start), " "), "Find commands. Replace browse with a keyword.") {
 				t.Errorf("invocation=%q width=%d: local search is missing from the introduction:\n%s", invocation, width, got)
 			}
 			setup, models := strings.Index(start, "  "+invocation+" help setup"), strings.Index(start, "  "+invocation+" models list")
-			if setup < 0 || models <= setup || strings.Index(start, "  "+invocation+" explore images") <= models {
-				t.Errorf("existing start commands changed:\n%s", got)
+			search := strings.Index(start, "  "+invocation+" explore browse")
+			if setup < 0 || search <= setup || models <= search {
+				t.Errorf("expected setup, keyword search, then models:\n%s", got)
+			}
+			_, notes, found := strings.Cut(got, "\nNOTES\n")
+			if !found || !strings.Contains(strings.Join(strings.Fields(notes), " "), "Interactive search: "+invocation+" explore") {
+				t.Errorf("invocation=%q width=%d: interactive search is missing from the notes:\n%s", invocation, width, got)
 			}
 		}
 	}
@@ -186,6 +190,25 @@ func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 		if strings.Contains(got, "openai explore") {
 			t.Errorf("root help advertised unavailable command search:\n%s", got)
 		}
+	}
+}
+
+func TestRootHelpShowsOneAdminEntry(t *testing.T) {
+	const invocation = "'/tmp/CLI build/openai'"
+	admin := &cli.Command{Name: "admin"}
+	root := &cli.Command{Name: "openai", Commands: []*cli.Command{admin}}
+
+	for _, width := range []int{40, 80} {
+		help := commandHelpAtWidth(root, invocation, "", width)
+		if strings.Count(help, invocation+" admin") != 1 {
+			t.Errorf("width %d: expected one Admin command in %s", width, help)
+		}
+	}
+
+	admin.Hidden = true
+	help := commandHelpAtWidth(root, invocation, "", 80)
+	if strings.Contains(help, invocation+" admin") {
+		t.Errorf("help advertised a hidden Admin group: %s", help)
 	}
 }
 

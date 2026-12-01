@@ -23,6 +23,10 @@ type ReadableOptions struct {
 	DiagnosticsAllowed bool
 	// EmptyText overrides the default message for a successful empty result.
 	EmptyText string
+	// ResourceHeading identifies the scope of a readable inventory record.
+	ResourceHeading string
+	// MaskProjectKeyPreview hides even the API-provided preview in the interactive list.
+	MaskProjectKeyPreview bool
 }
 
 const ResourceSummaryHint = "Full data: --format json."
@@ -32,12 +36,33 @@ const ResourceSummaryHint = "Full data: --format json."
 func WriteReadableResource(out io.Writer, value gjson.Result, opts ReadableOptions) (bool, error) {
 	omitted := false
 	if opts.Transform == "" && !opts.RawOutput {
+		if transformers.KeyInventoryResource(opts.Route) != "" {
+			projected, _, err := transformers.ProjectKeyInventory(opts.Context, value, opts.Route, opts.MaskProjectKeyPreview)
+			if err != nil {
+				return false, err
+			}
+			projected, err = transformers.ProjectRecordTimestamps(opts.Context, projected, projected, opts.Route)
+			if err != nil {
+				return false, err
+			}
+			if opts.ResourceHeading != "" {
+				if err := readable.WriteText(out, opts.ResourceHeading); err != nil {
+					return false, err
+				}
+			}
+			return false, readable.Write(out, projected)
+		}
+		source := value
 		summary, hidden, err := transformers.SummarizeResource(opts.Context, value, opts.Route)
 		if err != nil {
 			return false, err
 		}
 		if summary.Exists() {
 			value, omitted = summary, hidden
+		}
+		value, err = transformers.ProjectRecordTimestamps(opts.Context, source, value, opts.Route)
+		if err != nil {
+			return false, err
 		}
 	}
 	return omitted, readable.Write(out, value)

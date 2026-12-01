@@ -16,6 +16,7 @@ import (
 	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v3"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -34,12 +35,34 @@ func ConfigureSpeech(root *cli.Command, presentation func(context.Context, *cli.
 	command := resource.Command("create")
 	const form = "Run without command flags in a terminal to open speech controls. " +
 		"The form retains audio, text, and instructions in private local history."
-	const inputs = "For direct output, supply --input, --model, and --voice through flags or piped JSON/YAML."
+	const inputs = "For direct output, supply --input, --model, and --voice through flags or piped JSON/YAML. " +
+		"Use " + realtimeSpeechModel + " for WAV or PCM over Realtime."
 	command.Description += "\n\n" + form + " Use audio history, inspect, play, and export for retained results. " +
 		"Explicit flags and pipes preserve direct output."
 	if command.Metadata == nil {
 		command.Metadata = map[string]any{}
 	}
+	for _, flag := range command.Flags {
+		switch f := flag.(type) {
+		case *requestflag.Flag[string]:
+			switch f.Name {
+			case "model":
+				f.Usage = "The composer defaults to " + realtimeSpeechModel + " through the Realtime API. Choose a Speech API ID such as gpt-4o-mini-tts, tts-1, or tts-1-hd to use the Speech endpoint."
+			case "input":
+				f.Usage = "Text to read aloud. Speech API models accept up to 4096 characters."
+			case "response-format":
+				f.Usage = "Realtime supports wav (default) and pcm. Speech API models support mp3 (default), opus, aac, flac, wav, and pcm."
+				f.HideDefault = true
+			case "stream-format":
+				f.Usage = "Use audio (default) for a finite recording. Speech API models also accept sse, except for tts-1 and tts-1-hd."
+			}
+		case *requestflag.Flag[float64]:
+			if f.Name == "speed" {
+				f.Usage = "Set the speech speed. Realtime supports 0.25 to 1.5. Speech API models support 0.25 to 4."
+			}
+		}
+	}
+	command.Metadata["audio-speech-request"] = true
 	command.Metadata["help-content"] = clihelp.Content{
 		Description: command.Description, InputNote: inputs, CompactNote: form + "\n\n" + inputs,
 	}
@@ -223,8 +246,44 @@ func (it *speechEventIterator) Next() bool {
 
 // SSE permits CR, LF and CRLF. Scan buffered chunks rather than imposing a
 // scanner ceiling or reading an entire CR-only stream before its first event.
+// Only data fields need their complete contents. Keep short prefixes for named
+// errors and discard the rest of ignored fields as their bytes arrive.
 func (it *speechEventIterator) readLine() (string, error) {
 	var line []byte
+	dataLine, discarded := false, false
+	appendChunk := func(chunk []byte) {
+		if discarded {
+			return
+		}
+		for len(chunk) > 0 && !dataLine {
+			line = append(line, chunk[0])
+			chunk = chunk[1:]
+			prefix := string(line)
+			if !it.started {
+				if strings.HasPrefix("\ufeff", prefix) {
+					continue
+				}
+				prefix = strings.TrimPrefix(prefix, "\ufeff")
+			}
+			if prefix == "data:" {
+				dataLine = true
+				break
+			}
+			if strings.HasPrefix("data:", prefix) || strings.HasPrefix("event:error", prefix) || strings.HasPrefix("event: error", prefix) {
+				continue
+			}
+			// A non-error event name must still replace an earlier error name.
+			// Other ignored fields must remain nonempty to avoid ending an event.
+			if strings.HasPrefix(prefix, "event:") {
+				line = []byte("event:")
+			} else {
+				line = []byte(":")
+			}
+			discarded = true
+			return
+		}
+		line = append(line, chunk...)
+	}
 	for {
 		if _, err := it.reader.Peek(1); err != nil {
 			return string(line), err
@@ -238,12 +297,12 @@ func (it *speechEventIterator) readLine() (string, error) {
 			}
 		}
 		if end := bytes.IndexAny(chunk, "\r\n"); end >= 0 {
-			line = append(line, chunk[:end]...)
+			appendChunk(chunk[:end])
 			it.skipLF = chunk[end] == '\r'
 			_, _ = it.reader.Discard(end + 1)
 			return string(line), nil
 		}
-		line = append(line, chunk...)
+		appendChunk(chunk)
 		_, _ = it.reader.Discard(len(chunk))
 	}
 }
@@ -262,4 +321,5 @@ type SpeechPresentation struct {
 // AuthenticationGuidance supplies a cause and short recovery steps.
 type AuthenticationGuidance struct {
 	Summary, Action string
+	PanelAction     string // Optional shorter action while the terminal form is open.
 }

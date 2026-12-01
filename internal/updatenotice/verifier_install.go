@@ -132,7 +132,7 @@ func setupUpdateVerifier(ctx context.Context) error {
 }
 
 func (d *releaseDelivery) selectVerifier(ctx context.Context, work string, root *os.Root, showProgress bool) error {
-	if d.verifier != "" && d.checkVerifierHelp(ctx, work) == nil {
+	if d.verifier != "" && d.checkVerifierCapabilities(ctx, work) == nil {
 		return nil
 	}
 	name, pin := privateVerifierAsset()
@@ -141,7 +141,7 @@ func (d *releaseDelivery) selectVerifier(ctx context.Context, work string, root 
 		return err
 	}
 	d.verifier = path
-	return d.checkVerifierHelp(ctx, work)
+	return d.checkVerifierCapabilities(ctx, work)
 }
 
 func privateVerifierAsset() (string, verifierPin) {
@@ -177,7 +177,7 @@ func (d *releaseDelivery) installPrivateVerifier(ctx context.Context, root *os.R
 	}
 	// openCache serializes downloads and releases the kernel lock on process
 	// exit. The permanent destination always wins if another process created it.
-	cache, err := openInstallerCache(ctx, showProgress, func() (*noticeCache, error) { return openCache(ctx, root.Name()) })
+	cache, err := openInstallerCache(ctx, showProgress, os.Stderr, func() (*noticeCache, error) { return openCache(ctx, root.Name()) })
 	if err != nil {
 		return "", err
 	}

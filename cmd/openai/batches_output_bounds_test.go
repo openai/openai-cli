@@ -288,8 +288,8 @@ func TestMainBatchesDirectoryHelperSubstitutionAndProtocol(t *testing.T) {
 				}
 			} else {
 				exit, ok := err.(*exec.ExitError)
-				if !ok || exit.ExitCode() != 1 || requests.Load() != 0 || stdout.Len() != 0 || !json.Valid(stderr.Bytes()) {
-					t.Fatalf("invalid helper result reached HTTP or succeeded: error=%v requests=%d stdout=%q stderr=%q", err, requests.Load(), stdout.String(), stderr.String())
+				if !ok || exit.ExitCode() != 1 || requests.Load() != 1 || stdout.Len() != 0 || !json.Valid(stderr.Bytes()) {
+					t.Fatalf("invalid helper result reached downloads or succeeded: error=%v requests=%d stdout=%q stderr=%q", err, requests.Load(), stdout.String(), stderr.String())
 				}
 			}
 			assertBatchDirectoryReplacement(t, directory, original, success)
@@ -307,9 +307,13 @@ func TestMainBatchesDirectoryHelperCancellation(t *testing.T) {
 			t.Run(phase+"/"+stop, func(t *testing.T) {
 				directory, original := batchDirectoryFixture(t, phase, false)
 				var requests atomic.Int32
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					requests.Add(1)
-					http.Error(w, "preparation must finish before HTTP", http.StatusInternalServerError)
+					if r.URL.Path != "/batches/batch_synthetic" {
+						t.Errorf("directory preparation must finish before downloads: %s", r.URL.Path)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, batchesWorkflowResponse("completed", batchesWorkflowCounts))
 				}))
 				defer server.Close()
 				ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
@@ -347,7 +351,7 @@ func TestMainBatchesDirectoryHelperCancellation(t *testing.T) {
 				err := child.Wait()
 				waited = true
 				exit, ok := err.(*exec.ExitError)
-				if ctx.Err() != nil || time.Since(stopped) > 3*time.Second || !ok || exit.ExitCode() != wantCode || requests.Load() != 0 || stdout.Len() != 0 || !json.Valid(stderr.Bytes()) {
+				if ctx.Err() != nil || time.Since(stopped) > 3*time.Second || !ok || exit.ExitCode() != wantCode || requests.Load() != 1 || stdout.Len() != 0 || !json.Valid(stderr.Bytes()) {
 					t.Fatalf("directory cancellation: error=%v want=%d requests=%d stdout=%q stderr=%q", err, wantCode, requests.Load(), stdout.String(), stderr.String())
 				}
 				assertBatchDirectoryReplacement(t, directory, original, false)

@@ -22,7 +22,7 @@ const apiAuthenticationIPAllowlistURL = "https://developers.openai.com/api/docs/
 
 // Human guidance names configuration sources, never their values. The existing
 // presenter retains status, request IDs, structured data and error identity.
-func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *openai.Error, output ...io.Writer) string {
+func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
 	if apierr == nil || apierr.StatusCode != http.StatusUnauthorized {
 		return ""
 	}
@@ -61,6 +61,9 @@ func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *
 		case emptyFlag:
 			return message + "\nRemove the empty --" + flag + " override."
 		default:
+			if surface == workspaceError && apiAuthenticationKeyPresent(root, flag, variable) {
+				return "The API endpoint denied access.\nCheck this endpoint's credentials."
+			}
 			return message + "\nSet the credential required by this API endpoint.\n" + setupGuidance("Key setup: ")
 		}
 	}
@@ -94,6 +97,15 @@ func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *
 	}
 	if admin {
 		return message + "\nAsk an organization owner to check the admin API key supplied by " + source + "."
+	}
+	if surface == workspaceError {
+		if source == "--"+flag {
+			return message + "\n" + action + " value of " + source + " and reopen."
+		}
+		if apierr.Code == "invalid_api_key" {
+			return "OpenAI didn't accept this API key.\nReopen with a valid project key."
+		}
+		return "Couldn't sign in to OpenAI.\nReopen with your project API key."
 	}
 	return message + "\n" + action + " API key supplied by " + source + "."
 }
@@ -244,22 +256,28 @@ func apiAuthenticationCredentialSource(root *cli.Command, flag, variable, label 
 }
 
 func apiAuthenticationCustomBase(root *cli.Command) bool {
+	return openAIBaseHost(root) == ""
+}
+
+// openAIBaseHost returns the effective host for a known OpenAI API endpoint.
+func openAIBaseHost(root *cli.Command) string {
 	base := root.String("base-url")
 	if base == "" {
 		base = os.Getenv("OPENAI_BASE_URL")
 	}
 	if base == "" {
-		return false
+		return "api.openai.com"
 	}
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
 		parsed.Port() != "" && parsed.Port() != "443" || parsed.Path != "/v1" && parsed.Path != "/v1/" {
-		return true
+		return ""
 	}
 	// These API hosts are declared by the current SDK's endpoint options.
-	switch strings.ToLower(parsed.Hostname()) {
+	host := strings.ToLower(parsed.Hostname())
+	switch host {
 	case "api.openai.com", "us.api.openai.com", "eu.api.openai.com", "ae.api.openai.com", "mtls.api.openai.com":
-		return false
+		return host
 	}
-	return true
+	return ""
 }

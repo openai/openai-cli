@@ -10,6 +10,7 @@ import (
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	"github.com/openai/openai-cli/internal/imageoutput"
+	"github.com/openai/openai-cli/internal/modeldefaults"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-go/v3/option"
 	"github.com/tidwall/gjson"
@@ -18,7 +19,7 @@ import (
 
 // This preset is an exact catalog ID, not a claim about account permissions or
 // latest availability. Explicit API output retains the API's own defaults.
-const defaultSavedImageModel = "gpt-image-2.5-sunburst"
+const defaultSavedImageModel = modeldefaults.SavedImage
 
 const imageGenerationQuickHelp = `{{$bin := or (index .Root.Metadata "help-invocation") "openai"}}Generate an image
   {{suggest . (printf "%s images generate --prompt \"A tiny orange robot\"" $bin)}}
@@ -92,7 +93,8 @@ func imageSavingResultFailure(message string, cause error) error {
 }
 
 func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Result) (*imageOutputPlan, bool, error) {
-	streaming := body.Get("stream").Type == gjson.True
+	stream := body.Get("stream")
+	streaming := stream.Type == gjson.True
 	if err := validateImageGenerationSettings(body); err != nil {
 		return nil, false, imageSavingFailure(err.Error(), err)
 	}
@@ -111,13 +113,17 @@ func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Re
 			return nil, false, imageSavingFailure("--name and --output-dir cannot be combined with "+conflict+"; choose saved images or API output.", nil)
 		}
 		if body.Get("response_format").String() != "url" && body.Get("partial_images").Int() > 0 && !streaming {
-			return nil, false, imageSavingFailure("--partial-images needs --stream true for API output.", nil)
+			err := imageSavingFailure("--partial-images needs --stream true for API output.", nil)
+			if !stream.Exists() {
+				err = clihelp.MissingInput(err)
+			}
+			return nil, false, err
 		}
 		return nil, streaming, nil
 	}
 	partials := body.Get("partial_images").Int()
 	if partials > 0 {
-		if body.Get("stream").Exists() && !streaming {
+		if stream.Exists() && !streaming {
 			return nil, false, imageSavingFailure("--partial-images needs streaming; omit --stream or use --stream true.", nil)
 		}
 		streaming = true

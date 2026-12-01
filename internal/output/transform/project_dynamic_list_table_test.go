@@ -33,10 +33,22 @@ func TestDynamicListTableAcceptsScalarCatalog(t *testing.T) {
 	require.Empty(t, result.Headers, "Mixing scalar and object records would make their shapes indistinguishable.")
 }
 
+func TestDynamicListTableOptionalFields(t *testing.T) {
+	items := []gjson.Result{
+		gjson.Parse(`{"id":"a","name":"First"}`),
+		gjson.Parse(`{"id":"b","region":null}`),
+		gjson.Parse(`{"id":"c","name":"","region":"west"}`),
+	}
+	table, err := ProjectRecordTable(t.Context(), "(resource) future > (method) list", items)
+	require.NoError(t, err)
+	require.Equal(t, []string{"ID", "NAME", "REGION"}, table.Headers)
+	require.Equal(t, [][]string{{"a", "First", "-"}, {"b", "-", "null"}, {"c", "", "west"}}, table.Rows)
+}
+
 func TestDynamicListTableRequiresCompleteFields(t *testing.T) {
 	first := gjson.Parse(`{"id":"a","name":"First"}`)
 	for _, item := range []string{
-		`{}`, `{"id":"b"}`, `{"id":"b","extra":42}`, `{"id":"b","name":"Second","unknown":null}`,
+		`{}`, `{"a":1,"b":2,"c":3,"d":4,"e":5}`,
 		`{"id":"b","name":"Second","name":"duplicate"}`, `{"foo_bar":"first","foo bar":"second"}`,
 		`{"id":"b","details":{"nested":"retain this"}}`, `{"id":"b","last_error":"Read me"}`,
 		`{"id":"b","signing_secret":"synthetic"}`, `{"id":"b","name":"bad"`,
@@ -74,7 +86,7 @@ func TestListMethodBoundary(t *testing.T) {
 }
 
 func TestDynamicListTableRetainsNestedFailures(t *testing.T) {
-	vector := `{"id":"vs_example","object":"vector_store","name":"Guide","status":"completed","file_counts":`
+	vector := `{"id":"vs_example","object":"vector_store","name":"Guide","description":"Description remains available in detail","status":"completed","file_counts":`
 	api := "(resource) vector_stores > (method) list"
 	for _, tc := range []struct {
 		counts string
@@ -105,4 +117,28 @@ func TestHandwrittenRecordTableWithoutOperationMetadata(t *testing.T) {
 	ordinary, err := ProjectListTable(t.Context(), "", []gjson.Result{item})
 	require.NoError(t, err)
 	require.Empty(t, ordinary.Headers)
+}
+
+// These records carry their useful information in the detail itself. A table
+// of IDs would conceal the message, audit event, provider configuration, or run step.
+func TestListTablesPreserveDetailBearingRecords(t *testing.T) {
+	for _, tc := range []struct{ resource, method, fields string }{
+		{"responses.input_items", "list", `"type":"message","content":[{"type":"input_text","text":"Example"}]`},
+		{"beta.responses.input_items", "list", `"type":"message","content":[{"type":"input_text","text":"Example"}]`},
+		{"conversations.items", "list", `"role":"user","content":[{"text":"Example"}]`},
+		{"beta.chatkit.threads", "list_items", `"type":"chatkit.user_message","content":[{"text":"Example"}]`},
+		{"beta.threads.messages", "list", `"role":"assistant","content":[{"type":"text","text":{"value":"Example"}}]`},
+		{"chat.completions", "list", `"choices":[{"message":{"content":"Example"}}]`},
+		{"admin.organization.audit_logs", "list", `"type":"project.archived","actor":{"type":"user"},"project.archived":{"id":"proj_fixture"}`},
+		{"admin.organization.external_storage", "list", `"provider":{"type":"aws","region":"us-east-1","bucket":"fixture"}`},
+		{"beta.threads.runs", "list", `"object":"thread.run","status":"completed","tool_resources":{"code_interpreter":{"file_ids":["file_fixture"]}}`},
+		{"beta.threads.runs.steps", "list", `"status":"completed","step_details":{"type":"message_creation","message_creation":{"message_id":"msg_fixture"}}`},
+	} {
+		t.Run(tc.resource, func(t *testing.T) {
+			item := gjson.Parse(`{"id":"item_fixture",` + tc.fields + "}")
+			table, err := ProjectListTable(t.Context(), "(resource) "+tc.resource+" > (method) "+tc.method, []gjson.Result{item})
+			require.NoError(t, err)
+			require.Empty(t, table.Headers)
+		})
+	}
 }

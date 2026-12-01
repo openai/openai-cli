@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -23,20 +24,28 @@ import (
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
+	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
+const credentialWriteRecovery = "The API may have applied the credential write.\nCheck the key or service-account inventory before trying again."
+
 // Local diagnostics can contain rejected values, file names, and credentialed
 // URLs. Classify them into local prose; terminal escaping is not redaction.
 func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) string {
-	command := root
-	var contextual *commandError
-	if errors.As(failure, &contextual) && contextual.command != nil {
-		command = contextual.command
-	}
+	return localErrorMessageForDisplay(root, failure, false, output...)
+}
+
+// Keep human recovery separate from existing machine fallback messages.
+func readableLocalErrorMessage(root *cli.Command, failure error, output ...io.Writer) string {
+	return localErrorMessageForDisplay(root, failure, true, output...)
+}
+
+func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, output ...io.Writer) string {
+	command := commandErrorContext(root, failure)
 	var timeout net.Error
 	var networkError *url.Error
 	var connectionError *net.OpError
@@ -44,6 +53,8 @@ func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) st
 	var syntaxError *json.SyntaxError
 	var pathError *os.PathError
 	var inputFailure *requestconfig.InputFileError
+	var structuredInputFailure *requestflag.StructuredInputError
+	var inputPolicyFailure *requestflag.InputPolicyError
 	var stdinFailure *requestflag.StdinValueError
 	var pagerFailure *clioutput.PagerError
 	var imageFailure *images.SavingError
@@ -53,6 +64,7 @@ func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) st
 	var projectAPIKeyUpdateFailure *projectAPIKeyUpdateError
 	var voiceTypeFailure *audio.VoiceTypeError
 	var helpTopicFailure *clihelp.UnknownTopicError
+	var helpPagerFailure *clihelp.PagerError
 	var debugCaptureFailure *debugCaptureOptionError
 	var adminCredentialsFailure *admin.CredentialsError
 	var adminSetupFailure *admin.SetupError
@@ -62,11 +74,28 @@ func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) st
 	var navigationFailure *listview.PaginationError
 	var modelsListFailure *models.ListError
 	var batchFailure *batchcommands.WorkflowError
+	var limitsFailure *limitsWorkflowFailure
 	var finiteListFailure *clioutput.FiniteJSONListError
 	var webhookFailure *webhooks.WorkflowError
 	var webhookCanceled *webhooks.CreateCanceledError
 	var jsonStorageFailure *readable.JSONStreamStorageError
+	var spendResponseFailure *spendMutationResponseError
+	var spendPresentationFailure *spendMutationPresentationError
+	var credentialWriteResponseFailure *requestconfig.CredentialWriteResponseReadError
+	credentialWriteResponseFailed := human && errors.As(failure, &credentialWriteResponseFailure)
+	responseRecovery := ""
+	if human && errors.As(failure, &spendResponseFailure) {
+		responseRecovery = readableSpendMutationFailure(root, command)
+	} else if human && errors.As(failure, &spendPresentationFailure) {
+		responseRecovery = readableSpendMutationRecovery(root, command, true)
+	}
 	switch {
+	case errors.As(failure, &limitsFailure):
+		return limitsFailure.Error()
+	case errors.As(failure, &structuredInputFailure):
+		return structuredInputFailure.Error()
+	case errors.As(failure, &inputPolicyFailure):
+		return inputPolicyFailure.Error()
 	case errors.As(failure, &batchFailure):
 		return batchFailure.Error()
 	case errors.As(failure, &adminSetupFailure):
@@ -88,8 +117,23 @@ func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) st
 		return webhookFailure.Error()
 	case errors.As(failure, &utilityFailure):
 		return utilityFailure.Error()
+	case errors.As(failure, &helpPagerFailure):
+		return helpPagerFailure.Error()
+	case credentialWriteResponseFailed && (credentialWriteResponseFailure.StatusCode == http.StatusUnauthorized ||
+		credentialWriteResponseFailure.StatusCode == http.StatusForbidden):
+		return fmt.Sprintf("The API rejected the credential write (HTTP %d).\nCheck your Admin API key and permissions.",
+			credentialWriteResponseFailure.StatusCode)
 	case errors.Is(failure, context.DeadlineExceeded), errors.As(failure, &timeout) && timeout.Timeout():
+		if human && admin.IsCredentialWrite(command) {
+			return "The request timed out.\n" + credentialWriteRecovery
+		}
 		return "The request timed out. The API may have received it; check its status before repeating it."
+	case credentialWriteResponseFailed:
+		return credentialWriteRecovery
+	case errors.Is(failure, transformers.ErrInvalidKeyInventoryResponse):
+		return "The API returned an invalid key inventory response.\nRetry this read command."
+	case responseRecovery != "":
+		return responseRecovery
 	case errors.As(failure, &modelsListFailure):
 		return modelsListFailure.Error()
 	case errors.As(failure, &finiteListFailure):
@@ -150,6 +194,9 @@ func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) st
 			return "A local file could not be read or written. Check your file arguments and permissions."
 		}
 	}
+	if missing := missingRequiredInputMessage(command, failure); missing != "" {
+		return parserErrorGuidance(command, missing, output...)
+	}
 	for err := failure; err != nil; err = errors.Unwrap(err) {
 		if message := knownLocalError(command, err.Error(), output...); message != "" {
 			return message
@@ -157,8 +204,20 @@ func localErrorMessage(root *cli.Command, failure error, output ...io.Writer) st
 	}
 	// Transport wrappers can contain a vetted local configuration error, such
 	// as the mTLS proxy restriction. Keep that guidance before this fallback.
+	if human && (errors.As(failure, &networkError) || errors.As(failure, &connectionError) || errors.Is(failure, io.ErrUnexpectedEOF)) {
+		if admin.IsCredentialWrite(command) && (!errors.As(failure, &connectionError) || connectionError.Op != "dial") {
+			return credentialWriteRecovery
+		}
+		if message := readableSpendMutationFailure(root, command); message != "" {
+			return message
+		}
+	}
 	if errors.As(failure, &networkError) || errors.As(failure, &connectionError) {
 		return "Could not connect to the API. Check your connection, proxy, and --base-url setting."
+	}
+	var writeFailure *clioutput.WriteError
+	if human && errors.As(failure, &writeFailure) {
+		return "Could not write command output. Check your terminal, output file, or receiving command."
 	}
 	// The usage buffer is deliberately not a fallback: it repeats raw values.
 	if len(output) != 0 {
@@ -254,6 +313,25 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 				if flag == "--format" || flag == "--format-error" {
 					return "Invalid output format. Choose one of: " + strings.Join(OutputFormats, ", ") + "."
 				}
+				if base, ok := strings.CutSuffix(name, "-structured"); ok && declaredErrorFlag(command, base) != "" {
+					if strings.HasPrefix(reason, "invalid structured value for --"+name+": ") {
+						return parserErrorGuidance(command, "Invalid value for "+flag+". Expected valid JSON or YAML.", output...)
+					}
+					if reason == "cannot combine --"+base+" with --"+name {
+						return parserErrorGuidance(command, "Use either --"+base+" or "+flag+", not both.", output...)
+					}
+					if reason == "set --"+name+" before nested --"+base+" flags" {
+						return parserErrorGuidance(command, "Set "+flag+" before nested --"+base+" flags.", output...)
+					}
+				} else if declaredErrorFlag(command, name+"-structured") != "" && reason == "cannot combine --"+name+" with --"+name+"-structured" {
+					return parserErrorGuidance(command, "Use either "+flag+" or --"+name+"-structured, not both.", output...)
+				}
+				if base, _, ok := strings.Cut(name, "."); ok && declaredErrorFlag(command, base) != "" && reason == "cannot combine --"+name+" with a non-structured --"+base+" value" {
+					return parserErrorGuidance(command, "Use --"+base+"-structured with nested "+flag+".", output...)
+				}
+				if reason == "cannot combine --"+name+" with nested --"+name+" flags" && declaredErrorFlag(command, name+"-structured") != "" {
+					return parserErrorGuidance(command, "Use --"+name+"-structured before nested --"+name+" flags.", output...)
+				}
 				message := "Invalid value for " + flag + "."
 				if expected := parserFlagExpectedType(command, name); expected != "" {
 					message += " Expected " + expected + "."
@@ -277,15 +355,10 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 				continue
 			}
 			names, _ := strconv.Unquote(quoted)
-			var flags []string
-			for _, name := range strings.Split(names, ", ") {
-				flag := declaredErrorFlag(command, name)
-				if flag == "" {
-					return ""
-				}
-				flags = append(flags, flag)
+			if missing := missingOptionsMessage(command, strings.Split(names, ", ")); missing != "" {
+				return parserErrorGuidance(command, missing, output...)
 			}
-			return parserErrorGuidance(command, "Missing required options: "+strings.Join(flags, ", ")+".", output...)
+			return ""
 		}
 	}
 	switch {

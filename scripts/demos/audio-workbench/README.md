@@ -58,7 +58,8 @@ The helper files must retain executable permission after placement.
 The renderer uses the exact font chain `Menlo,Apple Symbols` at 22 pixels.
 Menlo supplies the text metrics; Apple Symbols supplies missing glyphs.
 
-The fixture serves only the loopback speech endpoint.
+Generation, recovery, and cancellation scenarios explicitly select `gpt-4o-mini-tts` in the form.
+The fixture serves the loopback Speech API endpoint. The print-command scenario checks the fresh Realtime model default without making a request.
 It validates the fake credential and known synthetic request fields.
 It returns mono signed PCM16 at 24 kHz, with exactly 48,000 sample frames.
 The WAV fixture wraps those same samples.
@@ -111,8 +112,11 @@ They leave Enter generation and the existing repeat-submit guard unchanged.
 
 Navigation and failure cases use the repository-owned `observer.py` by default.
 The default all-cases run includes both groups and never silently skips them.
-The checker verifies the adapter hash before loading it.
+The checker verifies the adapter hash and executes those same source bytes without loading cached bytecode.
 Observer construction verifies the manifest, dependency hashes, import inventory, and loaded module origins.
+It imports only verified source bytes copied into a private temporary directory, excluding cached bytecode
+and native extensions from the installation. The temporary directory remains available for lazy imports
+until interpreter shutdown.
 Missing sources stop execution before a PTY starts and identify the setup command.
 The optional `--navigation-observer` override preserves the previously reviewed external adapter's exact hash.
 It is unnecessary for a fresh checkout and cannot bypass dependency integrity checks.
