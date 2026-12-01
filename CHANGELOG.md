@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.58.4](https://github.com/openai/openai-cli/compare/v1.58.3...v1.58.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **api:** document saved prompt deprecation in command help ([#840](https://github.com/openai/openai-cli/issues/840)) ([c41f41a](https://github.com/openai/openai-cli/commit/c41f41a166b58e720b537c8c524bde2e371f3e0d))
+
+
+### Chores
+
+* **deps:** update openai-go to v3.109.0 ([#848](https://github.com/openai/openai-cli/issues/848)) ([bd2e118](https://github.com/openai/openai-cli/commit/bd2e118823483aeb1b275579d777627969055b54))
+
 ## [1.58.3](https://github.com/openai/openai-cli/compare/v1.58.2...v1.58.3) (2026-11-30)
 
 
