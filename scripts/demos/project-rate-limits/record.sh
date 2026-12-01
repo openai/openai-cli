@@ -31,13 +31,15 @@ demo_stop_api
 "$demo_python" - "$demo_output" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
-before, after = ((p / (name + '.txt')).read_text() for name in ('before', 'after'))
-assert 'No results.' in before, before
-assert 'No rate limits returned for proj_empty.' in after, after
-assert 'Max tokens per minute: 1000' not in before, before
-assert 'Max tokens per minute: 1000' in after, after
-assert 'Max batch input tokens per day: 20000' in after, after
-assert 'Model: model_demo' in before and 'Model: model_demo' in after
+for scene, required in (
+    ("before", ("No results.", '"max_tokens_per_1_minute": 1000', "Model: model_demo")),
+    ("after", ("No rate limits returned for proj_empty.", "Max tokens per minute: 1000",
+               "Max batch input tokens per day: 20000", "Model: model_demo")),
+):
+    transcript = (p / (scene + ".txt")).read_text()
+    for expected in required:
+        if expected not in transcript:
+            raise SystemExit(f"{scene} transcript missing {expected!r}")
 PY
 demo_assemble_capture 200 before after
 printf 'Recorded project rate limits in %s\n' "$demo_output"
