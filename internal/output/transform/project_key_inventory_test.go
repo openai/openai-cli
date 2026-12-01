@@ -12,7 +12,7 @@ import (
 func TestKeyInventoryPreservesMetadata(t *testing.T) {
 	route := Route{"(resource) admin.organization.projects.api_keys > (method) list", OutputPageItem}
 	input := gjson.Parse(`{"future":null,"name":"","id":"key_complete","expires_at":null,"last_used_at":0,"owner_project_access":"inactive","owner":{"type":"future","details":{}},"large":9007199254740993,"id":"duplicate","control\u001b":"kept"}`)
-	got, redacted, err := ProjectKeyInventory(t.Context(), input, route)
+	got, redacted, err := ProjectKeyInventory(t.Context(), input, route, false)
 	require.NoError(t, err)
 	require.False(t, redacted)
 	require.True(t, gjson.Valid(got.Raw))
@@ -36,7 +36,7 @@ func TestKeyInventorySecretBoundaries(t *testing.T) {
 		}{{"list", OutputPageItem, true}, {"retrieve", OutputResponse, true}, {"create", OutputResponse, false}, {"update", OutputResponse, false}, {"delete", OutputResponse, false}, {"list", OutputResponse, false}, {"retrieve", OutputStreamEvent, false}} {
 			t.Run(resource+"/"+test.method+"/"+string(test.kind), func(t *testing.T) {
 				route := Route{"(resource) " + resource + " > (method) " + test.method, test.kind}
-				got, redacted, err := ProjectKeyInventory(t.Context(), input, route)
+				got, redacted, err := ProjectKeyInventory(t.Context(), input, route, false)
 				require.NoError(t, err)
 				require.Equal(t, test.mask, redacted)
 				if !test.mask {
@@ -56,27 +56,27 @@ func TestKeyInventorySecretBoundaries(t *testing.T) {
 func TestKeyInventoryCancellationAndLargeField(t *testing.T) {
 	route := Route{"(resource) admin.organization.projects.service_accounts > (method) retrieve", OutputResponse}
 	input := gjson.Parse(`{"id":"svc_demo","future":"` + strings.Repeat("x", 8*1024*1024) + `"}`)
-	got, _, err := ProjectKeyInventory(t.Context(), input, route)
+	got, _, err := ProjectKeyInventory(t.Context(), input, route, false)
 	require.NoError(t, err)
 	require.Equal(t, input.Raw, got.Raw)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = ProjectKeyInventory(ctx, input, route)
+	_, _, err = ProjectKeyInventory(ctx, input, route, false)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestKeyInventoryMalformedResponseDoesNotExposeSecret(t *testing.T) {
 	input := gjson.Parse(`{"id":"key_demo","value":"synthetic-secret"`)
 	route := Route{"(resource) admin.organization.admin_api_keys > (method) retrieve", OutputResponse}
-	got, _, err := ProjectKeyInventory(t.Context(), input, route)
+	got, _, err := ProjectKeyInventory(t.Context(), input, route, false)
 	require.ErrorIs(t, err, ErrInvalidKeyInventoryResponse)
 	require.NotContains(t, err.Error(), "synthetic-secret")
 	require.Empty(t, got.Raw)
-	got, _, err = ProjectKeyInventory(t.Context(), input, Route{"(resource) admin.organization.admin_api_keys > (method) create", OutputResponse})
+	got, _, err = ProjectKeyInventory(t.Context(), input, Route{"(resource) admin.organization.admin_api_keys > (method) create", OutputResponse}, false)
 	require.NoError(t, err)
 	require.Equal(t, input.Raw, got.Raw)
 	for _, raw := range []string{`[{"value":"synthetic-secret"}]`, `"synthetic-secret"`, `null`, `0`} {
-		got, _, err := ProjectKeyInventory(t.Context(), gjson.Parse(raw), route)
+		got, _, err := ProjectKeyInventory(t.Context(), gjson.Parse(raw), route, false)
 		require.ErrorIs(t, err, ErrInvalidKeyInventoryResponse)
 		require.NotContains(t, err.Error(), "synthetic-secret")
 		require.Empty(t, got.Raw)

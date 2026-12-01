@@ -46,20 +46,11 @@ func RenderTable(ctx context.Context, operation string, items []gjson.Result, wi
 	if err != nil {
 		return "", false, err
 	}
-	return renderProjection(projection, width, diagnostics, style)
+	return RenderProjection(projection, width, diagnostics, style)
 }
 
-// RenderRecordTable presents a caller-verified list, including handwritten lists
-// without generated operation metadata. Navigation has its own footer.
-func RenderRecordTable(ctx context.Context, operation string, items []gjson.Result, width int, style Style) (string, bool, error) {
-	projection, err := transformers.ProjectRecordTable(ctx, operation, items)
-	if err != nil {
-		return "", false, err
-	}
-	return renderProjection(projection, width, false, style)
-}
-
-func renderProjection(projection transformers.ListTableProjection, width int, diagnostics bool, style Style) (string, bool, error) {
+// RenderProjection applies the shared width and color policy to a loaded table.
+func RenderProjection(projection transformers.ListTableProjection, width int, diagnostics bool, style Style) (string, bool, error) {
 	if len(projection.Headers) == 0 {
 		return "", false, nil
 	}

@@ -25,6 +25,8 @@ type ReadableOptions struct {
 	EmptyText string
 	// ResourceHeading identifies the scope of a readable inventory record.
 	ResourceHeading string
+	// MaskProjectKeyPreview hides even the API-provided preview in the interactive list.
+	MaskProjectKeyPreview bool
 }
 
 const ResourceSummaryHint = "Full data: --format json."
@@ -35,7 +37,7 @@ func WriteReadableResource(out io.Writer, value gjson.Result, opts ReadableOptio
 	omitted := false
 	if opts.Transform == "" && !opts.RawOutput {
 		if transformers.KeyInventoryResource(opts.Route) != "" {
-			projected, _, err := transformers.ProjectKeyInventory(opts.Context, value, opts.Route)
+			projected, _, err := transformers.ProjectKeyInventory(opts.Context, value, opts.Route, opts.MaskProjectKeyPreview)
 			if err != nil {
 				return false, err
 			}

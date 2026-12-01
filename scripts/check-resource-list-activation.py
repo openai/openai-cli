@@ -305,7 +305,8 @@ def observe(config, navigation, server=None):
         if action in ("discover", "inspect", "watch", "watch-without-flag", "live"):
             if action in ("discover", "inspect"):
                 direct = "--pager" in config["args"]
-                controls = ("i: inline",) if direct else ("↑↓: row", "Space: browse", "↑↓ Space b q")
+                # The full-screen loading frame also offers inline mode. Wait for data controls before quitting.
+                controls = ("Space:", "Space ", "End ", "Resize ") if direct else ("↑↓: row", "Space: browse", "↑↓ Space b q")
                 deadline = time.monotonic() + 5
                 while terminal.child.poll() is None and not any(marker in terminal.text() for marker in controls):
                     terminal.read(0.03)

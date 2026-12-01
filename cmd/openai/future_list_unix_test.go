@@ -40,6 +40,10 @@ func TestNewListCommandProcess(t *testing.T) {
 		}
 		var rows []string
 		for n := 1; n <= 30; n++ {
+			if n == 2 {
+				rows = append(rows, `{"id":"widget_02","calibration":42,"region":"west"}`)
+				continue
+			}
 			rows = append(rows, fmt.Sprintf(`{"id":"widget_%02d","calibration":42}`, n))
 		}
 		return app.ShowJSON(gjson.Parse("["+strings.Join(rows, ",")+"]"), app.ShowJSONOpts{Context: ctx})
@@ -140,11 +144,13 @@ func TestNewListCommandProcess(t *testing.T) {
 func TestNewListCommandsInheritPager(t *testing.T) {
 	for _, verb := range []string{"list", "list-revisions"} {
 		t.Run(verb, func(t *testing.T) {
-			runResourceListObserver(t, map[string]any{
+			screen := runResourceListObserver(t, map[string]any{
 				"process": "TestNewListCommandProcess", "args": []string{"openai", "widgets", verb},
 				"home": t.TempDir(), "endpoint": "http://127.0.0.1:1", "action": "discover",
-				"mode": "complete", "expected": 0, "markers": []string{"CALIBRATION", "widget_01", "42", "Space: browse"},
+				"mode": "complete", "expected": 0, "markers": []string{"CALIBRATION", "REGION", "Space: browse"},
 			})
+			require.Regexp(t, `widget_01 +42 +-`, screen)
+			require.Regexp(t, `widget_02 +42 +west`, screen)
 		})
 	}
 	t.Run("explicit watch", func(t *testing.T) {

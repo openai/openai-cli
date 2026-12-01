@@ -214,9 +214,41 @@ func TestMainListPagerSummarizesEncodedMedia(t *testing.T) {
 	}
 }
 
+// New routes get an ordinary scalar record automatically. Supply a schema fixture
+// only for routes with intentional resource-specific headings or envelopes.
+func listTableFixture(path, id string) (record, heading string) {
+	switch path {
+	case "/v1/files":
+		return fmt.Sprintf(`{"id":%q,"object":"file","filename":"fixture","bytes":1,"status":"processed","purpose":"batch"}`, id), "FILENAME"
+	case "/v1/batches":
+		return fmt.Sprintf(`{"id":%q,"object":"batch","status":"completed"}`, id), "STATUS"
+	case "/v1/organization/projects":
+		return fmt.Sprintf(`{"id":%q,"object":"organization.project","name":"Fixture","status":"active"}`, id), "STATUS"
+	case "/v1/models":
+		return fmt.Sprintf(`{"id":%q,"object":"model","owned_by":"Fixture","created":1}`, id), "OWNER"
+	case "/v1/webhook_endpoints":
+		return fmt.Sprintf(`{"id":%q,"object":"webhook_endpoint","name":"Fixture","event_types":["batch.failed"]}`, id), "EVENTS"
+	case "/v1/skills":
+		return fmt.Sprintf(`{"id":%q,"object":"skill","name":"Fixture","default_version":"1","latest_version":"2"}`, id), "LATEST VERSION"
+	case "/v1/organization/admin_api_keys":
+		return fmt.Sprintf(`{"id":%q,"object":"organization.admin_api_key","name":"Fixture"}`, id), "ADMIN KEY ID"
+	}
+	switch {
+	case strings.HasSuffix(path, "/roles"):
+		return fmt.Sprintf(roleCatalogFixture, id, "Fixture"), "PERMISSIONS"
+	case strings.HasSuffix(path, "/api_keys"):
+		return fmt.Sprintf(`{"id":%q,"object":"organization.project.api_key","name":"Fixture"}`, id), "KEY ID"
+	case strings.HasSuffix(path, "/service_accounts"):
+		return fmt.Sprintf(`{"id":%q,"object":"organization.project.service_account","name":"Fixture","role":"member"}`, id), "ACCOUNT ID"
+	default:
+		return fmt.Sprintf(`{"id":%q,"future":"value"}`, id), "FUTURE"
+	}
+}
+
 func testListPresentation(t *testing.T, args []string, action string, status, requests int, pageLimit bool) {
 	t.Helper()
 	var calls atomic.Int32
+	var heading atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_state" {
 			fmt.Fprintf(w, `{"requests":%d}`, calls.Load())
@@ -240,13 +272,14 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1/webhook_event_types" {
+			heading.Store("CATEGORY")
 			io.WriteString(w, `{"object":"list","data":["batch.failed","batch.completed","response.completed","response.failed","response.incomplete","batch.cancelled","batch.expired","response.cancelled"]}`)
 		} else if action == "discover" {
-			// An unfamiliar record still belongs in the pager. Focus this check on
-			// routing and leave resource-specific projections to their fixtures.
 			var records []string
 			for n := 1; n <= 6; n++ {
-				records = append(records, fmt.Sprintf(`{"id":"item_synthetic_%d","future":"value"}`, n))
+				record, header := listTableFixture(r.URL.Path, fmt.Sprintf("item_synthetic_%d", n))
+				heading.Store(header)
+				records = append(records, record)
 			}
 			fmt.Fprintf(w, `{"object":"page","data":[%s],"has_more":true,"next":"cursor_synthetic","last_id":"item_synthetic_6"}`, strings.Join(records, ","))
 		} else {
@@ -259,6 +292,9 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 		"mode": "empty", "action": action, "expected": status, "height": 8, "requirePaused": action == "discover",
 	})
 	if action == "discover" {
+		header, _ := heading.Load().(string)
+		require.NotEmpty(t, header)
+		require.Contains(t, screen, header, "expected table heading")
 		if slices.Contains(args, "--pager") {
 			require.Contains(t, screen, "i: inline")
 		} else {

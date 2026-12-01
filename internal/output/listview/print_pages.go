@@ -32,7 +32,7 @@ func printPages(opts Options, width int, fetch func() (Page, error)) error {
 // Finished pages live in scrollback. Retain only the layout between fetches.
 type printedTable struct {
 	layout    readable.ListTableLayout
-	labeled   bool
+	hasTable  bool
 	wroteRows bool
 }
 
@@ -76,21 +76,27 @@ func (t *printedTable) render(opts Options, page Page, width int) (content strin
 		content, err = printablePage(opts, page, width)
 		return content, false, err
 	}
-	if !t.labeled && !page.FullLabels {
+	if !page.FullLabels {
 		projection, err := opts.ProjectPrintTable(page.Items)
 		if err != nil {
 			return "", false, err
 		}
+		if t.hasTable {
+			content, fits := t.layout.Render(projection.Headers, projection.Rows, width, projection.ProtectedColumn, projection.FullValues)
+			if fits {
+				return content, true, nil
+			}
+		}
+		// A new optional column or a longer ID may need a fresh heading.
+		// Earlier pages have already reached scrollback and cannot be reformatted.
+		t.layout = readable.ListTableLayout{}
 		content, fits := t.layout.Render(projection.Headers, projection.Rows, width, projection.ProtectedColumn, projection.FullValues)
 		if fits {
-			if !t.wroteRows {
-				content = opts.Style.Table(content)
-			}
-			return content, t.wroteRows, nil
+			t.hasTable = true
+			return opts.Style.Table(content), false, nil
 		}
 	}
-	// Later rows cannot safely sit under an obsolete table header.
-	t.labeled = true
+	t.hasTable = false
 	content, err = printableLabels(opts, page)
 	return content, false, err
 }

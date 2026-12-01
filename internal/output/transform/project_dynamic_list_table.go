@@ -8,18 +8,20 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// Arbitrary lists can present their actual fields when each record fits the
-// same set of columns. Preserve every scalar, including unfamiliar fields.
+// Arbitrary lists share columns across records. Keep every scalar, including
+// unfamiliar fields, and distinguish absent values from explicit JSON null.
 // The renderer requests labeled output when the full values cannot fit.
 func projectDynamicListTable(ctx context.Context, operation string, items []gjson.Result) (ListTableProjection, error) {
 	if operation == "(resource) models > (method) list" || len(items) == 0 {
 		return ListTableProjection{}, nil
 	}
 	table := ListTableProjection{FullValues: true}
-	var keys []string
+	columns := make(map[string]struct{})
+	fieldRows := make([]map[string]string, 0, len(items))
+	minFields := 0
 	route := Route{Operation: operation, OutputKind: OutputPageItem}
 	readable := Select(route)
-	for i, item := range items {
+	for _, item := range items {
 		if err := ctx.Err(); err != nil {
 			return ListTableProjection{}, err
 		}
@@ -36,36 +38,47 @@ func projectDynamicListTable(ctx context.Context, operation string, items []gjso
 		if err != nil || len(fields) == 0 {
 			return ListTableProjection{}, err
 		}
-		if i == 0 {
-			for key := range fields {
-				keys = append(keys, key)
-			}
-			// Put identifiers and names first. Stable ordering avoids depending
-			// on JSON property order or map iteration.
-			slices.SortFunc(keys, func(left, right string) int {
-				if order := listColumnRank(left) - listColumnRank(right); order != 0 {
-					return order
-				}
-				return strings.Compare(left, right)
-			})
-			seen := make(map[string]bool, len(keys))
-			for _, key := range keys {
-				label := strings.ToUpper(strings.ReplaceAll(key, "_", " "))
-				if seen[label] || strings.TrimSpace(label) == "" {
-					return ListTableProjection{}, nil
-				}
-				seen[label] = true
-				table.Headers = append(table.Headers, label)
-			}
+		if len(fieldRows) == 0 || len(fields) < minFields {
+			minFields = len(fields)
 		}
-		if len(fields) != len(keys) {
-			return ListTableProjection{}, nil
+		fieldRows = append(fieldRows, fields)
+		for key := range fields {
+			columns[key] = struct{}{}
+		}
+	}
+	// A row with more gaps than values reads better as labels. This also
+	// bounds the size of the rectangular table for unrelated record shapes.
+	if len(columns)-minFields > minFields {
+		return ListTableProjection{}, ctx.Err()
+	}
+	keys := make([]string, 0, len(columns))
+	for key := range columns {
+		keys = append(keys, key)
+	}
+	slices.SortFunc(keys, func(left, right string) int {
+		if order := listColumnRank(left) - listColumnRank(right); order != 0 {
+			return order
+		}
+		return strings.Compare(left, right)
+	})
+	seen := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		label := strings.ToUpper(strings.ReplaceAll(key, "_", " "))
+		if seen[label] || strings.TrimSpace(label) == "" {
+			return ListTableProjection{}, ctx.Err()
+		}
+		seen[label] = true
+		table.Headers = append(table.Headers, label)
+	}
+	for _, fields := range fieldRows {
+		if err := ctx.Err(); err != nil {
+			return ListTableProjection{}, err
 		}
 		row := make([]string, len(keys))
 		for col, key := range keys {
-			value, ok := fields[key]
-			if !ok {
-				return ListTableProjection{}, nil
+			value, present := fields[key]
+			if !present {
+				value = "-"
 			}
 			row[col] = value
 		}
@@ -102,7 +115,7 @@ func dynamicListFields(ctx context.Context, item gjson.Result, route Route) (map
 	source := item
 	// Apply the same approved field omissions as labeled readable output.
 	// Unknown fields leave the original record available for projection.
-	summary, _, err := SummarizeResource(ctx, item, route)
+	summary, _, err := summarizeResource(ctx, item, route, true)
 	if err != nil {
 		return nil, err
 	}

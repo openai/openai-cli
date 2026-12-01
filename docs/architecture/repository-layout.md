@@ -58,6 +58,15 @@ Reserve `list`, `ls`, and `list-*` names and aliases for read-only list actions.
 Command assembly automatically selects the shared list viewer for those actions.
 Pass the command context through the standard response or iterator output path. Nested commands inherit the same interactive and piped behavior.
 
+Ordinary list records inherit table columns from their scalar fields, including optional fields.
+The terminal shows missing cells as `-` and explicit JSON nulls as `null`.
+Resource-specific projections can safely summarize nested owners or apply stronger redaction.
+Use labeled details for fields that cannot fit, ambiguous or sparse records, diagnostics,
+and unfamiliar nested data. Examples include message bodies, audit actors and events,
+provider configurations, run-step details, and failed batch counts.
+Keep explicit formats and redirected output on their existing paths.
+The command-tree terminal tests require a rendered table for every new standard list action.
+
 Use `app.PrepareListIterator` for each SDK pager when an action prepares multiple lists or performs HTTP lookups before displaying them.
 Pass the callback context to that pager's `ListAutoPaging` call. Use the command context for unrelated HTTP lookups.
 The action can display the resulting iterators in any order.
