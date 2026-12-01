@@ -54,19 +54,23 @@ var (
 type keyMap struct {
 	Up         key.Binding
 	Down       key.Binding
-	Enter      key.Binding
+	Open       key.Binding
 	Back       key.Binding
 	PrintValue key.Binding
 	Raw        key.Binding
 	Quit       key.Binding
+	Help       key.Binding
 }
 
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Quit, k.Up, k.Down, k.Back, k.Enter, k.PrintValue, k.Raw}
+	return []key.Binding{k.Open, k.Back, k.Quit, k.Help}
 }
 
 func (k keyMap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{k.ShortHelp()}
+	k.Open.SetHelp("Enter/→/l", "open")
+	k.Back.SetHelp("←/h/Bksp", "back")
+	k.Help.SetHelp("?/Esc", "close help")
+	return [][]key.Binding{{k.Open, k.Back, k.Up, k.Down, k.PrintValue, k.Raw, k.Quit, k.Help}}
 }
 
 var keys = keyMap{
@@ -80,11 +84,11 @@ var keys = keyMap{
 	),
 	Back: key.NewBinding(
 		key.WithKeys("left", "h", "backspace"),
-		key.WithHelp("←/h", "go back"),
+		key.WithHelp("←", "back"),
 	),
-	Enter: key.NewBinding(
-		key.WithKeys("right", "l"),
-		key.WithHelp("→/l", "expand"),
+	Open: key.NewBinding(
+		key.WithKeys("enter", "right", "l"),
+		key.WithHelp("Enter/→", "open"),
 	),
 	PrintValue: key.NewBinding(
 		key.WithKeys("p"),
@@ -95,9 +99,10 @@ var keys = keyMap{
 		key.WithHelp("r", "toggle raw JSON"),
 	),
 	Quit: key.NewBinding(
-		key.WithKeys("q", "esc", "ctrl+c", "enter"),
-		key.WithHelp("q/enter", "quit"),
+		key.WithKeys("q", "esc", "ctrl+c"),
+		key.WithHelp("q", "quit"),
 	),
+	Help: key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keys")),
 }
 
 var (
@@ -529,9 +534,14 @@ func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, nil
 	case tea.KeyPressMsg:
 		switch {
+		case key.Matches(msg, keys.Help) || v.help.ShowAll && msg.Code == tea.KeyEscape:
+			v.help.ShowAll = !v.help.ShowAll
+			return v, nil
 		case key.Matches(msg, keys.Quit):
 			return v, tea.Quit
-		case key.Matches(msg, keys.Enter):
+		case v.help.ShowAll:
+			return v, nil
+		case key.Matches(msg, keys.Open):
 			return v.navigateForward()
 		case key.Matches(msg, keys.Back):
 			return v.navigateBack()
@@ -567,21 +577,19 @@ func (v *JSONViewer) getSelectedContent() string {
 	return selected.Raw
 }
 
+func (tv *TableView) canOpenRow() bool {
+	cursor := tv.table.Cursor()
+	return cursor >= 0 && cursor < len(tv.rowData) && canNavigateInto(tv.rowData[cursor])
+}
+
 func (v *JSONViewer) navigateForward() (tea.Model, tea.Cmd) {
 	tableView, ok := v.current().(*TableView)
-	if !ok {
-		return v, nil
-	}
-
-	if len(tableView.rowData) < 1 {
+	if !ok || !tableView.canOpenRow() {
 		return v, nil
 	}
 
 	cursor := tableView.table.Cursor()
 	selected := tableView.rowData[cursor]
-	if !v.canNavigateInto(selected) {
-		return v, nil
-	}
 
 	path := v.buildNavigationPath(tableView, cursor)
 	forwardView, err := newView(path, selected, v.rawMode)
@@ -610,12 +618,16 @@ func quoteString(s string) string {
 	return stringLiteralStyle.Render("\"" + s + "\"")
 }
 
-func (v *JSONViewer) canNavigateInto(data gjson.Result) bool {
+func canNavigateInto(data gjson.Result) bool {
 	switch {
-	case data.IsArray():
-		return len(data.Array()) > 0
-	case data.IsObject():
-		return len(data.Map()) > 0
+	case data.IsArray() || data.IsObject():
+		// The footer also checks this on redraw. A container only needs one child.
+		hasChild := false
+		data.ForEach(func(_, _ gjson.Result) bool {
+			hasChild = true
+			return false
+		})
+		return hasChild
 	case data.Type == gjson.String:
 		str := data.String()
 		return strings.Contains(str, "\n") || lipgloss.Width(str) >= maxStringLength
@@ -663,13 +675,27 @@ func (v *JSONViewer) toggleRaw() (tea.Model, tea.Cmd) {
 }
 
 func (v *JSONViewer) View() tea.View {
+	shortcuts := v.help
+	shortcuts.SetWidth(0)
+	if v.help.ShowAll {
+		// The help page has one column. Wrap it instead of hiding it on narrow terminals.
+		body := lipgloss.NewStyle().Width(max(1, v.width)).Render(shortcuts.View(keys))
+		return tea.NewView(titleStyle.Render("Keyboard shortcuts") + "\n" + body)
+	}
 	view := v.current()
 	title := v.buildTitle(view)
 	content := titleStyle.Render(title)
 	style := v.getStyleForData(view.GetData())
 	content += "\n" + style.Render(view.View())
-	content += "\n" + v.help.View(keys)
-	return tea.NewView(content)
+	hints := keys
+	table, ok := view.(*TableView)
+	hints.Open.SetEnabled(ok && table.canOpenRow())
+	hints.Back.SetEnabled(len(v.stack) > 1)
+	footer := shortcuts.View(hints)
+	if v.width > 0 && lipgloss.Width(footer) > v.width {
+		footer = v.help.ShortHelpView([]key.Binding{keys.Quit, keys.Help})
+	}
+	return tea.NewView(content + "\n" + footer)
 }
 
 func (v *JSONViewer) buildTitle(view JSONView) string {
