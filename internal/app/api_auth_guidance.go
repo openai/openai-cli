@@ -11,7 +11,6 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
-	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v3"
 	"github.com/urfave/cli/v3"
@@ -189,13 +188,10 @@ func isAdminAPICommand(command *cli.Command) bool {
 	if command == nil {
 		return false
 	}
-	if required, _ := command.Metadata[admin.CredentialsRequiredMetadata].(bool); required {
-		return true
-	}
 	// Resource metadata follows the generated admin commands into nested groups
 	// and the projects shortcut. Credential availability cannot select a route.
 	resource := localcommands.ResourceName(command)
-	if strings.HasPrefix(resource, "admin:") {
+	if strings.HasPrefix(resource, "admin:") || isCostReportCommand(command) {
 		return true
 	}
 	root := command.Root()
@@ -205,6 +201,10 @@ func isAdminAPICommand(command *cli.Command) bool {
 		}
 	}
 	return false
+}
+
+func isCostReportCommand(command *cli.Command) bool {
+	return command != nil && command.Name == "report" && localcommands.ResourceName(command) == "costs"
 }
 
 func keySetupTopic(admin bool) string {
