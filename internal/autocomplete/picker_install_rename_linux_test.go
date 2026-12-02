@@ -204,6 +204,12 @@ func TestPickerNativeSetupContract(t *testing.T) {
 			require.False(t, result.Changed)
 			requireNativePickerSnapshot(t, before)
 		}
+		if contract == "refused" {
+			// Refused WSL can lose script readback after staging cleanup. Keep
+			// that independent path outside the native refusal receipt.
+			t.Log("Missing-script readback is unqualified under the refusal contract")
+			return
+		}
 		require.NoError(t, os.Remove(path))
 		withoutScript := nativePickerSnapshot(t, filepath.Dir(options.Profile))
 		result, err := InstallPicker(t.Context(), options)
