@@ -168,6 +168,16 @@ func savedImageProtocol(mode string, terminal bool, getenv func(string) string) 
 	return savedImageProtocolForOS(mode, terminal, getenv, runtime.GOOS)
 }
 
+func imageTerminalMultiplexed(getenv func(string) string) bool {
+	term := getenv("TERM")
+	return getenv("TMUX") != "" || getenv("STY") != "" || getenv("ZELLIJ") != "" ||
+		strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux")
+}
+
+func imageTerminalRemote(getenv func(string) string) bool {
+	return getenv("SSH_CONNECTION") != "" || getenv("SSH_CLIENT") != "" || getenv("SSH_TTY") != ""
+}
+
 func savedImageProtocolForOS(mode string, terminal bool, getenv func(string) string, goos string) string {
 	if !terminal || mode == "off" {
 		return ""
@@ -177,8 +187,7 @@ func savedImageProtocolForOS(mode string, terminal bool, getenv func(string) str
 	if (ci != "" && ci != "0" && ci != "false") || t == "dumb" {
 		return ""
 	}
-	mux := getenv("TMUX") != "" || getenv("STY") != "" || getenv("ZELLIJ") != "" || strings.HasPrefix(t, "screen") || strings.HasPrefix(t, "tmux")
-	if !mux {
+	if !imageTerminalMultiplexed(getenv) {
 		switch getenv("TERM_PROGRAM") {
 		case "kitty", "ghostty":
 			return "kitty"
@@ -188,8 +197,7 @@ func savedImageProtocolForOS(mode string, terminal bool, getenv func(string) str
 			// The CLI host does not identify Warp's platform in WSL or SSH.
 			// Preserve the fallback when Windows may own the terminal.
 			wsl := getenv("WSL_DISTRO_NAME") != "" || getenv("WSL_INTEROP") != ""
-			ssh := getenv("SSH_CONNECTION") != "" || getenv("SSH_CLIENT") != "" || getenv("SSH_TTY") != ""
-			if wsl || ssh {
+			if wsl || imageTerminalRemote(getenv) {
 				break
 			}
 			// Warp documents native image protocols on macOS and Linux.
@@ -209,7 +217,7 @@ func savedImageProtocolForOS(mode string, terminal bool, getenv func(string) str
 			if t == "xterm-kitty" && getenv("KITTY_WINDOW_ID") != "" {
 				return "kitty"
 			}
-			if mode == "on" && getenv("SSH_CONNECTION") == "" && getenv("SSH_CLIENT") == "" && getenv("SSH_TTY") == "" && goos == "darwin" {
+			if mode == "on" && !imageTerminalRemote(getenv) && goos == "darwin" {
 				return "font"
 			}
 		case "":
