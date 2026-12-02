@@ -11,7 +11,7 @@ func TestLastCompleteUTCDays(t *testing.T) {
 	if err != nil || from != "2024-02-01" || to != "2024-03-02" {
 		t.Fatalf("resolved %q to %q: %v", from, to, err)
 	}
-	for _, invalid := range []string{"0d", "-2d", "1w", "1.5d", "9999999999999999999999999d", "2000000d"} {
+	for _, invalid := range []string{"0d", "-2d", "+1d", "1w", "1.5d", "9223372036854775807d", "9999999999999999999999999d", "2000000d"} {
 		if _, _, err := ResolveDates("", "", invalid, now); err == nil {
 			t.Errorf("accepted invalid period %q", invalid)
 		}

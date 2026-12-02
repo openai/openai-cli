@@ -21,14 +21,16 @@ func ResolveDates(from, to, since string, now time.Time) (string, string, error)
 		return "", "", errors.New("choose either --since or the --from and --to date range")
 	}
 	number, ok := strings.CutSuffix(since, "d")
-	days, err := strconv.ParseUint(number, 10, 63)
-	if !ok || err != nil || days == 0 {
+	days, err := strconv.ParseInt(number, 10, 64)
+	if !ok || err != nil || days <= 0 || strings.HasPrefix(number, "+") {
 		return "", "", errors.New("--since requires a positive number of complete UTC days, such as 30d")
 	}
 	end := now.UTC().Truncate(24 * time.Hour)
-	if end.Unix() <= 0 || days >= uint64(end.Unix()/86400) {
+	const secondsPerDay = 24 * 60 * 60
+	endDay := end.Unix() / secondsPerDay
+	if days >= endDay {
 		return "", "", errors.New("--since must start after the Unix epoch")
 	}
-	start := end.AddDate(0, 0, -int(days))
+	start := time.Unix((endDay-days)*secondsPerDay, 0).UTC()
 	return start.Format(time.DateOnly), end.Format(time.DateOnly), nil
 }
