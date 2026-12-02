@@ -17,6 +17,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/commands/manpages"
 	"github.com/openai/openai-cli/internal/commands/tokenize"
+	"github.com/openai/openai-cli/internal/commands/usage"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -60,10 +61,14 @@ func ConfigureCommand(root *cli.Command) {
 	configureReadableSpeech(root)
 	costs.Register(root, costs.Options{
 		DefaultRequestOptions: GetDefaultRequestOptions,
-		PrepareRequest: func(command *cli.Command) ([]option.RequestOption, error) {
-			return FlagOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, EmptyBody, true)
-		},
+		PrepareRequest:        prepareAdminRead,
 	})
+	if group := root.Command("admin:organization:usage"); group != nil && group.Command("report") == nil {
+		group.Commands = append(group.Commands, usage.ReportCommand(usage.Options{
+			DefaultRequestOptions: GetDefaultRequestOptions,
+			PrepareRequest:        prepareAdminRead,
+		}))
+	}
 	registerAdminSetup(root)
 	admin.ConfigureCredentials(root)
 	admin.ConfigureProjectLifecycle(root)
@@ -84,6 +89,7 @@ func ConfigureCommand(root *cli.Command) {
 	localcommands.ConfigureSubgroups(root)
 	registerLimitsCommands(root)
 	localcommands.ConfigureTasks(root)
+	admin.RegisterOrganizationAudit(root, GetDefaultRequestOptions, prepareAdminRead)
 	registerAudioCommands(root)
 	filecommands.Configure(root)
 	configureVectorStoreWorkspace(root)
@@ -137,4 +143,8 @@ func ConfigureCommand(root *cli.Command) {
 		return ctx, withParsedMissingInputCommand(command, err)
 	}
 	cli.SuggestCommand = clihelp.SuggestCommand
+}
+
+func prepareAdminRead(command *cli.Command) ([]option.RequestOption, error) {
+	return FlagOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, EmptyBody, true)
 }

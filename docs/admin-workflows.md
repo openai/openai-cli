@@ -1,0 +1,87 @@
+# Admin workflows
+
+Run `openai admin --help` to browse organization commands. Use `openai help setup admin` for credential setup.
+Use an organization Admin key with permission for the actions you select.
+
+## Platform tasks and CLI coverage
+
+| Platform task | CLI entry point | What you can verify |
+| --- | --- | --- |
+| List projects | `openai admin projects list` | Projects visible to this Admin key. |
+| Create a project with residency | `openai projects setup` | The created project ID and the residency the API returns. Availability depends on the organization. |
+| Invite a teammate | `openai projects setup --invite` | A project-scoped invitation. Acceptance requires the recipient. |
+| Grant a group access | `openai projects setup --group-id` | The exact group and project role assignment. |
+| Inspect project keys | `openai admin projects api-keys list` | Keys visible to the Admin API. Missing usage or owner metadata stays unknown. |
+| Report usage | `openai admin usage report` | Activity measures by project or another supported grouping. |
+| Report costs | `openai costs report` | Billed amounts by project and currency. |
+| Audit organization keys | `openai admin audit` | Keys the API identifies as having inactive owners. The report identifies incomplete checks. |
+
+An administrator cannot accept another person's invitation through these commands.
+The audit cannot establish whether a key can perform a specific API operation.
+The project key inventory excludes personal keys outside the project inventory.
+
+## Set up a project
+
+List projects before creating one. Use the returned project ID for later reads.
+
+```sh
+openai admin projects list
+openai admin groups list
+openai admin projects roles list --project-id proj_example
+openai admin projects create --help
+```
+
+Preview a project with EU residency, one pending invitation, and one group assignment.
+Replace the example email, group ID, and project role ID with values from your organization.
+Available residency configurations depend on the organization.
+
+```sh
+openai projects setup --name Reports --residency EU_STORAGE_PROCESSING \
+  --email teammate@example.com --invite --role member \
+  --group-id group_example --group-role-id role_example --dry-run
+```
+
+Remove `--dry-run` to review the confirmation in a terminal. Add `--yes` for a deliberate scripted write.
+An invitation grants access after the recipient accepts. Read back the project, group assignment, and accepted membership.
+
+```sh
+openai admin projects retrieve --project-id proj_example
+openai admin projects groups list --project-id proj_example
+openai admin projects users list --project-id proj_example
+```
+
+If setup reports a partial result, use its project ID with `--project-id` to resume.
+If project creation loses its response, list projects and identify the intended project before retrying.
+The [project lifecycle guide](project-lifecycle.md) covers rename and archive.
+
+## Inspect keys and spending
+
+```sh
+openai admin projects api-keys list --project-id proj_example --owner-project-access any
+openai admin admin-api-keys list
+openai admin limits --help
+```
+
+Project keys and organization Admin keys have separate inventories. Missing last-use data means the last use is unknown.
+Inspect the exact project and key ID before deleting a disposable key. See [spend thresholds](spend-thresholds.md) for limits and alerts.
+
+## Report the last 30 complete UTC days
+
+```sh
+openai admin usage report --since 30d --group-by project
+openai costs report --since 30d --group-by project
+```
+
+Use `--format json` for structured data or `--export csv` for a spreadsheet.
+For a repeatable comparison, use the same explicit `--from` and exclusive `--to` dates for both reports.
+Usage measures have different units. Cost totals are grouped by project and currency.
+See [usage reports](usage-reports.md) and [cost reports](cost-reports.md) for fields and supported groupings.
+
+## Audit organization keys
+
+```sh
+openai admin audit --format json
+```
+
+The audit reads visible projects and checks for keys whose owners lost access. Inspect the unknown checks before interpreting an empty result.
+Use `openai admin audit-logs list` for organization events. See [organization audit](organization-audit.md) for the scope and exit codes.
