@@ -14,7 +14,7 @@ func OrderImages(root *cli.Command) {
 	if images == nil {
 		return
 	}
-	order := []string{"generate", "edit", "preview", "models", "inline", "create-variation"}
+	order := []string{"generate", "edit", "preview", "history", "models", "inline", "create-variation"}
 	rank := func(command *cli.Command) int {
 		if index := slices.Index(order, command.Name); index >= 0 {
 			return index
