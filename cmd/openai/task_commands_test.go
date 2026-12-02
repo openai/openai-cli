@@ -212,7 +212,9 @@ func TestMainTaskSpeechPreservesJSONInputAndBinaryOutput(t *testing.T) {
 			require.Equal(t, want, got, route)
 			if output != "-" {
 				saved, err := os.ReadFile(path)
-				require.NoError(t, err)
+				if err != nil {
+					t.Fatalf("%s reported a saved file, but the parent could not read it (missing=%t)", route, os.IsNotExist(err))
+				}
 				require.Equal(t, audio, string(saved), route)
 				require.NoError(t, os.Remove(path))
 			}

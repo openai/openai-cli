@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 type closeTrackingDownloadFile struct {
@@ -154,6 +156,38 @@ func TestManagedDownloadPublicationWithoutHardlinks(t *testing.T) {
 			actual, readErr := os.ReadFile(filepath.Join(directory, "output.bin"))
 			if readErr != nil || !bytes.Equal(actual, payload) {
 				t.Errorf("published bytes = %q, %v", actual, readErr)
+			}
+		})
+	}
+}
+
+func TestNewDownloadVerificationIncludesStageCleanup(t *testing.T) {
+	for _, change := range []string{"removed", "replaced"} {
+		t.Run(change, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "saved.bin")
+			require.NoError(t, os.WriteFile(path, []byte("download"), 0o600))
+			saved, err := os.Lstat(path)
+			require.NoError(t, err)
+			other := filepath.Join(dir, "other.bin")
+			require.NoError(t, os.WriteFile(other, []byte("other"), 0o600))
+			cleanupErr := errors.New("synthetic cleanup failure")
+			err = finishDownloadStage(func() error {
+				require.NoError(t, os.Remove(path))
+				if change == "replaced" {
+					require.NoError(t, os.Rename(other, path))
+					return cleanupErr
+				}
+				return nil
+			}, path, saved)
+			require.ErrorIs(t, err, ErrDownloadDestinationChanged)
+			if change == "removed" {
+				require.ErrorIs(t, err, os.ErrNotExist)
+			} else {
+				require.ErrorIs(t, err, cleanupErr)
+				data, err := os.ReadFile(path)
+				require.NoError(t, err)
+				require.Equal(t, "other", string(data))
 			}
 		})
 	}
