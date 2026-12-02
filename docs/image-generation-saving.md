@@ -105,13 +105,15 @@ Use + and - to zoom the center of either view. Escape returns to history.
 
 ```sh
 openai images history
-openai images history show ID
-openai images history recipe ID --language python
-openai images history export ID 2 > second.png
+openai images history path latest
+openai images history show latest
+openai images history recipe latest --language python
+openai images history export latest 2 > second.png
 openai images history clear --yes
 ```
 
-Replace ID with a generation ID from the list. Variants start at 1.
+Use a full record ID instead of `latest` to select a specific result. Variants start at 1.
+Use `openai images history --pager` to read the list in your terminal pager.
 Recipe exports support JSON, curl, Python, and Node.js.
 Image export verifies the saved checksum before writing bytes to stdout.
 JSON output without saving creates no history record.

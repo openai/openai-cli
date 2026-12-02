@@ -171,7 +171,7 @@ func configureImageHelpContent(root *cli.Command) {
 		},
 		"history": {
 			Description: "List saved generations and edits for the current connection and project. " +
-				"Private local history keeps result metadata for 30 days. Clearing history keeps the original files.",
+				"Private local history keeps result metadata for 30 days. Use latest for the newest result, or use a full ID. Clearing history keeps the original files.",
 			Examples: []clihelp.Example{{Description: "List saved image results:", Command: "images history"}},
 		},
 		"preview": {
