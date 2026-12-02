@@ -30,8 +30,8 @@ func TestMainParserErrorGuidance(t *testing.T) {
 		{"boolean", []string{"responses", "create", "--background", "synthetic-private-value"}, []string{"Invalid value for --background. Expected a boolean (true or false).", "openai responses create --help"}},
 		{"poll duration", []string{"batches", "retrieve", "--poll-interval", "synthetic-private-value"}, []string{"Invalid value for --poll-interval. Expected a duration, such as 1s.", "openai batches retrieve --help"}},
 		{"timeout duration", []string{"batches", "retrieve", "--wait-timeout", "synthetic-private-value"}, []string{"Invalid value for --wait-timeout. Expected a duration, such as 1s.", "openai batches retrieve --help"}},
-		{"transposed flag", []string{"models", "list", "--max-itmes=synthetic-private-value"}, []string{"Did you mean --max-items?", "openai models list --help"}},
-		{"inherited flag", []string{"models", "list", "--formta=synthetic-private-value"}, []string{"Did you mean --format?", "openai models list --help"}},
+		{"transposed flag", []string{"models", "list", "--max-itmes=synthetic-private-value"}, []string{"Try --max-items instead.", "openai models list --help"}},
+		{"inherited flag", []string{"models", "list", "--formta=synthetic-private-value"}, []string{"Try --format instead.", "openai models list --help"}},
 		{"missing value", []string{"models", "retrieve", "--model"}, []string{"Add a value for --model.", "openai models retrieve --help"}},
 		{"required flag", []string{"embeddings", "create", "--input", "synthetic-private-input"}, []string{"Missing required options: --model.", "openai embeddings create --help"}},
 		{"extra argument", []string{"models", "list", "synthetic-private-extra"}, []string{"Unexpected extra arguments.", "openai models list --help"}},
@@ -45,6 +45,15 @@ func TestMainParserErrorGuidance(t *testing.T) {
 					t.Fatalf("parser failure = %+v; want exit 1 and stderr only", got)
 				}
 				message := got.stderr
+				want := test.want
+				if format == "text" && test.name == "required flag" {
+					help := runMainDispatch(t, "bash", append(slices.Clone(args), "--help")...)
+					if help.code != 0 || help.stdout == "" || help.stderr != "" ||
+						!strings.HasSuffix(message, "\n\n"+help.stdout) {
+						t.Fatalf("required input recovery differs from explicit help: %+v; help: %+v", got, help)
+					}
+					want = want[:1]
+				}
 				if format != "text" {
 					payload := decodeMainStructuredError(t, format, got.stderr)
 					message, _ = payload["message"].(string)
@@ -52,9 +61,9 @@ func TestMainParserErrorGuidance(t *testing.T) {
 						t.Errorf("local parser error invented an HTTP status: %v", payload)
 					}
 				}
-				for _, want := range test.want {
-					if !strings.Contains(message, want) {
-						t.Errorf("message = %q, want %q", message, want)
+				for _, part := range want {
+					if !strings.Contains(message, part) {
+						t.Errorf("message = %q, want %q", message, part)
 					}
 				}
 				if strings.Contains(got.stderr, "synthetic-private-") {

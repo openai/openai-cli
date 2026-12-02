@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/openai/openai-cli/internal/readable"
@@ -35,12 +34,13 @@ type batchBrowserCatalog struct {
 	query, selection             string
 	matchCount                   int64
 	ready                        bool
+	csvRows                      bool
 }
 
 const batchBrowserCatalogHint = 512
 
 func newBatchBrowserCatalog(ctx context.Context, store *batchRecordStore, selection string) (*batchBrowserCatalog, error) {
-	c := &batchBrowserCatalog{store: store, selection: selection}
+	c := &batchBrowserCatalog{store: store, selection: selection, csvRows: store.recordCount > 0}
 	for _, file := range []**os.File{&c.rows, &c.hints, &c.search, &c.matches} {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -63,6 +63,9 @@ func newBatchBrowserCatalog(ctx context.Context, store *batchRecordStore, select
 		label, preview, length, err := c.indexRecord(ctx, record, selection)
 		if err != nil {
 			return nil, err
+		}
+		if c.csvRows && !isBatchCSVRowID(label) {
+			c.csvRows = false
 		}
 		var row [48]byte
 		for i, value := range []int64{hintPosition, int64(len(label)), hintPosition + int64(len(label)), int64(len(preview)), searchPosition, length} {
@@ -153,7 +156,7 @@ func (c *batchBrowserCatalog) indexRecord(ctx context.Context, record batchStore
 		}
 	}
 	if preview == "" {
-		preview = "Open request details"
+		preview = "No text preview"
 	}
 	return label, preview, search.count, batchRecordStorageError(search.out.Flush())
 }
@@ -298,17 +301,7 @@ func (c *batchBrowserCatalog) metadata(id int64) ([6]int64, error) {
 
 func (c *batchBrowserCatalog) find(ctx context.Context, query string) error {
 	c.ready = false
-	needle := []rune(query)
-	prefix := make([]int, len(needle))
-	for i, length := 1, 0; i < len(needle); i++ {
-		for length > 0 && needle[i] != needle[length] {
-			length = prefix[length-1]
-		}
-		if needle[i] == needle[length] {
-			length++
-		}
-		prefix[i] = length
-	}
+	pattern := newBatchBrowserPattern(query)
 	count := int64(0)
 	for id := int64(1); id <= c.store.recordCount; id++ {
 		if err := ctx.Err(); err != nil {
@@ -328,14 +321,7 @@ func (c *batchBrowserCatalog) find(ctx context.Context, query string) error {
 			if err != nil {
 				return batchRecordStorageError(err)
 			}
-			value = unicode.ToLower(value)
-			for matched > 0 && value != needle[matched] {
-				matched = prefix[matched-1]
-			}
-			if value == needle[matched] {
-				matched++
-			}
-			if matched == len(needle) {
+			if pattern.advance(value, &matched) {
 				var data [8]byte
 				binary.LittleEndian.PutUint64(data[:], uint64(id))
 				if err := c.store.write(c.matches, data[:], count*8); err != nil {

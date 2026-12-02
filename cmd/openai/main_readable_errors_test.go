@@ -41,6 +41,44 @@ func TestMainReadableErrorsStayOnStderr(t *testing.T) {
 	}
 }
 
+func TestMainMissingResponseRecovery(t *testing.T) {
+	const body = `{"error":{"message":"synthetic-private-server-detail","type":"invalid_request_error","code":"not_found"}}`
+	const id = "resp_synthetic-private-operand"
+	const next = "help --all "
+	for _, route := range []string{"responses", "beta responses", "beta:responses"} {
+		t.Run(route, func(t *testing.T) {
+			command := append(strings.Fields(route), "retrieve", id)
+			got := runMainCommandAPIErrorResponse(t, http.StatusNotFound, "application/json", body, command)
+			for _, want := range []string{"retrieve the stored Response", "Response ID", "project", "API address", "HTTP 404:", next} {
+				if !strings.Contains(got.stderr, want) {
+					t.Fatalf("missing %q in %q", want, got.stderr)
+				}
+			}
+			if strings.Contains(got.stderr, "synthetic-private") {
+				t.Fatalf("readable error disclosed an operand or server detail: %q", got.stderr)
+			}
+			line := strings.SplitN(strings.SplitN(got.stderr, next, 2)[1], "\n", 2)[0]
+			helpArgs := append([]string{"openai", "help", "--all"}, strings.Fields(line)...)
+			help := runMainDispatchWithEnv(t, "bash", nil, helpArgs...)
+			if help.code != 0 || !strings.Contains(help.stdout, "--response-id") || !strings.Contains(help.stdout, "--project") {
+				t.Fatalf("suggested command does not explain the lookup options: %+v", help)
+			}
+		})
+	}
+	lookup := []string{"responses", "retrieve", "--response-id", id}
+	got := runMainCommandAPIErrorResponse(t, http.StatusNotFound, "application/json", body, lookup, "--format-error", "json")
+	want := decodeMainErrorObject(t, "json", `{"message":"synthetic-private-server-detail","type":"invalid_request_error","code":"not_found"}`)
+	if !reflect.DeepEqual(decodeMainErrorObject(t, "json", got.stderr), want) {
+		t.Errorf("structured error changed: %q", got.stderr)
+	}
+	for _, command := range [][]string{{"responses", "delete", id}, {"models", "retrieve", "model-synthetic"}} {
+		got := runMainCommandAPIErrorResponse(t, http.StatusNotFound, "application/json", body, command)
+		if !strings.Contains(got.stderr, "The requested resource is unavailable") || strings.Contains(got.stderr, next) {
+			t.Errorf("unrelated lookup changed: %q", got.stderr)
+		}
+	}
+}
+
 func TestMainReadableAPIArgumentGuidance(t *testing.T) {
 	for _, test := range []struct {
 		name, parameter, code string
@@ -90,6 +128,31 @@ func TestMainReadableAPIArgumentGuidance(t *testing.T) {
 			got = runMainCommandAPIErrorResponse(t, test.status, "application/json", string(payload), test.args, "--format", "json")
 			if value := decodeMainErrorObject(t, "json", got.stderr); !reflect.DeepEqual(value, apiError) {
 				t.Errorf("explicit JSON changed API error fields: got %#v, want %#v", value, apiError)
+			}
+		})
+	}
+}
+
+func TestMainReadableAPIRecoveryMatchesFailure(t *testing.T) {
+	list := []string{"files", "list"}
+	create := []string{"embeddings", "create", "--model", "synthetic-model", "--input", "test"}
+	for _, tc := range []struct {
+		name, kind, want, omit string
+		status                 int
+		command                []string
+	}{
+		{"unknown", "", "Contact the API provider with the HTTP status below.", "temporarily unavailable", 418, list},
+		{"unimplemented", "", "Check the API address and the operations it supports.", "temporarily unavailable", 501, list},
+		{"rate", "rate_limit_error", "The API is limiting requests.", "billing", 429, list},
+		{"quota type without code", "insufficient_quota", "Check your project's billing and limits.", "Wait before", 429, list},
+		{"read timed out", "", "Try fetching the data again in a moment.", "may have received", 504, list},
+		{"write uncertain", "", "Check its status before trying again.", "Try fetching", 502, create},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := `{"error":{"message":"synthetic-private-detail","type":"` + tc.kind + `"}}`
+			got := runMainCommandAPIErrorResponse(t, tc.status, "application/json", payload, tc.command)
+			if !strings.Contains(got.stderr, tc.want) || strings.Contains(got.stderr, tc.omit) || strings.Contains(got.stderr, "synthetic-private-detail") {
+				t.Fatalf("unexpected recovery guidance: %q", got.stderr)
 			}
 		})
 	}
@@ -253,6 +316,9 @@ func TestMainPreservesWrappedExitCode(t *testing.T) {
 	}
 	if strings.Contains(stderr.String(), "synthetic-private-") {
 		t.Errorf("wrapped error echoed sensitive input: %q", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "openai synthetic fail --help") {
+		t.Errorf("missing help for the failed command: %q", stderr.String())
 	}
 }
 

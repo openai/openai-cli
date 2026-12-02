@@ -112,22 +112,42 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 	isAPI := errors.As(failure, &apierr)
 	var streamerr *ssestream.StreamError
 	isStream := !errors.Is(failure, context.Canceled) && errors.As(failure, &streamerr)
+	var limitsFailure *limitsWorkflowFailure
+	if errors.As(failure, &limitsFailure) {
+		// Aggregate source failures retain their causes, but expose only the
+		// workflow's safe outcome. Individual API payloads are not the result.
+		isAPI, isStream = false, false
+	}
 	if format == "text" && root.String("transform-error") == "" {
 		presenter := clihelp.NewSuggestedText(out, root)
+		command := commandErrorContext(root, failure)
+		autoHelp := false
+		interrupted := errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded)
+		apiHelp := isAPI && !interrupted && command != root && apiMissingRequiredInput(apierr)
+		surface := shellError
+		if apiHelp {
+			surface = shellErrorWithHelp
+		}
 		message := ""
 		var batchFailure *batchcommands.WorkflowError
-		if errors.As(failure, &batchFailure) {
+		if limitsFailure != nil {
+			message = limitsFailure.Error()
+			if limitsFailure.humanDetail != "" {
+				message += "\n" + limitsFailure.humanDetail
+			}
+		} else if errors.As(failure, &batchFailure) {
 			message = batchcommands.WorkflowErrorMessage(failure)
 			var storage *readable.JSONStreamStorageError
 			if errors.As(failure, &storage) && !strings.Contains(message, storage.Error()) {
 				message += "\n" + storage.Error()
 			}
 			if isAPI && !errors.Is(failure, context.Canceled) {
+				autoHelp = apiHelp
 				// Workflow wrappers can already include guidance from this cause,
 				// before the outer command adds presentation context.
 				included := readableAPIErrorMessage(root, batchFailure.Unwrap(), apierr)
 				if !strings.Contains(message, included) {
-					message += "\n" + readableAPIErrorMessageTo(root, failure, apierr, presenter)
+					message += "\n" + readableAPIErrorMessageTo(root, failure, apierr, surface, presenter)
 				}
 			}
 			// Workflow outcomes must not hide safe, known transport guidance.
@@ -147,11 +167,34 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 				}
 			}
 		} else if isAPI && !errors.Is(failure, context.Canceled) {
-			message = readableAPIErrorMessageTo(root, failure, apierr, presenter)
+			autoHelp = apiHelp
+			message = readableAPIErrorMessageTo(root, failure, apierr, surface, presenter)
 		} else if isStream {
 			message = readableStreamErrorText
+		} else if missing := missingRequiredInputMessage(command, failure); missing != "" && !interrupted {
+			message, autoHelp = missing, true
 		} else {
-			message = localErrorMessage(root, failure, presenter)
+			message = readableLocalErrorMessage(root, failure, presenter)
+		}
+		var missingInput *clihelp.MissingInputError
+		if !isAPI && !isStream && !interrupted && errors.As(failure, &missingInput) {
+			autoHelp = true
+			if missingInput.Message != "" {
+				message = missingInput.Message
+			}
+		}
+		if !isAPI && !interrupted && command != root {
+			if parameter, missing := missingStreamParameter(failure, streamerr); missing {
+				flag, _ := clioutput.ParameterFlag(command, parameter)
+				message = readableMissingInput(flag) + "\n" + message
+				autoHelp = true
+			}
+		}
+		if autoHelp {
+			if err := presenter.WriteText(message + "\n\n"); err != nil {
+				return err
+			}
+			return clihelp.WriteCommandHelp(ctx, command, out)
 		}
 		return presenter.WriteText(message)
 	}
@@ -176,6 +219,7 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		}{message})
 		value = gjson.ParseBytes(data)
 	}
+	value = batchcommands.WaitErrorValue(failure, value)
 	value = batchcommands.SubmissionErrorValue(failure, value)
 	return ShowJSON(value, ShowJSONOpts{
 		Context: outputPolicyContext(ctx, root), Operation: "", OutputKind: OutputUnspecified,
@@ -188,43 +232,84 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 const readableStreamErrorMessage = "The response stream failed. Output may be incomplete.\nFor API error details, add --format-error json."
 const readableStreamErrorText = "The response stream failed.\nOutput may be incomplete.\nAPI error details: --format-error json."
 
+type apiErrorSurface int
+
+const (
+	shellError apiErrorSurface = iota
+	workspaceError
+	shellErrorWithHelp
+)
+
 func readableAPIErrorMessage(root *cli.Command, failure error, apierr *openai.Error) string {
-	return readableAPIErrorMessageTo(root, failure, apierr)
+	return readableAPIErrorMessageTo(root, failure, apierr, shellError)
 }
 
-func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.Error, output ...io.Writer) string {
-	message := "The API could not complete the request."
+func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
+	requestID := clioutput.APIRequestID(apierr)
+	var message string
 	switch apierr.StatusCode {
 	case http.StatusUnauthorized:
-		message = readableAPIAuthenticationMessage(root, failure, apierr, output...)
+		message = readableAPIAuthenticationMessage(root, failure, apierr, surface, output...)
 	case http.StatusForbidden:
-		message = "Check your key's permissions.\nCheck project access to this resource."
+		message = "The API denied access to this resource.\nCheck your key's permissions and its project access."
+		var contextual *commandError
+		if errors.As(failure, &contextual) && isCostReportCommand(contextual.command) {
+			message = "The API denied access to organization costs.\nCheck that your admin credential can read costs for the selected organization."
+		}
 		if permission := readableAPIAccessPermissionMessage(root, failure, apierr); permission != "" {
 			message = permission
 		}
 	case http.StatusNotFound:
-		message = "Check the resource or model ID.\nCheck your key's access to it."
+		message = "The requested resource is unavailable.\nCheck the resource or model ID and your key's access to it."
+		command := commandErrorContext(root, failure)
+		resource := localcommands.ResourceName(command)
+		if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
+			path := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
+			help := clihelp.DisplayInvocation(root) + " help --all " + path
+			message = "The API could not retrieve the stored Response.\n" +
+				"Check the Response ID from the create result. Use the same project and API address.\n" +
+				"To see the lookup options, run " + clihelp.SuggestedCommandPath(command, output, help)
+		} else if guidance := readableSpendNotFoundMessage(root, failure); guidance != "" {
+			message = guidance
+		}
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		var contextual *commandError
 		var command *cli.Command
 		if errors.As(failure, &contextual) {
 			command = contextual.command
 		}
-		message = readableAPIArgumentMessage(apierr, command, output...)
+		if surface == shellErrorWithHelp {
+			message = readableAPIArgumentSummary(apierr, command)
+		} else {
+			message = readableAPIArgumentMessage(apierr, command, output...)
+		}
 	case http.StatusTooManyRequests:
-		message = "Wait before trying again."
-		switch apierr.Code {
-		case "insufficient_quota", "billing_hard_limit_reached", "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded":
+		switch {
+		case apierr.Code == "organization_spend_limit_exceeded":
+			message = readableOrganizationSpendLimitMessage(root)
+		case apierr.Code == "organization_usage_limit_exceeded":
+			message = "Organization usage limit reached.\nCheck your organization's billing and usage limits."
+		case quotaLimitError(apierr.Code, apierr.Type):
 			message = "API usage or billing limit reached.\nCheck your project's billing and limits."
+		default:
+			message = "The API is limiting requests.\nWait before trying again."
 		}
 	case http.StatusConflict:
 		message = "The resource changed or is not ready.\nCheck its current status."
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		message = "The request timed out.\nThe API may have received the request.\nCheck its status before trying again."
+		message = "The request timed out.\n" + apiRetryGuidance(apierr)
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
+		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(apierr)
+	case http.StatusNotImplemented:
+		message = "This API endpoint does not implement this operation.\nCheck the API address and the operations it supports."
 	default:
-		if apierr.StatusCode >= 500 {
-			message = "The API is temporarily unavailable.\nThe API may have received the request.\nCheck its status before trying again."
+		detail := "this error"
+		if requestID != "" {
+			detail = "the request ID below"
+		} else if apierr.StatusCode > 0 {
+			detail = "the HTTP status below"
 		}
+		message = "The API could not complete the request.\nContact the API provider with " + detail + "."
 	}
 	if guidance := readableAPIPermissionMessage(failure, apierr); guidance != "" {
 		if strings.Contains(message, "Missing permission: api.webhooks.") {
@@ -239,24 +324,89 @@ func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.
 	if errors.As(failure, &workflow) {
 		message = workflow.Error() + "\n" + message
 	}
+	var details []string
 	if apierr.StatusCode > 0 {
 		status := fmt.Sprintf("HTTP %d", apierr.StatusCode)
 		if reason := http.StatusText(apierr.StatusCode); reason != "" {
 			status += ": " + reason
 		}
-		header := status + ".\n"
-		if requestID := clioutput.APIRequestID(apierr); requestID != "" {
-			header += "Request ID: " + requestID + "\n"
-		}
-		message = header + message
+		details = append(details, status+".")
+	}
+	if requestID != "" {
+		details = append(details, "Request ID: "+requestID)
+	}
+	if len(details) != 0 {
+		message += "\n\n" + strings.Join(details, "\n")
+	}
+	// Credential recovery already supplies the next step. Avoid burying it
+	// among unrelated format options; explicit machine output remains available.
+	if surface == workspaceError || apierr.StatusCode == http.StatusUnauthorized || apierr.StatusCode == http.StatusForbidden {
+		return message
 	}
 	return message + "\nAPI error details: --format-error json."
+}
+
+func apiRetryGuidance(apierr *openai.Error) string {
+	request := apierr.Request
+	if request == nil && apierr.Response != nil {
+		request = apierr.Response.Request
+	}
+	if request != nil && (request.Method == http.MethodGet || request.Method == http.MethodHead || request.Method == http.MethodOptions) {
+		return "Try fetching the data again in a moment."
+	}
+	return "The API may have received the request.\nCheck its status before trying again."
+}
+
+func quotaLimitError(code, kind string) bool {
+	for _, category := range []string{code, kind} {
+		switch category {
+		case "insufficient_quota", "billing_hard_limit_reached", "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded":
+			return true
+		}
+	}
+	return false
 }
 
 // Parameter names are untrusted API data. Match only paths declared by this
 // exact command, and print only the matching locally defined flag name. Never
 // display an arbitrary param, server message, rejected value, or remote choice.
 func readableAPIArgumentMessage(apierr *openai.Error, command *cli.Command, output ...io.Writer) string {
+	message := readableAPIArgumentSummary(apierr, command)
+	if command == nil {
+		return message + "\nCheck your arguments with --help."
+	}
+	invocation := clihelp.DisplayInvocation(command.Root())
+	pathToCommand := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
+	return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, invocation+" help "+pathToCommand)
+}
+
+func apiMissingRequiredInput(apierr *openai.Error) bool {
+	return (apierr.StatusCode == http.StatusBadRequest || apierr.StatusCode == http.StatusUnprocessableEntity) &&
+		clioutput.MissingInputCode(apierr.Code)
+}
+
+func missingStreamParameter(failure error, streamerr *ssestream.StreamError) (string, bool) {
+	if streamerr != nil {
+		if !gjson.ValidBytes(streamerr.Event.Data) {
+			return "", false
+		}
+		return clioutput.MissingStreamInput(gjson.ParseBytes(streamerr.Event.Data))
+	}
+	var streamResult *streamResultError
+	if errors.As(failure, &streamResult) && streamResult.MissingParameter != nil {
+		return *streamResult.MissingParameter, true
+	}
+	return "", false
+}
+
+func readableMissingInput(flagName string) string {
+	if flagName != "" {
+		return "Add " + flagName + " with a value."
+	}
+	return "A required value is missing from the request."
+}
+
+func readableAPIArgumentSummary(apierr *openai.Error, command *cli.Command) string {
 	flagName, path := clioutput.ParameterFlag(command, apierr.Param)
 	message := "The API rejected the request."
 	if flagName != "" {
@@ -264,11 +414,7 @@ func readableAPIArgumentMessage(apierr *openai.Error, command *cli.Command, outp
 	}
 	switch apierr.Code {
 	case "missing_required_parameter", "missing_required_argument":
-		if flagName != "" {
-			message = "Add " + flagName + " with a value."
-		} else {
-			message = "A required value is missing from the request."
-		}
+		message = readableMissingInput(flagName)
 	case "unknown_parameter", "unsupported_parameter":
 		if flagName != "" {
 			message = "This request does not support " + flagName + ". Remove it or choose a model that supports it."
@@ -294,12 +440,7 @@ func readableAPIArgumentMessage(apierr *openai.Error, command *cli.Command, outp
 	if choices := readableParameterChoices(command, path); choices != "" && flagName != "" && apierr.Code != "unsupported_parameter" && apierr.Code != "unknown_parameter" {
 		message += "\n" + flagName + ": " + choices
 	}
-	if command == nil {
-		return message + "\nCheck your arguments with --help."
-	}
-	invocation := clihelp.DisplayInvocation(command.Root())
-	pathToCommand := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
-	return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, invocation+" help "+pathToCommand)
+	return message
 }
 
 func readableParameterChoices(command *cli.Command, path string) string {

@@ -14,12 +14,13 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// The welcome header adds no input, terminal queries, subprocesses, or state.
-// Keep the framework's help path so request setup still never runs.
-func welcomeHeader(root *cli.Command) string {
+func welcomeScreen(root *cli.Command) bool {
+	if root.Metadata["help-welcome"] != true {
+		return false
+	}
 	format := root.String("format")
 	if format != "" && !strings.EqualFold(format, "auto") && !strings.EqualFold(format, "text") {
-		return ""
+		return false
 	}
 	input, output := root.Reader, root.Writer
 	if input == nil {
@@ -28,9 +29,11 @@ func welcomeHeader(root *cli.Command) string {
 	if output == nil {
 		output = os.Stdout
 	}
-	if !welcomeTerminal(input) || !welcomeTerminal(output) || !welcomeTerminal(os.Stderr) || !welcomeEnvironment(os.Getenv, runtime.GOOS) {
-		return ""
-	}
+	return welcomeTerminal(input) && welcomeTerminal(output) && welcomeTerminal(os.Stderr) && welcomeEnvironment(os.Getenv, runtime.GOOS)
+}
+
+// The header adds no input, terminal queries, subprocesses, or state.
+func welcomeHeader(root *cli.Command) string {
 	profile := colorprofile.Env(os.Environ()) // Environment only; Detect can launch tmux.
 	if runtime.GOOS == "windows" && os.Getenv("TERM") == "" && os.Getenv("WT_SESSION") == "" {
 		// Classic consoles do not advertise VT processing. The OS version alone
@@ -41,7 +44,7 @@ func welcomeHeader(root *cli.Command) string {
 		profile = colorprofile.NoTTY
 	}
 	return renderWelcome(root.Version, helpWidth(root), profile,
-		welcomeDarkBackground(os.Getenv("COLORFGBG")), welcomeUnicode(os.Getenv), os.Getenv("TERM_PROGRAM"))
+		backgroundFromHint(os.Getenv("COLORFGBG")), welcomeUnicode(os.Getenv))
 }
 
 // Character encoding and color support are independent. Unknown encodings use
@@ -76,23 +79,12 @@ func welcomeEnvironment(getenv func(string) string, goos string) bool {
 	return true
 }
 
-// Match the image picker, tokenizer, and Codex guide without querying stdin.
-func welcomeDarkBackground(colorfgbg string) bool {
-	parts := strings.Split(colorfgbg, ";")
-	switch parts[len(parts)-1] {
-	case "7", "15", "231", "255":
-		return false
-	default:
-		return true
-	}
-}
-
 const (
 	welcomeTitle   = "OpenAI CLI"
 	welcomeTagline = "What are we making today?"
 )
 
-func renderWelcome(version string, width int, profile colorprofile.Profile, dark, unicode bool, terminalProgram string) string {
+func renderWelcome(version string, width int, profile colorprofile.Profile, background helpBackground, unicode bool) string {
 	version = welcomeVersion(version)
 	if !unicode {
 		var ascii strings.Builder
@@ -110,12 +102,18 @@ func renderWelcome(version string, width int, profile colorprofile.Profile, dark
 	if width < 29 || required+4 > width {
 		return ""
 	}
-	focus, muted, frameColor := "#3159BC", "#657087", "#3159BC"
+	// Keep the original gradient artwork when the terminal does not report
+	// its background. Its caption and version use the readable text palette.
+	dark := background != lightBackground
+	focus, frameColor := "#3159BC", "#3159BC"
 	if dark {
-		focus, muted, frameColor = "#8AA8FF", "#A4ACC2", "#5675BC"
+		focus, frameColor = "#8AA8FF", "#5675BC"
 	}
 	heading := lipgloss.NewStyle().Bold(true)
-	note := lipgloss.NewStyle().Foreground(lipgloss.Color(muted))
+	note := lipgloss.NewStyle()
+	if _, muted := background.textColors(); muted != "" {
+		note = note.Foreground(lipgloss.Color(muted))
+	}
 	padding := 1
 	if required+6 <= width {
 		padding = 2
@@ -190,18 +188,12 @@ func renderWelcome(version string, width int, profile colorprofile.Profile, dark
 	frame := lipgloss.NewStyle().Border(border).BorderForeground(lipgloss.Color(frameColor)).Padding(0, padding).Width(cardWidth)
 	card := frame.Render(content)
 	if detailed {
-		// The cursor stamp stays within the last row, without cursor movement.
+		// Use the same box-drawing stroke on both sides of the prompt.
 		edge := lipgloss.NewStyle().Foreground(lipgloss.Color(frameColor))
-		stamp := lipgloss.NewStyle().Foreground(lipgloss.Color(focus))
-		stroke, rightEdge := "─", "────┘"
-		if terminalProgram == "Apple_Terminal" {
-			// Match the stamp's font baseline. The box-drawn end cap contains
-			// the fallback stroke's ink before it reaches the right corner.
-			stroke, rightEdge = "⎯", "⎯⎯⎯─┘"
-		}
+		prompt := lipgloss.NewStyle().Foreground(lipgloss.Color(focus)).Render(">_")
 		card = card[:strings.LastIndexByte(card, '\n')+1] +
-			edge.Render("└"+strings.Repeat(stroke, cardWidth-12)) + "  " +
-			stamp.Render(">_") + "  " + edge.Render(rightEdge)
+			edge.Render("└"+strings.Repeat("─", cardWidth-12)) + "  " +
+			prompt + "  " + edge.Render("────┘")
 	}
 	var out strings.Builder
 	writer := colorprofile.Writer{Forward: &out, Profile: profile}

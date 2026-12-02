@@ -4881,12 +4881,16 @@ paths:
             }
   /evals:
     get:
+      deprecated: true
       operationId: listEvals
       tags:
       - Evals
       summary: List evals
       description: |
         List evaluations for a project.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: after
         in: query
@@ -5028,6 +5032,7 @@ paths:
               "has_more": true
             }
     post:
+      deprecated: true
       operationId: createEval
       tags:
       - Evals
@@ -5036,6 +5041,9 @@ paths:
         Create the structure of an evaluation that can be used to test a model's performance.
         An evaluation is a set of testing criteria and the config for a data source, which dictates the schema of the data used in the evaluation. After creating an evaluation, you can run it on different models and model parameters. We support several types of graders and datasources.
         For more information, see the [Evals guide](https://developers.openai.com/api/docs/guides/evals).
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       requestBody:
         required: true
         content:
@@ -5217,12 +5225,16 @@ paths:
             }
   /evals/{eval_id}:
     get:
+      deprecated: true
       operationId: getEval
       tags:
       - Evals
       summary: Get an eval
       description: |
         Get an evaluation by ID.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -5312,12 +5324,16 @@ paths:
               "metadata": {}
             }
     post:
+      deprecated: true
       operationId: updateEval
       tags:
       - Evals
       summary: Update an eval
       description: |
         Update certain properties of an evaluation.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -5437,12 +5453,16 @@ paths:
               "metadata": {"description": "Updated description"}
             }
     delete:
+      deprecated: true
       operationId: deleteEval
       tags:
       - Evals
       summary: Delete an eval
       description: |
         Delete an evaluation.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -5514,12 +5534,16 @@ paths:
             }
   /evals/{eval_id}/runs:
     get:
+      deprecated: true
       operationId: getEvalRuns
       tags:
       - Evals
       summary: Get eval runs
       description: |
         Get a list of runs for an evaluation.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -5685,12 +5709,16 @@ paths:
               "has_more": true
             }
     post:
+      deprecated: true
       operationId: createEvalRun
       tags:
       - Evals
       summary: Create eval run
       description: |
         Kicks off a new run for a given evaluation, specifying the data source, and what model configuration to use to test. The datasource will be validated against the schema specified in the config of the evaluation.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - in: path
         name: eval_id
@@ -5886,12 +5914,16 @@ paths:
             }
   /evals/{eval_id}/runs/{run_id}:
     get:
+      deprecated: true
       operationId: getEvalRun
       tags:
       - Evals
       summary: Get an eval run
       description: |
         Get an evaluation run by ID.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -6099,12 +6131,16 @@ paths:
               "metadata": {}
             }
     delete:
+      deprecated: true
       operationId: deleteEvalRun
       tags:
       - Evals
       summary: Delete eval run
       description: |
         Delete an eval run.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -6186,12 +6222,16 @@ paths:
             }
   /evals/{eval_id}/runs/{run_id}/cancel:
     post:
+      deprecated: true
       operationId: cancelEvalRun
       tags:
       - Evals
       summary: Cancel eval run
       description: |
         Cancel an ongoing evaluation run.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -6389,12 +6429,16 @@ paths:
             }
   /evals/{eval_id}/runs/{run_id}/output_items:
     get:
+      deprecated: true
       operationId: getEvalRunOutputItems
       tags:
       - Evals
       summary: Get eval run output items
       description: |
         Get a list of output items for an evaluation run.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -6563,12 +6607,16 @@ paths:
             }
   /evals/{eval_id}/runs/{run_id}/output_items/{output_item_id}:
     get:
+      deprecated: true
       operationId: getEvalRunOutputItem
       tags:
       - Evals
       summary: Get an output item of an eval run
       description: |
         Get an evaluation run output item by ID.
+
+        Deprecated. OpenAI scheduled the shutdown of the Evals API for November 30, 2026.
+        [Migrate to Promptfoo](https://developers.openai.com/cookbook/examples/evaluation/moving-from-openai-evals-to-promptfoo).
       parameters:
       - name: eval_id
         in: path
@@ -9077,7 +9125,7 @@ paths:
               curl https://api.openai.com/v1/live/sessions \
                 -H "Authorization: Bearer $OPENAI_API_KEY" \
                 -H "Content-Type: application/json" \
-                -d '{"session":{"model":"gpt-live-1","instructions":"Be concise. Ask for clarification when needed."},"transport":{"type":"webrtc","sdp":"<SDP offer>"}}'
+                -d '{"session":{"model":"gpt-live-1.1","instructions":"Be concise. Ask for clarification when needed."},"transport":{"type":"webrtc","sdp":"<SDP offer>"}}'
           response: '{"session":{"id":"live_123"},"transport":{"type":"webrtc","sdp":"<SDP answer>"}}'
   /live/sessions/{session_id}/accept:
     post:
@@ -32387,7 +32435,7 @@ paths:
     post:
       operationId: updateAgentSession
       summary: Update an agent session
-      description: Updates session metadata, model, reasoning effort, or service tier. Model settings apply to subsequent turns. Omitted fields are unchanged. See [managing sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage).
+      description: Updates session tools, metadata, model, reasoning effort, or service tier. Model settings apply to subsequent turns. Omitted fields are unchanged. See [managing sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage).
       tags:
       - Agents
       parameters:
@@ -36559,6 +36607,662 @@ paths:
               "object": "audio.voice.deleted",
               "deleted": true
             }
+  /organization/external_keys:
+    post:
+      summary: Add an external key config for an organization
+      description: Add an external key config for an organization
+      operationId: Addanexternalkeyconfigforanorganization
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/V1OrganizationExternalKeysPostRequest'
+        required: true
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalKeyResource'
+      security:
+      - AdminApiKeyAuth: []
+    get:
+      summary: List the external key configs registered on the user's organization
+      description: List the external key configs registered on the user's organization
+      operationId: Listtheexternalkeyconfigsregisteredontheuser'sorganization
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 100
+      - name: order
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/OrderEnum'
+      - name: after
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: purpose
+        in: query
+        description: Filter by key purpose. When omitted, returns keys of all purposes.
+        required: false
+        schema:
+          $ref: '#/components/schemas/ExternalKeyPurpose'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListExternalKeysResource'
+      security:
+      - AdminApiKeyAuth: []
+  /organization/external_keys/{external_key_id}:
+    get:
+      summary: Retrieve an external key registration
+      description: Retrieve a stored external key registration for the user's organization.
+      operationId: Retrieveanexternalkeyregistration
+      parameters:
+      - name: external_key_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalKeyResource'
+      security:
+      - AdminApiKeyAuth: []
+    delete:
+      summary: Delete an external key config for the user's organization
+      description: Delete an external key config for the user's organization
+      operationId: Deleteanexternalkeyconfigfortheuser'sorganization
+      parameters:
+      - name: external_key_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalKeyResource'
+      security:
+      - AdminApiKeyAuth: []
+  /organization/external_keys/{external_key_id}/validate:
+    post:
+      summary: Validate an external key config for the user's organization
+      description: Validate an external key config for the user's organization
+      operationId: Validateanexternalkeyconfigfortheuser'sorganization
+      parameters:
+      - name: external_key_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidateExternalKeyResource'
+      security:
+      - AdminApiKeyAuth: []
+  /organization/health/alerts/{alert_id}:
+    get:
+      summary: Retrieve a health alert
+      description: Retrieve an immutable trigger or recovery snapshot, retained for 30 days.
+      operationId: Retrieveahealthalert
+      parameters:
+      - name: alert_id
+        in: path
+        description: The notification ID from the webhook's data.id.
+        required: true
+        schema:
+          description: The notification ID from the webhook's data.id.
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl https://api.openai.com/v1/organization/health/alerts/alertnotif_11111111111111111111111111111111 \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+      security:
+      - AdminApiKeyAuth: []
+  /organization/health/alert_rules:
+    post:
+      summary: Create a health alert rule
+      description: Create an organization-owned health alert rule.
+      operationId: Createahealthalertrule
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateHealthAlertRuleBody'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl -X POST https://api.openai.com/v1/organization/health/alert_rules \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "name": "Production API errors",
+                  "condition": {
+                    "type": "error_rate",
+                    "threshold": 0.05,
+                    "window_seconds": 300
+                  },
+                  "filters": {
+                    "project_ids": [
+                      "proj_example"
+                    ]
+                  },
+                  "notifications": {
+                    "email": {
+                      "enabled": true,
+                      "org_owners": true
+                    }
+                  }
+                }'
+          response: |
+            {
+              "id": "alertrule_11111111111111111111111111111111",
+              "object": "health.alert_rule",
+              "organization_id": "org_example",
+              "name": "Production API errors",
+              "enabled": true,
+              "condition": {
+                "type": "error_rate",
+                "threshold": 0.05,
+                "window_seconds": 300,
+                "status_class": "all",
+                "status_codes": null
+              },
+              "filters": {
+                "project_ids": [
+                  "proj_example"
+                ],
+                "models": [],
+                "service_tiers": [],
+                "observability_tags": []
+              },
+              "notifications": {
+                "webhook": {
+                  "enabled": false
+                },
+                "email": {
+                  "enabled": true,
+                  "org_owners": true,
+                  "project_owners": false,
+                  "addresses": []
+                }
+              },
+              "version": 1,
+              "created_at": 1780000000,
+              "updated_at": 1780000000
+            }
+      security:
+      - AdminApiKeyAuth: []
+    get:
+      summary: List health alert rules
+      description: List organization-owned health alert rules. Follow next even when a page has no data.
+      operationId: Listhealthalertrules
+      parameters:
+      - name: type
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RuleType'
+      - name: enabled
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 8192
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRulePageResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl 'https://api.openai.com/v1/organization/health/alert_rules?limit=20' \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+          response: |
+            {
+              "object": "page",
+              "data": [],
+              "has_more": true,
+              "next": "opaque_next_page_token"
+            }
+      security:
+      - AdminApiKeyAuth: []
+  /organization/health/alert_rules/{alert_rule_id}:
+    get:
+      summary: Retrieve a health alert rule
+      description: Retrieve the current configuration of an organization-owned health alert rule.
+      operationId: Retrieveahealthalertrule
+      parameters:
+      - name: alert_rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^alertrule_[0-9a-f]{32}$
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl https://api.openai.com/v1/organization/health/alert_rules/alertrule_11111111111111111111111111111111 \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+      security:
+      - AdminApiKeyAuth: []
+    post:
+      summary: Update a health alert rule
+      description: Update an organization-owned health alert rule using its current version. Omitted fields are preserved.
+      operationId: Updateahealthalertrule
+      parameters:
+      - name: alert_rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^alertrule_[0-9a-f]{32}$
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateHealthAlertRuleBody'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl -X POST https://api.openai.com/v1/organization/health/alert_rules/alertrule_11111111111111111111111111111111 \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "expected_version": 1,
+                  "condition": {
+                    "type": "error_rate",
+                    "threshold": 0.03,
+                    "window_seconds": 300
+                  }
+                }'
+      security:
+      - AdminApiKeyAuth: []
+    delete:
+      summary: Delete a health alert rule
+      description: Delete an organization-owned health alert rule using its current version.
+      operationId: Deleteahealthalertrule
+      parameters:
+      - name: alert_rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^alertrule_[0-9a-f]{32}$
+      - name: expected_version
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletedHealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl -X DELETE 'https://api.openai.com/v1/organization/health/alert_rules/alertrule_11111111111111111111111111111111?expected_version=2' \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+          response: |
+            {
+              "id": "alertrule_11111111111111111111111111111111",
+              "object": "health.alert_rule.deleted",
+              "deleted": true
+            }
+      security:
+      - AdminApiKeyAuth: []
+  /organization/projects/{project_id}/health/alerts/{alert_id}:
+    get:
+      summary: Retrieve a project health alert
+      description: Retrieve a retained notification owned by this project using an organization Admin API key.
+      operationId: Retrieveaprojecthealthalert
+      parameters:
+      - name: alert_id
+        in: path
+        description: The notification ID from the webhook's data.id.
+        required: true
+        schema:
+          description: The notification ID from the webhook's data.id.
+          type: string
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl https://api.openai.com/v1/organization/projects/proj_example/health/alerts/alertnotif_22222222222222222222222222222222 \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+      security:
+      - AdminApiKeyAuth: []
+  /organization/projects/{project_id}/health/alert_rules:
+    post:
+      summary: Create a project health alert rule
+      description: Create a project-owned health alert rule. Project filters are bound to the URL project.
+      operationId: Createaprojecthealthalertrule
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateHealthAlertRuleBody'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl -X POST https://api.openai.com/v1/organization/projects/proj_example/health/alert_rules \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "name": "Project API errors",
+                  "condition": {
+                    "type": "error_rate",
+                    "threshold": 0.05,
+                    "window_seconds": 300
+                  },
+                  "notifications": {
+                    "email": {
+                      "enabled": true,
+                      "project_owners": true
+                    }
+                  }
+                }'
+      security:
+      - AdminApiKeyAuth: []
+    get:
+      summary: List project health alert rules
+      description: List health alert rules owned by this project. Follow next even when a page has no data.
+      operationId: Listprojecthealthalertrules
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: type
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/RuleType'
+      - name: enabled
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 8192
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRulePageResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl 'https://api.openai.com/v1/organization/projects/proj_example/health/alert_rules?limit=20' \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+      security:
+      - AdminApiKeyAuth: []
+  /organization/projects/{project_id}/health/alert_rules/{alert_rule_id}:
+    get:
+      summary: Retrieve a project health alert rule
+      description: Retrieve the current configuration of a health alert rule owned by this project.
+      operationId: Retrieveaprojecthealthalertrule
+      parameters:
+      - name: alert_rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^alertrule_[0-9a-f]{32}$
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl https://api.openai.com/v1/organization/projects/proj_example/health/alert_rules/alertrule_22222222222222222222222222222222 \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+      security:
+      - AdminApiKeyAuth: []
+    post:
+      summary: Update a project health alert rule
+      description: Update a project-owned health alert rule using its current version. Omitted fields are preserved.
+      operationId: Updateaprojecthealthalertrule
+      parameters:
+      - name: alert_rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^alertrule_[0-9a-f]{32}$
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateHealthAlertRuleBody'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl -X POST https://api.openai.com/v1/organization/projects/proj_example/health/alert_rules/alertrule_22222222222222222222222222222222 \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+                -H "Content-Type: application/json" \
+                -d '{
+                  "expected_version": 1,
+                  "condition": {
+                    "type": "error_rate",
+                    "threshold": 0.03,
+                    "window_seconds": 300
+                  }
+                }'
+      security:
+      - AdminApiKeyAuth: []
+    delete:
+      summary: Delete a project health alert rule
+      description: Delete a project-owned health alert rule using its current version.
+      operationId: Deleteaprojecthealthalertrule
+      parameters:
+      - name: alert_rule_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^alertrule_[0-9a-f]{32}$
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: expected_version
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletedHealthAlertRuleResource'
+      x-oaiMeta:
+        group: administration
+        examples:
+          request:
+            curl: |
+              curl -X DELETE 'https://api.openai.com/v1/organization/projects/proj_example/health/alert_rules/alertrule_22222222222222222222222222222222?expected_version=2' \
+                -H "Authorization: Bearer $OPENAI_ADMIN_KEY"
+          response: |
+            {
+              "id": "alertrule_22222222222222222222222222222222",
+              "object": "health.alert_rule.deleted",
+              "deleted": true
+            }
+      security:
+      - AdminApiKeyAuth: []
 webhooks:
   agent_environment_expired:
     post:
@@ -36982,8 +37686,62 @@ webhooks:
       responses:
         '200':
           description: Return any 2xx status code to acknowledge receipt. A 410 Gone response also stops retries; other non-2xx responses are retried.
+  health_alert_resolved:
+    post:
+      description: |
+        Sent when a health alert is resolved. Retrieve the notification using `data.id` and an organization Admin API key.
+      requestBody:
+        description: The event payload sent by the API.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookHealthAlertResolved'
+      responses:
+        '200':
+          description: |
+            Return a 200 status code to acknowledge receipt of the event. Non-200
+            status codes will be retried.
+  health_alert_triggered:
+    post:
+      description: |
+        Sent when a health alert is triggered. Retrieve the notification using `data.id` and an organization Admin API key.
+      requestBody:
+        description: The event payload sent by the API.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookHealthAlertTriggered'
+      responses:
+        '200':
+          description: |
+            Return a 200 status code to acknowledge receipt of the event. Non-200
+            status codes will be retried.
 components:
   schemas:
+    CacheWriteTokensDetails:
+      properties:
+        ttl_30m_tokens:
+          type: integer
+          description: The number of input tokens written with 30-minute retention.
+        ttl_12h_tokens:
+          type: integer
+          description: The number of input tokens written with 12-hour retention.
+      type: object
+      required:
+      - ttl_30m_tokens
+      - ttl_12h_tokens
+    BetaCacheWriteTokensDetails:
+      properties:
+        ttl_30m_tokens:
+          type: integer
+          description: The number of input tokens written with 30-minute retention.
+        ttl_12h_tokens:
+          type: integer
+          description: The number of input tokens written with 12-hour retention.
+      type: object
+      required:
+      - ttl_30m_tokens
+      - ttl_12h_tokens
     UpdateProjectApiKeyBody:
       anyOf:
       - required:
@@ -41694,6 +42452,8 @@ components:
             maxItems: 128
             items:
               $ref: '#/components/schemas/ChatCompletionFunctions'
+          prompt_cache_options:
+            $ref: '#/components/schemas/PromptCacheOptionsParam'
         required:
         - model
         - messages
@@ -43278,15 +44038,17 @@ components:
             - gpt-image-2.5-sunburst-2026-09-08
             - gpt-image-2.5-flare
             - gpt-image-2.5-flare-2026-09-08
+            - gpt-image-2.6-sunburst
+            - gpt-image-2.6-flare
             - gpt-image-1
             - gpt-image-1-mini
             - chatgpt-image-latest
             - dall-e-2
             x-openai-enum-deprecations:
-              dall-e-2:
-                message: This model was retired on May 12, 2026. Use a GPT image model instead.
               gpt-image-1:
                 message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
+              dall-e-2:
+                message: This model was retired on May 12, 2026. Use a GPT image model instead.
             x-stainless-const: true
           x-oaiTypeLabel: string
           example: gpt-image-1.5
@@ -43295,7 +44057,8 @@ components:
             (`gpt-image-1-mini`, `gpt-image-1.5`, `gpt-image-2`,
             `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,
             `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,
-            `gpt-image-2.5-flare-2026-09-08`, or `chatgpt-image-latest`).
+            `gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`,
+            or `chatgpt-image-latest`).
 
             `gpt-image-1` was shut down on October 23, 2026. Use
             `gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.
@@ -43345,12 +44108,13 @@ components:
             - png
             - jpeg
             - webp
+            - gif
           - type: 'null'
           default: png
           example: png
           description: |
             The format in which the generated images are returned. This parameter is
-            only supported for the GPT image models. Must be one of `png`, `jpeg`, or `webp`.
+            only supported for the GPT image models.
             The default value is `png`.
         output_compression:
           type:
@@ -43408,12 +44172,28 @@ components:
           maxLength: 128
           example: user-1234
           description: A stable identifier for an end user in your organization, used for safety monitoring and abuse detection. Hash a username or email address to avoid sending identifying information. A non-empty value takes precedence over the deprecated `user` parameter. If omitted, null, or empty, the API uses `user` when available. [Learn more](https://developers.openai.com/api/docs/guides/safety-best-practices#implement-safety-identifiers).
+        markup:
+          $ref: '#/components/schemas/markup'
+        frame_duration_ms:
+          $ref: '#/components/schemas/frame_duration_ms'
+        complexity:
+          $ref: '#/components/schemas/complexity'
+        frame_count:
+          $ref: '#/components/schemas/frame_count'
       required:
       - prompt
       - image
     CreateImageRequest:
       type: object
       properties:
+        frame_count:
+          $ref: '#/components/schemas/frame_count'
+        frame_duration_ms:
+          $ref: '#/components/schemas/frame_duration_ms'
+        complexity:
+          $ref: '#/components/schemas/complexity'
+        svg:
+          $ref: '#/components/schemas/svg'
         prompt:
           description: A text description of the desired image(s). The maximum length is 32000 characters.
           type: string
@@ -43430,18 +44210,20 @@ components:
             - gpt-image-2.5-sunburst-2026-09-08
             - gpt-image-2.5-flare
             - gpt-image-2.5-flare-2026-09-08
+            - gpt-image-2.6-sunburst
+            - gpt-image-2.6-flare
             - gpt-image-1
             - gpt-image-1-mini
             - chatgpt-image-latest
             - dall-e-2
             - dall-e-3
             x-openai-enum-deprecations:
+              gpt-image-1:
+                message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
               dall-e-2:
                 message: This model was retired on May 12, 2026. Use a GPT image model instead.
               dall-e-3:
                 message: This model was retired on May 12, 2026. Use a GPT image model instead.
-              gpt-image-1:
-                message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
             x-stainless-nominal: false
           x-oaiTypeLabel: string
           example: gpt-image-2.5-flare
@@ -43450,7 +44232,8 @@ components:
             Supported models include `gpt-image-1-mini`, `gpt-image-1.5`, `gpt-image-2`,
             `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,
             `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,
-            `gpt-image-2.5-flare-2026-09-08`, and `chatgpt-image-latest`.
+            `gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`,
+            and `chatgpt-image-latest`.
 
             `gpt-image-1` was shut down on October 23, 2026. Use
             `gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.
@@ -43509,10 +44292,12 @@ components:
             - png
             - jpeg
             - webp
+            - gif
+            - svg
           - type: 'null'
           default: png
           example: png
-          description: The format in which the generated images are returned. This parameter is only supported for the GPT image models. Must be one of `png`, `jpeg`, or `webp`.
+          description: The format in which the generated images are returned. This parameter is only supported for the GPT image models.
         output_compression:
           type:
           - integer
@@ -43599,11 +44384,6 @@ components:
           example: vivid
           deprecated: true
           description: Legacy style parameter for retired image models. Unsupported for GPT image models; describe the desired style in the prompt instead.
-        user:
-          type: string
-          example: user-1234
-          description: 'Deprecated: use `safety_identifier` instead. This parameter remains accepted for backward compatibility and is used when `safety_identifier` is omitted, null, or empty. [Learn more](https://developers.openai.com/api/docs/guides/safety-best-practices#implement-safety-identifiers).'
-          deprecated: true
         safety_identifier:
           type:
           - string
@@ -43611,6 +44391,11 @@ components:
           maxLength: 128
           example: user-1234
           description: A stable identifier for an end user in your organization, used for safety monitoring and abuse detection. Hash a username or email address to avoid sending identifying information. A non-empty value takes precedence over the deprecated `user` parameter. If omitted, null, or empty, the API uses `user` when available. [Learn more](https://developers.openai.com/api/docs/guides/safety-best-practices#implement-safety-identifiers).
+        user:
+          type: string
+          example: user-1234
+          deprecated: true
+          description: 'Deprecated: use `safety_identifier` instead. This parameter remains accepted for backward compatibility and is used when `safety_identifier` is omitted, null, or empty. [Learn more](https://developers.openai.com/api/docs/guides/safety-best-practices#implement-safety-identifiers).'
       required:
       - prompt
     CreateImageVariationRequest:
@@ -43735,8 +44520,6 @@ components:
       - $ref: '#/components/schemas/ModelResponseProperties'
       - type: object
         properties:
-          prompt_cache_options:
-            $ref: '#/components/schemas/PromptCacheOptionsParam'
           top_logprobs:
             description: |
               An integer between 0 and 20 specifying the maximum number of most likely
@@ -44267,6 +45050,12 @@ components:
               type: integer
               minimum: 16
             - type: 'null'
+          background_options:
+            $ref: '#/components/schemas/BackgroundOptionsParam'
+            description: |
+              Options for background execution on HTTP requests. The `2h` and `8h`
+              completion windows require `background: true`, Standard processing,
+              and `stream: false` or omitted.
     CreateRunRequest:
       type: object
       additionalProperties: false
@@ -45759,6 +46548,8 @@ components:
             - gpt-image-2.5-sunburst-2026-09-08
             - gpt-image-2.5-flare
             - gpt-image-2.5-flare-2026-09-08
+            - gpt-image-2.6-sunburst
+            - gpt-image-2.6-flare
             - gpt-image-1
             - gpt-image-1-mini
             - chatgpt-image-latest
@@ -45772,8 +46563,9 @@ components:
           description: |
             The GPT image model to use for image editing, including `gpt-image-2`, its dated
             snapshot `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,
-            `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`, and
-            `gpt-image-2.5-flare-2026-09-08`. Defaults to `gpt-image-2.5-sunburst`.
+            `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,
+            `gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`, and `gpt-image-2.6-flare`.
+            Defaults to `gpt-image-2.5-sunburst`.
 
             `gpt-image-1` was shut down on October 23, 2026. Use
             `gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.
@@ -45853,6 +46645,7 @@ components:
             - png
             - jpeg
             - webp
+            - gif
           - type: 'null'
           default: png
           example: png
@@ -45902,6 +46695,15 @@ components:
           maxLength: 128
           example: user-1234
           description: A stable identifier for an end user in your organization, used for safety monitoring and abuse detection. Hash a username or email address to avoid sending identifying information. A non-empty value takes precedence over the deprecated `user` parameter. If omitted, null, or empty, the API uses `user` when available. [Learn more](https://developers.openai.com/api/docs/guides/safety-best-practices#implement-safety-identifiers).
+        markup:
+          $ref: '#/components/schemas/ImageRefParam'
+          description: A transparent PNG overlaid on the first image, referenced by file ID, HTTPS URL, or base64 data URL. Must match that image's dimensions after orientation and contain transparent pixels. Supports GPT Image 2.5 and 2.6. Cannot be combined with mask.
+        frame_duration_ms:
+          $ref: '#/components/schemas/frame_duration_ms'
+        complexity:
+          $ref: '#/components/schemas/complexity'
+        frame_count:
+          $ref: '#/components/schemas/frame_count'
       required:
       - images
       - prompt
@@ -49540,22 +50342,38 @@ components:
             - gpt-image-2.5-sunburst-2026-09-08
             - gpt-image-2.5-flare
             - gpt-image-2.5-flare-2026-09-08
+            - gpt-image-2.6-sunburst
+            - gpt-image-2.6-flare
             - gpt-image-1.5
             - chatgpt-image-latest
+            x-openai-enum-deprecations:
+              gpt-image-1:
+                message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
             description: |
               The image generation model to use. One of `gpt-image-1-mini`,
               `gpt-image-1.5`, `gpt-image-2`,
               `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,
               `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,
-              `gpt-image-2.5-flare-2026-09-08`, or `chatgpt-image-latest`. Default:
+              `gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`,
+              `gpt-image-2.6-flare`, or `chatgpt-image-latest`. Default:
               `gpt-image-2`.
 
               `gpt-image-1` was shut down on October 23, 2026. Use
               `gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.
             default: gpt-image-2
-            x-openai-enum-deprecations:
-              gpt-image-1:
-                message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
+        complexity:
+          type: string
+          enum:
+          - low
+          - medium
+          - high
+          description: |
+            Computation spent planning the image, independently of rendering quality.
+            Overrides the outer response's `reasoning.effort` for image generation.
+            When omitted, inherits a supported outer reasoning effort or uses the
+            image model's configured default.
+            For SVG output, controls the reference image, not the SVG author's
+            reasoning.
         quality:
           type: string
           enum:
@@ -49588,10 +50406,38 @@ components:
           - png
           - webp
           - jpeg
+          - gif
+          - svg
           description: |
-            The output format of the generated image. One of `png`, `webp`, or
-            `jpeg`. Default: `png`.
+            The output format of the generated image. One of `png`, `webp`, `jpeg`,
+            `gif`, or `svg`. Default: `png`. GIF and SVG output require a model
+            that supports the selected format. GIF output does not support
+            partial image streaming (`partial_images` greater than `0`),
+            `input_image_mask`, or custom `output_compression`.
+            Responses lifecycle events can still be streamed for GIF output.
           default: png
+        frame_count:
+          type: integer
+          minimum: 2
+          maximum: 16
+          default: 9
+          description: |
+            Number of GIF frames. Requires `output_format` to be `gif`. Default: 9.
+        frame_duration_ms:
+          type: integer
+          minimum: 20
+          maximum: 2000
+          default: 200
+          description: |
+            Duration of each GIF frame in milliseconds, rounded to 10 ms.
+            Requires `output_format` to be `gif`. Default: 200.
+        svg:
+          description: |
+            SVG author model settings. Requires `output_format` to be `svg`.
+            When SVG model selection is enabled, omitting this object uses the
+            outer response model. Otherwise, the default SVG author is used and
+            explicit model overrides are unavailable.
+          $ref: '#/components/schemas/SvgParam'
         output_compression:
           type: integer
           minimum: 0
@@ -49689,6 +50535,31 @@ components:
       title: Image generation response
       description: The response from the image generation endpoint.
       properties:
+        svg_usage:
+          type: object
+          description: Token usage for the model that authored the SVG, separate from image rendering usage.
+          properties:
+            model:
+              type: string
+            input_tokens:
+              type: integer
+            output_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+            reasoning_tokens:
+              type: integer
+          required:
+          - model
+          - input_tokens
+          - output_tokens
+          - total_tokens
+          - reasoning_tokens
+        safety_identifier:
+          type:
+          - string
+          - 'null'
+          description: The effective safety identifier used for safety monitoring and abuse detection. This is the non-empty `safety_identifier` from the request, or the deprecated `user` value when `safety_identifier` is omitted, null, or empty.
         created:
           type: integer
           format: unixtime
@@ -49706,11 +50577,13 @@ components:
           - opaque
         output_format:
           type: string
-          description: The output format of the image generation. Either `png`, `webp`, or `jpeg`.
+          description: The output format of the generated image.
           enum:
           - png
           - webp
           - jpeg
+          - gif
+          - svg
         size:
           anyOf:
           - type: string
@@ -49732,11 +50605,6 @@ components:
           - max
         usage:
           $ref: '#/components/schemas/ImageGenUsage'
-        safety_identifier:
-          type:
-          - string
-          - 'null'
-          description: The effective safety identifier used for safety monitoring and abuse detection. This is the non-empty `safety_identifier` from the request, or the deprecated `user` value when `safety_identifier` is omitted, null, or empty.
       required:
       - created
       x-oaiMeta:
@@ -50838,6 +51706,10 @@ components:
           $ref: '#/components/schemas/LiveClientConfigParam'
         triggers:
           $ref: '#/components/schemas/triggers'
+        wake_policy:
+          $ref: '#/components/schemas/LiveSpeechWakePolicyParam'
+        idle_timeout_s:
+          $ref: '#/components/schemas/idle_timeout_s'
       required:
       - model
       additionalProperties: false
@@ -50976,6 +51848,7 @@ components:
       - $ref: '#/components/schemas/LiveInputAudioMuteParam'
       - $ref: '#/components/schemas/LiveInputAudioUnmuteParam'
       - $ref: '#/components/schemas/LiveOutputAudioFixturePlayParam'
+      - $ref: '#/components/schemas/LiveTransportDTMFSendParam'
       - $ref: '#/components/schemas/LiveInstructionsAppendParam'
       - $ref: '#/components/schemas/LiveThinkingAppendParam'
       - $ref: '#/components/schemas/LiveCommentaryAppendParam'
@@ -51003,12 +51876,14 @@ components:
           type: string
           description: The ID of the existing Live session to attach to.
     LiveSidebandServerEvent:
-      description: Server events received by an attached Live sideband WebSocket. Audio deltas are delivered over the primary connection.
+      description: Server events received by an attached Live sideband WebSocket, including reflected input and output audio and transport notifications.
       discriminator:
         propertyName: type
       anyOf:
       - $ref: '#/components/schemas/LiveSessionStarted'
       - $ref: '#/components/schemas/LiveSessionUpdated'
+      - $ref: '#/components/schemas/LiveSessionResumed'
+      - $ref: '#/components/schemas/LiveSessionPaused'
       - $ref: '#/components/schemas/LiveInputAudioMuted'
       - $ref: '#/components/schemas/LiveInputAudioUnmuted'
       - $ref: '#/components/schemas/LiveOutputAudioFixturePlaying'
@@ -51027,6 +51902,14 @@ components:
       - $ref: '#/components/schemas/LiveSessionClosed'
       - $ref: '#/components/schemas/LiveErrorEvent'
       - $ref: '#/components/schemas/LiveInfoEvent'
+      - $ref: '#/components/schemas/LiveInputAudioAppend'
+      - $ref: '#/components/schemas/LiveOutputAudioDelta'
+      - $ref: '#/components/schemas/LiveTransportDTMFReceived'
+      - $ref: '#/components/schemas/LiveTransportDTMFSend'
+      - $ref: '#/components/schemas/LiveTransportDTMFSent'
+      - $ref: '#/components/schemas/LiveTransportRinging'
+      - $ref: '#/components/schemas/LiveTransportAnswered'
+      - $ref: '#/components/schemas/LiveTransportFailed'
     LiveWebRTCTransport:
       type: object
       description: WebRTC transport carrying the offer SDP in a creation request or answer SDP in its response.
@@ -52189,7 +53072,7 @@ components:
         description: |
           Set of 16 key-value pairs that can be attached to an object. This can be
           useful for storing additional information about the object in a structured
-          format, and querying for objects via API or the dashboard.
+          format.
 
           Keys are strings with a maximum length of 64 characters. Values are strings
           with a maximum length of 512 characters.
@@ -52250,13 +53133,14 @@ components:
       description: Model ID used to generate the response, like `gpt-6-astra`. OpenAI offers a wide range of models with different capabilities, performance characteristics, and price points. Refer to the [model guide](https://developers.openai.com/api/docs/models) to browse and compare available models.
     ModelIdsLive:
       description: The Live model. Required in the session configuration for every transport; do not pass it as a URL query parameter.
-      example: gpt-live-1
+      example: gpt-live-1.1
       anyOf:
       - type: string
         minLength: 1
       - type: string
         enum:
         - gpt-live-1
+        - gpt-live-1.1
     ModelIdsResponses:
       example: gpt-6-astra
       anyOf:
@@ -52283,7 +53167,14 @@ components:
         - gpt-daybreak-blue-latest
         - gpt-daybreak-red-latest
         - gpt-5.6-cyber
+        - gpt-6-cyber
         - gpt-rosalind-research
+        - gpt-6-rosalind
+        - gpt-6.2-astra-law
+        - gpt-6-astra-healthcare
+        - gpt-6.1-sol-healthcare
+        - gpt-6.2-astra-healthcare
+        - gpt-6.2-sol-healthcare
         x-openai-enum-deprecations:
           o1-pro:
             message: 'Announced shutdown date: 2026-10-23. See https://developers.openai.com/api/docs/deprecations for details and recommended replacements.'
@@ -54205,7 +55096,10 @@ components:
       - type: object
         description: |
           Reference to a prompt template and its variables.
-          [Learn more](https://developers.openai.com/api/docs/guides/text?api-mode=responses#version-prompts-in-code).
+
+          This field is deprecated in favor of
+          [prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).
+          OpenAI scheduled the shutdown of saved prompts for November 30, 2026.
         required:
         - id
         properties:
@@ -55037,6 +55931,7 @@ components:
         metadata:
           $ref: '#/components/schemas/Metadata'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/Prompt'
         input:
           type: array
@@ -58368,6 +59263,7 @@ components:
         metadata:
           $ref: '#/components/schemas/Metadata'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/Prompt'
         input:
           type: array
@@ -60825,6 +61721,7 @@ components:
           format: unixtime
           description: Expiration timestamp for the session, in seconds since epoch.
         prompt:
+          deprecated: true
           anyOf:
           - $ref: '#/components/schemas/Prompt'
           - type: 'null'
@@ -61030,6 +61927,7 @@ components:
         truncation:
           $ref: '#/components/schemas/RealtimeTruncation'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/Prompt'
       required:
       - client_secret
@@ -61269,6 +62167,7 @@ components:
         truncation:
           $ref: '#/components/schemas/RealtimeTruncation'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/Prompt'
       required:
       - type
@@ -61695,6 +62594,7 @@ components:
         truncation:
           $ref: '#/components/schemas/RealtimeTruncation'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/Prompt'
       required:
       - type
@@ -63001,6 +63901,39 @@ components:
       - id
       - summary
       - type
+    InputRemovalReason:
+      type: string
+      enum:
+      - organization_mismatch
+      - end_user_mismatch
+      - model_mismatch
+      - prefix_mismatch
+      - turn_boundary
+    ReasoningInputTransformation:
+      properties:
+        type:
+          type: string
+          enum:
+          - reasoning
+          default: reasoning
+          x-stainless-const: true
+        id:
+          type: string
+          description: The original reasoning item ID.
+        action:
+          type: string
+          enum:
+          - removed
+          default: removed
+          x-stainless-const: true
+        reason:
+          $ref: '#/components/schemas/InputRemovalReason'
+      type: object
+      required:
+      - type
+      - id
+      - action
+      - reason
     Response:
       title: The response object
       allOf:
@@ -63086,6 +64019,11 @@ components:
                   - content_filter
                   - steered
             - type: 'null'
+          input_transformations:
+            type: array
+            description: Reasoning inputs withheld from the model, in input order.
+            items:
+              $ref: '#/components/schemas/ReasoningInputTransformation'
           output:
             type: array
             description: |
@@ -63584,8 +64522,8 @@ components:
     ResponseConfigurationUpdate:
       type: object
       description: |
-        A configuration update that applies to subsequent responses until it is
-        replaced by another configuration update.
+        A configuration update for subsequent responses. Each setting stays in effect
+        until a later update replaces that setting.
       properties:
         id:
           type: string
@@ -63607,15 +64545,27 @@ components:
               description: |
                 The reasoning effort used for subsequent responses until another
                 configuration update replaces it.
+        text:
+          type: object
+          description: The text output configuration for subsequent responses.
+          properties:
+            format:
+              description: Use a JSON schema for structured output or text to return to plain text.
+              discriminator:
+                propertyName: type
+              anyOf:
+              - $ref: '#/components/schemas/ResponseFormatText'
+              - $ref: '#/components/schemas/TextResponseFormatJsonSchema'
+          required:
+          - format
       required:
       - id
       - type
     ResponseConfigurationUpdateItemParam:
       type: object
       description: |
-        An update to the conversation's response configuration. The configuration
-        remains in effect for subsequent responses until it is replaced by another
-        configuration update.
+        An update to the conversation's response configuration. Supply reasoning,
+        text, or both. Each setting stays in effect until a later update replaces it.
       properties:
         id:
           anyOf:
@@ -63639,6 +64589,19 @@ components:
               description: |
                 The reasoning effort to use for subsequent responses until another
                 configuration update replaces it.
+        text:
+          type: object
+          description: The text output configuration for subsequent responses.
+          properties:
+            format:
+              description: Use a JSON schema for structured output or text to return to plain text.
+              discriminator:
+                propertyName: type
+              anyOf:
+              - $ref: '#/components/schemas/ResponseFormatText'
+              - $ref: '#/components/schemas/TextResponseFormatJsonSchema'
+          required:
+          - format
       required:
       - type
     ResponseContentPartAddedEvent:
@@ -65277,6 +66240,7 @@ components:
         tool_choice:
           $ref: '#/components/schemas/ToolChoiceParam'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/Prompt'
     ResponseQueuedEvent:
       type: object
@@ -66508,6 +67472,8 @@ components:
             cache_write_tokens:
               type: integer
               description: The number of input tokens that were written to the cache.
+            cache_write_tokens_details:
+              $ref: '#/components/schemas/CacheWriteTokensDetails'
           required:
           - cached_tokens
           - cache_write_tokens
@@ -69213,12 +70179,12 @@ components:
         Setting to `{ "type": "json_object" }` enables the older JSON mode, which
         ensures the message the model generates is valid JSON. Using `json_schema`
         is preferred for models that support it.
+      discriminator:
+        propertyName: type
       anyOf:
       - $ref: '#/components/schemas/ResponseFormatText'
       - $ref: '#/components/schemas/TextResponseFormatJsonSchema'
       - $ref: '#/components/schemas/ResponseFormatJsonObject'
-      discriminator:
-        propertyName: type
     TextResponseFormatJsonSchema:
       x-openai-structured-output: json_schema_default_strict
       type: object
@@ -73781,7 +74747,7 @@ components:
       type: object
       required: []
       title: Prompt cache options
-      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`, which is currently the only supported value. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
+      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`. Supported lifetimes depend on the API. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
     PromptCacheBreakpointParam:
       properties:
         mode:
@@ -74569,11 +75535,10 @@ components:
       - png
       - webp
       - jpeg
+      - gif
+      - svg
     ImageGenToolCall:
       properties:
-        error:
-          $ref: '#/components/schemas/ImageGenToolCallError'
-          description: Details of a moderation failure, when available.
         type:
           type: string
           enum:
@@ -74596,6 +75561,9 @@ components:
           - type: string
             description: The generated image encoded in base64.
           - type: 'null'
+        error:
+          $ref: '#/components/schemas/ImageGenToolCallError'
+          description: Details of a moderation failure, when available.
         size:
           anyOf:
           - anyOf:
@@ -74637,6 +75605,8 @@ components:
             description: The output format used for generation.
           - type: 'null'
           x-openai-go-optional-enum: true
+        svg_usage:
+          $ref: '#/components/schemas/SvgUsage'
         revised_prompt:
           anyOf:
           - type: string
@@ -77848,6 +78818,36 @@ components:
       - auto
       - none
       - required
+    LiveTransportDTMFSend:
+      description: Legacy SIP DTMF delivery notification retained for SDK compatibility and saved events. Current servers confirm delivery with transport.dtmf.sent; transport.dtmf.send is now the client command.
+      example:
+        type: transport.dtmf.send
+        event_id: event_dtmf_2
+        event: '#'
+      type: object
+      properties:
+        type:
+          default: transport.dtmf.send
+          x-stainless-const: true
+          type: string
+          enum:
+          - transport.dtmf.send
+        event_id:
+          type: string
+        event:
+          type: string
+          minLength: 1
+          maxLength: 1
+          pattern: ^[0-9A-D*#]$
+      required:
+      - type
+      - event_id
+      - event
+      x-oaiMeta:
+        example:
+          type: transport.dtmf.send
+          event_id: event_dtmf_2
+          event: '#'
     LegacyComputerAction:
       discriminator:
         propertyName: type
@@ -77861,42 +78861,6 @@ components:
       - $ref: '#/components/schemas/ScrollParam'
       - $ref: '#/components/schemas/TypeParam'
       - $ref: '#/components/schemas/WaitParam'
-    CodeInterpreterContainerAuto:
-      properties:
-        type:
-          type: string
-          enum:
-          - auto
-          description: Always `auto`.
-          default: auto
-          x-stainless-const: true
-        file_ids:
-          items:
-            type: string
-            example: file-123
-          type: array
-          maxItems: 50
-          description: An optional list of uploaded files to make available to your code.
-        memory_limit:
-          anyOf:
-          - $ref: '#/components/schemas/ContainerMemoryLimit'
-            description: The memory limit for the code interpreter container.
-          - type: 'null'
-        network_policy:
-          discriminator:
-            propertyName: type
-          description: Network access policy for the container.
-          anyOf:
-          - $ref: '#/components/schemas/ContainerNetworkPolicyDisabledParam'
-          - $ref: '#/components/schemas/ContainerNetworkPolicyAllowlistParam'
-      type: object
-      required:
-      - type
-      title: CodeInterpreterToolAuto
-      description: Configuration for a code interpreter container. Optionally specify the IDs of the files to run the code on.
-      x-stainless-naming:
-        go:
-          type_name: ToolCodeInterpreterContainerCodeInterpreterContainerAuto
     LiveSpecificFileSearchParam:
       type: object
       properties:
@@ -78112,12 +79076,37 @@ components:
             anyOf:
             - $ref: '#/components/schemas/LiveFunctionToolInputParam'
             - $ref: '#/components/schemas/LiveWebSearchToolInputParam'
+            - $ref: '#/components/schemas/LiveFileSearchToolInputParam'
+            - $ref: '#/components/schemas/LiveCodeInterpreterToolInputParam'
+            - $ref: '#/components/schemas/LiveHostedShellToolInputParam'
+            - $ref: '#/components/schemas/LiveImageGenerationToolInputParam'
+            - $ref: '#/components/schemas/LiveMCPToolInputParam'
+            - $ref: '#/components/schemas/LiveCustomToolInputParam'
+            - $ref: '#/components/schemas/LiveNamespaceToolInputParam'
+            - $ref: '#/components/schemas/LiveToolSearchToolInputParam'
+            - $ref: '#/components/schemas/LiveProgrammaticToolInputParam'
+            - $ref: '#/components/schemas/LiveComputerToolInputParam'
+            - $ref: '#/components/schemas/LiveApplyPatchToolInputParam'
         tool_choice:
           description: Controls which tool the Responses backend uses when handling a task delegated by the Live model.
           anyOf:
           - $ref: '#/components/schemas/LiveToolChoiceEnum'
-          - $ref: '#/components/schemas/LiveFunctionToolChoiceParam'
-          - $ref: '#/components/schemas/LiveMCPToolChoiceParam'
+          - discriminator:
+              propertyName: type
+            anyOf:
+            - $ref: '#/components/schemas/LiveFunctionToolChoiceParam'
+            - $ref: '#/components/schemas/LiveMCPToolChoiceParam'
+            - $ref: '#/components/schemas/LiveSpecificFileSearchParam'
+            - $ref: '#/components/schemas/LiveSpecificWebSearchParam'
+            - $ref: '#/components/schemas/LiveSpecificWebSearchPreviewParam'
+            - $ref: '#/components/schemas/LiveSpecificImageGenParam'
+            - $ref: '#/components/schemas/LiveSpecificComputerParam'
+            - $ref: '#/components/schemas/LiveSpecificCodeInterpreterParam'
+            - $ref: '#/components/schemas/LiveSpecificProgrammaticToolCallingParam'
+            - $ref: '#/components/schemas/LiveSpecificFunctionShellParam'
+            - $ref: '#/components/schemas/LiveSpecificCustomToolParam'
+            - $ref: '#/components/schemas/LiveSpecificApplyPatchParam'
+          - $ref: '#/components/schemas/LiveAllowedToolsChoiceParam'
         parallel_tool_calls:
           anyOf:
           - description: Whether the delegated Responses model may request multiple tool calls in a single response.
@@ -78468,12 +79457,37 @@ components:
             anyOf:
             - $ref: '#/components/schemas/LiveFunctionToolInputParam'
             - $ref: '#/components/schemas/LiveWebSearchToolInputParam'
+            - $ref: '#/components/schemas/LiveFileSearchToolInputParam'
+            - $ref: '#/components/schemas/LiveCodeInterpreterToolInputParam'
+            - $ref: '#/components/schemas/LiveHostedShellToolInputParam'
+            - $ref: '#/components/schemas/LiveImageGenerationToolInputParam'
+            - $ref: '#/components/schemas/LiveMCPToolInputParam'
+            - $ref: '#/components/schemas/LiveCustomToolInputParam'
+            - $ref: '#/components/schemas/LiveNamespaceToolInputParam'
+            - $ref: '#/components/schemas/LiveToolSearchToolInputParam'
+            - $ref: '#/components/schemas/LiveProgrammaticToolInputParam'
+            - $ref: '#/components/schemas/LiveComputerToolInputParam'
+            - $ref: '#/components/schemas/LiveApplyPatchToolInputParam'
         tool_choice:
           description: Controls which tool the Responses backend uses when handling a task delegated by the Live model.
           anyOf:
           - $ref: '#/components/schemas/LiveToolChoiceEnum'
-          - $ref: '#/components/schemas/LiveFunctionToolChoiceParam'
-          - $ref: '#/components/schemas/LiveMCPToolChoiceParam'
+          - discriminator:
+              propertyName: type
+            anyOf:
+            - $ref: '#/components/schemas/LiveFunctionToolChoiceParam'
+            - $ref: '#/components/schemas/LiveMCPToolChoiceParam'
+            - $ref: '#/components/schemas/LiveSpecificFileSearchParam'
+            - $ref: '#/components/schemas/LiveSpecificWebSearchParam'
+            - $ref: '#/components/schemas/LiveSpecificWebSearchPreviewParam'
+            - $ref: '#/components/schemas/LiveSpecificImageGenParam'
+            - $ref: '#/components/schemas/LiveSpecificComputerParam'
+            - $ref: '#/components/schemas/LiveSpecificCodeInterpreterParam'
+            - $ref: '#/components/schemas/LiveSpecificProgrammaticToolCallingParam'
+            - $ref: '#/components/schemas/LiveSpecificFunctionShellParam'
+            - $ref: '#/components/schemas/LiveSpecificCustomToolParam'
+            - $ref: '#/components/schemas/LiveSpecificApplyPatchParam'
+          - $ref: '#/components/schemas/LiveAllowedToolsChoiceParam'
         parallel_tool_calls:
           anyOf:
           - description: Whether the delegated Responses model may request multiple tool calls in a single response.
@@ -78695,8 +79709,11 @@ components:
     ResponsePromptCacheOptionsParam:
       properties:
         ttl:
-          $ref: '#/components/schemas/PromptCacheTTLEnum'
-          description: The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Defaults to `30m`, which is currently the only supported value. The backend may retain cache entries for longer.
+          description: The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Supported values are `30m` (the default) and `12h`. The backend may retain cache entries for longer.
+          type: string
+          enum:
+          - 30m
+          - 12h
         mode:
           $ref: '#/components/schemas/PromptCacheModeEnum'
           description: Controls whether OpenAI automatically creates an implicit cache breakpoint. Defaults to `implicit`. With `implicit`, OpenAI creates one implicit breakpoint and writes up to the latest three explicit breakpoints in the request. With `explicit`, OpenAI does not create an implicit breakpoint and writes up to the latest four explicit breakpoints. If there are no explicit breakpoints, the request does not use prompt caching.
@@ -78712,7 +79729,7 @@ components:
       type: object
       required: []
       title: Prompt cache options
-      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`, which is currently the only supported value. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
+      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`. Supported lifetimes depend on the API. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
     ReasoningModeEnum:
       anyOf:
       - type: string
@@ -78756,8 +79773,11 @@ components:
     PromptCacheOptions:
       properties:
         ttl:
-          $ref: '#/components/schemas/PromptCacheTTLEnum'
           description: The minimum lifetime applied to each cache breakpoint.
+          type: string
+          enum:
+          - 30m
+          - 12h
         mode:
           $ref: '#/components/schemas/PromptCacheModeEnum'
           description: Whether implicit prompt-cache breakpoints were enabled.
@@ -84860,7 +85880,6 @@ components:
       type: string
       enum:
       - context_length_exceeded
-      - session_budget_exceeded
       - usage_limit_exceeded
       - project_spend_limit_exceeded
       - organization_spend_limit_exceeded
@@ -84884,7 +85903,6 @@ components:
       - internal_error
       x-enumDescriptions:
       - The request exceeds the model's context window.
-      - The session has reached its usage budget.
       - The organization has reached a usage, plan, or billing limit.
       - The project has reached its enforced spend limit.
       - The organization has reached its enforced spend limit.
@@ -85635,6 +86653,9 @@ components:
         multi_agent:
           $ref: '#/components/schemas/MultiAgentConfigResource'
           description: The resolved configuration for creating and coordinating subagents.
+        compaction:
+          $ref: '#/components/schemas/CompactionResource'
+          description: The effective context compaction settings.
       required:
       - id
       - object
@@ -86280,6 +87301,11 @@ components:
           - $ref: '#/components/schemas/MultiAgentConfigCurrentParam'
           - type: 'null'
           description: Configuration for creating and coordinating subagents. Subagent tools are disabled by default.
+        compaction:
+          anyOf:
+          - $ref: '#/components/schemas/CompactionParam'
+          - type: 'null'
+          description: Context compaction settings. Omission or null enables background compaction.
       required:
       - model
       additionalProperties: false
@@ -86350,6 +87376,11 @@ components:
           minItems: 0
           maxItems: 2000
           description: Replaces the tool list. Omit to leave it unchanged, or pass null to clear it. The replacement must fit within 3 MiB (3,145,728 bytes) of compact UTF-8 JSON.
+        compaction:
+          anyOf:
+          - $ref: '#/components/schemas/CompactionParam'
+          - type: 'null'
+          description: Context compaction settings. Omit to keep the current settings. A supplied object replaces the settings; null or an empty object enables background compaction.
       additionalProperties: false
       description: Fields to replace on an existing reusable agent.
     DeletedAgentResource:
@@ -86901,26 +87932,6 @@ components:
       - deleted
       additionalProperties: false
       description: A deleted reusable environment template.
-    SessionSpendControlResource:
-      type: object
-      properties:
-        limit:
-          type: integer
-          format: int64
-          minimum: 1
-          maximum: 4503599627370495
-          description: The configured positive limit in USD cents.
-        consumed:
-          type:
-          - integer
-          - 'null'
-          minimum: 0
-          description: Best-effort recorded spend floored to whole USD cents, or null when unavailable.
-      required:
-      - limit
-      - consumed
-      additionalProperties: false
-      description: Session-wide spending control, present only when a limit is configured.
     SessionStatusResource:
       type: string
       enum:
@@ -87419,6 +88430,9 @@ components:
         multi_agent:
           $ref: '#/components/schemas/MultiAgentConfigResource'
           description: Configuration for creating and coordinating subagents.
+        compaction:
+          $ref: '#/components/schemas/CompactionResource'
+          description: The effective context compaction settings.
       required:
       - id
       - name
@@ -87572,9 +88586,6 @@ components:
     SessionResource:
       type: object
       properties:
-        spend_control:
-          $ref: '#/components/schemas/SessionSpendControlResource'
-          description: Configured spending limit and best-effort consumption, in USD cents. Unlimited sessions omit this object.
         metadata:
           type: object
           additionalProperties:
@@ -87639,6 +88650,9 @@ components:
           - $ref: '#/components/schemas/TokenUsageResource'
           - type: 'null'
           description: Best-effort token usage for the session, or null if unknown. Recorded usage may change.
+        review:
+          $ref: '#/components/schemas/SessionReviewResource'
+          description: Review applied to eligible actions in this session. Omitted when review is none and automatic review is not enabled. Omission means none.
       required:
       - metadata
       - id
@@ -87694,21 +88708,6 @@ components:
       - has_more
       additionalProperties: false
       description: A page of Agents API resources, with IDs for retrieving additional pages.
-    SessionSpendControlParam:
-      type: object
-      properties:
-        limit:
-          type:
-          - integer
-          - 'null'
-          format: int64
-          minimum: 1
-          maximum: 4503599627370495
-          description: Positive USD cents, or null to remove the limit.
-      required:
-      - limit
-      additionalProperties: false
-      description: Sets the session-wide limit without changing recorded spend.
     AgentToolConfigParamFunction:
       type: object
       properties:
@@ -88090,6 +89089,11 @@ components:
           minItems: 0
           maxItems: 16384
           description: Tools available to the agent. Omit to inherit, or pass null to clear them. The resolved tool list must fit within 3 MiB (3,145,728 bytes) of compact UTF-8 JSON.
+        compaction:
+          anyOf:
+          - $ref: '#/components/schemas/CompactionParam'
+          - type: 'null'
+          description: Context compaction settings. Omit to keep the current settings. A supplied object replaces the settings; null or an empty object enables background compaction.
       additionalProperties: false
       description: Agent configuration for a session. Omitted fields inherit from `agent_id` when supplied. Supplied objects and arrays replace the whole field; null resets nullable fields.
     EnvironmentParamNone:
@@ -88385,11 +89389,6 @@ components:
     CreateAgentSessionParams:
       type: object
       properties:
-        spend_control:
-          anyOf:
-          - $ref: '#/components/schemas/SessionSpendControlParam'
-          - type: 'null'
-          description: Optional spending limit in USD cents. Omission or null creates an unlimited session.
         metadata:
           type:
           - object
@@ -88436,6 +89435,9 @@ components:
           type: boolean
           default: false
           description: Whether to stream session events as server-sent events. Defaults to `false`.
+        review:
+          $ref: '#/components/schemas/SessionReviewParam'
+          description: Action review mode. Omit to use none.
       required:
       - environment
       additionalProperties: false
@@ -90041,19 +91043,23 @@ components:
           - type: 'null'
           description: Omit to keep the current tier. Null resets it to auto.
           x-openai-go-optional-enum: true
+        tools:
+          type:
+          - array
+          - 'null'
+          items:
+            $ref: '#/components/schemas/AgentToolConfigParam'
+          minItems: 0
+          maxItems: 16384
+          description: Replaces the session tools. Functions and MCP servers change on the next model call. Built-in tools change by the next turn. Omit to keep the current tools, or pass null or an empty array to clear them.
       additionalProperties: false
-      description: Model settings that can change after session creation.
+      description: Agent settings that can change after session creation.
     UpdateAgentSessionParams:
       type: object
       properties:
-        spend_control:
-          anyOf:
-          - $ref: '#/components/schemas/SessionSpendControlParam'
-          - type: 'null'
-          description: Omit to retain the limit; null or a null limit removes it without resetting spend.
         agent:
           $ref: '#/components/schemas/UpdateSessionAgentParam'
-          description: Model settings for subsequent turns. Omitted fields stay unchanged.
+          description: Agent settings to update on this session. Omitted fields stay unchanged.
         metadata:
           type:
           - object
@@ -90069,6 +91075,9 @@ components:
           minProperties: 0
           maxProperties: 16
           description: Replaces all metadata. Omit to leave unchanged, or pass null or {} to clear it. Up to 16 string key-value pairs, with keys up to 64 and values up to 512 characters.
+        review:
+          $ref: '#/components/schemas/SessionReviewParam'
+          description: Default action review for new root turns. Existing turns and their subagents keep their review mode.
       additionalProperties: false
       description: Fields to update on an existing session.
     DeletedSessionResource:
@@ -91655,6 +92664,8 @@ components:
     ProjectEventTypeEnum:
       type: string
       enum:
+      - health.alert.triggered
+      - health.alert.resolved
       - batch.completed
       - batch.failed
       - batch.expired
@@ -92092,7 +93103,7 @@ components:
         type: session.start
         event_id: evt_start_001
         session:
-          model: gpt-live-1
+          model: gpt-live-1.1
           instructions: Help the caller plan a restaurant reservation. Confirm details before booking.
           audio:
             format:
@@ -92128,7 +93139,7 @@ components:
           type: session.start
           event_id: evt_start_001
           session:
-            model: gpt-live-1
+            model: gpt-live-1.1
             instructions: Help the caller plan a restaurant reservation. Confirm details before booking.
             audio:
               format:
@@ -92649,7 +93660,7 @@ components:
         client_event_id: evt_start_001
         session:
           id: live_abc123
-          model: gpt-live-1
+          model: gpt-live-1.1
           status: active
           expires_at: 1788555600
           instructions: Help the caller plan a restaurant reservation. Confirm details before booking.
@@ -92690,7 +93701,7 @@ components:
           client_event_id: evt_start_001
           session:
             id: live_abc123
-            model: gpt-live-1
+            model: gpt-live-1.1
             status: active
             expires_at: 1788555600
             instructions: Help the caller plan a restaurant reservation. Confirm details before booking.
@@ -92711,7 +93722,7 @@ components:
         client_event_id: evt_update_001
         session:
           id: live_def456
-          model: gpt-live-1
+          model: gpt-live-1.1
           status: active
           expires_at: 1788555600
           instructions: Help the caller plan a restaurant reservation. Confirm details before booking.
@@ -92757,7 +93768,7 @@ components:
           client_event_id: evt_update_001
           session:
             id: live_def456
-            model: gpt-live-1
+            model: gpt-live-1.1
             status: active
             expires_at: 1788555600
             instructions: Help the caller plan a restaurant reservation. Confirm details before booking.
@@ -93299,13 +94310,92 @@ components:
             delta: An outdoor table is available at 7 PM.
             sequence_number: 3
             logprobs: []
+    LiveSpeechWakePolicyParam:
+      description: Inference starts when the Live WebRTC session connects. After an idle pause, microphone speech resumes inference.
+      type: object
+      properties:
+        type:
+          description: The wake policy type, always `speech`.
+          default: speech
+          x-stainless-const: true
+          type: string
+          enum:
+          - speech
+        vad_threshold:
+          description: The speech detection threshold for resuming paused inference, from 0 to 1 inclusive. Defaults to 0.5. Higher values require stronger evidence of speech. This setting is independent of active turn detection.
+          type: number
+      required:
+      - type
+    idle_timeout_s:
+      description: Whole seconds of inactivity after which a Live WebRTC session with a speech wake policy pauses inference. The connection and conversation history are retained. Omit to keep inference active until the session ends.
+      type: integer
+      minimum: 5
+      maximum: 60
+    LiveSessionResumed:
+      description: Sent when speech resumes paused inference and it is ready for audio in a Live WebRTC session. Delivered to the sideband and, when permitted by its event settings, the data channel.
+      example:
+        type: session.resumed
+        event_id: evt_resumed_001
+      type: object
+      properties:
+        event_id:
+          description: The unique ID of the Live server event.
+          type: string
+        client_event_id:
+          description: The event_id of the client command associated with this server event, when supplied.
+          type: string
+        type:
+          default: session.resumed
+          x-stainless-const: true
+          type: string
+          enum:
+          - session.resumed
+      required:
+      - event_id
+      - type
+      x-oaiMeta:
+        example:
+          type: session.resumed
+          event_id: evt_resumed_001
+    LiveSessionPaused:
+      description: Sent when the idle timeout pauses inference in a Live WebRTC session. The WebRTC connection, sideband, and session ID persist. Delivered to the sideband and, when permitted by its event settings, the data channel.
+      example:
+        type: session.paused
+        event_id: evt_paused_001
+      type: object
+      properties:
+        event_id:
+          description: The unique ID of the Live server event.
+          type: string
+        client_event_id:
+          description: The event_id of the client command associated with this server event, when supplied.
+          type: string
+        type:
+          default: session.paused
+          x-stainless-const: true
+          type: string
+          enum:
+          - session.paused
+      required:
+      - event_id
+      - type
+      x-oaiMeta:
+        example:
+          type: session.paused
+          event_id: evt_paused_001
     LiveSessionUsage:
-      description: Cumulative audio duration for a Live session. Values are totals for the session, not increments to sum across usage events.
+      description: Cumulative billable duration for a Live session. Eligible WebRTC sessions also report the active and paused breakdown. Do not sum values across usage events.
       type: object
       properties:
         seconds:
-          description: The cumulative Live audio duration in seconds. Do not sum this value across usage events.
-          type: number
+          description: The cumulative billable duration in whole seconds. When present, the active and paused breakdown adds up to this total.
+          type: integer
+        active_seconds:
+          description: The remaining billable seconds attributed to active audio and any unused prepaid duration.
+          type: integer
+        paused_seconds:
+          description: Billable time attributed to paused inference at the configured rate, rounded down to whole seconds.
+          type: integer
       required:
       - seconds
     LiveContextWindowUsage:
@@ -93323,7 +94413,7 @@ components:
         type: session.usage.updated
         event_id: evt_usage_001
         usage:
-          seconds: 32.5
+          seconds: 32
         context_window:
           usage_ratio: 0.12
       type: object
@@ -93356,7 +94446,7 @@ components:
           type: session.usage.updated
           event_id: evt_usage_001
           usage:
-            seconds: 32.5
+            seconds: 32
           context_window:
             usage_ratio: 0.12
     LiveSessionClosed:
@@ -93382,7 +94472,7 @@ components:
           delegation:
             type: client
         usage:
-          seconds: 45.8
+          seconds: 45
       type: object
       properties:
         event_id:
@@ -93459,7 +94549,7 @@ components:
             delegation:
               type: client
           usage:
-            seconds: 45.8
+            seconds: 45
     LiveLiveError:
       description: Details of an error encountered by the Live session, including the affected parameter or client command when available.
       type: object
@@ -93595,36 +94685,6 @@ components:
           type: transport.dtmf.received
           event_id: event_dtmf_1
           event: '5'
-    LiveTransportDTMFSend:
-      description: A SIP DTMF keypress successfully sent to the SIP trunk. Delivered only to sideband observers; this is not a client command.
-      example:
-        type: transport.dtmf.send
-        event_id: event_dtmf_2
-        event: '#'
-      type: object
-      properties:
-        type:
-          default: transport.dtmf.send
-          x-stainless-const: true
-          type: string
-          enum:
-          - transport.dtmf.send
-        event_id:
-          type: string
-        event:
-          type: string
-          minLength: 1
-          maxLength: 1
-          pattern: ^[0-9A-D*#]$
-      required:
-      - type
-      - event_id
-      - event
-      x-oaiMeta:
-        example:
-          type: transport.dtmf.send
-          event_id: event_dtmf_2
-          event: '#'
     LiveTransportRinging:
       description: The outbound SIP provider leg is ringing or providing early media. Delivered only to sideband observers.
       example:
@@ -93772,6 +94832,7 @@ components:
       - $ref: '#/components/schemas/LiveInfoEvent'
       - $ref: '#/components/schemas/LiveTransportDTMFReceived'
       - $ref: '#/components/schemas/LiveTransportDTMFSend'
+      - $ref: '#/components/schemas/LiveTransportDTMFSent'
       - $ref: '#/components/schemas/LiveTransportRinging'
       - $ref: '#/components/schemas/LiveTransportAnswered'
       - $ref: '#/components/schemas/LiveTransportFailed'
@@ -94315,12 +95376,12 @@ components:
         Setting to `{ "type": "json_object" }` enables the older JSON mode, which
         ensures the message the model generates is valid JSON. Using `json_schema`
         is preferred for models that support it.
+      discriminator:
+        propertyName: type
       anyOf:
       - $ref: '#/components/schemas/BetaResponseFormatText'
       - $ref: '#/components/schemas/BetaTextResponseFormatJsonSchema'
       - $ref: '#/components/schemas/BetaResponseFormatJsonObject'
-      discriminator:
-        propertyName: type
     BetaResponseFormatJsonObject:
       type: object
       title: JSON object
@@ -95025,22 +96086,38 @@ components:
             - gpt-image-2.5-sunburst-2026-09-08
             - gpt-image-2.5-flare
             - gpt-image-2.5-flare-2026-09-08
+            - gpt-image-2.6-sunburst
+            - gpt-image-2.6-flare
             - gpt-image-1.5
             - chatgpt-image-latest
+            x-openai-enum-deprecations:
+              gpt-image-1:
+                message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
             description: |
               The image generation model to use. One of `gpt-image-1-mini`,
               `gpt-image-1.5`, `gpt-image-2`,
               `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,
               `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,
-              `gpt-image-2.5-flare-2026-09-08`, or `chatgpt-image-latest`. Default:
+              `gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`,
+              `gpt-image-2.6-flare`, or `chatgpt-image-latest`. Default:
               `gpt-image-2`.
 
               `gpt-image-1` was shut down on October 23, 2026. Use
               `gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.
             default: gpt-image-2
-            x-openai-enum-deprecations:
-              gpt-image-1:
-                message: GPT Image 1 was shut down on October 23, 2026. Use gpt-image-2.5-sunburst or gpt-image-2.5-flare instead.
+        complexity:
+          type: string
+          enum:
+          - low
+          - medium
+          - high
+          description: |
+            Computation spent planning the image, independently of rendering quality.
+            Overrides the outer response's `reasoning.effort` for image generation.
+            When omitted, inherits a supported outer reasoning effort or uses the
+            image model's configured default.
+            For SVG output, controls the reference image, not the SVG author's
+            reasoning.
         quality:
           type: string
           enum:
@@ -95073,10 +96150,38 @@ components:
           - png
           - webp
           - jpeg
+          - gif
+          - svg
           description: |
-            The output format of the generated image. One of `png`, `webp`, or
-            `jpeg`. Default: `png`.
+            The output format of the generated image. One of `png`, `webp`, `jpeg`,
+            `gif`, or `svg`. Default: `png`. GIF and SVG output require a model
+            that supports the selected format. GIF output does not support
+            partial image streaming (`partial_images` greater than `0`),
+            `input_image_mask`, or custom `output_compression`.
+            Responses lifecycle events can still be streamed for GIF output.
           default: png
+        frame_count:
+          type: integer
+          minimum: 2
+          maximum: 16
+          default: 9
+          description: |
+            Number of GIF frames. Requires `output_format` to be `gif`. Default: 9.
+        frame_duration_ms:
+          type: integer
+          minimum: 20
+          maximum: 2000
+          default: 200
+          description: |
+            Duration of each GIF frame in milliseconds, rounded to 10 ms.
+            Requires `output_format` to be `gif`. Default: 200.
+        svg:
+          description: |
+            SVG author model settings. Requires `output_format` to be `svg`.
+            When SVG model selection is enabled, omitting this object uses the
+            outer response model. Otherwise, the default SVG author is used and
+            explicit model overrides are unavailable.
+          $ref: '#/components/schemas/BetaSvgParam'
         output_compression:
           type: integer
           minimum: 0
@@ -97102,9 +98207,6 @@ components:
       description: The logs output from the code interpreter.
     BetaImageGenToolCall:
       properties:
-        error:
-          $ref: '#/components/schemas/BetaImageGenToolCallError'
-          description: Details of a moderation failure, when available.
         agent:
           anyOf:
           - $ref: '#/components/schemas/BetaAgentTag'
@@ -97132,6 +98234,9 @@ components:
           - type: string
             description: The generated image encoded in base64.
           - type: 'null'
+        error:
+          $ref: '#/components/schemas/BetaImageGenToolCallError'
+          description: Details of a moderation failure, when available.
         size:
           anyOf:
           - anyOf:
@@ -97173,6 +98278,8 @@ components:
             description: The output format used for generation.
           - type: 'null'
           x-openai-go-optional-enum: true
+        svg_usage:
+          $ref: '#/components/schemas/BetaSvgUsage'
         revised_prompt:
           anyOf:
           - type: string
@@ -97192,6 +98299,8 @@ components:
       - png
       - webp
       - jpeg
+      - gif
+      - svg
     BetaImageBackground:
       type: string
       enum:
@@ -97331,9 +98440,8 @@ components:
     BetaResponseConfigurationUpdateItemParam:
       type: object
       description: |
-        An update to the conversation's response configuration. The configuration
-        remains in effect for subsequent responses until it is replaced by another
-        configuration update.
+        An update to the conversation's response configuration. Supply reasoning,
+        text, or both. Each setting stays in effect until a later update replaces it.
       properties:
         agent:
           anyOf:
@@ -97362,6 +98470,19 @@ components:
               description: |
                 The reasoning effort to use for subsequent responses until another
                 configuration update replaces it.
+        text:
+          type: object
+          description: The text output configuration for subsequent responses.
+          properties:
+            format:
+              description: Use a JSON schema for structured output or text to return to plain text.
+              discriminator:
+                propertyName: type
+              anyOf:
+              - $ref: '#/components/schemas/BetaResponseFormatText'
+              - $ref: '#/components/schemas/BetaTextResponseFormatJsonSchema'
+          required:
+          - format
       required:
       - type
     BetaAdditionalToolsItemParam:
@@ -99263,7 +100384,7 @@ components:
       type: object
       required: []
       title: Prompt cache options
-      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`, which is currently the only supported value. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
+      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`. Supported lifetimes depend on the API. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
     BetaPromptCacheModeEnum:
       type: string
       enum:
@@ -99310,7 +100431,13 @@ components:
         - gpt-daybreak-blue-latest
         - gpt-daybreak-red-latest
         - gpt-5.6-cyber
+        - gpt-6-cyber
         - gpt-rosalind-research
+        - gpt-6.2-astra-law
+        - gpt-6-astra-healthcare
+        - gpt-6.1-sol-healthcare
+        - gpt-6.2-astra-healthcare
+        - gpt-6.2-sol-healthcare
         x-openai-enum-deprecations:
           o1-pro:
             message: 'Announced shutdown date: 2026-10-23. See https://developers.openai.com/api/docs/deprecations for details and recommended replacements.'
@@ -100085,8 +101212,8 @@ components:
     BetaResponseConfigurationUpdate:
       type: object
       description: |
-        A configuration update that applies to subsequent responses until it is
-        replaced by another configuration update.
+        A configuration update for subsequent responses. Each setting stays in effect
+        until a later update replaces that setting.
       properties:
         agent:
           $ref: '#/components/schemas/BetaAgentTag'
@@ -100111,6 +101238,19 @@ components:
               description: |
                 The reasoning effort used for subsequent responses until another
                 configuration update replaces it.
+        text:
+          type: object
+          description: The text output configuration for subsequent responses.
+          properties:
+            format:
+              description: Use a JSON schema for structured output or text to return to plain text.
+              discriminator:
+                propertyName: type
+              anyOf:
+              - $ref: '#/components/schemas/BetaResponseFormatText'
+              - $ref: '#/components/schemas/BetaTextResponseFormatJsonSchema'
+          required:
+          - format
       required:
       - id
       - type
@@ -100671,6 +101811,8 @@ components:
             cache_write_tokens:
               type: integer
               description: The number of input tokens that were written to the cache.
+            cache_write_tokens_details:
+              $ref: '#/components/schemas/BetaCacheWriteTokensDetails'
           required:
           - cached_tokens
           - cache_write_tokens
@@ -100942,6 +102084,39 @@ components:
             },
             "sequence_number": 1
           }
+    BetaReasoningInputTransformation:
+      properties:
+        type:
+          type: string
+          enum:
+          - reasoning
+          default: reasoning
+          x-stainless-const: true
+        id:
+          type: string
+          description: The original reasoning item ID.
+        action:
+          type: string
+          enum:
+          - removed
+          default: removed
+          x-stainless-const: true
+        reason:
+          $ref: '#/components/schemas/BetaInputRemovalReason'
+      type: object
+      required:
+      - type
+      - id
+      - action
+      - reason
+    BetaInputRemovalReason:
+      type: string
+      enum:
+      - organization_mismatch
+      - end_user_mismatch
+      - model_mismatch
+      - prefix_mismatch
+      - turn_boundary
     BetaResponse:
       title: The response object
       allOf:
@@ -101027,6 +102202,11 @@ components:
                   - content_filter
                   - steered
             - type: 'null'
+          input_transformations:
+            type: array
+            description: Reasoning inputs withheld from the model, in input order.
+            items:
+              $ref: '#/components/schemas/BetaReasoningInputTransformation'
           output:
             type: array
             description: |
@@ -101303,8 +102483,11 @@ components:
     BetaPromptCacheOptions:
       properties:
         ttl:
-          $ref: '#/components/schemas/BetaPromptCacheTTLEnum'
           description: The minimum lifetime applied to each cache breakpoint.
+          type: string
+          enum:
+          - 30m
+          - 12h
         mode:
           $ref: '#/components/schemas/BetaPromptCacheModeEnum'
           description: Whether implicit prompt-cache breakpoints were enabled.
@@ -101474,13 +102657,17 @@ components:
         tool_choice:
           $ref: '#/components/schemas/BetaToolChoiceParam'
         prompt:
+          deprecated: true
           $ref: '#/components/schemas/BetaPrompt'
     BetaPrompt:
       anyOf:
       - type: object
         description: |
           Reference to a prompt template and its variables.
-          [Learn more](https://developers.openai.com/api/docs/guides/text?api-mode=responses#version-prompts-in-code).
+
+          This field is deprecated in favor of
+          [prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).
+          OpenAI scheduled the shutdown of saved prompts for November 30, 2026.
         required:
         - id
         properties:
@@ -101627,7 +102814,7 @@ components:
         description: |
           Set of 16 key-value pairs that can be attached to an object. This can be
           useful for storing additional information about the object in a structured
-          format, and querying for objects via API or the dashboard.
+          format.
 
           Keys are strings with a maximum length of 64 characters. Values are strings
           with a maximum length of 512 characters.
@@ -106305,6 +107492,12 @@ components:
             - type: 'null'
             x-openai-go-legacy-bool-fields:
             - enabled
+          background_options:
+            $ref: '#/components/schemas/BetaBackgroundOptionsParam'
+            description: |
+              Options for background execution on HTTP requests. The `2h` and `8h`
+              completion windows require `background: true`, Standard processing,
+              and `stream: false` or omitted.
     BetaMultiAgentParam:
       properties:
         enabled:
@@ -106397,8 +107590,11 @@ components:
     BetaResponsePromptCacheOptionsParam:
       properties:
         ttl:
-          $ref: '#/components/schemas/BetaPromptCacheTTLEnum'
-          description: The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Defaults to `30m`, which is currently the only supported value. The backend may retain cache entries for longer.
+          description: The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Supported values are `30m` (the default) and `12h`. The backend may retain cache entries for longer.
+          type: string
+          enum:
+          - 30m
+          - 12h
         mode:
           $ref: '#/components/schemas/BetaPromptCacheModeEnum'
           description: Controls whether OpenAI automatically creates an implicit cache breakpoint. Defaults to `implicit`. With `implicit`, OpenAI creates one implicit breakpoint and writes up to the latest three explicit breakpoints in the request. With `explicit`, OpenAI does not create an implicit breakpoint and writes up to the latest four explicit breakpoints. If there are no explicit breakpoints, the request does not use prompt caching.
@@ -106414,7 +107610,7 @@ components:
       type: object
       required: []
       title: Prompt cache options
-      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`, which is currently the only supported value. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
+      description: Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`. Supported lifetimes depend on the API. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.
     BetaAccessProgramsParam:
       properties:
         cyber:
@@ -106429,8 +107625,6 @@ components:
       - $ref: '#/components/schemas/BetaModelResponseProperties'
       - type: object
         properties:
-          prompt_cache_options:
-            $ref: '#/components/schemas/BetaPromptCacheOptionsParam'
           top_logprobs:
             description: |
               An integer between 0 and 20 specifying the maximum number of most likely
@@ -107531,6 +108725,1345 @@ components:
       enum:
       - commentary
       - final_answer
+    AwsExternalKeyParams:
+      properties:
+        name:
+          type: string
+          description: A friendly name to identify this config
+        type:
+          type: string
+          enum:
+          - aws
+          default: aws
+          x-stainless-const: true
+        role_arn:
+          type: string
+          pattern: ^arn:aws:iam::\d{12}:role/.+$
+          description: The Role ARN that OpenAI will assume to call your KMS
+          example: arn:aws:iam::123456789012:role/example-role
+        kms_arn:
+          type: string
+          description: The Key Management System ARN for the master key you manage
+        external_id:
+          type: string
+          description: The ExternalID that OpenAI will pass in the AssumeRole call for the customer's AWS account. This must be the OpenAI organization ID or an API project ID that belongs to the organization.
+        purpose:
+          $ref: '#/components/schemas/ExternalKeyPurpose'
+      type: object
+      required:
+      - name
+      - type
+      - role_arn
+      - kms_arn
+      - external_id
+    AzureExternalKeyParams:
+      properties:
+        name:
+          type: string
+          description: A friendly name to identify this config
+        type:
+          type: string
+          enum:
+          - azure
+          default: azure
+          x-stainless-const: true
+        tenant_id:
+          type: string
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+          description: Your Azure tenant UUID
+        vault_uri:
+          type: string
+          pattern: ^https://.+\.vault\.azure\.net/?$
+          description: The URI of the Azure vault containing the master key you manage
+        key_name:
+          type: string
+          maxLength: 127
+          pattern: ^org-[0-9a-zA-Z-]*--[0-9a-zA-Z-]*$
+          description: The name of the Azure Key Vault master key that you manage
+        purpose:
+          $ref: '#/components/schemas/ExternalKeyPurpose'
+        key_version:
+          type: string
+          pattern: ^[0-9a-fA-F]{32}$
+          description: An exact Azure Key Vault key version. Required for PSP decryption; not accepted for EKM.
+      type: object
+      required:
+      - name
+      - type
+      - tenant_id
+      - vault_uri
+      - key_name
+    ExternalKeyPurpose:
+      type: string
+      enum:
+      - ekm
+      - psp_decryption
+    ExternalKeyResource:
+      properties:
+        object:
+          type: string
+        id:
+          type: string
+        type:
+          type: string
+        purpose:
+          $ref: '#/components/schemas/ExternalKeyPurpose'
+        name:
+          type: string
+        api_project_ids:
+          items:
+            type: string
+          type: array
+        workspace_id:
+          type: string
+        created_at:
+          type: integer
+        role_arn:
+          type: string
+        external_id:
+          type: string
+        kms_arn:
+          type: string
+        workload_identity_project_number:
+          type: string
+        workload_identity_pool_id:
+          type: string
+        workload_identity_provider_id:
+          type: string
+        audience:
+          type: string
+        kms_project_id:
+          type: string
+        kms_key_ring_name:
+          type: string
+        kms_key_name:
+          type: string
+        kms_key_location:
+          type: string
+        kms_key_version:
+          type: string
+        tenant_id:
+          type: string
+        vault_uri:
+          type: string
+        key_name:
+          type: string
+        key_version:
+          type: string
+      type: object
+      required:
+      - object
+      - id
+      - type
+      - name
+      - api_project_ids
+      - workspace_id
+      - created_at
+    GcpExternalKeyParams:
+      properties:
+        name:
+          type: string
+          description: A friendly name to identify this config
+        type:
+          type: string
+          enum:
+          - gcp
+          default: gcp
+          x-stainless-const: true
+        workload_identity_project_number:
+          type: string
+          pattern: ^[0-9]{1,19}$
+          description: The numeric GCP project number where you registered OpenAI's workload identity
+        workload_identity_pool_id:
+          type: string
+          description: The pool containing the Workload Identity provider that you registered for OpenAI
+        workload_identity_provider_id:
+          type: string
+          description: The Workload Identity provider that you registered for OpenAI
+        kms_project_id:
+          type: string
+          description: The string GCP project name where your KMS resides
+        kms_key_ring_name:
+          type: string
+          description: The Key Management System key ring for the master key you manage
+        kms_key_name:
+          type: string
+          description: The name of the Key Management System master key you manage
+        kms_key_location:
+          type: string
+          description: The region where your Key Management System master key is located
+        audience:
+          type: string
+          description: The aud field in the identity token OpenAI will pass in the call to the customer's GCP STS. This must be the OpenAI organization ID or an API project ID that belongs to the organization.
+        purpose:
+          $ref: '#/components/schemas/ExternalKeyPurpose'
+        kms_key_version:
+          type: string
+          pattern: ^[1-9][0-9]*$
+          description: An exact CryptoKeyVersion number. Required for PSP decryption; not accepted for EKM.
+      type: object
+      required:
+      - name
+      - type
+      - workload_identity_project_number
+      - workload_identity_pool_id
+      - workload_identity_provider_id
+      - kms_project_id
+      - kms_key_ring_name
+      - kms_key_name
+      - kms_key_location
+      - audience
+    ListExternalKeysResource:
+      properties:
+        object:
+          type: string
+          enum:
+          - list
+          default: list
+          x-stainless-const: true
+        data:
+          items:
+            $ref: '#/components/schemas/ExternalKeyResource'
+          type: array
+        first_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        last_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        has_more:
+          type: boolean
+      type: object
+      required:
+      - object
+      - data
+      - first_id
+      - last_id
+      - has_more
+    V1OrganizationExternalKeysPostRequest:
+      discriminator:
+        propertyName: type
+      anyOf:
+      - $ref: '#/components/schemas/AwsExternalKeyParams'
+      - $ref: '#/components/schemas/GcpExternalKeyParams'
+      - $ref: '#/components/schemas/AzureExternalKeyParams'
+    ValidateExternalKeyResource:
+      properties:
+        status:
+          type: string
+      type: object
+      required:
+      - status
+    LiveTransportDTMFSendParam:
+      description: Send one DTMF keypress to the SIP trunk through a Live sideband connection. This command is supported only for SIP calls. A successful send emits `transport.dtmf.sent` on sideband. If you provide `event_id`, the success notification includes it as `client_event_id`; a failure includes it as `error.client_event_id`. Send separate events for multiple keypresses.
+      example:
+        type: transport.dtmf.send
+        event_id: evt_dtmf_001
+        event: '#'
+      type: object
+      properties:
+        event_id:
+          anyOf:
+          - description: Optional client identifier for correlating this command with a server event's client_event_id or error.client_event_id.
+            type: string
+            maxLength: 512
+          - type: 'null'
+        type:
+          default: transport.dtmf.send
+          x-stainless-const: true
+          type: string
+          enum:
+          - transport.dtmf.send
+        event:
+          description: 'The DTMF key to send: one of `0`–`9`, `A`–`D`, `*`, or `#`.'
+          type: string
+          minLength: 1
+          maxLength: 1
+          pattern: ^[0-9A-D*#]$
+      required:
+      - type
+      - event
+      x-oaiMeta:
+        example:
+          type: transport.dtmf.send
+          event_id: evt_dtmf_001
+          event: '#'
+    LiveTransportDTMFSent:
+      description: A SIP DTMF keypress successfully sent to the SIP trunk. Delivered only to sideband observers; this is not a client command.
+      example:
+        type: transport.dtmf.sent
+        event_id: event_dtmf_2
+        event: '#'
+      type: object
+      properties:
+        type:
+          default: transport.dtmf.sent
+          x-stainless-const: true
+          type: string
+          enum:
+          - transport.dtmf.sent
+        event_id:
+          type: string
+        event:
+          type: string
+          minLength: 1
+          maxLength: 1
+          pattern: ^[0-9A-D*#]$
+        client_event_id:
+          description: The event_id of the client command, when supplied.
+          type: string
+      required:
+      - type
+      - event_id
+      - event
+      x-oaiMeta:
+        example:
+          type: transport.dtmf.sent
+          event_id: event_dtmf_2
+          event: '#'
+    CompactionParam:
+      type: object
+      properties:
+        async:
+          type:
+          - boolean
+          - 'null'
+          description: Whether to compact context in the background. Omission or null defaults to true. Set to false to use blocking compaction. Background compaction may increase token usage.
+      additionalProperties: false
+      description: Settings for compacting the agent's context.
+    CompactionResource:
+      type: object
+      properties:
+        async:
+          type: boolean
+          description: Whether context is compacted in the background. Defaults to true.
+      required:
+      - async
+      additionalProperties: false
+      description: The effective settings for compacting the agent's context.
+    markup:
+      type: string
+      format: binary
+      description: A transparent PNG overlaid on the first image to guide the edit. Must match that image's dimensions after orientation and contain transparent pixels. Supports GPT Image 2.5 and 2.6. Cannot be combined with mask.
+    SessionReviewParam:
+      type: string
+      enum:
+      - none
+      - auto_review
+      x-enumDescriptions:
+      - Keep the existing execution behavior without automatic action review.
+      - Review eligible actions automatically. Deny manual approval fallbacks.
+      description: Review applied to eligible actions in a session.
+    SessionReviewResource:
+      type: string
+      enum:
+      - none
+      - auto_review
+      description: The configured action review mode.
+    SvgUsage:
+      properties:
+        model:
+          type: string
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+        reasoning_tokens:
+          type: integer
+      type: object
+      required:
+      - model
+      - input_tokens
+      - output_tokens
+      - total_tokens
+      - reasoning_tokens
+    ReasoningEffortEnum:
+      type: string
+      enum:
+      - none
+      - minimal
+      - low
+      - medium
+      - high
+      - xhigh
+      - max
+    SvgReasoningParam:
+      properties:
+        effort:
+          anyOf:
+          - $ref: '#/components/schemas/ReasoningEffortEnum'
+            description: Controls how much effort the model should spend on reasoning for this request.
+      type: object
+      required: []
+      description: Reasoning effort for SVG authoring. When omitted, uses the author model's default in both Images and Responses.
+    SvgParam:
+      properties:
+        model:
+          type: string
+          minLength: 1
+        reasoning:
+          anyOf:
+          - $ref: '#/components/schemas/SvgReasoningParam'
+            description: Reasoning effort for SVG authoring. When omitted, uses the author model's default in both Images and Responses.
+          - type: 'null'
+      type: object
+      required: []
+    frame_count:
+      type:
+      - integer
+      - 'null'
+      minimum: 2
+      maximum: 16
+      description: Number of frames for GIF output. Accepts integers from 2 through 16. Defaults to 9 when omitted. Only supported with output_format=gif. The requested size must satisfy the selected model's GIF size limits. GIF output does not support streaming, partial images, masks, or custom output compression. Requires access to the GIF preview for the selected model.
+    frame_duration_ms:
+      type:
+      - integer
+      - 'null'
+      minimum: 20
+      description: Requested delay per GIF frame, in milliseconds. Defaults to 200 when omitted. GIF output rounds to the nearest 10 ms and caps the encoded delay at 655,350 ms per frame. Only supported with output_format=gif.
+    complexity:
+      type:
+      - string
+      - 'null'
+      enum:
+      - low
+      - medium
+      - high
+      - null
+      description: Computation spent planning the image, independently of rendering quality. Uses the image model's configured default when omitted. For SVG output, controls the reference image, independently of the SVG author's reasoning.
+    svg:
+      type:
+      - object
+      - 'null'
+      description: Selects the model and reasoning effort used to author SVG output. Requires output_format=svg and access to SVG model selection. When model selection is enabled, supply svg.model. When model selection is disabled, omit this object. The top-level model selects the image model that creates the reference image. SVG generation requires n=1 and does not support streaming, partial images, prompt_rewriter, or output_compression. SVG edits are not supported.
+      properties:
+        model:
+          type: string
+          minLength: 1
+          description: Model used to author the SVG. Required when SVG model selection is enabled.
+        reasoning:
+          type:
+          - object
+          - 'null'
+          description: Reasoning settings for the SVG author, independent of image complexity. Omitted or null effort uses the author model's default. Supported efforts depend on the selected author model.
+          properties:
+            effort:
+              anyOf:
+              - $ref: '#/components/schemas/ReasoningEffortEnum'
+              - type: 'null'
+              description: Controls how much effort the SVG author spends on reasoning. Uses the author model's default when omitted or null.
+      required:
+      - model
+    BetaSvgParam:
+      properties:
+        model:
+          type: string
+          minLength: 1
+        reasoning:
+          anyOf:
+          - $ref: '#/components/schemas/BetaSvgReasoningParam'
+            description: Reasoning effort for SVG authoring. When omitted, uses the author model's default in both Images and Responses.
+          - type: 'null'
+      type: object
+      required: []
+    BetaSvgReasoningParam:
+      properties:
+        effort:
+          anyOf:
+          - $ref: '#/components/schemas/BetaReasoningEffortEnum'
+            description: Controls how much effort the model should spend on reasoning for this request.
+      type: object
+      required: []
+      description: Reasoning effort for SVG authoring. When omitted, uses the author model's default in both Images and Responses.
+    BetaReasoningEffortEnum:
+      type: string
+      enum:
+      - none
+      - minimal
+      - low
+      - medium
+      - high
+      - xhigh
+      - max
+    BetaSvgUsage:
+      properties:
+        model:
+          type: string
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+        reasoning_tokens:
+          type: integer
+      type: object
+      required:
+      - model
+      - input_tokens
+      - output_tokens
+      - total_tokens
+      - reasoning_tokens
+    BackgroundOptionsParam:
+      properties:
+        completion_window:
+          $ref: '#/components/schemas/BackgroundCompletionWindowEnum'
+          description: The completion window for background execution. Defaults to `soonest`; `2h` and `8h` select discounted background execution.
+        continuation_id:
+          type: string
+          description: A customer-provided opaque identifier used to prioritize related background requests. It does not add prior history to the input.
+      type: object
+      required: []
+      description: Options for background execution.
+    BackgroundCompletionWindowEnum:
+      type: string
+      enum:
+      - soonest
+      - 2h
+      - 8h
+    BetaBackgroundOptionsParam:
+      properties:
+        completion_window:
+          $ref: '#/components/schemas/BetaBackgroundCompletionWindowEnum'
+          description: The completion window for background execution. Defaults to `soonest`; `2h` and `8h` select discounted background execution.
+        continuation_id:
+          type: string
+          description: A customer-provided opaque identifier used to prioritize related background requests. It does not add prior history to the input.
+      type: object
+      required: []
+      description: Options for background execution.
+    BetaBackgroundCompletionWindowEnum:
+      type: string
+      enum:
+      - soonest
+      - 2h
+      - 8h
+    HealthAlertResource:
+      properties:
+        id:
+          type: string
+        object:
+          $ref: '#/components/schemas/HealthAlertObject'
+        created_at:
+          type: integer
+          description: Initial notification persistence, in Unix seconds.
+        type:
+          $ref: '#/components/schemas/TransitionType'
+        alert_rule_id:
+          type: string
+        occurred_at:
+          type: integer
+          description: Evaluated transition time, in Unix seconds.
+        group_by:
+          items:
+            type: string
+          type: array
+          description: Present only on legacy notifications.
+        dimensions:
+          $ref: '#/components/schemas/AlertDimensions'
+        window:
+          $ref: '#/components/schemas/AlertWindow'
+        measurement:
+          discriminator:
+            propertyName: type
+          anyOf:
+          - $ref: '#/components/schemas/ErrorRateMeasurement'
+          - $ref: '#/components/schemas/PromptCacheHitRateMeasurement'
+          - $ref: '#/components/schemas/RateLimitUtilizationMeasurement'
+          - $ref: '#/components/schemas/ServiceTierFallbackRateMeasurement'
+      type: object
+      required:
+      - id
+      - object
+      - created_at
+      - type
+      - alert_rule_id
+      - occurred_at
+      - dimensions
+      - window
+      - measurement
+    HealthAlertObject:
+      type: string
+      enum:
+      - health.alert
+      - service_health.alert
+    TransitionType:
+      type: string
+      enum:
+      - triggered
+      - resolved
+    AlertDimensions:
+      properties:
+        project_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+        service_tier:
+          anyOf:
+          - type: string
+          - type: 'null'
+        observability_tag:
+          type: string
+        http_status:
+          type: integer
+          description: Independently evaluated 4xx or 5xx code. Omitted for legacy aggregate snapshots and other alert types.
+      type: object
+      required:
+      - project_id
+      - model
+      - service_tier
+    AlertWindow:
+      properties:
+        started_at:
+          type: integer
+          description: Inclusive window start, in Unix seconds.
+        ended_at:
+          type: integer
+          description: Exclusive window end, in Unix seconds.
+      type: object
+      required:
+      - started_at
+      - ended_at
+    ErrorRateMeasurement:
+      properties:
+        type:
+          type: string
+          enum:
+          - error_rate
+          default: error_rate
+          x-stainless-const: true
+        value:
+          type: number
+        threshold:
+          type: number
+        request_count:
+          type: integer
+          description: All matching requests, including successes and other HTTP statuses.
+        error_count:
+          type: integer
+          description: Requests with dimensions.http_status for per-status rules; all 5xx errors for legacy aggregate snapshots.
+      type: object
+      required:
+      - type
+      - value
+      - threshold
+      - request_count
+      - error_count
+    PromptCacheHitRateMeasurement:
+      properties:
+        type:
+          type: string
+          enum:
+          - prompt_cache_hit_rate
+          default: prompt_cache_hit_rate
+          x-stainless-const: true
+        value:
+          type: number
+        threshold:
+          type: number
+        input_token_count:
+          type: integer
+        cached_input_token_count:
+          type: integer
+      type: object
+      required:
+      - type
+      - value
+      - threshold
+      - input_token_count
+      - cached_input_token_count
+    RateLimitUtilizationMeasurement:
+      properties:
+        type:
+          type: string
+          enum:
+          - rate_limit_utilization
+          default: rate_limit_utilization
+          x-stainless-const: true
+        value:
+          type: number
+          description: Peak utilization of the enforced bucket in the evaluated minute.
+        threshold:
+          type: number
+        metric:
+          $ref: '#/components/schemas/RateLimitMetric'
+        rate_limit_scope:
+          type: string
+          description: Enforced quota scope, which can be shared by multiple models.
+        consecutive_minutes:
+          type: integer
+          description: Configured consecutive breaching minutes required to trigger.
+      type: object
+      required:
+      - type
+      - value
+      - threshold
+      - metric
+      - rate_limit_scope
+      - consecutive_minutes
+    RateLimitMetric:
+      type: string
+      enum:
+      - rpm
+      - tpm
+    ServiceTierFallbackRateMeasurement:
+      properties:
+        type:
+          type: string
+          enum:
+          - service_tier_fallback_rate
+          default: service_tier_fallback_rate
+          x-stainless-const: true
+        value:
+          type: number
+          description: Fallback count divided by eligible attempt count.
+        threshold:
+          type: number
+        source_tier:
+          $ref: '#/components/schemas/FallbackSourceTier'
+          description: Effective requested service tier.
+        eligible_attempt_count:
+          type: integer
+          description: Eligible routing attempts in the evaluated window.
+        fallback_count:
+          type: integer
+          description: Eligible attempts downgraded to standard due to capacity.
+      type: object
+      required:
+      - type
+      - value
+      - threshold
+      - source_tier
+      - eligible_attempt_count
+      - fallback_count
+    FallbackSourceTier:
+      type: string
+      enum:
+      - fast
+    CreateHealthAlertRuleBody:
+      properties:
+        name:
+          type: string
+          maxLength: 256
+          minLength: 1
+        condition:
+          discriminator:
+            propertyName: type
+          anyOf:
+          - $ref: '#/components/schemas/ErrorRateConditionParams'
+          - $ref: '#/components/schemas/PromptCacheHitRateConditionParams'
+          - $ref: '#/components/schemas/RateLimitUtilizationConditionParams'
+          - $ref: '#/components/schemas/ServiceTierFallbackConditionParams'
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        filters:
+          anyOf:
+          - $ref: '#/components/schemas/AlertRuleFiltersParams'
+          - type: 'null'
+        notifications:
+          anyOf:
+          - $ref: '#/components/schemas/AlertRuleNotificationsParams'
+          - type: 'null'
+      type: object
+      required:
+      - name
+      - condition
+    ErrorRateConditionParams:
+      properties:
+        type:
+          type: string
+          enum:
+          - error_rate
+          default: error_rate
+          x-stainless-const: true
+        threshold:
+          type: number
+          maximum: 1
+          minimum: 0
+        window_seconds:
+          type: integer
+          maximum: 1800
+          minimum: 300
+          description: Evaluation window in seconds. Must be 300, 900, or 1800 (5, 15, or 30 minutes).
+        status_class:
+          $ref: '#/components/schemas/ErrorStatusClass'
+        status_codes:
+          anyOf:
+          - items:
+              type: integer
+              maximum: 599
+              minimum: 400
+            type: array
+            maxItems: 100
+            minItems: 1
+          - type: 'null'
+      type: object
+      required:
+      - type
+      - threshold
+      - window_seconds
+    ErrorStatusClass:
+      type: string
+      enum:
+      - all
+      - 4xx
+      - 5xx
+    PromptCacheHitRateConditionParams:
+      properties:
+        type:
+          type: string
+          enum:
+          - prompt_cache_hit_rate
+          default: prompt_cache_hit_rate
+          x-stainless-const: true
+        threshold:
+          type: number
+          maximum: 1
+          minimum: 0
+      type: object
+      required:
+      - type
+      - threshold
+    RateLimitUtilizationConditionParams:
+      properties:
+        type:
+          type: string
+          enum:
+          - rate_limit_utilization
+          default: rate_limit_utilization
+          x-stainless-const: true
+        metric:
+          $ref: '#/components/schemas/RateLimitMetric1'
+        threshold:
+          anyOf:
+          - type: number
+            maximum: 1
+            minimum: 0
+          - type: 'null'
+        consecutive_minutes:
+          anyOf:
+          - type: integer
+            maximum: 60
+            minimum: 1
+          - type: 'null'
+      type: object
+      required:
+      - type
+      - metric
+    RateLimitMetric1:
+      type: string
+      enum:
+      - rpm
+      - tpm
+    ServiceTierFallbackConditionParams:
+      properties:
+        type:
+          type: string
+          enum:
+          - service_tier_fallback_rate
+          default: service_tier_fallback_rate
+          x-stainless-const: true
+        threshold:
+          type: number
+          maximum: 1
+          minimum: 0
+        source_tier:
+          anyOf:
+          - $ref: '#/components/schemas/SourceTier'
+          - type: 'null'
+      type: object
+      required:
+      - type
+      - threshold
+    SourceTier:
+      type: string
+      enum:
+      - fast
+    AlertRuleFiltersParams:
+      properties:
+        project_ids:
+          anyOf:
+          - items:
+              type: string
+              maxLength: 128
+              minLength: 1
+            type: array
+            maxItems: 200
+          - type: 'null'
+        models:
+          anyOf:
+          - items:
+              type: string
+              maxLength: 256
+              minLength: 1
+            type: array
+            maxItems: 64
+          - type: 'null'
+        service_tiers:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/ServiceTier-2'
+            type: array
+            maxItems: 16
+          - type: 'null'
+        observability_tags:
+          items:
+            type: string
+            pattern: ^[a-z0-9][a-z0-9._-]{0,63}$
+          type: array
+          maxItems: 64
+      type: object
+      required: []
+    ServiceTier-2:
+      type: string
+      enum:
+      - default
+      - priority
+      - flex
+      - scale
+    AlertRuleNotificationsParams:
+      properties:
+        webhook:
+          $ref: '#/components/schemas/WebhookParams'
+        email:
+          $ref: '#/components/schemas/EmailParams'
+      type: object
+      required: []
+    WebhookParams:
+      properties:
+        enabled:
+          type: boolean
+      type: object
+      required: []
+    EmailParams:
+      properties:
+        enabled:
+          type: boolean
+        org_owners:
+          type: boolean
+        project_owners:
+          type: boolean
+        addresses:
+          items:
+            type: string
+            maxLength: 320
+            minLength: 3
+          type: array
+          maxItems: 20
+      type: object
+      required: []
+    HealthAlertRuleResource:
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          enum:
+          - health.alert_rule
+          default: health.alert_rule
+          x-stainless-const: true
+        organization_id:
+          type: string
+        name:
+          type: string
+        enabled:
+          type: boolean
+        condition:
+          discriminator:
+            propertyName: type
+          anyOf:
+          - $ref: '#/components/schemas/ErrorRateCondition'
+          - $ref: '#/components/schemas/PromptCacheHitRateCondition'
+          - $ref: '#/components/schemas/RateLimitUtilizationCondition'
+          - $ref: '#/components/schemas/ServiceTierFallbackCondition'
+        filters:
+          $ref: '#/components/schemas/AlertRuleFilters'
+        notifications:
+          $ref: '#/components/schemas/AlertRuleNotifications'
+        version:
+          type: integer
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+      type: object
+      required:
+      - id
+      - object
+      - organization_id
+      - name
+      - enabled
+      - condition
+      - filters
+      - notifications
+      - version
+      - created_at
+      - updated_at
+    ErrorRateCondition:
+      properties:
+        type:
+          type: string
+          enum:
+          - error_rate
+          default: error_rate
+          x-stainless-const: true
+        threshold:
+          type: number
+        window_seconds:
+          type: integer
+        status_class:
+          $ref: '#/components/schemas/ErrorStatusClass'
+        status_codes:
+          anyOf:
+          - items:
+              type: integer
+            type: array
+          - type: 'null'
+      type: object
+      required:
+      - type
+      - threshold
+      - window_seconds
+      - status_class
+      - status_codes
+    PromptCacheHitRateCondition:
+      properties:
+        type:
+          type: string
+          enum:
+          - prompt_cache_hit_rate
+          default: prompt_cache_hit_rate
+          x-stainless-const: true
+        threshold:
+          type: number
+      type: object
+      required:
+      - type
+      - threshold
+    RateLimitUtilizationCondition:
+      properties:
+        type:
+          type: string
+          enum:
+          - rate_limit_utilization
+          default: rate_limit_utilization
+          x-stainless-const: true
+        threshold:
+          type: number
+        metric:
+          $ref: '#/components/schemas/RateLimitMetric1'
+        consecutive_minutes:
+          type: integer
+      type: object
+      required:
+      - type
+      - threshold
+      - metric
+      - consecutive_minutes
+    ServiceTierFallbackCondition:
+      properties:
+        type:
+          type: string
+          enum:
+          - service_tier_fallback_rate
+          default: service_tier_fallback_rate
+          x-stainless-const: true
+        threshold:
+          type: number
+        source_tier:
+          $ref: '#/components/schemas/SourceTier'
+      type: object
+      required:
+      - type
+      - threshold
+      - source_tier
+    AlertRuleFilters:
+      properties:
+        project_ids:
+          items:
+            type: string
+          type: array
+        models:
+          items:
+            type: string
+          type: array
+        service_tiers:
+          items:
+            $ref: '#/components/schemas/ServiceTier-2'
+          type: array
+        observability_tags:
+          items:
+            type: string
+          type: array
+      type: object
+      required:
+      - project_ids
+      - models
+      - service_tiers
+      - observability_tags
+    AlertRuleNotifications:
+      properties:
+        webhook:
+          $ref: '#/components/schemas/Webhook'
+        email:
+          $ref: '#/components/schemas/Email'
+      type: object
+      required:
+      - webhook
+      - email
+    Webhook:
+      properties:
+        enabled:
+          type: boolean
+      type: object
+      required:
+      - enabled
+    Email:
+      properties:
+        enabled:
+          type: boolean
+        org_owners:
+          type: boolean
+        project_owners:
+          type: boolean
+        addresses:
+          items:
+            type: string
+          type: array
+      type: object
+      required:
+      - enabled
+      - org_owners
+      - project_owners
+      - addresses
+    RuleType:
+      type: string
+      enum:
+      - error_rate
+      - prompt_cache_hit_rate
+      - rate_limit_utilization
+      - service_tier_fallback_rate
+    HealthAlertRulePageResource:
+      properties:
+        object:
+          type: string
+          enum:
+          - page
+          default: page
+          x-stainless-const: true
+        data:
+          items:
+            $ref: '#/components/schemas/HealthAlertRuleResource'
+          type: array
+        has_more:
+          type: boolean
+        next:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - object
+      - data
+      - has_more
+      - next
+    UpdateHealthAlertRuleBody:
+      properties:
+        expected_version:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          maxLength: 256
+          minLength: 1
+        enabled:
+          type: boolean
+        condition:
+          discriminator:
+            propertyName: type
+          description: Update settings for the current condition type. To change the type, create a new alert rule.
+          anyOf:
+          - $ref: '#/components/schemas/ErrorRateConditionParams'
+          - $ref: '#/components/schemas/PromptCacheHitRateConditionParams'
+          - $ref: '#/components/schemas/RateLimitUtilizationConditionParams'
+          - $ref: '#/components/schemas/ServiceTierFallbackConditionParams'
+        filters:
+          $ref: '#/components/schemas/AlertRuleFiltersParams'
+        notifications:
+          $ref: '#/components/schemas/UpdateAlertRuleNotificationsParams'
+          description: Partially update notification settings. Omitted channels and fields retain their current values. An empty object resets both channels to disabled.
+      type: object
+      required:
+      - expected_version
+    UpdateAlertRuleNotificationsParams:
+      properties:
+        webhook:
+          $ref: '#/components/schemas/UpdateWebhookParams'
+        email:
+          $ref: '#/components/schemas/UpdateEmailParams'
+      type: object
+      required: []
+      description: Partially update notification settings. Omitted channels and fields retain their current values. An empty object resets both channels to disabled.
+    UpdateWebhookParams:
+      properties:
+        enabled:
+          type: boolean
+      type: object
+      required: []
+    UpdateEmailParams:
+      properties:
+        enabled:
+          type: boolean
+        org_owners:
+          type: boolean
+        project_owners:
+          type: boolean
+        addresses:
+          items:
+            type: string
+            maxLength: 320
+            minLength: 3
+          type: array
+          maxItems: 20
+      type: object
+      required: []
+    DeletedHealthAlertRuleResource:
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          enum:
+          - health.alert_rule.deleted
+          default: health.alert_rule.deleted
+          x-stainless-const: true
+        deleted:
+          type: boolean
+      type: object
+      required:
+      - id
+      - object
+      - deleted
+    WebhookHealthAlertResolved:
+      type: object
+      title: health.alert.resolved
+      description: |
+        Sent when a health alert is resolved. Retrieve the notification using `data.id` and an organization Admin API key.
+      required:
+      - created_at
+      - id
+      - data
+      - object
+      - type
+      properties:
+        created_at:
+          type: integer
+          format: unixtime
+          description: |
+            The Unix timestamp (in seconds) of when the event was created.
+        id:
+          type: string
+          description: |
+            The unique ID of the event.
+        data:
+          type: object
+          description: |
+            Event data payload.
+          required:
+          - id
+          properties:
+            id:
+              type: string
+              description: |
+                The ID of the immutable health alert notification.
+        object:
+          type: string
+          description: |
+            The object of the event. Always `event`.
+          const: event
+        type:
+          type: string
+          description: |
+            The type of the event. Always `health.alert.resolved`.
+          const: health.alert.resolved
+      x-oaiMeta:
+        name: health.alert.resolved
+        group: webhook-events
+        example: |
+          {
+            "id": "evt_abc123",
+            "object": "event",
+            "type": "health.alert.resolved",
+            "created_at": 1719168000,
+            "data": {
+              "id": "alertnotif_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+    WebhookHealthAlertTriggered:
+      type: object
+      title: health.alert.triggered
+      description: |
+        Sent when a health alert is triggered. Retrieve the notification using `data.id` and an organization Admin API key.
+      required:
+      - created_at
+      - id
+      - data
+      - object
+      - type
+      properties:
+        created_at:
+          type: integer
+          format: unixtime
+          description: |
+            The Unix timestamp (in seconds) of when the event was created.
+        id:
+          type: string
+          description: |
+            The unique ID of the event.
+        data:
+          type: object
+          description: |
+            Event data payload.
+          required:
+          - id
+          properties:
+            id:
+              type: string
+              description: |
+                The ID of the immutable health alert notification.
+        object:
+          type: string
+          description: |
+            The object of the event. Always `event`.
+          const: event
+        type:
+          type: string
+          description: |
+            The type of the event. Always `health.alert.triggered`.
+          const: health.alert.triggered
+      x-oaiMeta:
+        name: health.alert.triggered
+        group: webhook-events
+        example: |
+          {
+            "id": "evt_abc123",
+            "object": "event",
+            "type": "health.alert.triggered",
+            "created_at": 1719168000,
+            "data": {
+              "id": "alertnotif_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
     OAuthErrorCode:
       anyOf:
       - enum:
@@ -107684,7 +110217,9 @@ components:
       type: string
       enum:
       - gpt-6-astra
+      - gpt-6.2-astra
       - gpt-6.1-sol
+      - gpt-6.2-sol
       - gpt-6.1-terra
       - gpt-6-sol
       - gpt-6-luna
@@ -108216,6 +110751,42 @@ components:
       - completed
       - incomplete
       - expired
+    CodeInterpreterContainerAuto:
+      properties:
+        type:
+          type: string
+          enum:
+          - auto
+          description: Always `auto`.
+          default: auto
+          x-stainless-const: true
+        file_ids:
+          items:
+            type: string
+            example: file-123
+          type: array
+          maxItems: 50
+          description: An optional list of uploaded files to make available to your code.
+        memory_limit:
+          anyOf:
+          - $ref: '#/components/schemas/ContainerMemoryLimit'
+            description: The memory limit for the code interpreter container.
+          - type: 'null'
+        network_policy:
+          discriminator:
+            propertyName: type
+          description: Network access policy for the container.
+          anyOf:
+          - $ref: '#/components/schemas/ContainerNetworkPolicyDisabledParam'
+          - $ref: '#/components/schemas/ContainerNetworkPolicyAllowlistParam'
+      type: object
+      required:
+      - type
+      title: CodeInterpreterToolAuto
+      description: Configuration for a code interpreter container. Optionally specify the IDs of the files to run the code on.
+      x-stainless-naming:
+        go:
+          type_name: ToolCodeInterpreterContainerCodeInterpreterContainerAuto
     LiveFunctionToolChoiceParam:
       type: object
       properties:

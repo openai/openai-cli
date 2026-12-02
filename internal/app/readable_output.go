@@ -6,6 +6,7 @@ import (
 
 	clioutput "github.com/openai/openai-cli/internal/output"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/urfave/cli/v3"
 )
 
@@ -39,6 +40,14 @@ func configureReadableOutput(root *cli.Command) {
 
 // Assembly supplies destination classification and the current diagnostic policy.
 func readableOutputOptions(opts ShowJSONOpts) clioutput.ReadableOptions {
+	emptyText, _ := vectorStoreSearchEmptyText(opts)
+	if emptyText == "" {
+		emptyText = registeredListEmptyMessage(opts)
+	}
+	heading := ""
+	if kind, scope := keyInventoryScope(opts); kind != "" {
+		heading = kind + " · " + scope
+	}
 	return clioutput.ReadableOptions{
 		Context:            opts.Context,
 		Route:              transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind},
@@ -47,5 +56,19 @@ func readableOutputOptions(opts ShowJSONOpts) clioutput.ReadableOptions {
 		Stderr:             opts.Stderr,
 		Terminal:           isTerminal(opts.Stdout),
 		DiagnosticsAllowed: outputDiagnosticsAllowed(opts.Context),
+		EmptyText:          emptyText,
+		ResourceHeading:    heading,
 	}
+}
+
+// Use the project selected by the generated action, including positional IDs.
+func registeredListEmptyMessage(opts ShowJSONOpts) string {
+	if opts.Operation == transformers.ProjectRateLimitList && opts.OutputKind == OutputPageItem && opts.Transform == "" && !opts.RawOutput {
+		if list := registeredListState(opts.Context); list != nil && list.command != nil {
+			if project := list.command.String("project-id"); project != "" {
+				return "No rate limits returned for " + readable.InlineText(project) + "."
+			}
+		}
+	}
+	return keyInventoryEmptyMessage(opts)
 }

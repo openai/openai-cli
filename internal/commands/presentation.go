@@ -19,7 +19,7 @@ var commandGroupDescriptions = map[string]string{
 	"chat completions messages":               "List messages in a stored Chat Completion.",
 	"completions":                             "Generate text completions from prompts.",
 	"images":                                  "Generate, edit, save, and preview images.",
-	"audio":                                   "Transcribe audio, generate speech, and create voices.",
+	"audio":                                   "Generate speech, transcribe audio, translate live, and create voices.",
 	"audio transcriptions":                    "Convert audio to text.",
 	"audio translations":                      "Translate supported audio to English text.",
 	"audio speech":                            "Generate spoken audio from text.",
@@ -82,8 +82,12 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization roles":                "Create and manage organization roles.",
 	"admin organization data-retention":       "Inspect and update organization data retention.",
 	"admin organization external-storage":     "Manage organization external storage connections.",
+	"admin organization external-keys":        "Manage and validate organization external encryption keys.",
 	"admin organization spend-limit":          "Inspect and update the organization spend limit.",
 	"admin organization spend-alerts":         "Manage organization spend alerts.",
+	"admin health":                            "Manage organization API health monitoring.",
+	"admin organization health alert-rules":   "Create and manage organization API health alert rules.",
+	"admin organization health alerts":        "Retrieve organization API health alert notifications.",
 	"admin organization certificates":         "Manage organization certificates.",
 	"admin organization projects":             "Manage projects and their scoped resources.",
 	"admin organization projects users":       "Manage project users and their roles.",
@@ -100,6 +104,10 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization projects data-retention":            "Inspect and update project data retention.",
 	"admin organization projects spend-limit":               "Inspect and update the project spend limit.",
 	"admin organization projects spend-alerts":              "Manage project spend alerts.",
+	"admin projects health":                                 "Manage project API health monitoring.",
+	"projects health":                                       "Manage project API health monitoring.",
+	"admin organization projects health alert-rules":        "Create and manage project API health alert rules.",
+	"admin organization projects health alerts":             "Retrieve project API health alert notifications.",
 	"admin organization projects certificates":              "Manage project certificates.",
 }
 
@@ -111,6 +119,12 @@ type commandDisplaySection struct {
 // Display sections never replace Category: the subgroup adapter uses the
 // generated API RESOURCE category to recognize resource nodes safely.
 var commandDisplaySections = map[string][]commandDisplaySection{
+	"audio": {
+		{"Actions", "speak transcribe translate translate-live"},
+		{"Recordings", "history inspect play export"},
+		{"Reference", "licenses"},
+		{"Custom voices", "voices voice-consents"},
+	},
 	"images": {
 		{"Actions", "generate edit preview models"},
 		{"Settings", "inline"},
@@ -128,10 +142,10 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Beta APIs", "beta"},
 	},
 	"admin organization": {
-		{"Access", "users groups roles invites admin-api-keys"},
+		{"Access", "admin-api-keys users groups roles invites"},
 		{"Projects", "projects"},
-		{"Usage and spending", "usage spend-limit spend-alerts"},
-		{"Security and data", "audit-logs certificates data-retention external-storage"},
+		{"Usage and spending", "limits usage spend-limit spend-alerts"},
+		{"Security and data", "audit-logs certificates data-retention external-storage external-keys"},
 	},
 	"admin organization projects": {
 		{"Access", "users groups roles service-accounts api-keys"},

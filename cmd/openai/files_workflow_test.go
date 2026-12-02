@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/stretchr/testify/require"
 )
 
@@ -257,7 +259,7 @@ func TestMainFilesWorkflowMachineOutput(t *testing.T) {
 					require.JSONEq(t, filesWorkflowMetadata, got.stdout)
 				case "":
 					require.Contains(t, got.stdout, filesWorkflowID)
-					require.Contains(t, got.stdout, "1700000000")
+					require.Contains(t, got.stdout, "Created at: "+readable.LocalTimestamp(time.Unix(1700000000, 0)))
 				default:
 					require.Equal(t, tc.want, got.stdout)
 				}
@@ -473,6 +475,14 @@ func TestMainFilesWorkflowHelpExplainsPaths(t *testing.T) {
 	require.Zero(t, got.code, "%+v", got)
 	require.Empty(t, got.stderr)
 	text := strings.Join(strings.Fields(got.stdout), " ")
+	require.Contains(t, text, "Use PATH or --file PATH and set --purpose explicitly.")
+	require.Contains(t, text, "A leading @ is part of the filename.")
+	require.Contains(t, text, "Piped JSON/YAML accepts file and purpose.")
+	require.NotContains(t, text, "example.txt is the path")
+	full := runMainDispatch(t, "bash", "openai", "help", "--all", "files", "upload")
+	require.Zero(t, full.code, full.stderr)
+	require.Empty(t, full.stderr)
+	text = strings.Join(strings.Fields(full.stdout), " ")
 	require.Contains(t, text, "A path is required: use PATH or --file PATH.")
 	require.Contains(t, text, "Choose --purpose explicitly.")
 	require.Contains(t, text, "A leading @ is part of the filename; do not add @ to a plain path.")
@@ -489,8 +499,7 @@ func TestMainFilesWorkflowHelpIncludesExamples(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=invalid-files-help-url"}, "openai", "files", tc.command, "--help")
 			require.Zero(t, got.code, "%+v", got)
 			require.Empty(t, got.stderr)
-			require.Contains(t, got.stdout, "EXAMPLES")
-			require.Contains(t, got.stdout, tc.example)
+			require.Contains(t, got.stdout, "EXAMPLE\n  $ "+tc.example+"\n")
 		})
 	}
 }
@@ -512,11 +521,18 @@ func TestMainFilesWorkflowPositionalCompletion(t *testing.T) {
 			{"files", "upload", "first.txt", ""},
 			{"files", "upload", "--file", "first.txt", ""},
 			{"files", "upload", "--file=first.txt", ""},
-			{"files", "upload", "--purpose", ""},
 		} {
 			got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, args...)...)
 			require.Equal(t, mainDispatchResult{code: 11}, got, "%s %q", style, args)
 		}
+		// Purpose values are static suggestions, never positional files.
+		// Older Bash/Zsh adapters omit the static-value capability marker.
+		wantPurpose := mainDispatchResult{code: 11}
+		if style == "fish" || style == "pwsh" {
+			wantPurpose = mainDispatchResult{stdout: "assistants\nbatch\nevals\nfine-tune\nuser_data\nvision\n"}
+		}
+		got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, "files", "upload", "--purpose", "")...)
+		require.Equal(t, wantPurpose, got, "%s purpose", style)
 	}
 }
 
@@ -529,7 +545,6 @@ func TestMainFilesWorkflowHelpAfterOperands(t *testing.T) {
 		got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=invalid-files-help-url"}, append([]string{"openai"}, args...)...)
 		require.Zero(t, got.code, "%+v", got)
 		require.Empty(t, got.stderr)
-		require.Contains(t, got.stdout, "SYNOPSIS")
-		require.Contains(t, got.stdout, "openai files "+args[1])
+		require.True(t, strings.HasPrefix(got.stdout, "openai files "+args[1]+" "), got.stdout)
 	}
 }

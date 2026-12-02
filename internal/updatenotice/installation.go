@@ -14,7 +14,7 @@ import (
 
 const (
 	installationURL = "https://github.com/openai/openai-cli#installation"
-	brewGuidance    = "brew upgrade --cask openai/tools/openai"
+	brewGuidance    = "brew update && brew upgrade --cask openai/tools/openai"
 	goGuidance      = "go install github.com/openai/openai-cli/cmd/openai@latest"
 	manualGuidance  = installationURL
 )
@@ -48,6 +48,27 @@ func installationGuidance(current string) string {
 		return goGuidance
 	}
 	return manualGuidance
+}
+
+// EnrollmentSetupGuidance explains how to prepare a private Unix release copy.
+// The running package manager or portable executable keeps its original owner.
+func EnrollmentSetupGuidance(current string) string {
+	const finish = ` Then run "$HOME/.openai/bin/openai" updates enable.`
+	switch runtime.GOOS {
+	case "darwin":
+		if installationGuidance(current) == brewGuidance {
+			return `In zsh, run source "$(brew --prefix)/bin/openai-enable-updates.zsh" to prepare your private CLI installation.` + finish
+		}
+	case "linux":
+		if executable, _ := os.Executable(); executable == "/usr/bin/openai" {
+			if helper, err := os.Stat("/usr/share/openai-cli/enable-updates.sh"); err == nil && helper.Mode().IsRegular() {
+				return "In Bash or zsh, run source /usr/share/openai-cli/enable-updates.sh to prepare your private CLI installation." + finish
+			}
+		}
+	default:
+		return "Automatic updates support official macOS, Linux, and Windows releases. Use your installation method to upgrade manually."
+	}
+	return "Use a verified official release archive. From its extracted directory in Bash or zsh, run source ./openai-enable-updates.sh." + finish
 }
 
 func homebrewInstallation(executable, brew, current string) bool {

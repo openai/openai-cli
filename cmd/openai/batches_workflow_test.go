@@ -963,7 +963,11 @@ func TestMainBatchesHelpInputFormsExecute(t *testing.T) {
 				if help.code != 0 || help.stderr != "" {
 					t.Fatalf("help failed: %+v", help)
 				}
-				synopsis := strings.Join(strings.Fields(helpSection(help.stdout, "SYNOPSIS", "DESCRIPTION")), " ")
+				synopsis, _, _ := strings.Cut(help.stdout, "\n\n")
+				if spelling == "help_all" {
+					synopsis = helpSection(help.stdout, "SYNOPSIS", "DESCRIPTION")
+				}
+				synopsis = strings.Join(strings.Fields(synopsis), " ")
 				prefix, rest, found := strings.Cut(synopsis, "[")
 				choices, _, closed := strings.Cut(rest, "]")
 				if !found || !closed || strings.TrimSpace(prefix) != "openai batches "+operation ||
@@ -1190,7 +1194,7 @@ func TestMainBatchesDirectoryHelperPreservesPathBytes(t *testing.T) {
 			err := child.Run()
 			if filesystemErr != nil {
 				exit, ok := err.(*exec.ExitError)
-				if !ok || exit.ExitCode() != 1 || requests.Load() != 0 || stdout.Len() != 0 || !json.Valid(stderr.Bytes()) || !strings.Contains(stderr.String(), "Could not create the output directory.") {
+				if !ok || exit.ExitCode() != 1 || requests.Load() != 1 || stdout.Len() != 0 || !json.Valid(stderr.Bytes()) || !strings.Contains(stderr.String(), "Could not create the output directory.") {
 					t.Fatalf("filesystem rejection changed: error=%v requests=%d stdout=%q stderr=%q", err, requests.Load(), stdout.String(), stderr.String())
 				}
 				entries, err := os.ReadDir(parent)
@@ -1249,13 +1253,13 @@ func TestMainBatchesCollectRestrictiveUmask(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
 				if r.URL.Path == "/batches/batch_synthetic" {
-					info, err := os.Stat(directory)
-					if err != nil || info.Mode().Perm() != 0700 {
-						t.Errorf("output directory was not private before HTTP: info=%v error=%v", info, err)
-					}
 					w.Header().Set("Content-Type", "application/json")
 					fmt.Fprint(w, batchesWorkflowResponse("completed", batchesWorkflowCounts))
 					return
+				}
+				info, err := os.Stat(directory)
+				if err != nil || info.Mode().Perm() != 0700 {
+					t.Errorf("output directory was not private before download: info=%v error=%v", info, err)
 				}
 				fmt.Fprint(w, batchesWorkflowContent)
 			}))
@@ -1342,11 +1346,18 @@ func TestMainBatchesCollectPreflight(t *testing.T) {
 				t.Fatal(err)
 			}
 			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1); http.Error(w, "unexpected", 500) }))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.URL.Path != "/batches/batch_synthetic" {
+					t.Errorf("unexpected request: %s", r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, batchesWorkflowResponse("completed", batchesWorkflowCounts))
+			}))
 			defer server.Close()
 			got := runReadableCommand(t, server, "batches", "wait", "batch_synthetic", "--output-dir", directory)
 			data, err := os.ReadFile(path)
-			if got.code != 1 || requests.Load() != 0 || err != nil || string(data) != "preserved" {
+			if got.code != 1 || requests.Load() != 1 || err != nil || string(data) != "preserved" {
 				t.Fatalf("result=%+v requests=%d data=%q err=%v", got, requests.Load(), data, err)
 			}
 		})

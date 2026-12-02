@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/urfave/cli/v3"
 )
 
@@ -66,16 +68,32 @@ func OutputCompletionScript(ctx context.Context, cmd *cli.Command) error {
 		return nil
 	}
 	if cmd.Bool("suggestions-only") && (!cmd.Bool("suggestions") || cmd.Bool("picker")) {
-		return cli.Exit("--suggestions-only requires --suggestions and cannot include --picker", 1)
+		err := cli.Exit("--suggestions-only requires --suggestions and cannot include --picker", 1)
+		if !cmd.IsSet("suggestions") && !cmd.Bool("picker") {
+			return clihelp.MissingInput(err)
+		}
+		return err
 	}
 	if cmd.Bool("suggestions-double-tab") && !cmd.Bool("suggestions") {
-		return cli.Exit("--suggestions-double-tab requires --suggestions", 1)
+		err := cli.Exit("--suggestions-double-tab requires --suggestions", 1)
+		if !cmd.IsSet("suggestions") {
+			return clihelp.MissingInput(err)
+		}
+		return err
 	}
 	if cmd.Bool("suggestions-click") && !cmd.Bool("suggestions") {
-		return cli.Exit("--suggestions-click requires --suggestions", 1)
+		err := cli.Exit("--suggestions-click requires --suggestions", 1)
+		if !cmd.IsSet("suggestions") {
+			return clihelp.MissingInput(err)
+		}
+		return err
 	}
 	if cmd.Bool("suggestions-click") && (cmd.Args().Len() != 1 || cmd.Args().First() != "zsh") {
-		return cli.Exit("click insertion currently supports zsh with a local Kitty adapter", 1)
+		err := cli.Exit("click insertion currently supports zsh with a local Kitty adapter", 1)
+		if cmd.Args().Len() == 0 {
+			return &clihelp.MissingInputError{Cause: err, Message: "Specify zsh for --suggestions-click."}
+		}
+		return err
 	}
 	shells := make([]CompletionStyle, 0, len(shellCompletions))
 	for k := range shellCompletions {
@@ -83,7 +101,7 @@ func OutputCompletionScript(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	if cmd.Args().Len() == 0 {
-		return cli.Exit(fmt.Sprintf("no shell provided for completion command. available shells are %+v", shells), 1)
+		return clihelp.MissingInput(cli.Exit(fmt.Sprintf("no shell provided for completion command. available shells are %+v", shells), 1))
 	}
 	s := CompletionStyle(cmd.Args().First())
 
@@ -146,9 +164,10 @@ func NewShellCompletion(name string, usage string) ShellCompletion {
 type ShellCompletionBehavior int
 
 const (
-	ShellCompletionBehaviorDefault    ShellCompletionBehavior = iota
-	ShellCompletionBehaviorFile                               = 10
-	ShellCompletionBehaviorNoComplete                         = 11
+	ShellCompletionBehaviorDefault     ShellCompletionBehavior = iota
+	ShellCompletionBehaviorFile                                = 10
+	ShellCompletionBehaviorNoComplete                          = 11
+	ShellCompletionBehaviorFileOrStdin                         = 12
 )
 
 type CompletionResult struct {
@@ -159,6 +178,9 @@ type CompletionResult struct {
 	FileValuePrefix string
 	// Older adapters cannot preserve paths for newly enabled file values.
 	requiresFileValueSupport bool
+	// Older Bash/Zsh adapters cannot safely insert every quoted static value.
+	requiresStaticValueSupport bool
+	offersStdinPath            bool
 }
 
 func isFlag(arg string) bool {
@@ -357,7 +379,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 			usedFlags = append(usedFlags, *flag)
 			if docFlag, ok := (*flag).(cli.DocGenerationFlag); ok && docFlag.TakesValue() && !assigned {
 				if i == len(preceding)-1 {
-					return flagValueCompletion(*flag)
+					return flagValueCompletion(root, cmd, *flag, unquoteStaticValue(current, completionStyle), "", completionStyle)
 				}
 				i += 2
 			} else {
@@ -381,8 +403,10 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 				continue
 			}
 			child := findChild(cmd, arg)
-			if helpTopics && cmd == root && arg == "setup" {
-				child = findChild(help, arg)
+			if helpTopics && cmd == root {
+				if guide := findChild(help, arg); guide != nil {
+					child = guide
+				}
 			}
 			if helpTopics && arg == "help" {
 				child = nil
@@ -404,13 +428,31 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 		}
 	}
 
+	// Some shells retain quotes around the current argument. Only opt known
+	// static values into this path; file and free-form completion stay unchanged.
+	if !literal {
+		if unquoted := unquoteStaticValue(current, completionStyle); unquoted != current && isFlag(unquoted) {
+			if name, value, assigned := strings.Cut(unquoted, "="); assigned {
+				if flag := findFlag(flags, name); flag != nil {
+					if doc, ok := (*flag).(cli.DocGenerationFlag); ok && doc.TakesValue() {
+						// Quotes inside the outer argument are literal value data.
+						result := flagValueCompletion(root, cmd, *flag, value, name+"=", completionStyle)
+						if len(result.Completions) != 0 {
+							return result
+						}
+					}
+				}
+			}
+		}
+	}
+
 	// Complete assigned values before matching flag names.
 	if isFlag(current) && !literal {
-		if name, _, assigned := strings.Cut(current, "="); assigned {
+		if name, value, assigned := strings.Cut(current, "="); assigned {
 			result := CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
 			if flag := findFlag(flags, name); flag != nil {
 				if doc, ok := (*flag).(cli.DocGenerationFlag); ok && doc.TakesValue() {
-					result = flagValueCompletion(*flag)
+					result = flagValueCompletion(root, cmd, *flag, unquoteStaticValue(value, completionStyle), name+"=", completionStyle)
 					if result.Behavior == ShellCompletionBehaviorFile {
 						result.FileValuePrefix = name + "="
 						result.requiresFileValueSupport = true
@@ -437,7 +479,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 	if fileFlag != "" && !helpTopics && (literal || !isFlag(current)) {
 		if positionalCount == 0 {
 			if flag := findFlag(flags, fileFlag); flag != nil && !slices.Contains(usedFlags, *flag) {
-				result := flagValueCompletion(*flag)
+				result := flagValueCompletion(root, cmd, *flag, current, "", completionStyle)
 				if result.Behavior == ShellCompletionBehaviorFile {
 					result.requiresFileValueSupport = true
 					return result
@@ -470,7 +512,38 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 	}
 }
 
-func flagValueCompletion(flag cli.Flag) CompletionResult {
+func flagValueCompletion(root, selected *cli.Command, flag cli.Flag, prefix, assignment string, style CompletionStyle) CompletionResult {
+	values, _ := root.Metadata["completion-flag-values"].(map[cli.Flag][]string)
+	choices := values[flag]
+	// Overrides apply only to this selected command and the actual root flag.
+	// A same-name local flag must keep its own completion contract.
+	overrides, _ := selected.Metadata["completion-root-flag-values"].(map[string][]string)
+	for _, rootFlag := range root.Flags {
+		if rootFlag == flag {
+			if override, ok := overrides[rootFlag.Names()[0]]; ok {
+				choices = override
+			}
+			break
+		}
+	}
+	var completions []ShellCompletion
+	for _, value := range choices {
+		if strings.HasPrefix(value, prefix) {
+			name := value
+			// Readline replaces the word after '='. Other adapters replace the
+			// complete assigned argument through their existing value protocol.
+			if style != CompletionStyleBash {
+				name = assignment + name
+			}
+			completions = append(completions, NewShellCompletion(name, ""))
+		}
+	}
+	if len(completions) != 0 {
+		return CompletionResult{
+			Completions:                completions,
+			requiresStaticValueSupport: style == CompletionStyleBash || style == CompletionStyleZsh,
+		}
+	}
 	if wrapped, ok := flag.(interface{ CLIStringFlag() *cli.StringFlag }); ok {
 		flag = wrapped.CLIStringFlag()
 	}
@@ -478,9 +551,20 @@ func flagValueCompletion(flag cli.Flag) CompletionResult {
 		return CompletionResult{Behavior: ShellCompletionBehaviorFile, requiresFileValueSupport: true}
 	}
 	if file, ok := flag.(*cli.StringFlag); ok && file.TakesFile {
-		return CompletionResult{Behavior: ShellCompletionBehaviorFile}
+		return CompletionResult{Behavior: ShellCompletionBehaviorFile, offersStdinPath: file == request.RequestFileFlag(selected)}
 	}
 	return CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
+}
+
+// Zsh and Fish retain current-word quotes. Bash and PowerShell already decode
+// that layer. Remove it once for static matching, without evaluating syntax.
+func unquoteStaticValue(value string, style CompletionStyle) string {
+	if style != CompletionStyleZsh && style != CompletionStyleFish ||
+		len(value) == 0 || value[0] != '\'' && value[0] != '"' {
+		return value
+	}
+	quote := value[:1]
+	return strings.TrimSuffix(value[1:], quote)
 }
 
 func completionCommands(command *cli.Command) []*cli.Command {
@@ -538,6 +622,30 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 	// the marker; older loaded adapters keep their existing completion behavior.
 	if result.requiresFileValueSupport && os.Getenv("OPENAI_CLI_COMPLETION_FILE_VALUES") != "1" {
 		result = CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
+	}
+	if result.requiresStaticValueSupport && os.Getenv("OPENAI_CLI_COMPLETION_STATIC_VALUES") != "1" {
+		result = CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
+	}
+	if completionStyle == CompletionStyleBash && result.requiresStaticValueSupport {
+		// Readline's filename mode appends '/' when a replacement is a directory.
+		// The adapter supplies the assignment part included in its replacement.
+		// Only static values use this safeguard; commands and flags stay unchanged.
+		prefix := os.Getenv("OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX")
+		// Launch wrappers can change directories before invoking the CLI.
+		directory := os.Getenv("OPENAI_CLI_COMPLETION_BASH_CWD")
+		for _, completion := range result.Completions {
+			if info, err := os.Stat(filepath.Join(directory, prefix+completion.Name)); err == nil && info.IsDir() {
+				// Filtering one choice could select an unintended alternative.
+				result = CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
+				break
+			}
+		}
+	}
+	if result.offersStdinPath && os.Getenv("OPENAI_CLI_COMPLETION_STDIN_PATH") == "1" {
+		value := strings.TrimPrefix(args[len(args)-1], result.FileValuePrefix)
+		if value == "" || value == "-" {
+			result.Behavior = ShellCompletionBehaviorFileOrStdin
+		}
 	}
 	if result.FileValuePrefix != "" {
 		if _, err := fmt.Fprintln(cmd.Writer, result.FileValuePrefix); err != nil {

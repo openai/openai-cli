@@ -17,8 +17,18 @@ import (
 
 const audioVoiceInvalidType = "Invalid voice type: --type must be audio_sample or prompt. Omit it to use audio_sample."
 
-func audioVoiceMissing(route []string, fields string) string {
-	return "Missing required options: " + fields + ".\nOptions and examples: openai " + strings.Join(route, " ") + " --help"
+func audioVoiceMissing(t *testing.T, env, route []string, fields string, structured bool) string {
+	t.Helper()
+	diagnostic := "Missing required options: " + fields + "."
+	if structured {
+		return diagnostic + "\nOptions and examples: openai " + strings.Join(route, " ") + " --help"
+	}
+	args := append([]string{"openai", "--format-error", "text"}, route...)
+	help := runMainDispatchWithEnv(t, "", env, append(args, "--help")...)
+	require.Zero(t, help.code, help.stderr)
+	require.Empty(t, help.stderr)
+	require.NotEmpty(t, help.stdout)
+	return diagnostic + "\n\n" + strings.TrimSpace(help.stdout)
 }
 
 func audioVoiceJSON(t *testing.T, value any) string {
@@ -134,21 +144,26 @@ func TestMainAudioVoicePreflight(t *testing.T) {
 					message := localRecoveryMessage(t, got, mode, 1)
 					want := tc.message
 					if tc.missing != "" {
-						want = audioVoiceMissing(route, tc.missing)
+						want = audioVoiceMissing(t, env, route, tc.missing, tc.structured)
 					}
 					require.Equal(t, want, message)
 					require.Zero(t, requests.Load())
 					if tc.help {
-						_, copied, found := strings.Cut(message, "\nOptions and examples: ")
-						require.True(t, found)
-						require.Equal(t, "openai "+strings.Join(route, " ")+" --help", copied)
-						// This exact command contains no quoting. Spaced paths have separate shell coverage.
-						help := runMainDispatchWithEnv(t, "", env, strings.Fields(copied)...)
+						helpArgs := append([]string{"openai"}, route...)
+						helpArgs = append(helpArgs, "--help")
+						if tc.structured {
+							_, copied, found := strings.Cut(message, "\nOptions and examples: ")
+							require.True(t, found)
+							require.Equal(t, strings.Join(helpArgs, " "), copied)
+							helpArgs = strings.Fields(copied)
+						}
+						help := runMainDispatchWithEnv(t, "", env, helpArgs...)
 						require.Zero(t, help.code, help.stderr)
 						require.Empty(t, help.stderr)
-						require.True(t, strings.HasPrefix(help.stdout, "NAME\n  openai "+strings.Join(route, " ")+" - "))
-						for _, text := range []string{"\nSYNOPSIS\n", "\nFLAGS", "--name", "--type", "--consent", "--audio-sample"} {
-							require.Contains(t, help.stdout, text)
+						require.True(t, strings.HasPrefix(help.stdout, "openai "+strings.Join(route, " ")+" "), help.stdout)
+						overview := strings.Join(strings.Fields(help.stdout), " ")
+						for _, text := range []string{"--type audio_sample (the default), supply --name, --audio-sample, and --consent", "--type prompt, supply --name and --prompt", `audio voices create --type prompt --name Calm --prompt "Warm and clear."`} {
+							require.Contains(t, overview, text)
 						}
 						require.Zero(t, requests.Load())
 					}
@@ -171,7 +186,7 @@ func TestMainAudioVoiceMergedInputs(t *testing.T) {
 				values      map[string][]string
 				sample      bool
 			}{
-				{name: "prompt flags", flags: []string{"--type", "prompt", "--name", "Synthetic", "--prompt", "Synthetic narrator"}, values: map[string][]string{"type": {"prompt"}, "name": {"Synthetic"}, "prompt": {"Synthetic narrator"}}},
+				{name: "documented prompt example", flags: []string{"--type", "prompt", "--name", "Calm", "--prompt", "Warm and clear."}, values: map[string][]string{"type": {"prompt"}, "name": {"Calm"}, "prompt": {"Warm and clear."}}},
 				{name: "ready JSON", input: `{"type":"prompt","name":"Synthetic","prompt":"Synthetic narrator","extra":"retained"}`, values: map[string][]string{"type": {"prompt"}, "name": {"Synthetic"}, "prompt": {"Synthetic narrator"}, "extra": {"retained"}}},
 				{name: "ready YAML", input: "name: Synthetic\ntype: audio_sample\nconsent: cons_synthetic\nextra: retained\n", flags: []string{"--audio-sample", sample}, values: map[string][]string{"type": {"audio_sample"}, "name": {"Synthetic"}, "consent": {"cons_synthetic"}, "extra": {"retained"}}, sample: true},
 				{name: "explicit prompt overrides sample", input: `{"type":"audio_sample","name":"Piped","extra":"retained"}`, flags: []string{"--type", "prompt", "--name", "Synthetic", "--prompt", "Synthetic narrator"}, values: map[string][]string{"type": {"prompt"}, "name": {"Synthetic"}, "prompt": {"Synthetic narrator"}, "extra": {"retained"}}},
@@ -299,7 +314,7 @@ func TestMainAudioVoiceDiscriminatorReferences(t *testing.T) {
 			args := append([]string{"openai", "--format-error", "text"}, route...)
 			args = append(args, "--type", "@-")
 			got := runMainDispatchWithStdin(t, "", env, reader, args...)
-			require.Equal(t, audioVoiceMissing(route, "--name"), localRecoveryMessage(t, got, localRecoveryMode{}, 1))
+			require.Equal(t, audioVoiceMissing(t, env, route, "--name", false), localRecoveryMessage(t, got, localRecoveryMode{}, 1))
 			require.Zero(t, requests.Load())
 		})
 	}
@@ -370,7 +385,7 @@ func TestMainAudioVoiceReferenceOrdering(t *testing.T) {
 					got := runMainDispatchWithStdin(t, "", env, shellFileInput(t, []byte(input)), args...)
 					want := tc.message
 					if tc.fields != "" {
-						want = audioVoiceMissing(route, tc.fields)
+						want = audioVoiceMissing(t, env, route, tc.fields, tc.structured)
 					}
 					require.Equal(t, want, localRecoveryMessage(t, got, mode, 1))
 					require.Zero(t, requests.Load())

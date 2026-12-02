@@ -40,13 +40,22 @@ class TranscriptTerminal:
         self.raw.extend(self.chunks.popleft())
 
     def running(self):
-        return True
+        return self.child.returncode is None
 
     def size(self):
         return self.dimensions
 
 
 class WorkspaceLifecycleTest(unittest.TestCase):
+    def test_expanding_a_row_scrolls_only_the_selected_region(self):
+        rows = paint('Title', 'First', 'Second', 'Third', 'Keys')
+        region = b'\x1b[2;4r'
+        expanded = rows + region + b'\x1b[T'
+        self.assertEqual(picker.screen(expanded, 12, 5).splitlines(),
+                         [b'Title', b'', b'First', b'Second', b'Keys'])
+        self.assertEqual(picker.screen(expanded + b'\x1b[S', 12, 5).splitlines(),
+                         [b'Title', b'First', b'Second', b'', b'Keys'])
+
     def test_fresh_request_accepts_completed_retained_form(self):
         previous = workspace()
         terminal = TranscriptTerminal(previous, (
@@ -196,6 +205,18 @@ class ReceiptTest(unittest.TestCase):
 
 
 class TerminalReceiverTest(unittest.TestCase):
+    def test_wait_finds_marker_in_final_output_after_exit(self):
+        terminal = TranscriptTerminal(chunks=(b'NEXT_', b'COMMAND\r\n'))
+        terminal.child.returncode = 0
+        terminal.wait('NEXT_COMMAND')
+
+    def test_wait_rejects_stale_marker_after_exit(self):
+        previous = b'NEXT_COMMAND\r\n'
+        terminal = TranscriptTerminal(previous, chunks=(b'other output\r\n', b''))
+        terminal.child.returncode = 0
+        with self.assertRaisesRegex(AssertionError, "missing 'NEXT_COMMAND'; exit=0"):
+            terminal.wait('NEXT_COMMAND', after=len(previous))
+
     def test_screen_does_not_change_the_live_transcript(self):
         raw = bytearray(b'first\x1b[')
         before = bytes(raw)

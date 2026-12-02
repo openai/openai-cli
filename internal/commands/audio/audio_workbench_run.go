@@ -72,14 +72,16 @@ func runAudioWorkbench(parent context.Context, command *cli.Command, next cli.Ac
 	if _, err = console.MakeRaw(); err != nil {
 		return err
 	}
-	painter := cliterminal.NewPainter(terminal, cancel)
+	cursorOutput := &audioCursorOutput{output: terminal}
+	painter := cliterminal.NewPainter(cursorOutput, cancel)
 	defer painter.Stop()
 	m := newAudioWorkbench(ctx, command, next, store)
+	m.clipboard.write = audioClipboardWriter(painter.Control)
 	m.width, m.height = width, height
 	m.dark = cliterminal.DarkBackground(os.Getenv("COLORFGBG"))
 	profile := cliterminal.ColorProfile(output, os.Environ(), term.IsTerminal(output.Fd()))
 	m.color = profile >= colorprofile.ANSI
-	inline := &audioWorkbenchInline{model: m, painter: painter, output: output, profile: profile, cancel: cancel}
+	inline := &audioWorkbenchInline{model: m, painter: painter, output: output, profile: profile, cancel: cancel, cursorOutput: cursorOutput}
 	program := tea.NewProgram(inline, tea.WithContext(ctx), tea.WithInput(input), tea.WithOutput(io.Discard), tea.WithoutSignalHandler(), tea.WithoutRenderer(), tea.WithWindowSize(width, height), tea.WithColorProfile(profile))
 	listenerDone := make(chan struct{})
 	go func() {
@@ -113,7 +115,7 @@ func runAudioWorkbench(parent context.Context, command *cli.Command, next cli.Ac
 	if m.exitCode != 0 {
 		return errors.Join(cli.Exit("", m.exitCode), sessionErr)
 	}
-	resultErr = errors.Join(m.lastErr, sessionErr)
+	resultErr = errors.Join(m.actionError(), sessionErr)
 	if sessionErr != nil {
 		return resultErr
 	}
@@ -141,24 +143,52 @@ func printAudioCommand(ctx context.Context, output cliterminal.FrameOutput, comm
 type audioWorkbenchWrapTimeout struct{}
 type audioWorkbenchSizeError struct{}
 
+type audioInlineModel interface {
+	tea.Model
+	audioGeometry() (int, int)
+	audioUsesColor() bool
+}
+
+func (m *audioWorkbench) audioGeometry() (int, int) { return m.width, m.height }
+func (m *audioWorkbench) audioUsesColor() bool      { return m.color }
+
 // Reuse the existing inline frame and asynchronous terminal writer. This owns
 // only bracketed paste, cursor visibility, and wrapping; keyboard modes stay put.
 type audioWorkbenchInline struct {
-	model                             *audioWorkbench
+	model                             audioInlineModel
 	painter                           cliterminal.FramePainter
 	output                            *os.File
 	profile                           colorprofile.Profile
 	cancel                            context.CancelFunc
 	started, modesActive, restoreWrap bool
+	appleTerminal                     bool
+	wrapProbeSize                     tea.WindowSizeMsg
+	hardLines                         bool
 	content                           string
+	cursor                            *tea.Cursor
+	cursorOutput                      *audioCursorOutput
+	anchored, cursorStyled            bool
 	width, height                     int
 	err                               error
 }
 
 func (p *audioWorkbenchInline) Init() tea.Cmd {
 	p.modesActive = true
-	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste + ansi.RequestModeAutoWrap
-	if p.model.color {
+	p.appleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("KITTY_WINDOW_ID") == ""
+	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste
+	if p.appleTerminal {
+		// Start on an owned blank row. Terminal.app can print the final p of DECRQM.
+		query += "\r\n"
+		p.hardLines = true
+		if width, height := p.model.audioGeometry(); width >= 3 && height >= 2 {
+			p.wrapProbeSize = tea.WindowSizeMsg{Width: width, Height: height}
+			// Reserve the next row so the probe cannot scroll past its saved cursor.
+			query += "\r\n" + ansi.CursorUp(1) + cliterminal.WrapProbe(width)
+		}
+	} else {
+		query += ansi.RequestModeAutoWrap
+	}
+	if p.model.audioUsesColor() {
 		query += ansi.RequestBackgroundColor
 	}
 	p.painter.Control(query)
@@ -170,8 +200,22 @@ func (p *audioWorkbenchInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case audioWorkbenchSizeError:
 		p.err = errors.New("could not read terminal size")
 		return p, tea.Quit
+	case tea.WindowSizeMsg:
+		if !p.started && msg != p.wrapProbeSize {
+			p.wrapProbeSize = tea.WindowSizeMsg{}
+		}
+	case tea.CursorPositionMsg:
+		if !p.started && p.wrapProbeSize.Width > 0 {
+			w, h, err := term.GetSize(p.output.Fd())
+			if err != nil {
+				p.err = errors.New("could not read terminal size")
+				return p, tea.Quit
+			}
+			p.observeWrap(msg, w, h)
+			p.start()
+		}
 	case tea.ModeReportMsg:
-		if msg.Mode == ansi.ModeAutoWrap {
+		if msg.Mode == ansi.ModeAutoWrap && !p.appleTerminal {
 			if msg.Value == ansi.ModePermanentlyReset {
 				p.err = errors.New("terminal wrapping is unavailable")
 				return p, tea.Quit
@@ -187,14 +231,21 @@ func (p *audioWorkbenchInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	// Read current geometry before acting on keys. A queued resize notification
 	// must not let a hidden Generate control submit from a smaller terminal.
-	if _, key := message.(tea.KeyPressMsg); key {
+	if key, ok := message.(tea.KeyPressMsg); ok {
 		w, h, err := term.GetSize(p.output.Fd())
 		if err != nil {
 			p.err = errors.New("could not read terminal size")
 			return p, tea.Quit
 		}
-		if w != p.model.width || h != p.model.height {
+		if modelWidth, modelHeight := p.model.audioGeometry(); w != modelWidth || h != modelHeight {
 			p.model.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		}
+		if p.appleTerminal {
+			switch key.String() {
+			case "enter", "tab", "shift+tab", "ctrl+c", "ctrl+d":
+				// Terminal.app can mark the cursor row even if the key leaves the view unchanged.
+				p.content = ""
+			}
 		}
 	}
 	_, cmd := p.model.Update(message)
@@ -205,12 +256,23 @@ func (p *audioWorkbenchInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (p *audioWorkbenchInline) View() tea.View { return tea.NewView("") }
+
+// A resize or an unrecognized reply leaves the inherited wrap mode untouched.
+func (p *audioWorkbenchInline) observeWrap(pos tea.CursorPositionMsg, width, height int) {
+	if width == p.wrapProbeSize.Width && height == p.wrapProbeSize.Height {
+		enabled, valid := cliterminal.ObservedAutoWrap(width, height, pos.X, pos.Y)
+		p.hardLines, p.restoreWrap = !valid, valid && !enabled
+	}
+}
+
 func (p *audioWorkbenchInline) start() {
 	if p.started || p.err != nil {
 		return
 	}
 	p.started = true
-	p.painter.Control(ansi.SetModeAutoWrap)
+	if !p.hardLines && (!p.appleTerminal || p.restoreWrap) {
+		p.painter.Control(ansi.SetModeAutoWrap)
+	}
 }
 func (p *audioWorkbenchInline) draw() {
 	w, h, err := term.GetSize(p.output.Fd())
@@ -225,30 +287,68 @@ func (p *audioWorkbenchInline) draw() {
 func (p *audioWorkbenchInline) drawFrame(w, h int) {
 	// Non-key events can arrive before the size listener. Render the model at
 	// the same observed dimensions used for the terminal frame boundaries.
-	if w != p.model.width || h != p.model.height {
+	if modelWidth, modelHeight := p.model.audioGeometry(); w != modelWidth || h != modelHeight {
 		p.model.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	}
+	view := p.model.View()
 	var converted strings.Builder
-	_, _ = io.WriteString(&colorprofile.Writer{Forward: &converted, Profile: max(p.profile, colorprofile.ASCII)}, p.model.View().Content)
+	_, _ = io.WriteString(&colorprofile.Writer{Forward: &converted, Profile: max(p.profile, colorprofile.ASCII)}, view.Content)
 	content := converted.String()
-	if content == p.content && w == p.width && h == p.height {
+	sameCursor := p.cursor == nil && view.Cursor == nil || p.cursor != nil && view.Cursor != nil && p.cursor.Position == view.Cursor.Position
+	if content == p.content && w == p.width && h == p.height && sameCursor {
 		return
 	}
-	p.painter.Frame(cliterminal.InlineFrame(content, w))
-	p.content, p.width, p.height = content, w, h
+	// Each replaceable frame is complete. A cursor-only update must not
+	// replace a queued content update with an incomplete repaint.
+	frame := ansi.ResetModeTextCursorEnable
+	if p.anchored {
+		frame += ansi.RestoreCursor
+	}
+	render := cliterminal.InlineFrame
+	if p.hardLines {
+		render = cliterminal.HardLineFrame
+	}
+	frame += render(content, w) + ansi.SaveCursor
+	if view.Cursor != nil {
+		if view.Cursor.Y > 0 {
+			frame += ansi.CursorDown(view.Cursor.Y)
+		}
+		frame += ansi.CursorHorizontalAbsolute(view.Cursor.X+1) + ansi.SetCursorStyle(5) + ansi.SetModeTextCursorEnable
+		p.cursorStyled = true
+	} else if p.appleTerminal && strings.Contains(content, "\n") {
+		// The next erase preserves marks on its first row. Park the hidden cursor one row below it.
+		frame += ansi.CursorDown(1)
+	}
+	if p.anchored {
+		p.painter.Frame(frame)
+	} else {
+		// The first saved origin must precede every coalescible frame. Saving
+		// after the first render also accounts for its initial terminal scroll.
+		p.painter.Control(frame)
+		p.anchored = true
+	}
+	p.content, p.width, p.height, p.cursor = content, w, h, view.Cursor
 }
 func (p *audioWorkbenchInline) close() string {
 	if !p.modesActive {
 		return ""
 	}
 	cleanup := "\x18\x1b\\" + ansi.ResetStyle
-	if p.started {
+	originWritten := p.cursorOutput != nil && p.cursorOutput.anchored.Load()
+	if originWritten {
+		cleanup += ansi.RestoreCursor
+	}
+	if p.started && originWritten {
 		cleanup += "\r" + ansi.EraseScreenBelow
+	}
+	if p.cursorStyled {
+		cleanup += ansi.SetCursorStyle(0)
 	}
 	cleanup += ansi.ResetModeBracketedPaste + ansi.SetModeTextCursorEnable
 	if p.restoreWrap {
 		cleanup += ansi.ResetModeAutoWrap
 	}
 	p.started, p.modesActive = false, false
+	p.anchored, p.cursorStyled, p.cursor = false, false, nil
 	return cleanup
 }

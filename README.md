@@ -6,6 +6,8 @@
   <p>
     <a href="#installation"><strong>Install</strong></a>
     ·
+    <a href="#explore-commands">Explore commands</a>
+    ·
     <a href="docs/cli-reference.md">CLI reference</a>
     ·
     <a href="#guides">Guides</a>
@@ -16,19 +18,98 @@
   <img src="./assets/openai-cli.png" alt="OpenAI CLI terminal showing commands for images, files, batches, and JSON output" width="80%">
 </p>
 
-Call the OpenAI REST API from your terminal or shell scripts. Generate images, upload
-files, submit batches, and inspect API results without writing an application.
+> Looking for the coding agent? Use [Codex CLI](https://developers.openai.com/codex/cli).
 
-> [!NOTE]
-> **OpenAI CLI or Codex CLI?** Use `openai` when you want to call a specific API
-> or put API operations in a script. Use [Codex CLI](https://developers.openai.com/codex/cli)
-> (`codex`) when you want a coding agent to work on a project: read and edit code,
-> run commands, and help implement or debug a change.
+## Installation
+
+<a id="macos"></a>
+
+### Installing with Homebrew
+
+```sh
+brew install openai/tools/openai
+```
+
+### Installing a prebuilt binary
+
+<a id="linux"></a>
+<a id="windows"></a>
+
+Open **Assets** for the [release you want](https://github.com/openai/openai-cli/releases).
+Choose a release with a download for your system and processor.
+
+| System | Release filename pattern |
+| --- | --- |
+| macOS | `*_macos_arm64.zip` for Apple silicon or `*_macos_amd64.zip` for Intel |
+| Linux | `*_linux_*.tar.gz` for your processor |
+| Windows | `*_windows_amd64.zip` for 64-bit Intel or AMD, `*_windows_arm64.zip` for Arm64, or `*_windows_386.zip` for 32-bit Windows |
+
+Calculate the download’s SHA-256 with `shasum -a 256 FILE` (macOS), `sha256sum FILE` (Linux), or `Get-FileHash -LiteralPath FILE` (PowerShell).
+Replace `FILE` with the downloaded file’s path.
+Search [build attestations](https://github.com/openai/openai-cli/attestations) for the full filename. Open the `publish-release.yml` result from `refs/heads/main`.
+Match the filename and SHA-256 under **Subjects** before installing.
+
+**macOS and Linux.** Extract the archive. Put `openai` in `$HOME/.local/bin`. Create that directory if needed.
+Add it to your shell’s `PATH` if needed.
+
+**Windows.** Choose **Extract All**. Put `openai.exe` in `%LOCALAPPDATA%\Programs\OpenAI CLI`.
+Open PowerShell in that folder and run `.\openai.exe --version`.
+Add the folder to your user `Path`. Open a new PowerShell window.
+
+**Linux packages.** Install the matching `.deb`, `.rpm`, or `.pkg.tar.zst` file with your distribution’s package manager.
+On Alpine, use the verified tarball unless your system trusts the release `.apk`.
+
+### Installing with Go
+
+With Go 1.26 or later, run:
+
+```sh
+go install github.com/openai/openai-cli/cmd/openai@latest
+```
+
+Add `GOBIN` to your `PATH`, or use the first `GOPATH` entry’s `bin` directory when `GOBIN` is empty.
+Run `go env GOBIN GOPATH` to see your settings.
+
+### Checking and upgrading
+
+Run `openai --version` to check your installation.
+For an archive, replace the executable with the release you choose. For a Linux package, install the newer package.
+For Homebrew, run `brew upgrade --cask openai/tools/openai`. For Go, repeat the install command or replace `latest` with a release tag.
+
+Upgrades are manual by default. On a supported private installation, run `openai updates enable` to turn on automatic upgrades.
+Run `openai updates disable` to return to manual upgrades.
+
+## Quickstart
+
+### Explore commands
+
+Find a command by describing what you want to do. No API key needed.
+
+```sh
+openai explore
+```
+
+Try searching for `count tokens offline`. Use the arrow keys to highlight a command, then press **Enter** to select it.
+
+### Authentication
+
+When you're ready to make an API request, run the setup guide for your shell.
+
+```sh
+openai help setup
+```
+
+For scripts, supply `OPENAI_API_KEY` through your environment or secret manager. [Create an API key](https://platform.openai.com/settings/organization/api-keys)
 
 ## Things to try
 
-These examples use an API key; see [installation](#installation) and
-[authentication](#authentication) below.
+### Send a request
+
+```sh
+openai responses create --input "Say this is a test"
+```
+
+New requests with input use `gpt-6.2-sol` on global, US, and EU OpenAI endpoints. Use `--model` to choose another model.
 
 ### Generate an image and save it locally
 
@@ -41,16 +122,15 @@ Use `--output-dir` for an existing destination directory or `--name` for a filen
 Supported terminals can preview the result. See the [image guide](docs/image-generation-saving.md)
 for editing, model selection, and preview settings.
 
-### Upload a file and retrieve it later
+### Upload a file and inspect its metadata
 
 ```sh
 openai files upload report.txt --purpose user_data
 openai files get file-example
-openai files download file-example --output downloaded-report.txt
 ```
 
 Use your own local file and replace `file-example` with the ID returned by the upload.
-See [working with files](docs/files.md) for more examples.
+Use the [Files guide](docs/files.md) to upload and download a Batch input file.
 
 ### Run requests in a batch
 
@@ -58,8 +138,7 @@ Submit a JSONL request file, then wait for the batch and download its results:
 
 ```sh
 openai files upload requests.jsonl --purpose batch
-openai batches create --input-file-id file-example \
-  --endpoint /v1/responses --completion-window 24h
+openai batches create --input-file-id file-example --endpoint /v1/responses --completion-window 24h
 openai batches wait batch_example --output-dir ./results
 ```
 
@@ -76,80 +155,6 @@ openai files list --format json > files.json
 Choose `--format json` for a JSON document or `--format jsonl` for records.
 The default output is readable text, **even in pipes**. The first example uses
 [jq](https://jqlang.org/).
-
-<!-- x-release-please-start-version -->
-
-## Installation
-
-### Installing a prebuilt binary
-
-Download the archive for your operating system and architecture from
-[GitHub Releases](https://github.com/openai/openai-cli/releases/latest).
-Binaries are available for macOS, Linux, and Windows. Extract the archive and
-place `openai` (`openai.exe` on Windows) in a directory on your `PATH`.
-
-### Installing with Homebrew
-
-```sh
-brew install openai/tools/openai
-```
-
-### Installing with Go
-
-Requires [Go 1.26 or later](https://go.dev/doc/install).
-
-```sh
-go install 'github.com/openai/openai-cli/cmd/openai@latest'
-```
-
-Once you have run `go install`, the binary is placed in your Go bin directory:
-
-- **Default location**: `$HOME/go/bin` (or `$GOPATH/bin` if GOPATH is set)
-- **Check your path**: Run `go env GOPATH` to see the base directory
-
-If commands aren't found after installation, add the Go bin directory to your PATH:
-
-```sh
-# Add to your shell profile (.zshrc, .bashrc, etc.)
-export PATH="$PATH:$(go env GOPATH)/bin"
-```
-
-<!-- x-release-please-end -->
-
-Supported self-managed release installations prepare automatic updates during eligible interactive runs.
-Package-manager and Go installations retain update notices and their existing installation ownership.
-Set `OPENAI_CLI_NO_AUTO_UPDATE=1` to disable automatic installation, or `OPENAI_CLI_NO_UPDATE_CHECK=1` to disable all update checks.
-See [automatic updates](docs/automatic-updates.md) for installation requirements, exact-version pins, and activation behavior.
-
-## Authentication
-
-Run the setup guide to enter your API key safely:
-
-```sh
-openai help setup
-```
-
-For scripts, supply `OPENAI_API_KEY` through your environment or secret manager.
-Create a key in [API settings](https://platform.openai.com/settings/organization/api-keys).
-
-Try a request:
-
-```sh
-openai responses create \
-  --model gpt-5.5 \
-  --input "Say this is a test"
-```
-
-Admin endpoints use `OPENAI_ADMIN_KEY`, a separate
-[admin API key](https://platform.openai.com/settings/organization/admin-keys).
-For example, retrieve one day of organization usage:
-
-```sh
-openai admin organization usage completions \
-  --start-time 1735689600 \
-  --end-time 1735776000 \
-  --bucket-width 1d
-```
 
 ## Usage
 
@@ -168,8 +173,27 @@ openai admin organization --help
 ```
 
 `openai help COMMAND` and `openai COMMAND --help` show the same page.
+Command groups list their available commands. Each action shows its usage, required inputs, and relevant flags.
+When an action has an example, help shows it before the flag descriptions.
+To read about one flag, append it after `-h`, as in `openai responses create -h --stream`.
+For every flag's description, use `openai help --all responses create`.
 Existing colon-separated commands, such as `openai admin:organization:usage completions`,
 also work.
+
+Scalar integer request flags use decimal even with leading zeros: for example,
+`--max-output-tokens 0100` sends `100`. Explicit `0x`, `0o`, and `0b` prefixes
+select hexadecimal, octal, and binary; use `0o100` to request octal `64`.
+An optional sign and underscores between digits are supported.
+
+### Admin requests
+
+Admin endpoints use `OPENAI_ADMIN_KEY`, a separate
+[admin API key](https://platform.openai.com/settings/organization/admin-keys).
+For example, retrieve one day of organization usage:
+
+```sh
+openai admin organization usage completions --start-time 1735689600 --end-time 1735776000 --bucket-width 1d
+```
 
 ### Output and errors
 
@@ -205,6 +229,13 @@ openai files upload report.txt --purpose user_data
 openai responses create --model gpt-5.5 --input @prompt.txt
 ```
 
+For a complete request, `responses create`, `chat completions create`, and
+`responses input-tokens count` accept `--request-file request.json`.
+Use `--request-file -` to wait for a pipeline, including delayed producers.
+For API token counting, use `openai responses input-tokens count --request-file request.json`;
+the local `tokenize` command counts text without an API request.
+Run `openai help piping` for tokenizer, upload, and script examples.
+
 Use `OPENAI_UNTRUSTED_STDIN=1` when piping JSON or YAML from an untrusted source
 so input cannot cause local file reads. In that mode, provide upload paths
 explicitly as flags. See [file arguments and encoding](docs/cli-reference.md#passing-files-as-arguments)
@@ -228,6 +259,8 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 | Generate, edit, save, and preview images | [Images](docs/image-generation-saving.md) |
 | Upload and download files | [Files](docs/files.md) |
 | Submit batches and collect results | [Batches](docs/batches.md) |
+| Create vector stores, upload files, and search | [Vector stores](docs/vector-store-workspace.md) |
+| Replay a Decisions Playground request | [Decisions](docs/decisions-playground.md) |
 | Generate speech and work with audio | [Audio](docs/audio-workbench.md) |
 | Inspect and count tokens locally | [Tokenizer](docs/local-utilities.md) |
 | Test webhook handling | [Webhooks](docs/webhook-testing.md) |
@@ -240,7 +273,38 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 > to manage projects, service accounts, rate limits, and other supported resources
 > as infrastructure as code.
 
+## Use the CLI from a coding agent
+
+The optional [OpenAI CLI skill](skills/openai-cli/SKILL.md) helps a shell agent choose API commands and interpret their output.
+Install the CLI in the environment where the agent runs.
+
+From your project, use GitHub CLI to install the skill from a tagged release that includes it:
+
+```sh
+gh skill install openai/openai-cli openai-cli --agent codex --scope project
+```
+
+Choose your agent with `--agent`. Options include `claude-code`, `cursor`, `gemini-cli`, and `github-copilot`.
+Run `gh skill install --help` for the full list. Use `--scope user` to share the skill across your projects.
+
+For an unreleased checkout, use its local path instead:
+
+```sh
+gh skill install /path/to/openai-cli openai-cli --from-local --agent codex --scope project
+```
+
+For manual installation, copy the entire `skills/openai-cli` folder into the appropriate skills directory.
+
+| Agent | Current project | All projects for this user |
+| --- | --- | --- |
+| Codex | `.agents/skills/` | `~/.agents/skills/` |
+| Claude Code | `.claude/skills/` | `~/.claude/skills/` |
+
+Start a new agent session in the target project. For example, ask “Upload requests.jsonl to OpenAI for a future batch.”
+
 ## Development
+
+To install from source, follow the [Go installation instructions](docs/installation.md#installing-with-go).
 
 `scripts/run` is a development helper for running the CLI from a cloned checkout:
 

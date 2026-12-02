@@ -156,7 +156,29 @@ ____APPNAME___bash_autocomplete() {
         current_word="$value"
       fi
     done
-    completions=$(COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
+    local static_values=1
+    # Filename mode can escape closed empty quotes without a common prefix.
+    # Keep that argument intact until the user supplies a value prefix.
+    if [[ "${2-}" == "''" || "${2-}" == '""' ]]; then
+      static_values=0
+    fi
+    local value_prefix="" current_value=""
+    if [[ ${#completion_args[@]} -gt 0 ]]; then
+      current_value="${completion_args[${#completion_args[@]} - 1]}"
+    fi
+    # Readline replaces the assignment too when its callback retains '='.
+    if [[ "$current_value" == -*=* && "${2-}" == *=* ]]; then
+      value_prefix="${current_value%%=*}="
+    fi
+    local completion_directory
+    # A sentinel preserves trailing newlines in the physical directory name.
+    if completion_directory=$(pwd -P 2>/dev/null && printf '.'); then
+      completion_directory="${completion_directory%$'\n.'}"
+    else
+      completion_directory=""
+      static_values=0
+    fi
+    completions=$(COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX="$value_prefix" OPENAI_CLI_COMPLETION_BASH_CWD="$completion_directory" "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
     exit_code=$?
 
     local last_token="$cur"
@@ -175,7 +197,7 @@ ____APPNAME___bash_autocomplete() {
     local prefix=""
     local file_part="$cur"
     local force_file_completion=false
-    if [[ "$exit_code" -ne 10 && "$last_token" =~ (.*)@(file://|data://)?(.*)$ ]]; then
+    if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$last_token" =~ (.*)@(file://|data://)?(.*)$ ]]; then
       local before_at="${BASH_REMATCH[1]}"
       local protocol="${BASH_REMATCH[2]}"
       file_part="${BASH_REMATCH[3]}"
@@ -200,7 +222,7 @@ ____APPNAME___bash_autocomplete() {
       done < <(compgen -f -- "$file_part")
     else
       case $exit_code in
-      10) # File completion, including Bash 3.2 (which has no mapfile).
+      10|12) # File completion, including Bash 3.2 (which has no mapfile).
         COMPREPLY=()
         local current_value="${completion_args[${#completion_args[@]} - 1]}"
         local assignment="$completions" replacement_prefix="" replacement_word="$current_word"
@@ -211,7 +233,12 @@ ____APPNAME___bash_autocomplete() {
         if [[ $# -ge 2 && "$current_value" == *"$replacement_word" ]]; then
           replacement_prefix="${current_value%"$replacement_word"}"
         fi
+        if [[ "$exit_code" -eq 12 ]]; then
+          file="$assignment-"
+          COMPREPLY+=("${file#"$replacement_prefix"}")
+        fi
         while IFS= read -r file; do
+          [[ "$exit_code" -eq 12 && "$file" == "-" ]] && continue
           file="$assignment$file"
           COMPREPLY+=("${file#"$replacement_prefix"}")
         done < <(____APPNAME___bash_literal_files "$file_part")
@@ -228,7 +255,8 @@ ____APPNAME___bash_autocomplete() {
             command_prefix="${current_word%:*}:"
           fi
           while IFS= read -r file; do
-            COMPREPLY+=("$command_prefix$file")
+            # Assigned values retain their flag; command aliases retain colons.
+            COMPREPLY+=("${value_prefix:-$command_prefix}$file")
           done <<<"$completions"
         fi
         ;;

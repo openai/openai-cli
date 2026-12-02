@@ -222,6 +222,16 @@ func newDownloadStage(directory string) (*downloadStage, error) {
 	return &downloadStage{root: root, name: name, file: file, info: info}, nil
 }
 
+// NewTemporaryDownload creates a private, seekable staging file for a binary response.
+// The caller must invoke cleanup after the final reader releases the file.
+func NewTemporaryDownload() (*os.File, func() error, error) {
+	stage, err := newDownloadStage(os.TempDir())
+	if err != nil {
+		return nil, nil, err
+	}
+	return stage.file, sync.OnceValue(stage.cleanup), nil
+}
+
 func (s *downloadStage) closeWriter() error {
 	if s.file == nil {
 		return nil
@@ -326,7 +336,8 @@ func WriteManagedDownloadResponse(
 	if err != nil {
 		return "", err
 	}
-	defer func() { err = errors.Join(err, stage.cleanup()) }()
+	var published os.FileInfo
+	defer func() { err = errors.Join(err, finishDownloadStage(stage.cleanup, outfile, published)) }()
 	copyErr := copyResponse(ctx, stage.file, response.Body)
 	if err = errors.Join(copyErr, response.Body.Close(), stage.closeWriter(), DownloadContextError(ctx)); err != nil {
 		return "", err
@@ -362,10 +373,7 @@ func WriteManagedDownloadResponse(
 			return "", publishErr
 		}
 		outcome = "Download finished, but final save verification or temporary-file cleanup failed. The saved file may remain."
-		current, statErr := os.Lstat(outfile)
-		if statErr != nil || !os.SameFile(current, saved) {
-			return "", errors.Join(ErrDownloadDestinationChanged, statErr)
-		}
+		published = saved
 	} else {
 		completed, openErr := stage.openCompleted()
 		if openErr != nil {
@@ -384,6 +392,20 @@ func WriteManagedDownloadResponse(
 		outcome = "Download finished, but temporary-file cleanup failed. The saved destination contains the completed download."
 	}
 	return fmt.Sprintf("Wrote output to: %s", outfile), nil
+}
+
+func finishDownloadStage(cleanup func() error, outfile string, published os.FileInfo) error {
+	cleanupErr := cleanup()
+	if published == nil {
+		return cleanupErr
+	}
+	// A new output can share its inode with the staging entry. Confirm the
+	// user's path after removing that entry and closing the staging root.
+	current, err := os.Lstat(outfile)
+	if err != nil || !os.SameFile(current, published) {
+		return errors.Join(cleanupErr, ErrDownloadDestinationChanged, err)
+	}
+	return cleanupErr
 }
 
 // completeExistingDownload owns both descriptors after staging has succeeded.

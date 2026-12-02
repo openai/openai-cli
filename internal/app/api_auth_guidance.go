@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v3"
 	"github.com/urfave/cli/v3"
 )
@@ -19,7 +21,7 @@ const apiAuthenticationIPAllowlistURL = "https://developers.openai.com/api/docs/
 
 // Human guidance names configuration sources, never their values. The existing
 // presenter retains status, request IDs, structured data and error identity.
-func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *openai.Error, output ...io.Writer) string {
+func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
 	if apierr == nil || apierr.StatusCode != http.StatusUnauthorized {
 		return ""
 	}
@@ -40,35 +42,71 @@ func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *
 	if message := readableAPIAccessPermissionMessage(root, failure, apierr); message != "" {
 		return message
 	}
-	message := "The server did not accept authentication."
-	if custom {
-		message = "Authentication failed for the custom API address."
-	}
-	credential, customAuthorization := apiAuthenticationCredentialSource(root, flag, variable, label)
-	lines := []string{message, credential}
-	switch {
-	case customAuthorization:
-		lines = append(lines, "Next: correct or remove this Authorization override.")
-	case root.IsSet(flag) && root.Count(flag) > 0 && root.String(flag) == "":
-		lines = append(lines, "Next: remove the empty --"+flag+" override.", "Then set "+variable+" in this shell.")
-	case custom:
-		lines = append(lines, "Next: set the credential required by this API endpoint.")
-	case !apiAuthenticationKeyPresent(root, flag, variable):
-		if admin {
-			lines = append(lines, "Next: set OPENAI_ADMIN_KEY to an organization admin API key.")
-		} else {
-			lines = append(lines, "Next: set OPENAI_API_KEY in this shell.")
+	credential, override := apiAuthenticationCredentialSource(root, flag, variable, label)
+	emptyFlag := root.IsSet(flag) && root.Count(flag) > 0 && root.String(flag) == ""
+	setupGuidance := func(prefix string) string {
+		topic := keySetupTopic(admin)
+		native, _ := clihelp.ShellInvocations(root, clihelp.DisplayInvocation(root), terminal.ParentShell(context.Background()))
+		if native == "" {
+			return "For key setup, use the same executable with " + topic + "."
 		}
-	case admin:
-		lines = append(lines, "Next: ask an organization owner to check this admin key's access.")
-	default:
-		lines = append(lines, "Next: check this key's status and access in API key settings.")
+		return prefix + clihelp.SuggestedCommand(root, output, native+" "+topic)
 	}
-	if !custom && !customAuthorization && !admin {
-		lines = append(lines, "API keys: "+apiAuthenticationKeyURL)
+	if custom {
+		message := "Authentication failed for the custom API address.\n" + credential
+		switch {
+		case override:
+			return message + "\nCorrect or remove this Authorization override."
+		case emptyFlag:
+			return message + "\nRemove the empty --" + flag + " override."
+		default:
+			if surface == workspaceError && apiAuthenticationKeyPresent(root, flag, variable) {
+				return "The API endpoint denied access.\nCheck this endpoint's credentials."
+			}
+			return message + "\nSet the credential required by this API endpoint.\n" + setupGuidance("Key setup: ")
+		}
 	}
-	lines = append(lines, "Key setup: "+clihelp.SuggestedCommand(root, output, clihelp.DisplayInvocation(root)+" help setup"))
-	return strings.Join(lines, "\n")
+	switch {
+	case override:
+		return credential + "\nCorrect or remove this Authorization override."
+	case emptyFlag:
+		message := "The --" + flag + " override is empty."
+		if os.Getenv(variable) != "" {
+			return message + "\nRemove the empty option to use " + variable + "."
+		}
+		return message + "\nRemove the empty option. " + setupGuidance("For help setting "+variable+", run:\n  ")
+	case !apiAuthenticationKeyPresent(root, flag, variable):
+		return "No " + label + " is configured.\n" + setupGuidance("Run this guide to set "+variable+".\n  ")
+	}
+	message := "OpenAI could not authenticate this request."
+	action := "Check the"
+	if apierr.Code == "invalid_api_key" {
+		message = "OpenAI rejected the " + label + "."
+		action = "Replace the"
+	}
+	// A flag value distinct from the environment proves that the flag supplied
+	// the credential. Identical values cannot establish which source was used.
+	source := variable
+	if root.IsSet(flag) {
+		if root.String(flag) != os.Getenv(variable) {
+			source = "--" + flag
+		} else {
+			source += " or the --" + flag + " override"
+		}
+	}
+	if admin {
+		return message + "\nAsk an organization owner to check the admin API key supplied by " + source + "."
+	}
+	if surface == workspaceError {
+		if source == "--"+flag {
+			return message + "\n" + action + " value of " + source + " and reopen."
+		}
+		if apierr.Code == "invalid_api_key" {
+			return "OpenAI didn't accept this API key.\nReopen with a valid project key."
+		}
+		return "Couldn't sign in to OpenAI.\nReopen with your project API key."
+	}
+	return message + "\n" + action + " API key supplied by " + source + "."
 }
 
 // Recognize the API's permission message without echoing its prose or unknown
@@ -143,21 +181,37 @@ func apiAuthenticationAdminCommand(root *cli.Command, failure error) bool {
 	if command == nil {
 		command, _, _ = parsedOutputCommand(root)
 	}
+	return isAdminAPICommand(command)
+}
+
+func isAdminAPICommand(command *cli.Command) bool {
 	if command == nil {
 		return false
 	}
-	// Resource metadata follows the generated admin commands into nested groups
-	// and the projects shortcut. Credential availability cannot select a route.
-	resource := localcommands.ResourceName(command)
-	if strings.HasPrefix(resource, "admin:") {
+	if isCostReportCommand(command) {
 		return true
 	}
+	// Task shortcuts retain their canonical resource on the promoted ancestor.
+	// Their handwritten descendants can be several levels below that ancestor.
+	root := command.Root()
 	for _, ancestor := range command.Lineage() {
-		if ancestor != root && (ancestor.Name == "admin" || strings.HasPrefix(ancestor.Name, "admin:")) {
+		if strings.HasPrefix(localcommands.ResourceName(ancestor), "admin:") ||
+			(ancestor != root && (ancestor.Name == "admin" || strings.HasPrefix(ancestor.Name, "admin:"))) {
 			return true
 		}
 	}
 	return false
+}
+
+func isCostReportCommand(command *cli.Command) bool {
+	return command != nil && command.Name == "report" && localcommands.ResourceName(command) == "costs"
+}
+
+func keySetupTopic(admin bool) string {
+	if admin {
+		return "help setup admin"
+	}
+	return "help setup"
 }
 
 func apiAuthenticationKeyPresent(root *cli.Command, flag, variable string) bool {
@@ -202,22 +256,28 @@ func apiAuthenticationCredentialSource(root *cli.Command, flag, variable, label 
 }
 
 func apiAuthenticationCustomBase(root *cli.Command) bool {
+	return openAIBaseHost(root) == ""
+}
+
+// openAIBaseHost returns the effective host for a known OpenAI API endpoint.
+func openAIBaseHost(root *cli.Command) string {
 	base := root.String("base-url")
 	if base == "" {
 		base = os.Getenv("OPENAI_BASE_URL")
 	}
 	if base == "" {
-		return false
+		return "api.openai.com"
 	}
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
 		parsed.Port() != "" && parsed.Port() != "443" || parsed.Path != "/v1" && parsed.Path != "/v1/" {
-		return true
+		return ""
 	}
 	// These API hosts are declared by the current SDK's endpoint options.
-	switch strings.ToLower(parsed.Hostname()) {
+	host := strings.ToLower(parsed.Hostname())
+	switch host {
 	case "api.openai.com", "us.api.openai.com", "eu.api.openai.com", "ae.api.openai.com", "mtls.api.openai.com":
-		return false
+		return host
 	}
-	return true
+	return ""
 }

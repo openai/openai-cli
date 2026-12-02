@@ -100,6 +100,8 @@ type syntheticDelivery struct {
 	beforePrepare, beforeValidation            func()
 }
 
+func (*syntheticDelivery) closeVerifier() {}
+
 func (d *syntheticDelivery) checkVerifier(context.Context, *noticeCache) error {
 	d.verifierCalls++
 	return d.verifierError
@@ -109,7 +111,7 @@ func (d *syntheticDelivery) selectRelease(context.Context, string) (releaseSelec
 	d.selectCalls++
 	return d.selected, nil
 }
-func (d *syntheticDelivery) prepare(ctx context.Context, cache *noticeCache, selected releaseSelection) (string, error) {
+func (d *syntheticDelivery) prepare(ctx context.Context, cache *noticeCache, selected releaseSelection, current *os.File) (string, error) {
 	d.prepareCalls++
 	if d.beforePrepare != nil {
 		d.beforePrepare()
@@ -157,15 +159,99 @@ func updateTestInstallation(t *testing.T, content []byte) *updateInstallation {
 	return i
 }
 
+func TestPreparedImageAfterTrust(t *testing.T) {
+	exercisePreparedImageAfterTrust(t, t.TempDir())
+}
+
+func changeTestUpdateMode(t *testing.T, i *updateInstallation, previous, mode string) {
+	t.Helper()
+	cache, err := openManagedUpdateCache(t.Context(), i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.close()
+	state, err := loadUpdateState(cache, time.Now())
+	if err != nil || state.UpdateMode != previous {
+		t.Fatalf("previous update mode = %q, want %q: %v", state.UpdateMode, previous, err)
+	}
+	if err := setUpdateMode(cache, &state, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateWorkerRequiresExplicitEnrollment(t *testing.T) {
+	t.Setenv("OPENAI_CLI_NO_AUTO_UPDATE", "")
+	t.Setenv("OPENAI_CLI_NO_UPDATE_CHECK", "")
+	t.Setenv("OPENAI_CLI_VERSION_PIN", "")
+	old := []byte("original private installation")
+	next := buildUpdateFixture(t, t.TempDir(), "1.0.1")
+	i := updateTestInstallation(t, old)
+	d := &syntheticDelivery{selected: syntheticSelection(), content: next}
+	w := updateWorker{installation: i, current: "1.0.0", now: time.Now(), delivery: d}
+	run := func() {
+		t.Helper()
+		if err := w.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run() // A detached worker from before the transition has no explicit consent.
+	if d.verifierCalls != 0 || d.selectCalls != 0 {
+		t.Fatal("unenrolled worker started discovery")
+	}
+	changeTestUpdateMode(t, i, "", automaticUpdates)
+	run()
+	if d.prepareCalls != 1 {
+		t.Fatal("opt-in did not prepare a release")
+	}
+	changeTestUpdateMode(t, i, automaticUpdates, manualUpdates)
+	if _, err := os.Lstat(filepath.Join(i.stateDirectory(), "next")); !os.IsNotExist(err) {
+		t.Fatalf("disabled installation kept its staged executable: %v", err)
+	}
+	run() // A worker already queued for activation observes the new preference.
+	got, err := os.ReadFile(i.path)
+	if err != nil || !bytes.Equal(got, old) || d.validationCalls != 0 || d.selectCalls != 1 {
+		t.Fatalf("disabled worker attempted an update: %v", err)
+	}
+	changeTestUpdateMode(t, i, manualUpdates, automaticUpdates)
+	run()
+	if d.prepareCalls != 2 || d.validationCalls != 0 {
+		t.Fatal("re-enrollment reused a replacement from before consent")
+	}
+	changeTestUpdateMode(t, i, automaticUpdates, automaticUpdates)
+	run()
+	got, err = os.ReadFile(i.path)
+	if err != nil || !bytes.Equal(got, next) || d.validationCalls != 1 {
+		t.Fatalf("re-enrolled worker did not activate the newly prepared release: %v", err)
+	}
+}
+
+func TestUpdateModeSurvivesLegacyReceiptWrites(t *testing.T) {
+	i := updateTestInstallation(t, []byte("current"))
+	path := filepath.Join(i.stateDirectory(), stateName)
+	for _, mode := range []string{manualUpdates, automaticUpdates} {
+		previous := ""
+		if mode == automaticUpdates {
+			previous = manualUpdates
+		}
+		changeTestUpdateMode(t, i, previous, mode)
+		// Older installers overwrite their release receipt, including unfamiliar fields.
+		if err := os.WriteFile(path, []byte(`{"schema":1,"checked":0,"announced":false}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		changeTestUpdateMode(t, i, mode, mode)
+	}
+}
+
 func TestAutomaticUpdateTransactions(t *testing.T) {
 	t.Setenv("OPENAI_CLI_NO_AUTO_UPDATE", "")
 	t.Setenv("OPENAI_CLI_NO_UPDATE_CHECK", "")
 	t.Setenv("OPENAI_CLI_VERSION_PIN", "")
 	next := buildUpdateFixture(t, t.TempDir(), "1.0.1")
 	old := []byte("original installation")
-	for _, scenario := range []string{"activate", "withdrawn", "pin_conflict", "opt_out", "replaced_binary", "inplace_binary", "replaced_state", "inplace_state", "replaced_lock", "replaced_next", "inplace_next", "symlink_next", "fifo_next", "canceled", "rename_failure"} {
+	for _, scenario := range []string{"activate", "withdrawn", "pin_conflict", "opt_out", "replaced_binary", "inplace_binary", "replaced_state", "inplace_state", "replaced_mode", "inplace_mode", "replaced_lock", "replaced_next", "inplace_next", "symlink_next", "fifo_next", "canceled", "rename_failure"} {
 		t.Run(scenario, func(t *testing.T) {
 			i := updateTestInstallation(t, old)
+			changeTestUpdateMode(t, i, "", automaticUpdates)
 			delivery := &syntheticDelivery{selected: syntheticSelection(), content: next}
 			worker := updateWorker{installation: i, current: "1.0.0", now: time.Now(), delivery: delivery}
 			if err := worker.run(context.Background()); err != nil {
@@ -174,6 +260,10 @@ func TestAutomaticUpdateTransactions(t *testing.T) {
 			current, err := os.ReadFile(i.path)
 			if err != nil || !bytes.Equal(current, old) {
 				t.Fatal("preparation changed installed binary")
+			}
+			if scenario == "activate" {
+				// A previous version prepared the replacement before the active image was marked.
+				markUpdateFixture(t, i.path)
 			}
 			if delivery.prepareCalls != 1 || delivery.validationCalls != 0 {
 				t.Fatal("preparation activated an update")
@@ -211,6 +301,16 @@ func TestAutomaticUpdateTransactions(t *testing.T) {
 					}
 				case "inplace_state":
 					if err := os.WriteFile(statePath, []byte("{}"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				case "replaced_mode", "inplace_mode":
+					path := filepath.Join(i.stateDirectory(), updateModeName)
+					if scenario == "replaced_mode" {
+						if err := os.Rename(path, path+".old"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := os.WriteFile(path, []byte(`"manual"`), 0600); err != nil {
 						t.Fatal(err)
 					}
 				case "replaced_lock":
@@ -264,6 +364,7 @@ func TestAutomaticUpdateTransactions(t *testing.T) {
 				t.Fatal(readErr)
 			}
 			if scenario == "activate" {
+				checkUpdateFixtureQuarantine(t, i.path)
 				if err != nil || !bytes.Equal(current, next) {
 					t.Fatalf("activation failed: %v", err)
 				}
@@ -301,6 +402,7 @@ func TestAutomaticUpdateDiscoveryThrottleAndLock(t *testing.T) {
 	t.Setenv("OPENAI_CLI_NO_UPDATE_CHECK", "")
 	t.Setenv("OPENAI_CLI_VERSION_PIN", "")
 	i := updateTestInstallation(t, []byte("old"))
+	changeTestUpdateMode(t, i, "", automaticUpdates)
 	d := &syntheticDelivery{selected: syntheticSelection(), prepareError: errors.New("interrupted download")}
 	w := updateWorker{installation: i, current: "1.0.0", now: time.Now(), delivery: d}
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -314,6 +416,13 @@ func TestAutomaticUpdateDiscoveryThrottleAndLock(t *testing.T) {
 	close(release)
 	if err := <-finished; err == nil {
 		t.Fatal("interrupted preparation succeeded")
+	}
+	// An interrupted worker can leave a partial bundle under either name.
+	bundles := []string{"bundle", "bundle.jsonl"}
+	for _, name := range bundles {
+		if err := os.WriteFile(filepath.Join(i.stateDirectory(), name), []byte("partial"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	d.beforePrepare = nil
 	w.now = w.now.Add(automaticInterval - time.Second)
@@ -329,6 +438,11 @@ func TestAutomaticUpdateDiscoveryThrottleAndLock(t *testing.T) {
 	}
 	if d.selectCalls != 2 {
 		t.Fatal("did not retry at four hours")
+	}
+	for _, name := range bundles {
+		if _, err := os.Lstat(filepath.Join(i.stateDirectory(), name)); !os.IsNotExist(err) {
+			t.Fatalf("stale %s survived retry: %v", name, err)
+		}
 	}
 }
 
@@ -366,6 +480,7 @@ func TestAutomaticUpdateVerifierFallbackRecovery(t *testing.T) {
 	t.Setenv("OPENAI_CLI_NO_UPDATE_CHECK", "")
 	t.Setenv("OPENAI_CLI_VERSION_PIN", "")
 	i := updateTestInstallation(t, []byte("old"))
+	changeTestUpdateMode(t, i, "", automaticUpdates)
 	d := &syntheticDelivery{selected: syntheticSelection(), verifierError: errUpdate, prepareError: errUpdate}
 	w := updateWorker{installation: i, current: "1.0.0", now: time.Now(), delivery: d}
 	if err := w.run(t.Context()); err == nil {
@@ -444,6 +559,7 @@ func TestAutomaticUpdateRecoversStalePreparation(t *testing.T) {
 	for _, scenario := range []string{"missing", "corrupt", "manual_replacement", "withdrawn"} {
 		t.Run(scenario, func(t *testing.T) {
 			i := updateTestInstallation(t, []byte("old"))
+			changeTestUpdateMode(t, i, "", automaticUpdates)
 			d := &syntheticDelivery{selected: syntheticSelection(), content: next}
 			worker := updateWorker{installation: i, current: "1.0.0", now: time.Now(), delivery: d}
 			if err := worker.run(t.Context()); err != nil {

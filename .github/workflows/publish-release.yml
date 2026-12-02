@@ -28,7 +28,7 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
     - name: Set up Go
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: .go-version
         check-latest: true
@@ -70,6 +70,35 @@ jobs:
         git checkout --detach "$tag_sha"
         test "$(git rev-parse HEAD)" = "$tag_sha"
         echo "sha=$tag_sha" >> "$GITHUB_OUTPUT"
+    - name: Identify a published historical release
+      id: historical-release
+      env:
+        TAG: ${{ inputs.tag }}
+        TAG_SHA: ${{ steps.trusted-tag.outputs.sha }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        # v1.51.5 was the last public release before model verification.
+        cutoff_sha=e0ba427a67fa11123032835cfe191a500109f635
+        if ! git merge-base --is-ancestor "$TAG_SHA" "$cutoff_sha"; then
+          exit 0
+        fi
+        version=$(git show "$TAG_SHA:.release-please-manifest.json" | jq -er '.["."]')
+        [[ "$TAG" == "v$version" && "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -se \
+          --arg tag "$TAG" --arg sha "$TAG_SHA" '
+            select(length == 1) | .[0] |
+            .tag_name == $tag and .draft == false and .prerelease == false and
+            (.published_at | fromdateiso8601 | todateiso8601) == .published_at and
+            .published_at <= "2026-11-07T19:56:35Z" and
+            (.target_commitish == $sha or
+              ($tag == "v1.0.0" and $sha == "7d2ebbdcb1ab7e05957d09986e8b5e4d707a9675" and
+               .id == 318075758 and .target_commitish == "main"))
+          ' > /dev/null
+        echo "repair=true" >> "$GITHUB_OUTPUT"
+    - name: Verify model defaults for the release tag
+      if: steps.historical-release.outputs.repair != 'true'
+      run: python3 -I scripts/check-model-defaults.py
     - name: Generate release inputs
       run: |
         mkdir -p completions
@@ -112,7 +141,7 @@ jobs:
       id: goreleaser
       uses: ./.github/actions/setup-goreleaser
     - name: Set up Go
-      uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: .go-version
         check-latest: true
@@ -223,16 +252,36 @@ jobs:
 
         exclude_file="$(git rev-parse --git-path info/exclude)"
         printf '/%s\n' "${inputs[@]}" >> "$exclude_file"
+    - name: Stage versioned Linux installer
+      if: ${{ hashFiles('scripts/install-linux-release.sh') != '' }}
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+        [[ -f scripts/install-linux-release.sh && ! -L scripts/install-linux-release.sh ]]
+        mkdir -m 0700 .release-installers
+        installer=.release-installers/install-linux-release.sh
+        test "$(grep -Fxc "  tag=''" scripts/install-linux-release.sh)" = 1
+        sed "s/^  tag=''$/  tag='$RELEASE_TAG'/" scripts/install-linux-release.sh > "$installer"
+        printf '/%s\n' "$installer" >> "$(git rev-parse --git-path info/exclude)"
+        printf 'OPENAI_LINUX_RELEASE_INSTALLER=%s\n' "$installer" >> "$GITHUB_ENV"
+        # Older releases have only the version-stamped installer.
+        if grep -Fq 'glob: scripts/openai.sh' .goreleaser.yml; then
+          [[ -f scripts/openai.sh && ! -L scripts/openai.sh && -f scripts/openai.sha256 && ! -L scripts/openai.sha256 ]]
+          (cd scripts && shasum -a 256 openai.sh | cmp - openai.sha256)
+          printf 'OPENAI_LINUX_LAUNCHER=scripts/openai.sh\n' >> "$GITHUB_ENV"
+        fi
     - name: Create release app token for this repo
       id: app-token
-      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       with:
         app-id: ${{ secrets.RELEASE_APP_ID }}
         private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         permission-contents: write
     - name: Create release app token for homebrew-tools
       id: tap-token
-      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       with:
         app-id: ${{ secrets.RELEASE_APP_ID }}
         private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -253,6 +302,19 @@ jobs:
         MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
         MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
         MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+    - name: Include the published Linux installers in release attestations
+      if: ${{ env.OPENAI_LINUX_RELEASE_INSTALLER != '' }}
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        installers=("$OPENAI_LINUX_RELEASE_INSTALLER")
+        if [[ -n ${OPENAI_LINUX_LAUNCHER:-} ]]; then installers+=("$OPENAI_LINUX_LAUNCHER"); fi
+        for installer in "${installers[@]}"; do
+          name=${installer##*/}
+          install -m 0644 "$installer" "dist/$name"
+          (cd dist && grep -Fxq "$(shasum -a 256 "$name")" "openai_${RELEASE_TAG#v}_checksums.txt")
+        done
     - name: Stage release artifacts for attestation
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

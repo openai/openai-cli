@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/openai/openai-cli/internal/readable"
 
 	"github.com/stretchr/testify/require"
 )
@@ -76,7 +79,7 @@ func TestMainProjectLifecycleRoutes(t *testing.T) {
 				require.Zero(t, got.code, "%+v", got)
 				require.EqualValues(t, 1, requests.Load())
 				require.True(t, strings.HasPrefix(got.stdout, "Project proj_returned "+operation.action+".\n"), "%+v", got)
-				for _, value := range []string{"Returned name", "1700000000", "EU_STORAGE_PROCESSING"} {
+				for _, value := range []string{"Returned name", readable.LocalTimestamp(time.Unix(1700000000, 0)), "EU_STORAGE_PROCESSING"} {
 					require.Contains(t, got.stdout, value)
 				}
 				require.NotContains(t, got.stdout, "Requested name")
@@ -84,7 +87,7 @@ func TestMainProjectLifecycleRoutes(t *testing.T) {
 				require.NotContains(t, got.stdout+got.stderr, "sk-fake-")
 				if operation.name == "archive" {
 					require.Contains(t, got.stdout, "Status: archived")
-					require.Contains(t, got.stdout, "1700000001")
+					require.Contains(t, got.stdout, "Archived at: "+readable.LocalTimestamp(time.Unix(1700000001, 0)))
 					require.Contains(t, got.stderr, "Archived projects cannot be used or updated.")
 					require.Contains(t, got.stderr, "Archive is not a delete operation.")
 					require.NotContains(t, got.stdout, "delete operation")

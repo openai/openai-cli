@@ -144,11 +144,14 @@ func buildErrorCoverageManifest(root *cli.Command) (errorCoverageManifest, error
 		"@manpages":   "Parser cases here; destination failures use TestMainRecoveryManpageOutput.",
 	}
 	hiddenFlags := map[string]string{
+		"@completion/--auto-suggestions":                   "Installer-owned insertion-hook setup. Parser errors retain only the declared option name.",
 		"@completion/--suggestions-only":                   "Managed insertion-hook generation; setup and native shell tests cover valid use. Parser errors retain only the declared option name.",
 		"explore/--suggestions":                            "Shell-owned recent-command input; search and native shell tests cover valid use. Parser errors must not echo rejected values.",
 		"explore/--shell-integration":                      "Shell-owned selection protocol; search and native shell tests cover valid use. Parser errors must not echo rejected values.",
 		"explore/--shell":                                  "Shell-owned selection encoding; search and native shell tests cover valid use. Parser errors retain only the declared option name.",
-		"help/--all":                                       "Deprecated help migration flag; help compatibility tests cover valid usage.",
+		"audio translate/--browser":                        "Hidden preview alias for browser translation. Parser errors retain the option name and omit rejected values.",
+		"audio translate-live/--browser":                   "Hidden deprecated option. Explicit valid use retains the browser route.",
+		"help/--all":                                       "Full-reference flag. Help routing tests cover explicit true and false values.",
 		"admin certificates create/--content":              "Hidden compatibility field; explicit-use errors retain its declared name, but suggestions omit it.",
 		"admin organization certificates create/--content": "Hidden compatibility field; explicit-use errors retain its declared name, but suggestions omit it.",
 		"admin:organization:certificates create/--content": "Hidden compatibility field; explicit-use errors retain its declared name, but suggestions omit it.",
@@ -192,12 +195,18 @@ func buildErrorCoverageManifest(root *cli.Command) (errorCoverageManifest, error
 		}
 		if entry.HasChildren && (command.Action != nil || len(command.Arguments) != 0 || command.ArgValidator != nil) {
 			switch name {
-			case "help", "help setup", "tokenizer":
+			case "help", "help setup", "tokenizer",
+				"admin limits", "admin organization limits",
+				"projects limits", "admin projects limits", "admin organization projects limits":
 				entry.Class += "; reviewed positional-error group"
 				entry.ActionContract = name
 			default:
 				return fmt.Errorf("classify action-bearing group %q; unknown-child probes must not execute valid positional actions", name)
 			}
+		}
+		if name == "vector-stores manage" {
+			entry.Class += "; terminal workspace"
+			entry.ActionContract = name
 		}
 		for _, flag := range command.Flags {
 			names := flag.Names()
@@ -515,6 +524,7 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 			}
 			message += " to see commands."
 			code := 3
+			suffix := []string{private}
 			switch path {
 			case "help":
 				message = "Unknown help topic. Run openai help to see commands."
@@ -524,8 +534,19 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 				// This action-bearing group owns positional input validation.
 				message = "Tokenizer takes no positional input. Open the editor without arguments, or use tokenizer count --text TEXT."
 				code = 1
+			case "admin limits", "admin organization limits",
+				"projects limits", "admin projects limits", "admin organization projects limits":
+				message = "Limits does not accept positional arguments. Use --help to inspect its options."
+				code = 1
+				if strings.HasSuffix(path, "projects limits") {
+					// Reach positional validation without masking it behind a missing project identifier.
+					suffix = []string{"--project-id=proj_synthetic", private}
+				}
 			}
-			add("unknown-child", "", []string{private}, code, message)
+			add("unknown-child", "", suffix, code, message)
+		}
+		if path == "vector-stores manage" {
+			add("unexpected-operand", "", []string{private}, 1, "The vector store workspace takes no positional arguments.")
 		}
 		var required, requiredAfterInput []string
 		aliasOwners := map[string]string{}
@@ -576,6 +597,12 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 		// request flags supplied through stdin or positional input.
 		if len(required) == 0 {
 			required = requiredAfterInput
+			switch strings.Join(command.Path, " ") {
+			case "audio voices create", "audio:voices create":
+				// An empty request selects audio_sample. Voice preflight reports
+				// all branch requirements before generic shared-field checks.
+				required = []string{"--audio-sample", "--consent", "--name"}
+			}
 		}
 		if len(required) != 0 {
 			add("required-options", "", nil, 1, "Missing required options: "+strings.Join(required, ", ")+"."+help)

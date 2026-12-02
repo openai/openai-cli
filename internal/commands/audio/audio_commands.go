@@ -12,6 +12,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/audiohistory"
 	"github.com/openai/openai-cli/internal/audiomedia"
+	"github.com/openai/openai-cli/internal/clihelp"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -35,11 +36,33 @@ func RegisterLocal(root *cli.Command, options LocalOptions) {
 		{Name: "export", Usage: "Save original retained audio bytes to a file", ArgsUsage: "ID", Flags: []cli.Flag{&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Usage: "Save original audio to PATH, or - for stdout", Required: true, TakesFile: true}}, Action: workflow.handleAudioExport},
 	} {
 		command.HideHelpCommand = true
-		command.Metadata = map[string]any{LocalMetadata: true}
 		command.Description = "Uses local audio history without API requests. The speech form retains audio, text, instructions, and settings privately."
-		if command.Name == "licenses" {
-			command.Description = "Prints the embedded dependency notice without credentials, history access, or network requests."
+		output := "Use --format json for structured output. Use --transform to select fields."
+		inherited := map[string]string{
+			"format": "", "transform": "", "raw-output": "",
+			"format-error": "", "transform-error": "",
 		}
+		switch command.Name {
+		case "licenses":
+			command.Description = "Prints the embedded dependency notice without credentials, history access, or network requests."
+			output = "Use --transform licenses --raw-output to print the license text."
+			inherited["transform"], inherited["raw-output"] = output, output
+		case "play":
+			output = "Use --format-error json for machine-readable playback errors."
+			inherited = map[string]string{
+				"format-error":    output,
+				"transform-error": "",
+			}
+		case "export":
+			output = "Use --quiet to suppress the saved-file message."
+			inherited = map[string]string{
+				"quiet":        output,
+				"format-error": "", "transform-error": "",
+			}
+		}
+		command.Metadata = map[string]any{LocalMetadata: true, "help-content": clihelp.Content{
+			Description: command.Description, GlobalOptionsNote: output, InheritedFlagHelp: inherited,
+		}}
 		command.Action = audioLocalAction(command.Action)
 		group.Commands = append(group.Commands, command)
 	}
@@ -108,8 +131,12 @@ func (workflow localRuntime) handleAudioHistory(ctx context.Context, command *cl
 }
 
 func openAudioResult(ctx context.Context, command *cli.Command) (*audiohistory.Snapshot, error) {
-	if command.Args().Len() != 1 {
-		return nil, audioFailure("Specify one audio history ID.", nil)
+	if count := command.Args().Len(); count != 1 {
+		err := audioFailure("Specify one audio history ID.", nil)
+		if count == 0 {
+			err = clihelp.MissingInput(err)
+		}
+		return nil, err
 	}
 	store, err := audioStore()
 	if err != nil {

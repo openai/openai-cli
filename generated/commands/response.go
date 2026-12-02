@@ -31,6 +31,11 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Default:  requestflag.Ptr[bool](false),
 			BodyPath: "background",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "background-options",
+			Usage:    "Options for background execution on HTTP requests. The `2h` and `8h`\ncompletion windows require `background: true`, Standard processing,\nand `stream: false` or omitted.\n",
+			BodyPath: "background_options",
+		},
 		&requestflag.Flag[any]{
 			Name:     "context-management",
 			Usage:    "Context management configuration for this request.\n",
@@ -68,7 +73,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",
-			Usage:    "Set of 16 key-value pairs that can be attached to an object. This can be\nuseful for storing additional information about the object in a structured\nformat, and querying for objects via API or the dashboard.\n\nKeys are strings with a maximum length of 64 characters. Values are strings\nwith a maximum length of 512 characters.\n",
+			Usage:    "Set of 16 key-value pairs that can be attached to an object. This can be\nuseful for storing additional information about the object in a structured\nformat.\n\nKeys are strings with a maximum length of 64 characters. Values are strings\nwith a maximum length of 512 characters.\n",
 			BodyPath: "metadata",
 		},
 		&requestflag.Flag[string]{
@@ -93,7 +98,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n[Learn more](https://developers.openai.com/api/docs/guides/text?api-mode=responses#version-prompts-in-code).\n",
+			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
 			BodyPath: "prompt",
 		},
 		&requestflag.Flag[*string]{
@@ -103,7 +108,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "prompt-cache-options",
-			Usage:    "Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`, which is currently the only supported value. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.",
+			Usage:    "Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`. Supported lifetimes depend on the API. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.",
 			BodyPath: "prompt_cache_options",
 		},
 		&requestflag.Flag[*string]{
@@ -202,6 +207,18 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			InnerField: "cyber",
 		},
 	},
+	"background-options": {
+		&requestflag.InnerFlag[string]{
+			Name:       "background-options.completion-window",
+			Usage:      "The completion window for background execution. Defaults to `soonest`; `2h` and `8h` select discounted background execution.",
+			InnerField: "completion_window",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "background-options.continuation-id",
+			Usage:      "A customer-provided opaque identifier used to prioritize related background requests. It does not add prior history to the input.",
+			InnerField: "continuation_id",
+		},
+	},
 	"context-management": {
 		&requestflag.InnerFlag[string]{
 			Name:                  "context-management.type",
@@ -263,7 +280,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "prompt-cache-options.ttl",
-			Usage:      "The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Defaults to `30m`, which is currently the only supported value. The backend may retain cache entries for longer.",
+			Usage:      "The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Supported values are `30m` (the default) and `12h`. The backend may retain cache entries for longer.",
 			InnerField: "ttl",
 		},
 	},
@@ -417,7 +434,7 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "prompt-cache-options",
-			Usage:    "Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`, which is currently the only supported value. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.",
+			Usage:    "Options for prompt caching. Supported for `gpt-5.6` and later models. By default, OpenAI automatically chooses one implicit cache breakpoint. You can add explicit breakpoints to content blocks with `prompt_cache_breakpoint`. Each request can write up to four breakpoints. For cache matching, OpenAI considers up to the latest 80 breakpoints in the conversation, without a content-block lookback limit. Set `mode` to `explicit` to disable the implicit breakpoint. The `ttl` defaults to `30m`. Supported lifetimes depend on the API. See the [prompt caching guide](https://developers.openai.com/api/docs/guides/prompt-caching) for current details.",
 			BodyPath: "prompt_cache_options",
 		},
 		&requestflag.Flag[*string]{

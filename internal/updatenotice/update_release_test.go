@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -166,7 +167,34 @@ func updateArchive(t *testing.T, content []byte, duplicate bool) []byte {
 	return data.Bytes()
 }
 
+const fixtureQuarantine = "0081;00000000;fixture;"
+
+func markUpdateFixture(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("/usr/bin/xattr", "-w", "com.apple.quarantine", fixtureQuarantine, path).CombinedOutput(); err != nil {
+			t.Fatalf("mark fixture: %v %s", err, out)
+		}
+	}
+}
+
+func checkUpdateFixtureQuarantine(t *testing.T, path string) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		out, err := exec.Command("/usr/bin/xattr", "-p", "com.apple.quarantine", path).Output()
+		if err != nil || strings.TrimSpace(string(out)) != fixtureQuarantine {
+			t.Fatal("replacement lost quarantine", err)
+		}
+	}
+}
+
 func TestAutomaticUpdateAuthenticatedPreparation(t *testing.T) {
+	current, err := os.CreateTemp(t.TempDir(), "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer current.Close()
+	markUpdateFixture(t, current.Name())
 	t.Setenv("OPENAI_API_KEY", "synthetic-secret")
 	t.Setenv("GH_TOKEN", "synthetic-token")
 	t.Setenv("GH_DEBUG", "api")
@@ -205,6 +233,10 @@ func TestAutomaticUpdateAuthenticatedPreparation(t *testing.T) {
 			// This fixture validates invocation policy only. The review packet
 			// separately records real gh verification of an official archive.
 			script := "#!/bin/sh\nset -eu\ntest -z \"${OPENAI_API_KEY-}${GH_TOKEN-}${GH_DEBUG-}\"\ntest \"$1 $2\" = 'attestation verify'\ntest \"$4\" = --bundle\ntest \"$6 $7\" = '--hostname github.com'\ntest \"$8 $9\" = '--repo openai/openai-cli'\ntest \"${10}\" = --cert-identity\ntest \"${11}\" = '" + workflowIdentity + "'\ntest \"${12} ${13}\" = '--source-ref refs/heads/main'\ntest \"${14} ${15} ${16}\" = '--deny-self-hosted-runners --format json'\n"
+			// gh selects the bundle parser from the filename extension.
+			script += `test "${5##*.}" = jsonl
+grep -Fxq '{"synthetic":true}' "$5"
+`
 			if scenario == "verifier_failure" {
 				script += "exit 1\n"
 			} else if scenario == "oversized_output" {
@@ -246,12 +278,13 @@ func TestAutomaticUpdateAuthenticatedPreparation(t *testing.T) {
 				}
 				return jsonUpdateResponse(t, run), nil
 			})}}
-			digest, err := d.prepare(t.Context(), cache, selected)
+			digest, err := d.prepare(t.Context(), cache, selected, current)
 			if scenario == "valid" || scenario == "bare_workflow_path" {
 				want := sha256.Sum256(binary)
 				if err != nil || digest != hex.EncodeToString(want[:]) {
 					t.Fatalf("prepare: %s %v", digest, err)
 				}
+				checkUpdateFixtureQuarantine(t, filepath.Join(cache.directory, "next"))
 			} else {
 				if err == nil {
 					t.Fatal("unverified artifact prepared")
@@ -292,30 +325,35 @@ func TestAutomaticUpdateVerifierCapabilities(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "synthetic-secret")
 	t.Setenv("GH_TOKEN", "synthetic-token")
 	t.Setenv("GH_DEBUG", "api")
-	const help = "--bundle string\n--hostname string\n--repo string\n--cert-identity string\n--source-ref string\n--deny-self-hosted-runners\n--format string\n"
-	for _, missing := range []string{"", "--bundle", "--hostname", "--repo", "--cert-identity", "--source-ref", "--deny-self-hosted-runners", "--format", "command", "oversized", "canceled"} {
-		name := missing
-		if name == "" {
-			name = "supported"
-		}
-		t.Run(name, func(t *testing.T) {
-			cache, err := openCache(t.Context(), filepath.Join(t.TempDir(), "update"))
+	for _, tc := range []struct {
+		name, response string
+		wantReady      bool
+	}{
+		{"older help", "printf '%s\\n' '--deny-self-hosted-runners'", true},
+		{"new help", "printf '%s\\n' '--deny-self-hosted-runners[=true|false]'", true},
+		{"unsupported flag", "printf '%s\\n' 'unknown flag: --deny-self-hosted-runners' >&2; exit 1", false},
+		{"inert verifier", "", false},
+		{"oversized", "/usr/bin/head -c 1100000 /dev/zero", false},
+		{"canceled", "exit 0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache, err := openCache(t.Context(), filepath.Join(t.TempDir(), "update with spaces"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer cache.close()
-			output := help
-			if strings.HasPrefix(missing, "--") {
-				output = strings.ReplaceAll(output, missing, missing+"-unsupported")
-			}
-			script := "#!/bin/sh\nset -eu\ntest -z \"${OPENAI_API_KEY-}${GH_TOKEN-}${GH_DEBUG-}\"\ntest \"$*\" = 'attestation verify --help'\n"
-			switch missing {
-			case "command":
-				script += "exit 1\n"
-			case "oversized":
-				script += "/usr/bin/head -c 1100000 /dev/zero\n"
-			default:
-				script += "printf '%s' '" + output + "'\n"
+			// Verify every option and its value independently of the implementation.
+			script := `#!/bin/sh
+set -eu
+test -z "${OPENAI_API_KEY-}${GH_TOKEN-}${GH_DEBUG-}"
+test "$#" = 16
+test "$1 $2 $3" = 'attestation verify --bundle'
+test "$4" = "${GH_CONFIG_DIR%/gh-config}/bundle.jsonl"
+test "$5 $6 $7 $8 $9 ${10}" = '--hostname github.com --repo openai/openai-cli --cert-identity ` + workflowIdentity + `'
+test "${11} ${12} ${13} ${14} ${15} ${16}" = '--source-ref refs/heads/main --deny-self-hosted-runners --format json --help'
+` + tc.response + "\n"
+			if tc.name == "inert verifier" {
+				script = "#!/bin/sh\nexit 0\n"
 			}
 			verifier := filepath.Join(t.TempDir(), "gh")
 			if err := os.WriteFile(verifier, []byte(script), 0700); err != nil {
@@ -324,14 +362,40 @@ func TestAutomaticUpdateVerifierCapabilities(t *testing.T) {
 			d := releaseDelivery{verifier: verifier}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			if missing == "canceled" {
+			if tc.name == "canceled" {
 				cancel()
 			}
 			err = d.checkVerifier(ctx, cache)
-			if (err == nil) != (missing == "") {
-				t.Fatalf("capability check = %v, missing %q", err, missing)
+			if (err == nil) != tc.wantReady {
+				t.Fatalf("capability check = %v, want ready %v", err, tc.wantReady)
 			}
 		})
+	}
+}
+
+func TestArchiveVerifierStatus(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.Chmod(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("GH_TOKEN", "synthetic-token")
+	t.Setenv("OPENAI_API_KEY", "synthetic-key")
+	if got := archiveVerifierStatus(); got != "missing" {
+		t.Fatalf("absent gh: %q", got)
+	}
+	gh := filepath.Join(bin, "gh")
+	script := "#!/bin/sh\nset -eu\ntest -z \"${GH_TOKEN-}${OPENAI_API_KEY-}\"\ntest \"$1 $2\" = 'attestation verify'\ntest \"${16}\" = --help\n"
+	for _, tc := range []struct{ command, want string }{
+		{"exit 1", "unavailable"},
+		{"printf '%s\\n' 'Usage: gh attestation verify'", "ready"},
+	} {
+		if err := os.WriteFile(gh, []byte(script+tc.command+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if got := archiveVerifierStatus(); got != tc.want {
+			t.Fatalf("status %q, want %q", got, tc.want)
+		}
 	}
 }
 
@@ -388,7 +452,7 @@ func testUpdateVerifierCancellation(t *testing.T, capabilities bool) {
 			finished <- d.checkVerifier(ctx, cache)
 			return
 		}
-		_, err := d.prepare(ctx, cache, selected)
+		_, err := d.prepare(ctx, cache, selected, nil)
 		finished <- err
 	}()
 	deadline := time.Now().Add(5 * time.Second)

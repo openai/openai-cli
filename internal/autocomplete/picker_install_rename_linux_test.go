@@ -3,6 +3,7 @@
 package autocomplete
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -147,8 +148,16 @@ func TestPickerNativeSetupContract(t *testing.T) {
 				require.NoError(t, os.WriteFile(options.Profile, []byte("# original\n"), 0600))
 			}
 			before := nativePickerSnapshot(t, filepath.Dir(options.Profile))
-			result, err := InstallPicker(t.Context(), options)
-			checkOperation(t, err)
+			result, installErr := InstallPicker(t.Context(), options)
+			if contract == "refused" {
+				// Observe this fresh fixture before TempDir removes it, even after FailNow.
+				t.Cleanup(func() {
+					if t.Failed() {
+						logRefusedPickerInstall(t, options, installErr)
+					}
+				})
+			}
+			checkOperation(t, installErr)
 			if contract == "refused" {
 				require.False(t, result.Changed)
 				requireNativePickerSnapshot(t, before)
@@ -281,6 +290,46 @@ func TestPickerNativeSetupContract(t *testing.T) {
 		receipt, err := json.Marshal(map[string]any{"contract": contract, "errno": errno, "checks": checks})
 		require.NoError(t, err)
 		fmt.Println("PICKER_CAPABILITY " + string(receipt))
+	}
+}
+
+// Report only metadata and byte equality for files in the test's own directory.
+func logRefusedPickerInstall(t *testing.T, options PickerInstallation, installErr error) {
+	t.Helper()
+	t.Logf("install error (including rollback): %v", installErr)
+	root, err := os.OpenRoot(options.Directory)
+	if err != nil {
+		t.Logf("open script directory: %v", err)
+		return
+	}
+	defer root.Close()
+	entries, err := os.ReadDir(options.Directory)
+	if err != nil {
+		t.Logf("list script directory: %v", err)
+		return
+	}
+	want, err := renderInstalledPicker(options)
+	if err != nil {
+		t.Logf("render fixture script: %v", err)
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "picker-") && !strings.HasPrefix(name, ".openai-picker-script-") {
+			continue
+		}
+		var st unix.Stat_t
+		if err := unix.Lstat(filepath.Join(options.Directory, name), &st); err != nil {
+			t.Logf("stat %q: %v", name, err)
+			continue
+		}
+		t.Logf("script %q: device=%d inode=%d links=%d mode=%#o size=%d", name, st.Dev, st.Ino, st.Nlink, st.Mode, st.Size)
+		snapshot, err := readPickerFile(context.Background(), root, name)
+		if err != nil {
+			t.Logf("inspect %q: %v", name, err)
+		} else {
+			t.Logf("script %q matches fixture bytes: %t", name, bytes.Equal(snapshot.data, want))
+		}
 	}
 }
 

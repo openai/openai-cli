@@ -112,7 +112,7 @@ func TestMainAdminInteractiveRootHelpRoutes(t *testing.T) {
 				t.Fatalf("displayed command-help route did not describe interactive admin setup: %+v", details)
 			}
 			ordinary := runMainDispatchWithEnv(t, "bash", env, strings.Fields(ordinaryHelp)...)
-			if ordinary.code != 0 || ordinary.stderr != "" || !strings.Contains(ordinary.stdout, "read -rs OPENAI_API_KEY") || !strings.Contains(ordinary.stdout, "openai models list") {
+			if ordinary.code != 0 || ordinary.stderr != "" || !strings.Contains(ordinary.stdout, "OPENAI_API_KEY") || !strings.Contains(ordinary.stdout, "openai models list") {
 				t.Fatalf("displayed ordinary guide route changed: %+v", ordinary)
 			}
 			if strings.Contains(details.stdout+ordinary.stdout, "never-display") {
@@ -242,7 +242,7 @@ func TestMainAdminInteractiveUnsupportedPlatform(t *testing.T) {
 			if got.code != code || got.stdout != "" || message != want {
 				t.Fatalf("unsupported setup = %+v, want %q and exit %d", got, want, code)
 			}
-			for _, forbidden := range []string{"never-display", "Admin API key (hidden):", "Verifying admin access", "\x1b"} {
+			for _, forbidden := range []string{"never-display", "Admin API key (hidden):", "Checking admin access", "\x1b"} {
 				if strings.Contains(got.stdout+got.stderr, forbidden) {
 					t.Error("unsupported setup exposed input or started terminal interaction")
 				}

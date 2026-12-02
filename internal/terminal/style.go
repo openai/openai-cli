@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/colorprofile"
@@ -46,13 +47,18 @@ func AutomaticPresentation(format string, terminal bool, getenv func(string) str
 	if !strings.EqualFold(format, "auto") || !terminal || strings.EqualFold(getenv("TERM"), "dumb") {
 		return false
 	}
+	return !InCI(getenv)
+}
+
+// InCI reports automation from the CI providers recognized by the CLI.
+func InCI(getenv func(string) string) bool {
 	for _, name := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "BUILDKITE", "JENKINS_URL", "TEAMCITY_VERSION"} {
 		value := strings.ToLower(getenv(name))
 		if value != "" && value != "false" && value != "0" {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // DarkBackground reads the explicit COLORFGBG background, defaulting to dark
@@ -66,5 +72,29 @@ func DarkBackground(colorfgbg string) bool {
 		return false
 	default:
 		return true
+	}
+}
+
+// BackgroundHint reads COLORFGBG, which describes fg;bg or fg;extra;bg. Only conventional black and
+// white slots identify a palette here. Other terminal colors can be remapped.
+func BackgroundHint(hint string) (dark, known bool) {
+	fields := strings.Split(hint, ";")
+	if len(fields) < 2 || len(fields) > 3 {
+		return false, false
+	}
+	for _, field := range fields[:len(fields)-1] {
+		if field != "default" {
+			if _, err := strconv.ParseUint(field, 10, 8); err != nil {
+				return false, false
+			}
+		}
+	}
+	switch fields[len(fields)-1] {
+	case "0", "16", "232":
+		return true, true
+	case "7", "15", "231", "255":
+		return false, true
+	default:
+		return false, false
 	}
 }

@@ -30,7 +30,8 @@ def settle(terminal, duration=0.4):
 def action_index(screen, label):
     labels = {'View results', 'View errors', 'View input', 'Batch details', 'Save a file'}
     visible = [line.strip(' │>▸▾') for line in screen.splitlines()]
-    actions = [line for line in visible if line in labels]
+    actions = [name for line in visible for name in labels
+               if line == name or line.startswith(name + '  ')]
     assert actions.count(label) == 1, ('action missing or duplicated', label, actions)
     return actions.index(label)
 
@@ -86,7 +87,7 @@ def main():
                                             width=args.width, height=args.height,
                                             cwd=home if args.save_path else None,
                                             max_output_bytes=1_000_000, deadline=time.monotonic()+45)
-                terminal.wait('Search  ')
+                terminal.wait('Esc exit')
                 settle(terminal)
                 def save(name):
                     header = {'version': 2, 'width': args.width, 'height': args.height,
@@ -97,7 +98,7 @@ def main():
                     result['screens'][name] = {'events': len(terminal.events), 'text': screen}
                     return screen
                 if args.query:
-                    terminal.send(args.query.encode())
+                    terminal.send(b'\x1b[200~' + args.query.encode() + b'\x1b[201~')
                     terminal.send(b'\x1b[D')
                     settle(terminal)
                 if args.search_focus:
@@ -132,7 +133,7 @@ def main():
                         if not args.success:
                             assert 'Error' in expanded_screen, 'error file child missing'
                         if args.save_path:
-                            selected = [line.split('>', 1)[1].strip(' │')
+                            selected = [line.split('>', 1)[1].strip(' │').partition('  ')[0]
                                         for line in expanded_screen.splitlines() if line.lstrip(' │').startswith('>')]
                             assert selected == ['Output file'], 'expansion did not select the first file child'
                             terminal.send(b'\r')
@@ -168,8 +169,20 @@ def main():
                             terminal.wait('Ctrl+V', after=at)
                             settle(terminal)
                             request_screen = save('requests')
+                            if args.message == 'errors':
+                                preview = save('inline')
+                                if args.height >= 16 and args.width >= 50:
+                                    assert '500' in preview, 'sole error did not expand automatically'
+                            elif args.width >= 50 and args.height >= 16:
+                                terminal.send(b'\r')
+                                settle(terminal)
+                                preview = save('inline')
+                                assert 'Search' in preview and preview != request_screen, 'request did not expand in place'
+                                terminal.send(b'\x1b')
+                                settle(terminal)
+                                assert save('collapsed') == request_screen, 'collapsing changed the request list'
                             at = len(terminal.raw)
-                            terminal.send(b'\r')
+                            terminal.send(b'\x1b[C')
                         terminal.wait('PgUp/PgDn', after=at)
                         settle(terminal)
                         message_screen = save('message')
@@ -201,7 +214,7 @@ def main():
                         settle(terminal)
                     at = len(terminal.raw)
                     terminal.send(b'\x1b')
-                    terminal.wait('Search  ', after=at)
+                    terminal.wait('Esc exit', after=at)
                     settle(terminal)
                 terminal.send(b'\x1b')
                 terminal.finish(0, expect_alternate_screen=True)

@@ -24,8 +24,8 @@ func TestBatchBrowserLayoutCountsAndDetails(t *testing.T) {
 	require.Contains(t, view, "3 batches")
 	require.NotContains(t, view, "loaded")
 	require.True(t, strings.HasPrefix(view, "╭"))
-	require.Contains(t, view, "│  Search  ")
-	require.Contains(t, view, "Filter this page")
+	require.Contains(t, view, "│  / Find batch  ")
+	require.Contains(t, view, "ID, status, or endpoint")
 	require.Contains(t, view, "Succeeded  Failed")
 	require.Contains(t, view, "50000/50000")
 	require.Contains(t, view, "2/3")
@@ -70,7 +70,7 @@ func TestBatchBrowserLayoutEmptySearch(t *testing.T) {
 
 func TestBatchBrowserLayoutActionDetails(t *testing.T) {
 	m := newBatchBrowserActions("batch_short")
-	m.overview = gjson.Parse(`{"status":"completed","request_counts":{"completed":2,"failed":1,"total":3}}`)
+	m.actionsState.overview = gjson.Parse(`{"status":"completed","request_counts":{"completed":2,"failed":1,"total":3}}`)
 	view := ansi.Strip(m.View().Content)
 	for _, text := range []string{"batch_short", "> View results", "Completed", "2 of 3 succeeded", "1 failed", "Batch details", "Ctrl+R refresh", "Esc back"} {
 		require.Contains(t, view, text)
@@ -89,7 +89,7 @@ func TestBatchBrowserActionsNarrowOverviewAndRefresh(t *testing.T) {
 		`{"status":"validating","request_counts":{"completed":null,"failed":"0","total":-1}}`,
 	} {
 		m := newBatchBrowserActions("batch_one")
-		m.overview = gjson.Parse(batch)
+		m.actionsState.overview = gjson.Parse(batch)
 		m.Update(tea.WindowSizeMsg{Width: 30, Height: 7})
 		for i := range m.choices {
 			m.index = i
@@ -101,7 +101,7 @@ func TestBatchBrowserActionsNarrowOverviewAndRefresh(t *testing.T) {
 			for _, text := range []string{"batch_one", "> " + m.choices[i].title, "Ctrl+R", "Esc"} {
 				require.Contains(t, view, text)
 			}
-			if m.overview.Get("status").Str == "validating" {
+			if m.actionsState.overview.Get("status").Str == "validating" {
 				require.Equal(t, 3, strings.Count(view, "—"))
 				require.NotContains(t, view, " 0")
 			} else {
@@ -118,7 +118,7 @@ func TestBatchBrowserActionsNarrowOverviewAndRefresh(t *testing.T) {
 
 func TestBatchBrowserActionsNarrowMaximumCountsAndLongStatus(t *testing.T) {
 	m := newBatchBrowserActions("batch_one")
-	m.overview = gjson.Parse(fmt.Sprintf(`{"status":%q,"request_counts":{"completed":18446744073709551615,"failed":18446744073709551615,"total":18446744073709551615}}`, strings.Repeat("future_界", 100)+"\u001b[31m"))
+	m.actionsState.overview = gjson.Parse(fmt.Sprintf(`{"status":%q,"request_counts":{"completed":18446744073709551615,"failed":18446744073709551615,"total":18446744073709551615}}`, strings.Repeat("future_界", 100)+"\u001b[31m"))
 	m.Update(tea.WindowSizeMsg{Width: 30, Height: 7})
 	view := ansi.Strip(m.View().Content)
 	require.Len(t, strings.Split(view, "\n"), 7, view)
@@ -234,7 +234,7 @@ func TestBatchBrowserSearchCaretAndRefresh(t *testing.T) {
 			offset = 1
 		}
 		require.Equal(t, offset, view.Cursor.Position.Y)
-		require.Equal(t, 11+offset, view.Cursor.Position.X)
+		require.Equal(t, len("  / Find batch  r")+offset, view.Cursor.Position.X)
 		require.Contains(t, ansi.Strip(view.Content), "Ctrl+R refresh")
 	}
 	m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
@@ -242,6 +242,44 @@ func TestBatchBrowserSearchCaretAndRefresh(t *testing.T) {
 	require.Equal(t, "r", m.input.Value())
 	require.Empty(t, m.View().Content)
 	require.Nil(t, m.View().Cursor)
+}
+
+func TestBatchBrowserSlashFocusesSearch(t *testing.T) {
+	page := batchBrowsePage{items: []gjson.Result{
+		gjson.Parse(`{"id":"batch_first","endpoint":"/v1/responses"}`),
+		gjson.Parse(`{"id":"batch_second","endpoint":"/v1/embeddings"}`),
+	}}
+	m := newBatchBrowserList(page, false)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	slash := tea.KeyPressMsg{Code: '/', Text: "/"}
+	m.Update(slash)
+	require.NotNil(t, m.View().Cursor)
+	require.Equal(t, 1, m.index)
+	require.Empty(t, m.input.Value())
+	m.Update(slash)
+	m.Update(tea.PasteMsg{Content: "v1/embeddings"})
+	require.Equal(t, "/v1/embeddings", m.input.Value())
+	require.Len(t, m.visible, 1)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, "batch:batch_second", m.chosen)
+
+	m = newBatchBrowserList(page, false)
+	m.Update(tea.PasteMsg{Content: "/v1/responses"})
+	require.Equal(t, "/v1/responses", m.input.Value())
+	require.Len(t, m.visible, 1)
+}
+
+func TestBatchBrowserSlashOnPageControlsIsLiteral(t *testing.T) {
+	for _, previous := range []bool{false, true} {
+		page := batchBrowsePage{items: []gjson.Result{
+			gjson.Parse(`{"id":"batch_first","endpoint":"/v1/responses"}`),
+		}, next: "batch_first"}
+		m := newBatchBrowserList(page, previous)
+		m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+		require.Equal(t, "/", m.input.Value())
+		require.True(t, m.searchFocused)
+	}
 }
 
 func TestBatchBrowserSearchFocusNavigation(t *testing.T) {
@@ -315,7 +353,7 @@ func TestBatchBrowserUnmatchedSearchKeepsControlsInBounds(t *testing.T) {
 		m.searchFocused = focused
 		view := ansi.Strip(m.View().Content)
 		require.LessOrEqual(t, len(strings.Split(view, "\n")), 7, "search focus %v: %q", focused, view)
-		for _, text := range []string{"Search  ", "No matches", "Next page", "Ctrl+R refresh", "Esc exit"} {
+		for _, text := range []string{"/ Find batch  ", "No matches", "Next page", "Ctrl+R refresh", "Esc exit"} {
 			require.Contains(t, view, text)
 		}
 	}
@@ -518,9 +556,9 @@ func batchBrowserTestTextStyle(t *testing.T, text, target string) (foreground st
 }
 
 func TestBatchBrowserSemanticColorsAndQuietLabels(t *testing.T) {
-	for _, theme := range []struct{ background, green, amber, red, muted, selected string }{
-		{"0", "141;201;160", "226;188;121", "229;154;154", "164;172;194", "242;244;250"},
-		{"15", "35;107;67", "136;91;20", "178;58;58", "101;112;135", "32;40;59"},
+	for _, theme := range []struct{ background, blue, green, amber, red, muted, selected string }{
+		{"0", "138;168;255", "141;201;160", "226;188;121", "229;154;154", "164;172;194", "242;244;250"},
+		{"15", "49;89;188", "35;107;67", "136;91;20", "178;58;58", "101;112;135", "32;40;59"},
 	} {
 		t.Run(theme.background, func(t *testing.T) {
 			t.Setenv("COLORFGBG", theme.background)
@@ -537,6 +575,14 @@ func TestBatchBrowserSemanticColorsAndQuietLabels(t *testing.T) {
 				for _, width := range []int{80, 40} {
 					list.width = width
 					view = list.View().Content
+					slashColor, _ := batchBrowserTestTextStyle(t, view, "/")
+					require.Equal(t, theme.blue, slashColor)
+					labelColor, labelBold := batchBrowserTestTextStyle(t, view, "Find batch")
+					require.Empty(t, labelColor)
+					require.True(t, labelBold)
+					hintColor, hintBold := batchBrowserTestTextStyle(t, view, "ID,")
+					require.Equal(t, theme.muted, hintColor)
+					require.False(t, hintBold)
 					for _, expected := range []struct{ text, color string }{{"completed", theme.amber}, {"2/3", theme.green}} {
 						fg, _ := batchBrowserTestTextStyle(t, view, expected.text)
 						require.Equal(t, expected.color, fg, "width=%d selected=%v text=%s", width, selected, expected.text)
@@ -550,7 +596,7 @@ func TestBatchBrowserSemanticColorsAndQuietLabels(t *testing.T) {
 				}
 			}
 			actions := newBatchBrowserActions("batch_one")
-			actions.overview = batch
+			actions.actionsState.overview = batch
 			for _, width := range []int{80, 30} {
 				actions.width = width
 				view = actions.View().Content
@@ -586,7 +632,7 @@ func TestBatchBrowserSemanticColorsPreservePlainLayout(t *testing.T) {
 	for _, size := range [][2]int{{30, 7}, {40, 12}, {80, 24}} {
 		for _, kind := range []string{"list", "actions"} {
 			m := newBatchBrowserActions("batch_one")
-			m.overview = batch
+			m.actionsState.overview = batch
 			if kind == "list" {
 				m = newBatchBrowserList(batchBrowsePage{items: []gjson.Result{batch}}, false)
 			}
@@ -714,7 +760,7 @@ func TestBatchBrowserErrorsChoiceRequiresExplicitSuccess(t *testing.T) {
 				choice := m.choices[i]
 				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 				if choice.value == "download" {
-					require.True(t, m.saveExpanded)
+					require.True(t, m.actionsState.saveExpanded)
 					require.False(t, m.closed)
 					m.setSaveExpanded(false)
 				} else {
@@ -793,6 +839,33 @@ func TestBatchBrowserActionsGroupIdentityAndOutcome(t *testing.T) {
 	require.Contains(t, lines[4], "> View results", "actions follow the divider without a blank row")
 }
 
+func TestBatchBrowserActionHintsFollowFilesAndWidth(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("FORCE_COLOR", "")
+	t.Setenv("COLORFGBG", "0")
+	batch := gjson.Parse(`{"status":"completed","endpoint":"/v1/responses","output_file_id":"file_out","input_file_id":"file_in","error_file_id":"file_err","request_counts":{"total":3,"completed":2,"failed":1}}`)
+	m := newBatchBrowserActions("batch_partial_demo")
+	m.setOverview(batch)
+	view := m.View().Content
+	for _, value := range []string{"Output ready", "Error file ready", "Request JSONL", "/v1/responses"} {
+		require.Contains(t, ansi.Strip(view), value)
+	}
+	fg, _ := batchBrowserTestTextStyle(t, view, "Error file ready")
+	require.Equal(t, "229;154;154", fg)
+	fg, _ = batchBrowserTestTextStyle(t, view, "Output ready")
+	require.Equal(t, "141;201;160", fg)
+	t.Setenv("NO_COLOR", "1")
+	require.Equal(t, ansi.Strip(view), m.View().Content)
+	m.width = 40
+	require.NotContains(t, m.View().Content, "Output ready")
+	require.Contains(t, m.View().Content, "> View results")
+	m.width = 80
+	m.setOverview(gjson.Parse(`{"status":"in_progress","output_file_id":null}`))
+	require.Contains(t, m.View().Content, "No file yet")
+	m.setOverview(gjson.Parse(`{"status":"completed","error_file_id":null,"errors":{"data":[{"code":"invalid"}]}}`))
+	require.Contains(t, m.View().Content, "Check diagnostics")
+}
+
 func TestBatchBrowserActionsShowsAllChoicesAt50x12(t *testing.T) {
 	m := newBatchBrowserActions("batch_one")
 	m.setOverview(gjson.Parse(`{"status":"completed","request_counts":{"completed":2,"failed":1,"total":3},"error_file_id":"file_errors","errors":null}`))
@@ -835,18 +908,18 @@ func TestBatchBrowserInlineSaveNavigation(t *testing.T) {
 	require.Equal(t, "save:input", m.choices[m.index].value)
 	// Refresh may add View errors. Keep the expanded child selected by value.
 	m.setOverview(gjson.Parse(`{"status":"in_progress"}`))
-	require.True(t, m.saveExpanded)
+	require.True(t, m.actionsState.saveExpanded)
 	require.Equal(t, "save:input", m.choices[m.index].value)
 	_, command = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Nil(t, command)
-	require.False(t, m.saveExpanded)
+	require.False(t, m.actionsState.saveExpanded)
 	require.False(t, m.closed)
 	require.Equal(t, "download", m.choices[m.index].value)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	require.True(t, m.saveExpanded)
+	require.True(t, m.actionsState.saveExpanded)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	require.False(t, m.saveExpanded)
+	require.False(t, m.actionsState.saveExpanded)
 	require.Equal(t, "download", m.choices[m.index].value)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.True(t, m.closed)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openai/openai-cli/internal/clihelp"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-cli/internal/terminal"
@@ -28,7 +29,11 @@ func (w workflow) configureBatchListWatch(command *cli.Command) {
 	command.Action = func(ctx context.Context, cmd *cli.Command) error {
 		if !cmd.Bool("watch") {
 			if cmd.IsSet("poll-interval") || cmd.IsSet("watch-count") {
-				return batchError("Use --watch with --poll-interval or --watch-count.")
+				err := batchError("Use --watch with --poll-interval or --watch-count.")
+				if !cmd.IsSet("watch") {
+					return clihelp.MissingInput(err)
+				}
+				return err
 			}
 			return previous(ctx, cmd)
 		}
@@ -113,9 +118,9 @@ func (w workflow) collectBatchSnapshot(ctx context.Context, cmd *cli.Command, se
 }
 
 func (w workflow) showBatchSnapshot(ctx context.Context, cmd *cli.Command, snapshot *batchWatchSnapshot, sequence int64, complete, jsonl bool) error {
-	observed := time.Now().UTC().Format(time.RFC3339)
+	observed := time.Now().Truncate(time.Second)
 	if jsonl {
-		prefix := `{"object":"batch.list_snapshot","sequence":` + strconv.FormatInt(sequence, 10) + `,"observed_at":` + strconv.Quote(observed) + `,"complete":` + strconv.FormatBool(complete) + `,"data":[`
+		prefix := `{"object":"batch.list_snapshot","sequence":` + strconv.FormatInt(sequence, 10) + `,"observed_at":` + strconv.Quote(observed.UTC().Format(time.RFC3339)) + `,"complete":` + strconv.FormatBool(complete) + `,"data":[`
 		return writeBatchStdout(ctx, cmd.Root().Writer, func(out io.Writer) error {
 			writer := clioutput.Writer{Context: ctx, Sink: out}
 			if _, err := writer.WriteString(prefix); err != nil {
@@ -144,7 +149,7 @@ func (w workflow) showBatchSnapshot(ctx context.Context, cmd *cli.Command, snaps
 	}
 	var renderErr error
 	outputErr := writeBatchStdoutWithCleanup(ctx, cmd.Root().Writer, batchOutputCleanupGrace, func(out io.Writer) error {
-		heading := fmt.Sprintf("Batch snapshot %d at %s%s", sequence, observed, label)
+		heading := fmt.Sprintf("Batch snapshot %d at %s%s", sequence, readable.LocalTimestamp(observed), label)
 		renderErr = w.writeReadableBatchSnapshot(ctx, cmd, snapshot, heading, out)
 		// Drain previously rendered bytes before reporting a later failure.
 		// The caller's context still stops an undrained output pipe.

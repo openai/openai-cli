@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
+
 	"os"
 	"slices"
-	"strconv"
+
 	"strings"
 	"sync"
 	"time"
@@ -16,13 +16,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/openai/openai-cli/internal/audiohistory"
 	"github.com/openai/openai-cli/internal/audiomedia"
-	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/urfave/cli/v3"
 )
 
 const (
-	audioSettingHistory = 5
-	audioSettingMore    = 6
+	audioFieldText         = -1
+	audioSettingHistory    = 5
+	audioSettingMore       = 6
+	audioSettingDisclosure = 7
 )
 
 type audioWorkResult struct {
@@ -30,22 +31,28 @@ type audioWorkResult struct {
 	analysis   audiomedia.Analysis
 	measured   bool
 	position   time.Duration
+	resumable  bool // The player reported an interior position in this recording.
 	finished   bool
 	savedPaths []string
 }
 type audioWorkMessage struct {
-	kind          string
-	result        audioWorkResult
-	entries       []audiohistory.Entry
-	err           error
-	playID        uint64
-	path, entryID string
+	kind               string
+	result             audioWorkResult
+	entries            []audiohistory.Entry
+	err                error
+	playID             uint64
+	path, entryID      string
+	clipboardConfirmed bool
+	autoplay           bool
+	autoplayErr        error
 }
 type audioWorkTick time.Time
 
 const (
-	audioPlayingNote      = "Playing. Space or X stops."
-	audioActionFailedNote = "Audio action failed."
+	audioPlayingNote           = "Playing. Space toggles playback. X stops."
+	audioActionFailedNote      = "Audio action failed."
+	audioGenerationStoppedNote = "Generation stopped."
+	audioGenerationFailureNote = "Generation stopped after a failure."
 )
 
 // Closing prevents late Bubble Tea commands from starting work after teardown.
@@ -85,10 +92,15 @@ type audioWorkbench struct {
 	settings                  audiohistory.Settings
 	input, instructions, path textarea.Model
 	speedInput, saveFolder    textarea.Model
+	seekInput                 textarea.Model
+	seekError                 string
 	focus, setting, choice    int
 	modal                     string
 	choices                   []string
 	entries                   []audiohistory.Entry
+	historySearch             audioHistorySearch
+	historyAutoplay           bool
+	historyFailures           audioHistoryFailures
 	result                    *audioWorkResult
 	priorResult               *audioWorkResult
 	invocation                string
@@ -96,6 +108,8 @@ type audioWorkbench struct {
 	color, dark               bool
 	busy, quit, playing       bool
 	note                      string
+	playerNotice              string
+	retainedGenerationFailure bool
 	failure                   audioFeedback
 	failureNote               string
 	failureOffset             int
@@ -104,19 +118,27 @@ type audioWorkbench struct {
 	waveformFocused           bool
 	recoveryParent            string
 	recoveryRestoreFocus      bool
-	infoTitle, infoText       string
 	commandToPrint            string
 	infoParent                string
 	infoOffset                int
+	commandOffset             int
+	commandCache              audioCommandCache
+	clipboard                 audioCommandClipboard
 	lastErr                   error
 	exitCode                  int
 	lastFinished              time.Time
 	started                   time.Time
+	generationCancel          context.CancelFunc
+	stoppingGeneration        bool
 	playID                    uint64
 	playCancel                context.CancelFunc
 	playDone                  <-chan struct{}
 	playProgress              *audioPlaybackProgress
 	saveFocus                 int
+	speedEditing              bool
+	speedError                string
+	settingsExpanded          bool
+	validation                *audioFormValidation
 }
 
 func newAudioWorkbench(ctx context.Context, command *cli.Command, next cli.ActionFunc, store audiohistory.Store) *audioWorkbench {
@@ -127,6 +149,7 @@ func newAudioWorkbench(ctx context.Context, command *cli.Command, next cli.Actio
 		// clipboard subprocesses; the workbench owns all launched helpers.
 		t.KeyMap.Paste.SetEnabled(false)
 		t.KeyMap.CopySelection.SetEnabled(false)
+		t.SetVirtualCursor(false)
 		t.ShowLineNumbers = false
 		t.Prompt = ""
 		t.Placeholder = placeholder
@@ -134,9 +157,11 @@ func newAudioWorkbench(ctx context.Context, command *cli.Command, next cli.Actio
 		t.SetHeight(2)
 		return t
 	}
-	m := &audioWorkbench{ctx: ctx, command: command, next: next, store: store, workers: &audioWorkers{}, settings: audioDefaultSettings(), color: os.Getenv("NO_COLOR") == "", dark: true,
-		input: newEditor("Enter text to speak"), instructions: newEditor("Add speaking instructions (optional)"), path: newEditor("Filename for the original audio file"), saveFolder: newEditor("Folder for saved audio"), speedInput: newEditor("1.00")}
+	m := &audioWorkbench{ctx: ctx, command: command, next: next, store: store, workers: &audioWorkers{}, settings: audioDefaultSettings(), color: os.Getenv("NO_COLOR") == "" && os.Getenv("FORCE_COLOR") != "0", dark: true,
+		input: newEditor("Type what you want to hear…"), instructions: newEditor("Add optional speaking instructions"), path: newEditor("Filename for the original audio file"), saveFolder: newEditor("Folder for saved audio"), speedInput: newEditor("1.00")}
 	m.instructions.SetValue(audioInstructionsExample)
+	m.seekInput = newEditor("Seconds or M:SS")
+	m.setting = 1 // Voice is the first visible setting.
 	m.invocation, _ = command.Root().Metadata["help-invocation"].(string)
 	if m.invocation == "" {
 		m.invocation = "openai"
@@ -157,8 +182,17 @@ func audioTick() tea.Cmd {
 func (m *audioWorkbench) usable() bool { return m.width >= 40 && m.height >= 12 }
 
 func (m *audioWorkbench) resizeEditors() {
-	for _, editor := range []*textarea.Model{&m.input, &m.instructions, &m.path, &m.saveFolder, &m.speedInput} {
+	for _, editor := range []*textarea.Model{&m.input, &m.instructions, &m.path, &m.saveFolder, &m.speedInput, &m.seekInput} {
 		width := max(1, m.audioWidth()-4)
+		if editor == &m.input {
+			width = max(1, m.composerWidth()-4)
+		}
+		if editor == &m.seekInput && m.modal == "seek" && m.framed() {
+			width = min(23, m.audioWidth()-len(audioSeekLabel)-len(audioSeekClock(m.result.seekDuration()))-8)
+		}
+		if editor == &m.speedInput && m.speedEditing {
+			width = 8
+		}
 		if (editor == &m.path || editor == &m.saveFolder) && m.modal == "save" {
 			labelWidth := 14
 			if m.height < 24 || m.width < 60 {
@@ -166,10 +200,11 @@ func (m *audioWorkbench) resizeEditors() {
 			}
 			width = max(1, m.audioWidth()-labelWidth-3)
 		}
-		if editor == &m.instructions && m.height >= 24 && m.width >= 60 {
-			width = max(1, m.audioWidth()-17)
+		if m.framed() && editor == &m.instructions {
+			width = max(1, m.composerWidth()-m.formLabelWidth()-3)
 		}
-		if editor.Width() != width {
+		widthChanged := editor.Width() != width
+		if widthChanged {
 			editor.SetWidth(width)
 		}
 		height := 1
@@ -179,16 +214,34 @@ func (m *audioWorkbench) resizeEditors() {
 			if m.height >= 24 && m.width >= 60 {
 				reserved += 2
 			}
-			height = min(4, max(1, editor.LineInfo().Height), max(1, m.height-1-reserved))
+			height = min(4, max(1, editor.LineInfo().Height), max(1, m.audioHeight()-reserved))
 		}
-		if m.height >= 24 && (editor == &m.input || editor == &m.instructions) {
+		if editor == &m.input && m.studioLayout() {
+			// Reserve a fixed writing area beside the monitor, including for an empty draft.
+			height = min(8, max(3, (m.audioHeight()-12)/4))
+		} else if m.height >= 24 && (editor == &m.input || editor == &m.instructions) {
 			height = min(3, editor.LineCount())
 			if m.width >= 60 {
-				height = audioEditorHeight(*editor)
+				limit := 3
+				if editor == &m.input {
+					limit = min(6, max(2, m.audioHeight()/7))
+				}
+				if m.settingsExpanded {
+					limit = min(limit, max(1, (m.audioHeight()-17)/2))
+				}
+				height = audioEditorHeight(*editor, limit)
+				if editor == &m.input {
+					// The composer has room for a second line before typing.
+					height = max(height, min(limit, 2))
+				}
 			}
 		}
-		if editor.Height() != height {
+		if widthChanged || editor.Height() != height {
+			// View refreshes the shared viewport after text changes or rewraps.
+			// Reposition against that content, including in the unfocused editor.
+			_ = editor.View()
 			// Dynamic sizing clamps the viewport against actual content rows.
+			// Reflow can change those rows even when the editor stays three rows tall.
 			// Keep the temporary display bounds out of input processing; Bubbles
 			// also uses MaxHeight as a legacy input limit.
 			dynamic, minimum, maximum := editor.DynamicHeight, editor.MinHeight, editor.MaxHeight
@@ -200,15 +253,15 @@ func (m *audioWorkbench) resizeEditors() {
 }
 
 // Measure wrapped rows without moving the editor's shared viewport.
-func audioEditorHeight(editor textarea.Model) int {
-	if editor.LineCount() >= 3 {
-		return 3
+func audioEditorHeight(editor textarea.Model, limit int) int {
+	if editor.LineCount() >= limit {
+		return limit
 	}
 	if editor.LineCount() == 1 {
-		return min(3, max(1, editor.LineInfo().Height))
+		return min(limit, max(1, editor.LineInfo().Height))
 	}
 	// A textarea value copy still shares its viewport. Use a fresh measuring
-	// editor for two logical lines so cursor movement cannot scroll the form.
+	// editor for wrapped logical lines so cursor movement cannot scroll the form.
 	probe := textarea.New()
 	probe.Prompt, probe.ShowLineNumbers = "", false
 	probe.CharLimit, probe.MaxHeight, probe.MaxContentHeight, probe.MaxWidth = 0, 0, 0, 0
@@ -218,8 +271,8 @@ func audioEditorHeight(editor textarea.Model) int {
 	for _, line := range strings.Split(editor.Value(), "\n") {
 		probe.SetValue(line)
 		height += max(1, probe.LineInfo().Height)
-		if height >= 3 {
-			return 3
+		if height >= limit {
+			return limit
 		}
 	}
 	return height
@@ -227,7 +280,23 @@ func audioEditorHeight(editor textarea.Model) int {
 
 func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.Cmd) {
 	defer m.resizeEditors()
+	// Returning from a command, history, or help restores the visible action selection.
+	defer func() {
+		if !m.quit && !m.busy && m.inlineActions() && m.modal == "" && m.focus == 2 {
+			switch m.setting {
+			case audioSettingHistory:
+				m.setting, m.moreChoice, m.modal = audioSettingMore, 0, "more"
+			case audioSettingMore:
+				m.modal = "more"
+			}
+		}
+		if m.modal == "more" {
+			// Last error can disappear while playback updates the available actions.
+			m.moreChoice = min(m.moreChoice, len(m.moreItems())-1)
+		}
+	}()
 	defer func() { command = tea.Batch(command, m.reconcileRecovery()) }()
+	defer m.clearResolvedValidation()
 	if m.quit {
 		return m, nil
 	}
@@ -246,13 +315,34 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			return m, audioTick()
 		}
 	case audioWorkMessage:
+		if msg.kind == "copy-command" {
+			m.clipboard.pending = false
+			if m.focus == audioFocusCommand && m.clipboard.notice == "Copying…" {
+				switch {
+				case msg.err != nil:
+					m.clipboard.notice = "Copy failed."
+				case msg.clipboardConfirmed:
+					m.clipboard.notice = "Command copied."
+				default:
+					m.clipboard.notice = "Copy requested."
+				}
+			}
+			return m, nil
+		}
 		if msg.kind == "play" {
 			if msg.playID != m.playID {
 				return m, nil
 			}
 			m.capturePlaybackProgress()
-			if m.result != nil {
+			if m.result != nil && (m.playProgress == nil || m.playProgress.entryID == m.result.entry.ID) {
 				m.result.finished = msg.err == nil
+				m.result.resumable = false
+				if m.result.finished && m.playing {
+					if duration := m.result.seekDuration(); duration > 0 {
+						// FFplay can finish between clock reports. Completion owns the final boundary.
+						m.result.position = duration
+					}
+				}
 			}
 			m.playProgress = nil
 			if m.playCancel != nil {
@@ -273,12 +363,53 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			return m, nil
 		}
 		m.busy = false
+		if msg.kind == "generate" && m.generationCancel != nil {
+			m.generationCancel()
+			m.generationCancel = nil
+			if m.stoppingGeneration {
+				// A completed worker can already have a result in transit when Esc arrives.
+				m.stoppingGeneration = false
+				m.note = audioGenerationStoppedNote
+				cleanupFailed := errors.Is(msg.err, audiohistory.ErrCaptureCleanup)
+				if cleanupFailed || msg.err != nil && !errors.Is(msg.err, context.Canceled) {
+					m.note = audioGenerationFailureNote
+					m.failure = m.failureFeedback(msg.kind, msg.err)
+					m.failureNote = m.note
+					m.failureOffset = 0
+					m.lastErr = msg.err
+					if cleanupFailed {
+						m.lastErr = audioFailure(m.failure.Summary+" "+m.failure.Action, msg.err)
+					}
+				}
+				return m, nil
+			}
+		}
 		m.lastFinished = time.Now()
+		if msg.kind == "history-autoplay" || msg.kind == "clear-history" {
+			m.applyHistoryResult(msg)
+			return m, nil
+		}
 		if msg.err != nil {
 			m.lastErr = msg.err
 			m.note = audioActionFailedNote
+			if msg.kind == "generate" && m.result != nil && msg.result.entry.ID == "" {
+				// A failed request leaves the old recording usable. A newly retained
+				// recording with an analysis error still has its own export and recovery.
+				m.failure = m.failureFeedback(msg.kind, msg.err)
+				m.failureNote = m.note
+				m.retainedGenerationFailure = true
+				return m, nil
+			}
 		}
+		m.retainedGenerationFailure = false
 		if msg.result.entry.ID != "" {
+			if m.modal == "seek" {
+				m.closeSeek()
+			}
+			if m.recoveryParent == "seek" {
+				m.recoveryParent = ""
+				m.seekInput.Blur()
+			}
 			if msg.result.entry.Settings.Preview {
 				if m.result != nil && !m.result.entry.Settings.Preview {
 					m.priorResult = m.result
@@ -287,7 +418,8 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 				m.priorResult = nil
 			}
 			m.result = &msg.result
-			m.resultAction = 0
+			m.playerNotice = ""
+			m.resultAction = audioPlayAction
 			m.waveformFocused = false
 			m.focusSection(4)
 			if msg.kind == "open" {
@@ -297,20 +429,14 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			}
 			if msg.err == nil {
 				m.lastErr = nil
-				m.note = "Audio retained. Space plays or stops. S saves the original bytes."
+				m.note = "Audio retained. Space plays the recording. S opens Save."
 			}
-			if msg.result.entry.Settings.Preview && msg.err == nil {
+			if msg.err == nil && (msg.result.entry.Settings.Preview || msg.kind == "open" && m.historyAutoplay) {
 				return m, m.togglePlayback()
 			}
 		}
 		if msg.kind == "history" {
-			m.entries = msg.entries
-			m.modal = "history"
-			m.choice = 0
-			m.note = ""
-			if msg.err != nil {
-				m.note = "Some audio history could not be read."
-			}
+			m.applyHistoryResult(msg)
 		}
 		if msg.kind == "export" && msg.err == nil {
 			m.note = "Saved original audio bytes."
@@ -330,10 +456,38 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			m.stopPlayback()
 			return m, tea.Quit
 		}
+		if key == "esc" && m.generationCancel != nil {
+			if m.stoppingGeneration {
+				return m, nil
+			}
+			m.stoppingGeneration = true
+			m.generationCancel()
+			return m, m.focusSection(0)
+		}
 		if !m.usable() {
 			return m, nil
 		}
 		if key == "esc" {
+			if m.modal == "clear-history" {
+				if !m.busy {
+					m.modal = "history"
+				}
+				return m, nil
+			}
+			if m.modal == "history" && m.busy {
+				return m, nil
+			}
+			if m.inlineActions() && m.modal == "more" {
+				m.modal, m.setting = "", 4
+				return m, m.focusSection(2)
+			}
+			if m.modal == "" && !m.busy && m.focus == 2 {
+				m.cancelInlineSpeed()
+				if m.settingsExpanded && (m.setting == audioSettingDisclosure || audioAdvancedSetting(m.setting)) {
+					m.settingsExpanded, m.setting = false, audioSettingDisclosure
+					return m, nil
+				}
+			}
 			if m.modal == "recovery" {
 				return m, m.leaveRecovery()
 			}
@@ -341,6 +495,10 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 				m.modal, m.infoParent = m.infoParent, ""
 				m.lastFinished = time.Now()
 				return m, m.restoreEditorFocus()
+			}
+			if m.modal == "seek" {
+				m.closeSeek()
+				return m, nil
 			}
 			if m.modal != "" {
 				m.modal = ""
@@ -362,40 +520,73 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 				m.focusSection(0)
 				return m, nil
 			}
+			if m.focus == audioFocusCommand {
+				m.modal = "more"
+				return m, m.focusSection(2)
+			}
 			m.quit = true
 			m.stopPlayback()
 			return m, tea.Quit
 		}
 		if m.busy {
-			return m, nil
+			// The worker still owns the command flags. Only allow Script edits.
+			if !m.stoppingGeneration || key == "enter" || key == "ctrl+g" {
+				return m, nil
+			}
+			if key == "alt+enter" {
+				m.input.InsertString("\n")
+				return m, nil
+			}
+			break
 		}
 		if key == "f1" && m.activeFailure() && m.modal != "recovery" {
 			m.openRecovery()
 			m.recoveryRestoreFocus = true
 			return m, nil
 		}
+		if m.inlineActions() && m.modal == "more" {
+			switch key {
+			case "ctrl+g":
+				m.modal, m.setting = "", 4
+			case "ctrl+s", "ctrl+o":
+				m.modal = ""
+			default:
+				return m, m.updateWideAction(key)
+			}
+		}
 		if m.modal != "" {
-			return m, m.updateModal(message, key)
+			return m, m.updateModal(msg, key)
+		}
+		if handled, command := m.updateInlineSetting(message); handled {
+			return m, command
+		}
+		if key == "ctrl+p" && m.focus != 4 {
+			return m, m.printCommand()
 		}
 		if handled, command := m.navigateSection(key); handled {
 			return m, command
 		}
-		if key == "ctrl+o" && m.result != nil {
+		if key == "ctrl+o" {
 			return m, m.focusSection(4)
+		}
+		if key == "ctrl+s" {
+			m.focusSection(4)
+			m.waveformFocused, m.resultAction = false, audioSaveAction
+			return m, m.openSave()
 		}
 		if key == "ctrl+g" {
 			return m, m.generate(false)
 		}
+		if m.focus == audioFocusCommand {
+			if key == "c" || key == "C" {
+				return m, m.copyCommand()
+			}
+			rows := m.commandDisplayRows()
+			m.commandOffset = audioScrollOffset(m.commandOffset, len(rows), m.commandViewportHeight(), key)
+			return m, nil
+		}
 		if m.focus == 2 {
 			switch key {
-			case "left", "right":
-				if m.setting == 3 {
-					step := .25
-					if key == "left" {
-						step = -.25
-					}
-					m.settings.Speed = max(.25, min(4, m.settings.Speed+step))
-				}
 			case "enter":
 				return m, m.activateSetting()
 			case "p":
@@ -406,16 +597,28 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			return m, nil
 		}
 		if m.focus == 4 {
+			if key == "g" || key == "G" {
+				return m, m.openSeek("")
+			}
+			if text := audioSettingText(msg); len(text) == 1 && text[0] >= '0' && text[0] <= '9' {
+				return m, m.openSeek(text)
+			}
 			switch key {
 			case "left", "right", "shift+left", "shift+right":
 				if m.waveformFocused {
 					m.seekResult(key)
 				}
 			case "space", "enter":
+				if m.result == nil {
+					return m, m.noGenerationNotice()
+				}
+				if key == "enter" && !m.waveformFocused && m.resultAction == audioTimeAction {
+					return m, m.openSeek("")
+				}
 				if time.Since(m.lastFinished) < 750*time.Millisecond {
 					return m, nil
 				}
-				if key == "enter" && !m.waveformFocused && m.resultAction == 1 {
+				if key == "enter" && !m.waveformFocused && m.resultAction == audioSaveAction {
 					return m, m.openSave()
 				}
 				return m, m.togglePlayback()
@@ -440,11 +643,30 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			return m, nil
 		}
 	}
-	if !m.usable() || m.busy {
+	if !m.usable() || m.busy && !m.stoppingGeneration {
+		return m, nil
+	}
+	if m.stoppingGeneration {
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(message)
+		return m, cmd
+	}
+	if m.modal == "" {
+		if handled, command := m.updateInlineSetting(message); handled {
+			return m, command
+		}
+	}
+	if m.modal == "history" {
+		if paste, ok := message.(tea.PasteMsg); ok {
+			m.appendHistoryQuery(paste.Content)
+		}
 		return m, nil
 	}
 	if m.modal == "save" {
 		return m, m.updateSaveEditor(message)
+	}
+	if m.modal == "seek" {
+		return m, m.updateSeek(message)
 	}
 	if m.modal == "speed" {
 		var cmd tea.Cmd
@@ -466,23 +688,26 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 
 func (m *audioWorkbench) activateSetting() tea.Cmd {
 	switch m.setting {
+	case audioSettingDisclosure:
+		m.settingsExpanded = !m.settingsExpanded
+		if m.settingsExpanded {
+			m.setting = 0
+		}
+		return nil
 	case 0:
 		m.choices = audioModels
 	case 1:
 		m.choices = audioModelVoices(m.settings.Model)
 	case 2:
-		m.choices = audioFormats
+		m.choices = audioModelFormats(m.settings.Model)
 	case 3:
-		m.modal = "speed"
-		m.speedInput.SetValue(strconv.FormatFloat(m.settings.Speed, 'f', -1, 64))
-		return m.speedInput.Focus()
+		return m.beginInlineSpeed()
 	case 4:
 		return m.generate(false)
 	case audioSettingHistory:
 		return m.history()
 	case audioSettingMore:
-		m.modal, m.moreChoice = "more", 0
-		return nil
+		return m.openActions()
 	}
 	m.modal = "choice"
 	current := []string{m.settings.Model, m.settings.Voice, m.settings.Format}[m.setting]
@@ -490,7 +715,14 @@ func (m *audioWorkbench) activateSetting() tea.Cmd {
 	return nil
 }
 
-func (m *audioWorkbench) updateModal(message tea.Msg, key string) tea.Cmd {
+func (m *audioWorkbench) updateModal(message tea.KeyPressMsg, key string) tea.Cmd {
+	if m.modal == "seek" {
+		if key == "enter" {
+			m.applySeek()
+			return nil
+		}
+		return m.updateSeek(message)
+	}
 	if m.modal == "more" {
 		return m.updateMore(key)
 	}
@@ -499,16 +731,7 @@ func (m *audioWorkbench) updateModal(message tea.Msg, key string) tea.Cmd {
 		return nil
 	}
 	if m.modal == "info" {
-		if m.infoTitle == audioCommandTitle && key == "ctrl+p" {
-			if _, omit := requestconfig.NextCommandOptions(m.command.Root()); omit {
-				return nil
-			}
-			m.commandToPrint = m.commandPreview()
-			m.quit = true
-			m.stopPlayback()
-			return tea.Quit
-		}
-		m.infoOffset = audioScrollOffset(m.infoOffset, len(m.infoRows()), m.informationHeight(), key)
+		m.infoOffset = audioScrollOffset(m.infoOffset, len(m.helpRows()), m.helpHeight(), key)
 		return nil
 	}
 	if m.modal == "speed" {
@@ -517,9 +740,9 @@ func (m *audioWorkbench) updateModal(message tea.Msg, key string) tea.Cmd {
 			m.speedInput, cmd = m.speedInput.Update(message)
 			return cmd
 		}
-		speed, err := strconv.ParseFloat(strings.TrimSpace(m.speedInput.Value()), 64)
-		if err != nil || math.IsNaN(speed) || math.IsInf(speed, 0) || speed < .25 || speed > 4 {
-			m.note = "Speed must be a number from 0.25 to 4."
+		speed, valid := m.speedValue(m.speedInput.Value())
+		if !valid {
+			m.note = m.speedRangeError()
 			return nil
 		}
 		m.settings.Speed = speed
@@ -531,10 +754,13 @@ func (m *audioWorkbench) updateModal(message tea.Msg, key string) tea.Cmd {
 	if m.modal == "save" {
 		return m.updateSave(message, key)
 	}
-	count := len(m.choices)
 	if m.modal == "history" {
-		count = len(m.entries)
+		return m.updateHistory(message)
 	}
+	if m.modal == "clear-history" {
+		return m.updateClearHistory(key)
+	}
+	count := len(m.choices)
 	if count == 0 {
 		return nil
 	}
@@ -544,12 +770,6 @@ func (m *audioWorkbench) updateModal(message tea.Msg, key string) tea.Cmd {
 	case "down":
 		m.choice = (m.choice + 1) % count
 	case "enter":
-		if m.modal == "history" {
-			id := m.entries[m.choice].ID
-			m.modal = ""
-			m.stopPlayback()
-			return m.work("open", func(ctx context.Context) audioWorkMessage { return m.load(ctx, id, "open") })
-		}
 		value := m.choices[m.choice]
 		switch m.setting {
 		case 0:
@@ -571,10 +791,15 @@ func (m *audioWorkbench) updateModal(message tea.Msg, key string) tea.Cmd {
 }
 
 func (m *audioWorkbench) work(kind string, run func(context.Context) audioWorkMessage) tea.Cmd {
+	m.retainedGenerationFailure = false
 	m.busy = true
 	m.started = time.Now()
 	m.note = "Working: " + kind
-	return tea.Batch(m.workers.command(m.ctx, run), audioTick())
+	ctx := m.ctx
+	if kind == "generate" {
+		ctx, m.generationCancel = context.WithCancel(ctx)
+	}
+	return tea.Batch(m.workers.command(ctx, run), audioTick())
 }
 
 func (m *audioWorkbench) generate(preview bool) tea.Cmd {
@@ -586,15 +811,28 @@ func (m *audioWorkbench) generate(preview bool) tea.Cmd {
 	if preview {
 		settings.Input = audioAuditionText
 	}
-	if err := validateAudioSettings(settings); err != nil {
+	if field, err := validateAudioFields(settings); err != nil {
+		m.retainedGenerationFailure = false
 		m.note = err.Error()
 		m.failure = audioFailureFeedback(m.command, "generate", err)
 		m.failureNote = m.note
-		m.openRecovery()
-		return nil
+		m.validation = &audioFormValidation{field: field, preview: preview, message: m.note}
+		if field == audioFieldText {
+			return m.focusSection(0)
+		}
+		if audioAdvancedSetting(field) {
+			m.settingsExpanded = true
+		}
+		m.setting = field
+		return m.focusSection(2)
 	}
 	m.stopPlayback()
+	m.playerNotice = ""
+	m.validation = nil
 	return m.work("generate", func(ctx context.Context) audioWorkMessage {
+		if err := ctx.Err(); err != nil {
+			return audioWorkMessage{kind: "generate", err: err}
+		}
 		if preview {
 			entries, listErr := m.store.List(ctx)
 			if listErr != nil {
@@ -604,6 +842,9 @@ func (m *audioWorkbench) generate(preview bool) tea.Cmd {
 				if entry.Settings == settings {
 					return m.load(ctx, entry.ID, "generate")
 				}
+			}
+			if err := ctx.Err(); err != nil {
+				return audioWorkMessage{kind: "generate", err: err}
 			}
 		}
 		entry, err := generateAudio(ctx, m.command, m.next, m.store, settings)
@@ -630,19 +871,6 @@ func (m *audioWorkbench) load(ctx context.Context, id, kind string) audioWorkMes
 	return message
 }
 
-func (m *audioWorkbench) history() tea.Cmd {
-	return m.work("history", func(ctx context.Context) audioWorkMessage {
-		entries, err := m.store.List(ctx)
-		visible := make([]audiohistory.Entry, 0, len(entries))
-		for _, entry := range entries {
-			if !entry.Settings.Preview {
-				visible = append(visible, entry)
-			}
-		}
-		return audioWorkMessage{kind: "history", entries: visible, err: audioFailureIf("Some audio history could not be read.", err)}
-	})
-}
-
 func (m *audioWorkbench) stopPlayback() {
 	m.capturePlaybackProgress()
 	if m.playing && m.result != nil {
@@ -657,12 +885,15 @@ func (m *audioWorkbench) stopPlayback() {
 	m.playing = false
 	if m.note == audioPlayingNote {
 		m.note = "Stopped."
+		if m.result != nil && m.result.resumable {
+			m.note = "Paused."
+		}
 	}
 }
 
 func (m *audioWorkbench) togglePlayback() tea.Cmd {
 	if m.result == nil {
-		return nil
+		return m.noGenerationNotice()
 	}
 	if m.playing {
 		m.stopPlayback()
@@ -683,6 +914,7 @@ func (m *audioWorkbench) togglePlayback() tea.Cmd {
 	previous := m.playDone
 	done := make(chan struct{})
 	m.playDone = done
+	m.result.resumable = false
 	m.playing = true
 	progress := &audioPlaybackProgress{entryID: entryID}
 	m.playProgress = progress

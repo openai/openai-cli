@@ -108,6 +108,11 @@ jobs:
                       continue
                   run_id = artifact["workflow_run"]["id"]
                   try:
+                      # Names are shared across runs. Authenticate the producer
+                      # before downloading or parsing its artifact bytes.
+                      producer = api.get(f"repos/{sdk.REPOSITORY}/actions/runs/{run_id}")
+                      if not sdk.trusted_run(producer, context):
+                          continue
                       data = api.get(f"repos/{sdk.REPOSITORY}/actions/artifacts/{artifact['id']}/zip", binary=True)
                   except sdk.APIError as error:
                       if error.status == 404:

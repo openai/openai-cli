@@ -56,7 +56,7 @@ func TestSuggestedTypoRecoveryIncludesExecutableAndParents(t *testing.T) {
 	require.Error(t, failure)
 	out.Reset()
 	require.NoError(t, ShowCommandError(root, failure, &out))
-	require.Equal(t, "Unknown command. Did you mean: openai help models list?\nTo run it, correct only the command spelling. Keep your original options and arguments.\n", out.String())
+	require.Equal(t, "Unknown command. Run this help command to check the spelling.\n  openai help models list\nEdit your original command and run it again with the same options and arguments.\n", out.String())
 	require.Equal(t, commandRecorder{{&out, "", "openai help models list"}}, recorder)
 }
 func TestSuggestionSetupErrorsKeepSafeGuidance(t *testing.T) {
@@ -97,11 +97,13 @@ func TestSuggestedNewParserGuidanceUsesCurrentCommand(t *testing.T) {
 		output.Reset()
 		require.NoError(t, ShowCommandError(root, failure, &output))
 		if format == "text" {
-			require.Contains(t, output.String(), "Options and examples: openai widgets inspect --help")
-			require.Equal(t, commandRecorder{{&output, "", "openai widgets inspect --help"}}, recorder)
+			require.Contains(t, output.String(), "Missing required options: --widget.\n\nopenai widgets inspect")
+			require.Len(t, recorder, 1)
+			require.Equal(t, "openai help --all widgets inspect", recorder[0].text)
 		} else {
 			require.Empty(t, recorder)
 		}
+		require.Same(t, &output, root.Writer)
 	}
 }
 func TestSuggestedParserGuidanceKeepsUnsafeNamesPlain(t *testing.T) {
