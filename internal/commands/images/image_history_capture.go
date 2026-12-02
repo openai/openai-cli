@@ -54,7 +54,13 @@ func newImageHistoryCapture(command *cli.Command, body gjson.Result) *imageHisto
 	}
 	// Read only explicit local filenames. Stdin/remote references may contain private URLs.
 	if command.Name != "generate" {
-		files, _ := command.Value("image").([]string)
+		var files []string
+		switch images := command.Value("image").(type) {
+		case string: // Variations take one image.
+			files = []string{images}
+		case []string: // Edits can take multiple images.
+			files = images
+		}
 		var paths []string
 		for _, name := range files {
 			if p, ok := historySourcePath(name); ok {
