@@ -28,6 +28,8 @@ LIMIT = 1048576
 SMALL = 65536
 SYSTEM_STARTUP_FILES = (Path("/etc/profile"), Path("/etc/bash.bashrc"))
 CI_ADMISSION_VARIABLES = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "BUILDKITE", "JENKINS_URL", "TEAMCITY_VERSION")
+FIRST_USE_PROFILE_LOCK = "..bashrc.openai-picker.lock"
+IN_OPEN = 0x20
 FIRST_USE_COMMAND = ("test -t 0 && test -t 1 && test -t 2 || exit 91; "
                      'test "$(command -v openai)" = "$OPENAI_PROFILE_BIN/openai" || exit 92; '
                      'openai --help; first_use_status=$?; '
@@ -152,10 +154,13 @@ def profile_events(data, watch):
     return result
 
 
-def staging_events(events, attempted):
+def setup_attempt_events(events, attempted):
     created, deleted, sequence = [], [], []
     active, seen = set(), set()
+    lock_opens = []
     for item in events:
+        if item == {"name": FIRST_USE_PROFILE_LOCK, "mask": IN_OPEN}:
+            lock_opens.append(item)
         if re.fullmatch(r"\.openai-picker-[A-Z2-7]{26}", item["name"]):
             name = item["name"]
             if item["mask"] == 0x100:
@@ -171,8 +176,9 @@ def staging_events(events, attempted):
                 raise AssertionError("profile staging moved or changed type")
             sequence.append(item)
     assert not active, "profile staging cleanup was incomplete"
-    assert bool(created) == attempted, "first-use setup admission differed"
-    return {"created": created, "deleted": deleted, "sequence": sequence}
+    assert len(lock_opens) == int(attempted), "first-use profile lock opens differed"
+    assert attempted or not sequence, "first-use wrote profile staging without admission"
+    return lock_opens, {"created": created, "deleted": deleted, "sequence": sequence}
 
 
 class ProfileObserver:
@@ -188,7 +194,7 @@ class ProfileObserver:
             raise OSError(ctypes.get_errno(), "inotify_init1 failed")
         complete = False
         try:
-            self.watch = library.inotify_add_watch(self.fd, os.fsencode(home), 0x100 | 0x200 | 0x40 | 0x80)
+            self.watch = library.inotify_add_watch(self.fd, os.fsencode(home), 0x100 | 0x200 | 0x40 | 0x80 | IN_OPEN)
             if self.watch < 0:
                 raise OSError(ctypes.get_errno(), "inotify_add_watch failed")
             complete = True
@@ -202,7 +208,9 @@ class ProfileObserver:
             try:
                 chunk = os.read(self.fd, SMALL + 1 - len(data))
             except BlockingIOError:
-                return profile_events(data, self.watch)
+                # Ignore read-only opens from our own profile snapshots.
+                return [event for event in profile_events(data, self.watch)
+                        if not (event["mask"] & IN_OPEN) or event["name"] == FIRST_USE_PROFILE_LOCK]
             if not chunk or len(data) + len(chunk) > SMALL:
                 raise RuntimeError("profile event stream ended or exceeded64KiB")
             data.extend(chunk)
@@ -236,7 +244,7 @@ def first_use_admission(binary, bash, env, deadline, report):
                 "cleanup_complete": False,
                 "cleanup_scope": "Owned child groups, PTYs and inotify descriptor; account state belongs to outer distribution cleanup.",
                 "streams": "stdin, stdout and stderr share one PTY; complete merged output is compared byte-for-byte.",
-                "attempt_evidence": "Native inotify creation and deletion of profile replacement staging files.",
+                "attempt_evidence": "Native inotify opens of the Bash setup profile lock.",
                 "removed_environment_variables": [key for key in CI_ADMISSION_VARIABLES if key in child_env]}
     report["first_use_admission"] = evidence
     marker = home / ".openai/shell/image-picker.tab-off-bash"
@@ -270,9 +278,10 @@ def first_use_admission(binary, bash, env, deadline, report):
                     baseline = raw
                 assert raw == baseline, "first-use setup changed ordinary help output"
                 events = observer.read()
-                observed = staging_events(events, attempted)
+                lock_opens, observed = setup_attempt_events(events, attempted)
                 assert [system_source(path) for path in profiles] == before, "first-use setup changed a startup profile"
-                evidence["calls"].append({"case": label, "attempted_setup": attempted, "staging": observed,
+                evidence["calls"].append({"case": label, "attempted_setup": attempted,
+                                          "profile_lock_opens": lock_opens, "staging": observed,
                                           "exit_code": terminal.child.returncode, "pty_eof": terminal.eof,
                                           "pty_bytes": len(raw), "pty_sha256": hashlib.sha256(raw).hexdigest(),
                                           "pty_base64": base64.b64encode(raw).decode("ascii")})
