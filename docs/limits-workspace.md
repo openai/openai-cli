@@ -167,8 +167,9 @@ Ambiguous or unfamiliar replacement configuration remains available for inspecti
 The form refuses edits that could discard that configuration.
 
 The workspace never automatically retries a mutation.
-Scriptable API commands retain their existing retry behavior.
-A command preview does not reproduce workspace preflight checks or retry suppression.
+Direct API commands skip the workspace preflight checks.
+Interactive destructive commands ask for confirmation and send one request.
+Scripts retain their existing retry behavior.
 An uncertain save locks further writes in that workspace session.
 Inspect the resource before reopening the workspace or repeating the action.
 A refresh alone cannot prove that an uncertain alert creation failed.

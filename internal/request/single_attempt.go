@@ -1,6 +1,7 @@
 package request
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -13,18 +14,36 @@ import (
 // credential writes after a lost response. A recognized idempotency header
 // can make net/http replay a write on a reused connection even with no SDK retry.
 func SingleAttemptOptions(command *cli.Command) []option.RequestOption {
-	options := []option.RequestOption{
-		option.WithMaxRetries(0),
-		option.WithMiddleware(markCredentialWriteResponseRead),
+	return append(singleAttemptOptions(command, false), option.WithMiddleware(markCredentialWriteResponseRead))
+}
+
+// ConfirmedMutationOptions restricts a terminal approval to one request at the reviewed target.
+func ConfirmedMutationOptions(command *cli.Command, credentialWrite bool) []option.RequestOption {
+	options := singleAttemptOptions(command, true)
+	if credentialWrite {
+		options = append(options, option.WithMiddleware(markCredentialWriteResponseRead))
 	}
+	return options
+}
+
+func singleAttemptOptions(command *cli.Command, confirmed bool) []option.RequestOption {
+	options := []option.RequestOption{option.WithMaxRetries(0)}
 	client := http.Client{Transport: http.DefaultTransport}
 	configured, _ := command.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client)
 	if configured != nil {
 		client = *configured
 	}
+	if confirmed {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return errors.New("the confirmed action returned a redirect; check the API address before trying again")
+		}
+	}
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok {
 		// Keep custom transports intact, as the SDK does for wrapped defaults.
+		if confirmed {
+			return append(options, option.WithHTTPClient(&client))
+		}
 		return options
 	}
 	transport = transport.Clone()

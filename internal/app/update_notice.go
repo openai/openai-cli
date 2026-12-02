@@ -3,11 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
-	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-cli/internal/updatenotice"
 	"github.com/urfave/cli/v3"
@@ -19,7 +17,7 @@ func showUpdateNotice(ctx context.Context, argv []string, root *cli.Command, che
 	if ctx.Err() != nil || !updateNoticeEnvironment(argv, os.Getenv) {
 		return
 	}
-	if !interactiveUpdateTerminals(root) {
+	if !commandTerminals(root) {
 		return
 	}
 	if message := check(ctx, root.Version); message != "" && ctx.Err() == nil {
@@ -38,24 +36,6 @@ func interactiveUpdateEnvironment(getenv func(string) string) bool {
 		return false
 	}
 	return terminal.AutomaticPresentation("auto", true, getenv)
-}
-
-func interactiveUpdateTerminals(root *cli.Command) bool {
-	input, output := root.Reader, root.Writer
-	if input == nil {
-		input = os.Stdin
-	}
-	if output == nil {
-		output = os.Stdout
-	}
-	// The generated command buffers ErrWriter for error formatting.
-	// Startup diagnostics use the actual stderr destination, like app.Run.
-	return updateNoticeTerminals(input, output, os.Stderr)
-}
-
-func updateNoticeTerminals(input io.Reader, output, diagnostic io.Writer) bool {
-	file, ok := input.(*os.File)
-	return ok && term.IsTerminal(file.Fd()) && terminal.IsWriterTerminal(output) && terminal.IsWriterTerminal(diagnostic)
 }
 
 // Record only the direct, default text response. List viewers, file saves,
@@ -79,7 +59,7 @@ func recordDefaultAPIResponse(opts ShowJSONOpts) {
 }
 
 func updateAfterAPIResponse(ctx context.Context, root *cli.Command) {
-	if ctx.Err() == nil && interactiveUpdateEnvironment(os.Getenv) && interactiveUpdateTerminals(root) {
+	if ctx.Err() == nil && interactiveUpdateEnvironment(os.Getenv) && commandTerminals(root) {
 		updatenotice.UpdateSilently(ctx, root.Version)
 	}
 }

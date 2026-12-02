@@ -98,6 +98,7 @@ func ConfigureCommand(root *cli.Command) {
 	})
 	// Include list actions added after alias creation. Decorated actions are skipped.
 	configureRegisteredLists(root)
+	configureDestructiveActions(root)
 	configureOutputPolicy(root)
 	configureCompletionValues(root)
 	requestflag.AddStructuredFlags(root)

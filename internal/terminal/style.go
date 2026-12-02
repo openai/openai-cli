@@ -47,13 +47,18 @@ func AutomaticPresentation(format string, terminal bool, getenv func(string) str
 	if !strings.EqualFold(format, "auto") || !terminal || strings.EqualFold(getenv("TERM"), "dumb") {
 		return false
 	}
+	return !InCI(getenv)
+}
+
+// InCI reports automation from the CI providers recognized by the CLI.
+func InCI(getenv func(string) string) bool {
 	for _, name := range []string{"CI", "GITHUB_ACTIONS", "GITLAB_CI", "TF_BUILD", "BUILDKITE", "JENKINS_URL", "TEAMCITY_VERSION"} {
 		value := strings.ToLower(getenv(name))
 		if value != "" && value != "false" && value != "0" {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // DarkBackground reads the explicit COLORFGBG background, defaulting to dark
