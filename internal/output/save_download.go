@@ -425,7 +425,7 @@ func completeExistingDownload(ctx context.Context, destination interface {
 }
 
 // publishNewDownload prefers atomic, exclusive publication. Filesystems without
-// hardlinks use an exclusive destination and copy only the completed staging file.
+// reliable hardlinks use an exclusive destination and copy the completed staging file.
 // That fallback can expose partial bytes during the local completion copy.
 func publishNewDownload(
 	ctx context.Context,
@@ -445,7 +445,7 @@ func publishNewDownload(
 	if err := source.Chmod(stage.info.Mode().Perm()); err != nil {
 		return nil, false, errors.Join(err, source.Close())
 	}
-	if err := link(stage.name, name); err == nil {
+	if canLinkDownload(source) && link(stage.name, name) == nil {
 		return stage.info, false, source.Close()
 	}
 	if err := DownloadContextError(ctx); err != nil {
