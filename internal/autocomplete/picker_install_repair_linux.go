@@ -181,8 +181,13 @@ func removePickerRepairDirectory(root, scratch *os.Root, name string) error {
 	if !os.SameFile(opened, current) {
 		return errPickerInstallChanged
 	}
-	// Remove only our empty directory. Preserve all unrecognized or partial files.
-	err = root.Remove(name)
+	// A concurrent file replacement must never become eligible for removal.
+	parent, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	err = unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
 	if errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
 		return nil
 	}
