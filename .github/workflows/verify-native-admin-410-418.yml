@@ -1,0 +1,161 @@
+name: Verify project admin commands on Windows and WSL 1
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/verify-native-admin-410-418.yml
+      - scripts/native-admin-checks/**
+permissions: {}
+
+jobs:
+  image:
+    if: github.event.pull_request.head.repo.full_name == 'openai/openai-cli' && github.head_ref == 'codex/review-native-admin-410-418'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 12
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 0db148f0b6a18adedd89489833dd6aa17c34ca90
+          persist-credentials: false
+      - name: Download and verify pinned Ubuntu image
+        timeout-minutes: 8
+        run: |
+          python3 -I -B - <<'PYTHON'
+          import importlib.util, os, sys, time
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location("wsl_image", "scripts/check-wsl-pager.py")
+          module = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = module
+          spec.loader.exec_module(module)
+          module.download_image(Path(os.environ["RUNNER_TEMP"]) / "ubuntu.wsl", time.monotonic() + 470)
+          PYTHON
+      - name: Stage verified Ubuntu image
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wsl-ubuntu-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ubuntu.wsl
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  verify:
+    needs: image
+    if: always() && !cancelled() && github.event.pull_request.head.repo.full_name == 'openai/openai-cli' && github.head_ref == 'codex/review-native-admin-410-418'
+    name: ${{ matrix.target }} project costs and rate limits
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-amd64
+            runner: windows-2025
+            goos: windows
+            goarch: amd64
+          - target: windows-arm64
+            runner: windows-11-arm
+            goos: windows
+            goarch: arm64
+          - target: wsl1-amd64
+            runner: windows-2025-vs2026
+            goos: linux
+            goarch: amd64
+    env:
+      SHIPPING_COMMIT: 0db148f0b6a18adedd89489833dd6aa17c34ca90
+    steps:
+      - name: Check out the verification scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          path: checks
+      - name: Check out the shipping source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SHIPPING_COMMIT }}
+          persist-credentials: false
+          path: shipping
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: shipping/.go-version
+          architecture: ${{ matrix.goarch }}
+          cache: false
+      - name: Build the shipping CLI and verify its identity
+        id: build
+        working-directory: shipping
+        shell: pwsh
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: |
+          $binary = Join-Path $env:RUNNER_TEMP $(if ($env:GOOS -eq 'windows') { 'openai.exe' } else { 'openai' })
+          if ((git rev-parse HEAD) -ne $env:SHIPPING_COMMIT) { throw 'Wrong shipping checkout' }
+          $hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+          $expectedHost = @{ amd64 = 'X64'; arm64 = 'Arm64' }[$env:GOARCH]
+          if ($hostArch -ne $expectedHost) { throw "Unexpected Windows OS architecture $hostArch" }
+          if ((go env GOHOSTARCH) -ne $env:GOARCH) { throw 'Unexpected runner architecture' }
+          go build -mod=readonly -buildvcs=true -trimpath -o $binary ./cmd/openai
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $settings = (go version -m $binary) -join "`n"
+          foreach ($field in @("vcs.revision=$env:SHIPPING_COMMIT", 'vcs.modified=false', "GOOS=$env:GOOS", "GOARCH=$env:GOARCH")) {
+            if ($settings -notmatch ('(?m)\b' + [regex]::Escape($field) + '$')) { throw "Missing build setting $field" }
+          }
+          Write-Output "$env:SHIPPING_COMMIT $env:GOOS/$env:GOARCH $((Get-FileHash $binary -Algorithm SHA256).Hash)"
+          "CLI_BINARY=$binary" >> $env:GITHUB_ENV
+      - name: Run project costs on native Windows
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: python -I -B checks/scripts/native-admin-checks/check_costs.py --binary $env:CLI_BINARY --output "$env:RUNNER_TEMP/native-admin-results/costs"
+      - name: Run rate-limit list and update on native Windows
+        if: '!cancelled() && steps.build.outcome == ''success'' && matrix.goos == ''windows'''
+        shell: pwsh
+        run: python -I -B checks/scripts/native-admin-checks/check_rates.py --binary $env:CLI_BINARY --expect-platform windows --output "$env:RUNNER_TEMP/native-admin-results/rates"
+      - name: Download the verified Ubuntu image
+        if: matrix.goos == 'linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.image.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/wsl-image
+      - name: Set WSL 1 test and cleanup deadlines
+        id: deadlines
+        if: matrix.goos == 'linux'
+        shell: pwsh
+        run: |
+          $now = [DateTime]::UtcNow
+          "WSL_PAGER_WORK_DEADLINE=$($now.AddMinutes(20).ToString('o'))" >> $env:GITHUB_ENV
+          "WSL_PAGER_CLEANUP_DEADLINE=$($now.AddMinutes(23).ToString('o'))" >> $env:GITHUB_ENV
+      - name: Run both suites in Ubuntu under WSL 1
+        if: matrix.goos == 'linux'
+        working-directory: shipping
+        env:
+          WSL_PAGER_IMAGE: ${{ runner.temp }}/wsl-image/ubuntu.wsl
+        shell: pwsh
+        timeout-minutes: 17
+        run: python -I -B ../checks/scripts/native-admin-checks/run_wsl.py --binary $env:CLI_BINARY
+      - name: Reconcile the temporary WSL distribution
+        if: always() && steps.deadlines.outcome == 'success'
+        working-directory: shipping
+        shell: pwsh
+        timeout-minutes: 3
+        run: python -I -B scripts/check-wsl-pager.py --cleanup
+      - name: Upload verified results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-admin-${{ matrix.target }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/native-admin-results/costs/result.json
+            ${{ runner.temp }}/native-admin-results/rates/result.json
+            ${{ runner.temp }}/openai-cli-wsl1-${{ github.run_id }}-${{ github.run_attempt }}/result.json
+            ${{ runner.temp }}/openai-cli-wsl1-${{ github.run_id }}-${{ github.run_attempt }}/cleanup.json
