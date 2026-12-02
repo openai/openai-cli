@@ -196,8 +196,8 @@ func (m *imagePicker) studioForm(g imageStudioGeometry) tea.View {
 }
 
 func (m *imagePicker) studioActions(width int) string {
-	if m.focus == "path" {
-		// The folder editor owns the keyboard until the user accepts or cancels.
+	if m.focus == "path" || m.focus == "setting" {
+		// The value editor owns the keyboard until the user accepts or cancels.
 		return ""
 	}
 	generate, command := "Generate", "View command"
@@ -248,6 +248,8 @@ func (m *imagePicker) studioHints(g imageStudioGeometry, multiple, scrollable bo
 		keys = append(keys, [2]string{"Tab", "Pane"}, [2]string{"↑↓", "Move"}, [2]string{"Alt+Enter", "Newline"})
 	case m.focus == "actions":
 		keys = append(keys, [2]string{"Tab", "Pane"}, [2]string{"←→", "Move"}, [2]string{"Enter", "Select"}, [2]string{"Esc", "Back"})
+	case m.focus == "setting":
+		keys = append(keys, [2]string{"Enter", "Apply"}, [2]string{"Esc", "Cancel"})
 	case m.focus == "path":
 		keys = append(keys, [2]string{"Tab", "Complete"}, [2]string{"Esc", "Back"})
 	case m.focus == "command":

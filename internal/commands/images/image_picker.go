@@ -28,7 +28,8 @@ import (
 
 // imagePickerOptions configures the interactive image settings.
 type imagePickerOptions struct {
-	Prompt string
+	accountModels func() tea.Cmd
+	Prompt        string
 	// Shell selects quoting for the displayed command, never execution.
 	Shell        string
 	initial      *imagePickerSettings
@@ -269,11 +270,17 @@ func (w *imagePickerOutput) Err() error {
 }
 
 type imagePickerSettings struct {
+	imageStudioOptions
 	prompt, model, size, quality, background, format, count, outputDir string
 }
 
 type imagePicker struct {
+	accountModels     func() tea.Cmd
+	accountPending    bool
+	accountIDs        []string
 	settings          imagePickerSettings
+	settingInput      forminput.Editor
+	linkedSize        string
 	page, field       string
 	shell             string
 	focus             string
@@ -307,8 +314,9 @@ type imagePickerRow struct {
 
 func newImagePicker(options imagePickerOptions) (*imagePicker, error) {
 	m := &imagePicker{
-		settings: imagePickerSettings{prompt: options.Prompt, model: defaultSavedImageModel, size: "1024x1024", quality: "auto", background: "auto", format: "png", count: "1"},
-		page:     "settings", focus: "prompt", color: true, dark: cliterminal.DarkBackground(os.Getenv("COLORFGBG")), profile: colorprofile.TrueColor,
+		accountModels: options.accountModels,
+		settings:      imagePickerSettings{prompt: options.Prompt, model: defaultSavedImageModel, size: "1024x1024", quality: "auto", background: "auto", format: "png", count: "1"},
+		page:          "settings", focus: "prompt", color: true, dark: cliterminal.DarkBackground(os.Getenv("COLORFGBG")), profile: colorprofile.TrueColor,
 		draft: []rune(options.Prompt), cursor: len([]rune(options.Prompt)),
 	}
 	if options.initial != nil {
@@ -349,6 +357,18 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch msg := message.(type) {
+	case imageAccountModelsMsg:
+		m.accountPending = false
+		if msg.err != nil {
+			m.setNote("Could not load account models. Use the offline choices or an exact ID.", imageWarning)
+		} else {
+			m.accountIDs = msg.ids
+			if m.page == "choose" && m.field == "model" {
+				m.selectCurrent("model")
+			}
+			m.setNote(fmt.Sprintf("%d visible image model IDs. Generation access can differ.", len(msg.ids)), imageSecondary)
+		}
+		return m, nil
 	case imagePickerFolderMsg:
 		return m, m.finishFolderWork(msg)
 	case tea.BackgroundColorMsg:
@@ -360,7 +380,9 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if m.folder.busy == "submit" || m.folder.busy == "select" {
 			return m, nil
 		}
-		if m.focus == "path" {
+		if m.focus == "setting" {
+			m.insertSetting(msg.Content)
+		} else if m.focus == "path" {
 			m.insertFolderPath(msg.Content)
 		} else if m.focus == "prompt" {
 			m.insertPrompt(msg.Content)
@@ -369,6 +391,10 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		key := msg.String()
+		if m.focus == "setting" {
+			m.editSetting(msg)
+			return m, nil
+		}
 		if key == "esc" {
 			if m.page == "folder" || m.page == "path" || m.folder.busy == "submit" {
 				return m, m.backFolder()
@@ -494,7 +520,11 @@ func (m *imagePicker) rows() []imagePickerRow {
 	case "choose":
 		return m.choices(m.field)
 	case "more":
-		return []imagePickerRow{{id: "format", label: "File type", value: strings.ToUpper(s.format)}, {id: "back", label: "Back to settings"}}
+		return m.studioOptionRows()
+	case "dimensions":
+		return m.dimensionRows()
+	case "input":
+		return m.inputRows()
 	}
 	rows := []imagePickerRow{
 		{id: "model", label: "Model", value: s.model},
@@ -532,8 +562,11 @@ func (m *imagePicker) choices(field string) []imagePickerRow {
 			openai.ImageModelGPTImage2_5Sunburst, openai.ImageModelGPTImage2_5Flare,
 			openai.ImageModelGPTImage2, openai.ImageModelGPTImage1_5, openai.ImageModelGPTImage1Mini,
 		}
+		if m.accountIDs != nil {
+			values = m.accountIDs
+		}
 	case "size":
-		values = []string{"auto", "1024x1024", "1536x1024", "1024x1536"}
+		values = m.settings.sizeChoices()
 	case "quality":
 		values = []string{"auto", "low", "medium", "high"}
 		if supportsExtendedQuality(m.settings.model) {
@@ -543,10 +576,19 @@ func (m *imagePicker) choices(field string) []imagePickerRow {
 		values = []string{"auto", "opaque", "transparent"}
 	case "format":
 		values = []string{"png", "jpeg", "webp"}
+		if studio26(m.settings.model) {
+			values = append(values, "svg", "gif")
+		}
 	case "count":
-		for n := 1; n <= 10; n++ {
+		limit := 10
+		if m.settings.format == "svg" {
+			limit = 1
+		}
+		for n := 1; n <= limit; n++ {
 			values = append(values, fmt.Sprint(n))
 		}
+	default:
+		return m.studioChoices(field)
 	}
 	rows := make([]imagePickerRow, 0, len(values))
 	for _, value := range values {
@@ -570,6 +612,22 @@ func (m *imagePicker) choices(field string) []imagePickerRow {
 		}
 		rows = append(rows, row)
 	}
+	if field == "size" && m.settings.customDimensions() {
+		rows = append(rows, imagePickerRow{id: "dimensions", label: "Custom dimensions…"})
+	}
+	if field == "model" {
+		if m.accountModels != nil {
+			label := "Load account models…"
+			if m.accountPending {
+				label = "Loading account models…"
+			}
+			rows = append(rows, imagePickerRow{id: "account-models", label: label})
+			if m.accountIDs != nil {
+				rows = append(rows, imagePickerRow{id: "offline-models", label: "Use offline catalog"})
+			}
+		}
+		rows = append(rows, imagePickerRow{id: "exact-model", label: "Enter exact model ID…"})
+	}
 	return rows
 }
 
@@ -589,7 +647,7 @@ func (m *imagePicker) value(field string) string {
 	case "count":
 		return s.count
 	}
-	return ""
+	return m.studioOptionValue(field)
 }
 
 func (m *imagePicker) choose(field string) {
@@ -606,28 +664,36 @@ func (m *imagePicker) apply(value string) {
 	switch m.field {
 	case "model":
 		s.model = value
+		s.normalizeStudioModel()
 		if (s.quality == "xhigh" || s.quality == "max") && !supportsExtendedQuality(value) {
 			s.quality = "auto"
 			m.setNote("Quality changed to Auto for this model.", imageWarning)
 		}
 	case "size":
 		s.size = value
+		m.linkedSize = ""
 	case "quality":
 		s.quality = value
 	case "background":
 		s.background = value
 		if value == "transparent" && s.format == "jpeg" {
-			s.format = "png"
+			s.setStudioFormat("png")
 			m.setNote("File type changed to PNG to keep transparency.", imageWarning)
 		}
 	case "format":
-		s.format = value
+		s.setStudioFormat(value)
+		m.linkedSize = ""
 		if value == "jpeg" && s.background == "transparent" {
 			s.background = "opaque"
 			m.setNote("Background changed to Opaque for JPEG.", imageWarning)
 		}
 	case "count":
 		s.count = value
+		if value != "1" {
+			s.Partials = ""
+		}
+	default:
+		m.applyStudioOption(value)
 	}
 }
 
@@ -636,9 +702,31 @@ func (m *imagePicker) activate(row imagePickerRow) tea.Cmd {
 	case "folder", "folder-default", "folder-current", "folder-path", "folder-back":
 		return m.activateFolder(row.id)
 	case "choice":
+		if m.field == "template" {
+			m.applyTemplate(row.value)
+			return nil
+		}
 		m.apply(row.value)
 		m.page, m.selected = m.returnPage, m.returnSelected
-	case "model", "size", "quality", "background", "format", "count":
+	case "account-models":
+		if m.accountModels != nil && !m.accountPending {
+			m.accountPending = true
+			return m.accountModels()
+		}
+	case "offline-models":
+		m.accountIDs = nil
+		m.selectCurrent("model")
+	case "dimensions":
+		m.page, m.selected = "dimensions", 0
+	case "link-size":
+		if m.linkedSize == "" {
+			m.linkedSize = m.settings.editableSize()
+		} else {
+			m.linkedSize = ""
+		}
+	case "width", "height", "exact-model", "svg-model", "duration", "compression":
+		m.beginSetting(row.id)
+	case "model", "size", "quality", "background", "format", "count", "complexity", "template", "svg-effort", "frames", "moderation", "partials":
 		m.returnPage, m.returnSelected = m.page, m.selected
 		m.choose(row.id)
 
@@ -669,6 +757,8 @@ func (m *imagePicker) selectCurrent(field string) {
 
 func (m *imagePicker) validPrompt() bool {
 	switch {
+	case !m.settings.validStudioSize():
+		m.setNote("Adjust custom dimensions to the model’s size limits.", imageWarning)
 	case strings.TrimSpace(m.settings.prompt) == "":
 		m.setNote("Add a prompt first.", imageWarning)
 	case strings.ContainsRune(m.settings.prompt, 0):
@@ -689,6 +779,8 @@ func (m *imagePicker) back() tea.Cmd {
 	case "more":
 		m.page = "settings"
 		m.selected = len(m.rows()) - 1
+	case "dimensions":
+		m.choose("size")
 	case "choose":
 		m.page, m.selected = m.returnPage, m.returnSelected
 	default:
