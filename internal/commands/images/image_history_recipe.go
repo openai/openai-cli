@@ -129,18 +129,15 @@ func quoteHistoryCurlArgument(value string) string {
 	// Command substitution strips trailing newlines, so quote those separately.
 	prefix := strings.TrimRight(value, "\n")
 	var b strings.Builder
-	for _, r := range prefix {
-		_, control := cliterminal.QuoteProperties(string(r))
-		switch {
-		case r == '\\':
-			b.WriteString(`\\`)
-		case control:
-			for _, c := range []byte(string(r)) {
-				fmt.Fprintf(&b, "\\0%03o", c)
-			}
-		default:
-			b.WriteRune(r)
-		}
+	b.WriteString(`"$(printf '`)
+	for i := range len(prefix) {
+		fmt.Fprintf(&b, "\\%03o", prefix[i])
 	}
-	return `"$(printf '%b' ` + cliterminal.ShellQuote(b.String()) + `)"` + "'" + value[len(prefix):] + "'"
+	b.WriteString(`')"`)
+	if trailing := len(value) - len(prefix); trailing > 0 {
+		b.WriteByte('\'')
+		b.WriteString(strings.Repeat("\n", trailing))
+		b.WriteByte('\'')
+	}
+	return b.String()
 }
