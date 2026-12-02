@@ -2,7 +2,9 @@ package app
 
 import (
 	"slices"
+	"strings"
 
+	"github.com/openai/openai-cli/internal/autocomplete"
 	"github.com/openai/openai-cli/internal/modeldefaults"
 	"github.com/openai/openai-go/v3"
 	"github.com/urfave/cli/v3"
@@ -11,8 +13,8 @@ import (
 // configureCompletionValues binds suggestions to flag identity, not a shared
 // name or help prose. Suggestions never restrict accepted request values.
 func configureCompletionValues(root *cli.Command) {
-	values := make(map[cli.Flag][]string)
-	bind := func(command *cli.Command, name string, choices []string) {
+	values := make(map[cli.Flag][]autocomplete.ShellCompletion)
+	bindChoices := func(command *cli.Command, name string, choices []autocomplete.ShellCompletion) {
 		if command == nil {
 			return
 		}
@@ -21,6 +23,9 @@ func configureCompletionValues(root *cli.Command) {
 				values[flag] = slices.Clone(choices)
 			}
 		}
+	}
+	bind := func(command *cli.Command, name string, choices []string) {
+		bindChoices(command, name, autocomplete.NewValueCompletions(choices))
 	}
 	bind(root, "format", OutputFormats)
 	bind(root, "format-error", OutputFormats)
@@ -86,22 +91,24 @@ func configureCompletionValues(root *cli.Command) {
 		// The upload contract uses FilePurpose, not FileObjectPurpose. Output
 		// purposes belong only in list filters, never upload suggestions.
 		// https://developers.openai.com/api/reference/resources/files/methods/create
-		purposes := []string{
-			string(openai.FilePurposeAssistants), string(openai.FilePurposeBatch),
-			string(openai.FilePurposeEvals), string(openai.FilePurposeFineTune),
-			string(openai.FilePurposeUserData), string(openai.FilePurposeVision),
+		purposes := []autocomplete.ShellCompletion{
+			{Name: string(openai.FilePurposeAssistants), Usage: "Assistants API input"},
+			{Name: string(openai.FilePurposeBatch), Usage: "Batch API input"},
+			{Name: string(openai.FilePurposeEvals), Usage: "Evaluation datasets"},
+			{Name: string(openai.FilePurposeFineTune), Usage: "Fine-tuning data"},
+			{Name: string(openai.FilePurposeUserData), Usage: "General-purpose file"},
+			{Name: string(openai.FilePurposeVision), Usage: "Vision fine-tuning images"},
 		}
-		bind(files.Command("create"), "purpose", purposes)
-		bind(files.Command("upload"), "purpose", purposes)
-		// List accepts a free-form purpose filter. Include known stored purposes.
-		// https://developers.openai.com/api/reference/resources/files/methods/list
+		bindChoices(files.Command("create"), "purpose", purposes)
+		bindChoices(files.Command("upload"), "purpose", purposes)
+		// A list filter can also select files that the service produced.
 		purposes = append(purposes,
-			string(openai.FileObjectPurposeAssistantsOutput),
-			string(openai.FileObjectPurposeBatchOutput),
-			string(openai.FileObjectPurposeFineTuneResults),
+			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeAssistantsOutput), Usage: "Assistants API output"},
+			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeBatchOutput), Usage: "Batch API output"},
+			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeFineTuneResults), Usage: "Fine-tuning results"},
 		)
-		slices.Sort(purposes)
-		bind(files.Command("list"), "purpose", purposes)
+		slices.SortFunc(purposes, func(a, b autocomplete.ShellCompletion) int { return strings.Compare(a.Name, b.Name) })
+		bindChoices(files.Command("list"), "purpose", purposes)
 	}
 	if root.Metadata == nil {
 		root.Metadata = map[string]any{}

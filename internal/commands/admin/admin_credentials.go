@@ -13,7 +13,7 @@ import (
 type CredentialsError struct{ invocation string }
 
 // CredentialsRequiredMetadata marks admin operations before command-tree cloning.
-const CredentialsRequiredMetadata = "admin-credentials-required"
+const CredentialsRequiredMetadata = requestconfig.AdminCredentialsRequiredMetadata
 
 func (err *CredentialsError) Error() string {
 	invocation := err.invocation

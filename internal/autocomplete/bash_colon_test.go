@@ -140,6 +140,15 @@ func TestBashColonCompletionReadline(t *testing.T) {
 		{name: "first colon escaped", typed: `openai chat\:completions:mess`, want: messages},
 		{name: "multiple colons not word breaks", typed: "openai chat:completions:mess", setup: "COMP_WORDBREAKS=${COMP_WORDBREAKS//:}", want: messages},
 		{name: "nested command", typed: "openai chat comple", want: []string{"chat", "completions"}},
+		{name: "at file reference", typed: "openai --header @assets/fix", want: []string{"--header", "@assets/fixture name.json"}},
+		{name: "file protocol reference", typed: "openai --header @file://assets/fix", want: []string{"--header", "@file://assets/fixture name.json"}},
+		{name: "assigned data reference", typed: "openai --header=@data://assets/fix", want: []string{"--header=@data://assets/fixture name.json"}},
+		{name: "at inside reference filename", typed: "openai --header @file://assets/team@fi", want: []string{"--header", "@file://assets/team@file.json"}},
+		{name: "literal at inside file flag", typed: "openai --file assets/team@fi", want: []string{"--file", "assets/team@file.json"}, wantBackendStatus: "10\n"},
+		{name: "escaped reference stays literal", typed: `openai --header '\@assets/fix'`, want: []string{"--header", `\@assets/fix`}},
+		{name: "reference without at or colon breaks", typed: "openai --header @file://assets/fix", setup: "COMP_WORDBREAKS=${COMP_WORDBREAKS//[@:]/}", want: []string{"--header", "@file://assets/fixture name.json"}},
+		{name: "quoted reference", typed: "openai --header '@assets/fix'", want: []string{"--header", "@assets/fixture name.json"}},
+		{name: "separate at argument", typed: "openai --header @ assets/fix", want: []string{"--header", "@", "assets/fix"}},
 		{name: "flag after alias", typed: "openai chat:completions create --mo", want: []string{"chat:completions", "create", "--model"}},
 		{name: "quoted header control", typed: "openai --header 'chat:' chat comple", want: []string{"--header", "chat:", "chat", "completions"}},
 		{name: "literal colon value", typed: "openai --file : chat comple", want: []string{"--file", ":", "chat", "completions"}, wantBackendStatus: "0\n"},
@@ -172,7 +181,7 @@ func TestBashColonCompletionReadline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			directory := t.TempDir()
-			for _, name := range []string{"assets/fixture name.json", "quote's recording.wav", "dir's/quote's recording.wav", `say"hello.txt`, "glob[dir]/file[1].txt", "literal*.txt", "literal-other.txt", "case-File.txt", "map_under.txt", ".hidden.txt", "ignore'keep.txt", "ignore'drop.bak", "$(touch sentinel).txt"} {
+			for _, name := range []string{"assets/fixture name.json", "assets/team@file.json", "quote's recording.wav", "dir's/quote's recording.wav", `say"hello.txt`, "glob[dir]/file[1].txt", "literal*.txt", "literal-other.txt", "case-File.txt", "map_under.txt", ".hidden.txt", "ignore'keep.txt", "ignore'drop.bak", "$(touch sentinel).txt"} {
 				path := filepath.Join(directory, name)
 				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
 				require.NoError(t, os.WriteFile(path, nil, 0600))
