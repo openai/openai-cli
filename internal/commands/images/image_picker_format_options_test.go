@@ -1,6 +1,7 @@
 package images
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
@@ -60,6 +61,33 @@ func TestStudioExtendedSettingsAndDraftRoundTrip(t *testing.T) {
 	require.Equal(t, "png", m.settings.format)
 	require.Empty(t, m.settings.FrameCount)
 	require.Empty(t, m.settings.Complexity)
+}
+
+func TestStudioTransparentBackgroundSavesPNGOverJPEGDraft(t *testing.T) {
+	m := pickerForTest(t)
+	path := pickerStatePath(t)
+	m.field = "format"
+	m.apply("jpeg")
+	m.beginSetting("compression")
+	m.insertSetting("75")
+	pickerKey(m, tea.KeyEnter)
+	require.Equal(t, "75", pickerArg(t, m.settings.args(), "--output-compression"))
+	require.NoError(t, saveImagePickerState(t.Context(), path, m.settings))
+
+	wantPrompt := m.settings.prompt + " at sunset"
+	m.insertPrompt(" at sunset")
+	m.field = "background"
+	m.apply("transparent")
+	var diagnostics bytes.Buffer
+	require.True(t, saveImagePickerExitDraft(t.Context(), &diagnostics, path, m.settings), diagnostics.String())
+	reopened, found, err := loadImagePickerState(t.Context(), path)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, wantPrompt, reopened.prompt)
+	require.Equal(t, "transparent", reopened.background)
+	require.Equal(t, "png", reopened.format)
+	require.Empty(t, reopened.Compression)
+	require.NotContains(t, reopened.args(), "--output-compression")
 }
 
 func TestStudioCustomDimensionsAndCancel(t *testing.T) {

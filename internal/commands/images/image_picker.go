@@ -677,7 +677,7 @@ func (m *imagePicker) apply(value string) {
 	case "background":
 		s.background = value
 		if value == "transparent" && s.format == "jpeg" {
-			s.format = "png"
+			s.setStudioFormat("png")
 			m.setNote("File type changed to PNG to keep transparency.", imageWarning)
 		}
 	case "format":
