@@ -98,6 +98,11 @@ func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Re
 	if err := validateImageGenerationSettings(body); err != nil {
 		return nil, false, imageSavingFailure(err.Error(), err)
 	}
+	if usesOpenAIImagesAPI(command) {
+		if err := validateOpenAIImageFormat(command.Name, body); err != nil {
+			return nil, false, imageSavingFailure(err.Error(), err)
+		}
+	}
 	var conflict string
 	format := strings.ToLower(command.Root().String("format"))
 	switch {

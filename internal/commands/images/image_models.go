@@ -30,6 +30,7 @@ Checks known image models individually, without loading the full API model list.
 No images are generated. Checks stop after 15 seconds, with no retries.
 
   --all       Include dated versions, retired models and models not visible to your key
+  --account   List visible image-family IDs, including IDs outside the built-in catalog
   --offline   Show known names immediately, without an API key or access check
 
 Use an exact name from the list:
@@ -52,6 +53,7 @@ func RegisterModels(root *cli.Command, opts ModelOptions) {
 				Description:        "Checks known image models individually. Metadata visibility does not guarantee generation permissions. No images are generated.",
 				CustomHelpTemplate: imageModelsHelp, HideHelpCommand: true, Suggest: true,
 				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "account", Usage: "List image-family IDs from the account model list", HideDefault: true},
 					&cli.BoolFlag{Name: "all", Usage: "Include known snapshots, retired models and models not visible to your key", HideDefault: true},
 					&cli.BoolFlag{Name: "offline", Usage: "Show known names without an API request or access check", HideDefault: true},
 				},
@@ -99,6 +101,9 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 	human := opts.HumanOutput(command)
 	report := imageModelsReport{Source: "live", Complete: true}
 	var results []imagemodels.Result
+	if command.Bool("offline") && command.Bool("account") {
+		return fmt.Errorf("--account requires a live model list; omit --offline")
+	}
 	if command.Bool("offline") {
 		report.Source, report.Complete = "offline", false
 		for _, entry := range imagemodels.Catalog(command.Bool("all")) {
@@ -121,8 +126,16 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 		interruptContext, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 		checkContext, cancel := context.WithTimeout(interruptContext, 15*time.Second)
-		results = imagemodels.Discover(checkContext, &client.Models, command.Bool("all"), options...)
+		if command.Bool("account") {
+			report.Source = "account"
+			results, err = imagemodels.Account(checkContext, &client.Models, options...)
+		} else {
+			results = imagemodels.Discover(checkContext, &client.Models, command.Bool("all"), options...)
+		}
 		cancel()
+		if err != nil {
+			return err
+		}
 	}
 	for _, result := range results {
 		report.Models = append(report.Models, result)
@@ -147,7 +160,7 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if report.Source == "live" && !report.Complete {
+	if report.Source != "offline" && !report.Complete {
 		return &ModelsError{results: results, invocation: invocation}
 	}
 	return nil
@@ -207,8 +220,12 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 		fmt.Fprintf(&guidance, "Choose a model:\n  %s\n", clihelp.SuggestedCommand(command, []io.Writer{presenter}, fmt.Sprintf("%s images generate --prompt \"A tiny orange robot\" --model %s", invocation, choice)))
 	}
 
-	text.WriteString("\nKnown image IDs from this CLI; newly released models may not be listed.\n")
-	if report.Source == "live" {
+	if report.Source == "account" {
+		text.WriteString("\nModel metadata identifies known image families. Capabilities of other IDs are unknown.\n")
+	} else {
+		text.WriteString("\nKnown image IDs from this CLI; newly released models may not be listed.\n")
+	}
+	if report.Source != "offline" {
 		text.WriteString("Visible means model information was accessible; generation permissions can differ.\n")
 	}
 	if err := readable.WriteText(out, text.String()); err != nil {

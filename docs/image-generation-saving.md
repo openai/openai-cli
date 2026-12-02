@@ -18,6 +18,14 @@ requesting an image, and Ctrl+C exits. Command previews and Ctrl+P support Bash,
 zsh, fish and PowerShell 7. In other or unidentified shells, generation remains
 available, but command printing is disabled with an explanation in the picker.
 
+Under **More options**, choose an editable prompt template or set advanced options.
+Sunburst 2.6 and Flare 2.6 offer complexity, GIF timing, and SVG author settings.
+GIF and SVG availability depends on your project. Select **Size / aspect** for presets or custom dimensions on supported models.
+Select **Link dimensions** to keep the current aspect ratio when changing one dimension.
+Choose **Load account models** in the model menu to list visible image-family IDs.
+You can also run `openai images models --account` or enter an exact model ID.
+The public model list reports visibility. Image generation also requires model access and quota.
+
 An optional [Tab shortcut](image-picker-shortcuts.md) opens the same picker in
 Bash 4.3+, zsh and fish. Other shells use Enter.
 

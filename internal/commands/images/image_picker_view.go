@@ -19,8 +19,14 @@ func imagePickerSizeLabel(size string) string {
 		return "Landscape  1536 x 1024"
 	case "1024x1536":
 		return "Portrait   1024 x 1536"
-	default:
+	case "auto":
 		return "Auto"
+	case "2560x1440":
+		return "2K (2560x1440)"
+	case "3840x2160":
+		return "4K (3840x2160)"
+	default:
+		return size
 	}
 }
 
@@ -30,6 +36,10 @@ func imagePickerLine(value string) string {
 
 func (m *imagePicker) heading() string {
 	switch m.page {
+	case "dimensions":
+		return "Custom dimensions"
+	case "input":
+		return m.inputTitle()
 	case "folder", "path":
 		return "Save to"
 	case "choose":
@@ -362,6 +372,10 @@ func (m *imagePicker) footer(width int, keyStyle, muted lipgloss.Style) []string
 		enter = "Use folder"
 		primary = [][2]string{{"Enter", enter}, {"Tab", "Complete"}}
 		secondary = [][2]string{{"Esc", "Back"}, {"Ctrl+C", "Quit"}}
+	case "setting":
+		enter = "Apply"
+		primary = [][2]string{{"Enter", "Apply"}, {"Esc", "Cancel"}}
+		secondary = [][2]string{{"Ctrl+C", "Quit"}}
 	case "images":
 		enter = "Expand images"
 		primary = [][2]string{{"Enter", enter}, {"↑↓", "Select"}}

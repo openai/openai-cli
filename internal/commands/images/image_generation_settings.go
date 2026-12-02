@@ -49,3 +49,56 @@ func imageIntegerInRange(value gjson.Result, minimum, maximum float64) bool {
 	n := value.Float()
 	return n >= minimum && n <= maximum && math.Trunc(n) == n
 }
+
+// The public Images API has format-specific request contracts. Other providers
+// can implement different formats and combinations at their own endpoints.
+func validateOpenAIImageFormat(operation string, body gjson.Result) error {
+	format := body.Get("output_format").String()
+	present := func(field string) bool { return body.Get(field).Type != gjson.Null }
+	if present("markup") && present("mask") {
+		return errors.New("choose either --markup or --mask for this edit")
+	}
+	switch format {
+	case "", "png", "jpeg", "webp", "svg", "gif":
+		// An omitted output format uses the API's default raster format.
+	default:
+		return nil
+	}
+	if format != "gif" && (present("frame_count") || present("frame_duration_ms")) {
+		return errors.New("--frame-count and --frame-duration-ms require --output-format gif")
+	}
+	if format != "svg" && present("svg") {
+		return errors.New("--svg requires --output-format svg")
+	}
+	if format != "svg" && format != "gif" {
+		return nil
+	}
+	if body.Get("stream").Bool() || body.Get("partial_images").Int() > 0 {
+		return errors.New("GIF and SVG do not support streaming or partial images")
+	}
+	if present("output_compression") {
+		return errors.New("omit --output-compression for GIF and SVG")
+	}
+	if format == "gif" {
+		if present("mask") {
+			return errors.New("GIF output does not support a mask")
+		}
+		if frames := body.Get("frame_count"); present("frame_count") && !imageIntegerInRange(frames, 2, 16) {
+			return errors.New("--frame-count must be a whole number from 2 to 16")
+		}
+		if duration := body.Get("frame_duration_ms"); present("frame_duration_ms") && !imageIntegerInRange(duration, 20, math.MaxFloat64) {
+			return errors.New("--frame-duration-ms must be a whole number of at least 20")
+		}
+		return nil
+	}
+	if operation == "edit" {
+		return errors.New("SVG output is available on images generate only")
+	}
+	if present("n") && body.Get("n").Int() != 1 {
+		return errors.New("SVG output supports exactly one image")
+	}
+	if present("prompt_rewriter") {
+		return errors.New("omit prompt_rewriter for SVG output")
+	}
+	return nil
+}

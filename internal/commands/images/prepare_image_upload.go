@@ -39,6 +39,26 @@ func PrepareMultipartBody(command *cli.Command, body map[string]any) error {
 			settings[name] = inspected
 		}
 	}
+	if usesOpenAIImagesAPI(command) {
+		// File contents remain with the multipart encoder. Format checks only
+		// need to know whether the request includes these fields.
+		for _, name := range []string{"mask", "markup", "output_compression", "svg", "prompt_rewriter"} {
+			if body[name] != nil {
+				settings[name] = true
+			}
+		}
+		for _, name := range []string{"frame_count", "frame_duration_ms"} {
+			if body[name] == nil {
+				continue
+			}
+			inspected, replay, err := inspectImageMultipartSetting(state.context, name, body[name])
+			body[name] = replay
+			if err != nil {
+				return imageSavingFailure(err.Error(), err)
+			}
+			settings[name] = inspected
+		}
+	}
 	raw, err := json.Marshal(settings)
 	if err != nil {
 		return imageSavingFailure("Could not read image settings.", err)
@@ -78,7 +98,7 @@ func inspectImageMultipartSetting(ctx context.Context, name string, value any) (
 // Multipart scalar text has the same meaning whether supplied by stdin or a
 // file. Normalize only the inspection view; replay keeps the original bytes.
 func inspectImageMultipartScalar(name, text string) any {
-	if name == "n" || name == "partial_images" || name == "stream" {
+	if name == "n" || name == "partial_images" || name == "stream" || name == "frame_count" || name == "frame_duration_ms" {
 		parsed := gjson.Parse(text)
 		if gjson.Valid(text) && (parsed.Type == gjson.Number || parsed.Type == gjson.True || parsed.Type == gjson.False || parsed.Type == gjson.Null) {
 			return json.RawMessage(text)
