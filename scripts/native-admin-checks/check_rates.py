@@ -107,23 +107,30 @@ class API(http.server.BaseHTTPRequestHandler):
             self.respond(status, payload)
 
         if not authenticated:
-            return send(401, {"error": {"message": "Incorrect synthetic credential."}})
+            send(401, {"error": {"message": "Incorrect synthetic credential."}})
+            return
         if not route:
-            return send(404, {"error": {"message": "Unknown synthetic route."}})
+            send(404, {"error": {"message": "Unknown synthetic route."}})
+            return
         project, rate = route.groups()
         state = self.server.state
         if self.command == "GET" and rate is None and project in (*state, "proj_empty"):
-            return send(200, {"object": "list", "data": [state[project]] if project in state else [], "has_more": False})
+            send(200, {"object": "list", "data": [state[project]] if project in state else [], "has_more": False})
+            return
         if self.command != "POST" or rate != RATE_ID or project not in state:
-            return send(404, {"error": {"message": "Unknown synthetic route."}})
+            send(404, {"error": {"message": "Unknown synthetic route."}})
+            return
         if project == "proj_forbidden":
-            return send(403, {"error": DENIAL})
+            send(403, {"error": DENIAL})
+            return
         if not isinstance(body, dict) or len(body) != 1 or next(iter(body), "") not in (MINUTE, DAY):
-            return send(400, {"error": {"message": "Invalid synthetic update field."}})
+            send(400, {"error": {"message": "Invalid synthetic update field."}})
+            return
         if type(next(iter(body.values()))) is not int:
-            return send(400, {"error": {"message": "Expected an integer."}})
+            send(400, {"error": {"message": "Expected an integer."}})
+            return
         state[project].update(body)
-        return send(200, state[project])
+        send(200, state[project])
 
     do_GET = dispatch
     do_POST = dispatch
