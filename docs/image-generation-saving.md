@@ -113,6 +113,7 @@ openai images history clear --yes
 ```
 
 Use a full record ID instead of `latest` to select a specific result. Variants start at 1.
+Use `openai images history --pager` to read the list in your terminal pager.
 Recipe exports support JSON, curl, Python, and Node.js.
 Image export verifies the saved checksum before writing bytes to stdout.
 JSON output without saving creates no history record.

@@ -60,6 +60,10 @@ func configureRegisteredLists(root *cli.Command) {
 }
 
 func registerListPager(command *cli.Command, parent, title, method string) {
+	// Local image history owns its text pager and never fetches API pages.
+	if parent == "images history" && method == "list" {
+		return
+	}
 	if command.Action == nil || command.Metadata[listPagerMetadata] == true {
 		return
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/clihelp"
+	clioutput "github.com/openai/openai-cli/internal/output"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
@@ -29,7 +30,7 @@ func IsHistoryCommand(command *cli.Command) bool {
 	return local != nil && local.Metadata[imageHistoryLocal] == true
 }
 func imageHistoryCommand() *cli.Command {
-	cmd := &cli.Command{Name: "history", Usage: "Browse private saved image records from the past 30 days.", Description: "List saved generations and edits. History uses the current endpoint and project. Each result points to its original file. Set OPENAI_IMAGE_HISTORY=off to skip recording future saves.", Metadata: map[string]any{imageHistoryLocal: true}, Action: runImageHistory}
+	cmd := &cli.Command{Name: "history", Usage: "Browse private saved image records from the past 30 days.", Description: "List saved generations and edits. History uses the current endpoint and project. Each result points to its original file. Set OPENAI_IMAGE_HISTORY=off to skip recording future saves.", Metadata: map[string]any{imageHistoryLocal: true}, Flags: imageHistoryListFlags(), Action: runImageHistory}
 	for _, spec := range []struct{ name, usage, args string }{
 		{"list", "List saved generations and edits.", ""},
 		{"show", "Show settings, usage, paths, checksums, and revised prompts.", "ID|latest"},
@@ -40,6 +41,9 @@ func imageHistoryCommand() *cli.Command {
 		{"clear", "Forget all records in this project and keep the image files.", ""},
 	} {
 		sub := &cli.Command{Name: spec.name, Usage: spec.usage, ArgsUsage: spec.args, Action: runImageHistory}
+		if spec.name == "list" {
+			sub.Flags = imageHistoryListFlags()
+		}
 		if spec.name == "recipe" {
 			sub.Flags = []cli.Flag{&cli.StringFlag{Name: "language", Value: "json", Usage: "Export json, curl, python or node."}}
 		}
@@ -50,6 +54,13 @@ func imageHistoryCommand() *cli.Command {
 	}
 	return cmd
 }
+func imageHistoryListFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.BoolFlag{Name: "pager", Local: true, Usage: "Read local image history in your terminal pager."},
+		&cli.BoolFlag{Name: "browse", Local: true, Usage: "Browse local image history with your terminal pager."},
+	}
+}
+
 func runImageHistory(ctx context.Context, c *cli.Command) error {
 	action := c.Name
 	if action == "history" {
@@ -81,23 +92,33 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 	out := imageCommandWriter(c)
 	switch action {
 	case "list":
+		if c.Bool("pager") && c.IsSet("browse") && !c.Bool("browse") {
+			return cli.Exit("--pager and --browse=false cannot be combined", 2)
+		}
 		if format == "json" {
 			return json.NewEncoder(out).Encode(entries)
 		}
-		if len(entries) == 0 {
-			_, err = fmt.Fprintln(out, "No saved image history for this project.")
-			return err
-		}
-		if format != "text" && cliterminal.IsWriterTerminal(out) {
-			return printTerminalImageHistory(out, c, entries)
-		}
-		for _, e := range entries {
-			prompt := imageHistoryString(e.Request, "prompt")
-			if _, err = fmt.Fprintf(out, "%s  %s  %s  %d image(s)  %q\n", e.ID, e.Created.Local().Format("2006-01-02 15:04"), e.Operation, len(e.Files), prompt); err != nil {
+		terminal := cliterminal.IsWriterTerminal(out)
+		write := func(dst io.Writer) error {
+			if len(entries) == 0 {
+				_, err := fmt.Fprintln(dst, "No saved image history for this project.")
 				return err
 			}
+			if format != "text" && terminal {
+				return printTerminalImageHistory(dst, c, entries)
+			}
+			for _, e := range entries {
+				prompt := imageHistoryString(e.Request, "prompt")
+				if _, err := fmt.Fprintf(dst, "%s  %s  %s  %d image(s)  %q\n", e.ID, e.Created.Local().Format("2006-01-02 15:04"), e.Operation, len(e.Files), prompt); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
-		return nil
+		if terminal && (c.Bool("pager") || c.Bool("browse")) {
+			return clioutput.StreamToPager("Image history", func(file *os.File) error { return write(file) })
+		}
+		return write(out)
 	case "clear":
 		if err = store.clear(ctx, entries); err != nil {
 			return imageSavingFailure("Could not clear every local history record. Saved images are kept.", err)
@@ -174,7 +195,7 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 
 func printTerminalImageHistory(out io.Writer, command *cli.Command, entries []imageHistoryEntry) error {
 	width := 80
-	if file, ok := out.(interface{ Fd() uintptr }); ok {
+	if file, ok := imageCommandWriter(command).(interface{ Fd() uintptr }); ok {
 		if columns, _, err := term.GetSize(file.Fd()); err == nil && columns > 0 {
 			width = columns
 		}
