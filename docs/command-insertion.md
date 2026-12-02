@@ -145,7 +145,7 @@ Arrow keys choose a command. Enter selects it. Escape cancels.
 
 With zsh or fish command insertion enabled, selection fills the next editable prompt.
 Bash stages the selection; Ctrl+X, then Tab inserts it without opening another picker.
-Without command insertion, the picker prints the selected command and setup guidance.
+Without command insertion, Enter shows help for the highlighted command. You can inspect required arguments and examples before running it.
 The shell integration handles `openai explore` and `openai explore --full-screen` in an interactive terminal.
 Other arguments and redirected commands keep the CLI's normal output behavior.
 

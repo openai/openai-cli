@@ -91,20 +91,20 @@ func TestCommandSearchPrefixesPunctuationAndLiteralSelection(t *testing.T) {
 		{`openai future --name '$(do-not-run)'`, "", "future"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
-			m := newCommandPicker([]Candidate{{Command: tc.command, Description: tc.description}}, "Commands", true)
+			m := newCommandPicker([]Candidate{{Command: tc.command, Description: tc.description}}, "Commands", FillPrompt)
 			m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 			m.Update(tea.PasteMsg{Content: tc.query})
 			require.Equal(t, []int{0}, m.matches)
 			require.Empty(t, m.result)
 			m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			require.Equal(t, tc.command, m.result)
+			require.Equal(t, tc.command, m.result.Command)
 		})
 	}
 }
 
 func TestCommandSearchStableTiesAndEditingSelection(t *testing.T) {
 	candidates := []Candidate{{Command: "openai files list", Description: ""}, {Command: "openai files show", Description: ""}}
-	m := newCommandPicker(candidates, "Commands", true)
+	m := newCommandPicker(candidates, "Commands", FillPrompt)
 	m.Update(tea.PasteMsg{Content: "files"})
 	require.Equal(t, []int{0, 1}, m.matches)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
