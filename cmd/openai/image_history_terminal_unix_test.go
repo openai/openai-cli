@@ -3,10 +3,12 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -51,6 +53,16 @@ func TestMainImageHistoryTerminalJSON(t *testing.T) {
 			require.JSONEq(t, piped.stdout, got.stdout)
 		})
 	}
+	node := run("images", "history", "recipe", "latest", "--language", "node")
+	require.Zero(t, node.code, node.stderr)
+	require.NotContains(t, node.stdout, prompt)
+	_, declaration, ok := strings.Cut(node.stdout, "const request = ")
+	require.True(t, ok)
+	literal, _, ok := strings.Cut(declaration, ";\n")
+	require.True(t, ok)
+	var request struct{ Prompt string }
+	require.NoError(t, json.Unmarshal([]byte(literal), &request))
+	require.Equal(t, prompt, request.Prompt)
 	conflict := run("images", "history", "list", "--pager", "--browse=false")
 	require.Equal(t, 2, conflict.code)
 	require.Contains(t, conflict.stderr, "--pager and --browse=false cannot be combined")

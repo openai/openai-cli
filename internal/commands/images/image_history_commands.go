@@ -253,7 +253,7 @@ func printTerminalImageHistory(out io.Writer, command *cli.Command, entries []im
 		// Project identifiers can be replayed. Keep endpoints and credentials out of receipts.
 		if flag == "project" || flag == "organization" {
 			value := root.String(flag)
-			if plain, _ := cliterminal.QuoteProperties(value); plain {
+			if plain, _ := cliterminal.QuoteProperties(value); plain || value == "" {
 				invocation += " --" + flag + "=" + value
 				continue
 			}
