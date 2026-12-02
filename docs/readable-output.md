@@ -45,6 +45,21 @@ In a terminal, `openai admin admin-api-keys list` shows the name, owner, masked
 key, and complete Admin key ID. Readable output uses `[redacted]` for the masked
 key. Choose `--format text` for inventory details such as creation and expiry.
 
+## Confirming a destructive action
+
+In an interactive terminal, the CLI names the action and its target before sending the request.
+
+```text
+$ openai skills delete skill_demo
+Delete skill skill_demo? [y/N] y
+Deleted skill skill_demo.
+```
+
+Enter `y` or `yes` to proceed. Pressing Enter accepts the default, No.
+The prompt uses stderr, including when you select JSON output.
+The CLI sends a confirmed request once. A queued response reports acceptance.
+CI, piped input, and redirected output retain their existing behavior.
+
 ## Browsing a list
 
 Standard list commands now browse by default when both input and output are terminals.
