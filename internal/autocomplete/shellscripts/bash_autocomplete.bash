@@ -186,10 +186,13 @@ ____APPNAME___bash_autocomplete() {
     if [[ "$exit_code" -eq 13 ]]; then
       # Readline must leave this unfinished JSON operand open for further editing.
       COMPREPLY=()
-      # Bash 3.2 cannot disable Readline's filename quoting. It would add
-      # another shell quote before the existing JSON suffix.
-      if ! compopt -o nospace +o filenames 2>/dev/null && [[ -n "$cursor_tail" && -n "$json_quote" ]]; then
-        return 0
+      if ! compopt -o nospace +o filenames 2>/dev/null; then
+        # Bash 3.2 keeps filename quoting on. Leave a quoted mid-word edit
+        # intact, and let Readline quote the decoded prefix exactly once.
+        if [[ -n "$cursor_tail" && -n "$json_quote" ]]; then return 0; fi
+        if [[ "$json_quote" == '"' && $file_word_start -ge 0 ]]; then
+          callback_raw="$file_current_word"
+        fi
       fi
       local closing="" suffix
       while IFS= read -r file; do

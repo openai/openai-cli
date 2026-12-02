@@ -14,6 +14,7 @@ import (
 func TestMainDispatchInlineJSONReference(t *testing.T) {
 	directory := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(directory, "fixture@leaf.txt"), nil, 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(directory, "notes!.txt"), nil, 0600))
 	value := `{"first":"@already.txt","next":"@file://fixture@le`
 	for _, tc := range []struct {
 		name string
@@ -21,6 +22,7 @@ func TestMainDispatchInlineJSONReference(t *testing.T) {
 		want string
 	}{
 		{"second reference", []string{"responses", "create", "--metadata", value}, "!\"}\n=af.txt\n"},
+		{"filename punctuation", []string{"responses", "create", "--metadata", `{"a":"@notes`}, "!\"}\n=\\u0021.txt\n"},
 		{"assignment", []string{"responses", "create", "--metadata=" + value}, "!\"}\n=af.txt\n"},
 		{"array value", []string{"responses", "create", "--metadata", `{"a":["@already.txt","@data://fixture@le`}, "!\"]}\n=af.txt\n"},
 		{"exact", []string{"responses", "create", "--metadata", `{"a":"@fixture@leaf.txt`}, "!\"}\n=\n"},

@@ -77,7 +77,7 @@ func jsonReferencePath(operand, assignment string) *inlineJSONReference {
 	return &inlineJSONReference{path: path, prefix: assignment + operand[:start+1] + strings.TrimSuffix(reference, path), document: complete}
 }
 
-var jsonShellEscapes = strings.NewReplacer(`\"`, `\u0022`, `\\`, `\u005c`, "'", `\u0027`, "$", `\u0024`, "`", `\u0060`)
+var jsonShellEscapes = strings.NewReplacer(`\"`, `\u0022`, `\\`, `\u005c`, "'", `\u0027`, "$", `\u0024`, "`", `\u0060`, "!", `\u0021`)
 
 // Suffix records preserve the user's typed JSON. PowerShell also matches
 // filenames without regard to case and can replace the complete argument.

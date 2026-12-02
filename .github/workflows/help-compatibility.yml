@@ -678,7 +678,7 @@ jobs:
           command -v expect
           expect -v
           go test ./internal/autocomplete -count=1 -timeout=2m -v -json \
-            -run '^TestBashColonCompletionReadline$/^(ordinary|escaped|single_quoted|double_quoted|partially_quoted|open_single_quote|open_double_quote|before_closing_quote|colon_not_a_word_break|multiple_quoted_colons|partially_escaped_colons|first_colon_escaped)$' \
+            -run '^TestBashColonCompletionReadline$/^(ordinary|escaped|single_quoted|double_quoted|partially_quoted|open_single_quote|open_double_quote|before_closing_quote|colon_not_a_word_break|multiple_quoted_colons|partially_escaped_colons|first_colon_escaped|JSON_filename_punctuation)$' \
             | tee "$RUNNER_TEMP/bash-prefix-tests.jsonl"
       - name: Verify selected compatibility test execution
         shell: bash
@@ -1683,7 +1683,7 @@ jobs:
                   "TestBashColonCompletionReadline",
                   ["ordinary", "escaped", "single_quoted", "double_quoted", "partially_quoted",
                    "open_single_quote", "open_double_quote", "before_closing_quote", "colon_not_a_word_break",
-                   "multiple_quoted_colons", "partially_escaped_colons", "first_colon_escaped"],
+                   "multiple_quoted_colons", "partially_escaped_colons", "first_colon_escaped", "JSON_filename_punctuation"],
               )
           if os.environ.get("CHECK_NATIVE_COMMANDS") == "true":
               inventory = json.loads(Path("scripts/native-command-tests.json").read_text())
