@@ -37,18 +37,21 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
   $previousFileValues = $env:OPENAI_CLI_COMPLETION_FILE_VALUES
   $previousStdinPath = $env:OPENAI_CLI_COMPLETION_STDIN_PATH
   $previousPreserveWords = $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS
+  $previousDescriptions = $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS
   try {
     $env:COMPLETION_STYLE = 'pwsh'
     $env:OPENAI_CLI_COMPLETION_FILE_VALUES = '1'
     $env:OPENAI_CLI_COMPLETION_STDIN_PATH = '1'
     $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS = '1'
-    $output = __APPNAME__ __complete @completionArgs 2>&1
+    $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS = '1'
+    $output = __APPNAME__ __complete @completionArgs 2>$null
     $exitCode = $LASTEXITCODE
   } finally {
     $env:COMPLETION_STYLE = $previousStyle
     $env:OPENAI_CLI_COMPLETION_FILE_VALUES = $previousFileValues
     $env:OPENAI_CLI_COMPLETION_STDIN_PATH = $previousStdinPath
     $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS = $previousPreserveWords
+    $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS = $previousDescriptions
   }
 
   # Check for custom file completion patterns
@@ -123,11 +126,17 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
       # No reasonable suggestions
       [System.Management.Automation.CompletionResult]::new(' ', ' ', 'ParameterValue', ' ')
     }
-    default {
-      # Default behavior - show command completions
-      $output | ForEach-Object {
-        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    0 {
+      foreach ($record in $output) {
+        $candidate, $description = $record -split "`t", 2
+        if (!$description) { $description = $candidate }
+        [System.Management.Automation.CompletionResult]::new($candidate, $candidate, 'ParameterValue', $description)
       }
+    }
+    default {
+      # Keep the current word when the backend returns a diagnostic.
+      $current = if ($wordToComplete) { $wordToComplete } else { ' ' }
+      [System.Management.Automation.CompletionResult]::new($current, $current, 'ParameterValue', $current)
     }
   }
 }
