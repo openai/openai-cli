@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -244,6 +245,8 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool, invocation string, hints io.Writer, command *cli.Command) error {
 	var rows strings.Builder
 	var choice string
+	catalog := imagemodels.Catalog(true)
+	best := len(catalog)
 	hidden := 0
 	for _, model := range models {
 		if !all && model.Status == imagemodels.StatusRetired {
@@ -254,11 +257,15 @@ func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool,
 		if model.Status != imagemodels.StatusVisible {
 			fmt.Fprintf(&rows, "  %s", imageModelStatusText(model))
 		} else {
+			rank := slices.IndexFunc(catalog, func(entry imagemodels.Entry) bool { return entry.ID == model.ID })
 			if model.ShutdownDate != "" {
 				fmt.Fprintf(&rows, "  retires %s", model.ShutdownDate)
 			}
-			if choice == "" {
+			if rank < 0 {
+				rows.WriteString("  capabilities unverified")
+			} else if rank < best {
 				choice = model.ID
+				best = rank
 			}
 		}
 		rows.WriteByte('\n')
