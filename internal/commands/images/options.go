@@ -26,10 +26,11 @@ type ModelOptions struct {
 
 // SavingOptions supplies policy while the feature owns preparation and image lifetime.
 type SavingOptions struct {
-	RequestOptions     RequestOptions
-	DiagnosticsAllowed func(context.Context) bool
-	ErrorFormat        func(*cli.Command) string
-	ShowError          func(*cli.Command, error, io.Writer) error
+	DefaultRequestOptions func(*cli.Command) []option.RequestOption
+	RequestOptions        RequestOptions
+	DiagnosticsAllowed    func(context.Context) bool
+	ErrorFormat           func(*cli.Command) string
+	ShowError             func(*cli.Command, error, io.Writer) error
 }
 
 // PreviewOptions connects local previews to receipt and error presentation.

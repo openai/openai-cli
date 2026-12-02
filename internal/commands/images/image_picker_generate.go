@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/commandsuggest"
@@ -37,11 +38,17 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			strings.EqualFold(os.Getenv("TERM"), "dumb") || !imagePickerRequested(command) {
 			return next(ctx, command)
 		}
+		lookupCtx, cancelLookup := context.WithCancel(ctx)
+		defer cancelLookup()
+		var accountModels func() tea.Cmd
+		if opts.RequestOptions != nil && opts.DefaultRequestOptions != nil {
+			accountModels = func() tea.Cmd { return prepareStudioModelLookup(lookupCtx, command.Root(), opts) }
+		}
 		// Keep the executable binding through initial input and every request.
 		// The picker reuses this binding across native frames and their cleanup.
 		var closeOutput func() error
 		konsole := interactiveImageEligible(true, true, os.Getenv, runtime.GOOS)
-		iterm := imagePickerUsesITerm()
+		iterm := imagePickerUsesITerm(os.Getenv)
 		if konsole || iterm {
 			// Bind before any nested writer so group signals leave a helper
 			// available to restore the temporary screen and terminal modes.
@@ -74,7 +81,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			defer func() { resultErr = errors.Join(resultErr, closeWorkspaceOutput()) }()
 			workspace := &imagePickerWorkspace{out: out, root: command.Root(), context: workspaceCtx, iterm: iterm}
 			defer func() { resultErr = errors.Join(resultErr, workspace.close()) }()
-			result, err := runImagePickerSession(workspaceCtx, os.Stdin, out, imagePickerOptions{workspace: workspace, printCommand: func(text string) error {
+			result, err := runImagePickerSession(workspaceCtx, os.Stdin, out, imagePickerOptions{accountModels: accountModels, workspace: workspace, printCommand: func(text string) error {
 				return commandsuggest.WriteLine(command, out, text)
 			}, generate: func(requestCtx context.Context, result *imagePickerResult) error {
 				return runImagePickerAction(requestCtx, command, result.Args, next)
@@ -92,6 +99,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			return nil
 		}
 		return runImagePickerDrafts(ctx, command, next, os.Stderr, func(options imagePickerOptions) (imagePickerResult, error) {
+			options.accountModels = accountModels
 			return runImagePickerSession(ctx, os.Stdin, out, options)
 		})
 	}
@@ -294,6 +302,8 @@ func setImagePickerFlag(command *cli.Command, name, value string) (func(), error
 			return setTemporaryImagePickerFlag(flag, name, value)
 		case *requestflag.Flag[*string]:
 			return setTemporaryImagePickerFlag(flag, name, value)
+		case *requestflag.Flag[map[string]any]:
+			return setTemporaryImagePickerFlag(flag, name, value)
 		case *requestflag.Flag[*int64]:
 			return setTemporaryImagePickerFlag(flag, name, value)
 		case *cli.StringFlag:
@@ -314,7 +324,7 @@ func setImagePickerFlag(command *cli.Command, name, value string) (func(), error
 	return nil, fmt.Errorf("unsupported image picker setting: %s", name)
 }
 
-func setTemporaryImagePickerFlag[T string | *string | *int64](flag *requestflag.Flag[T], name, value string) (func(), error) {
+func setTemporaryImagePickerFlag[T string | *string | *int64 | map[string]any](flag *requestflag.Flag[T], name, value string) (func(), error) {
 	original, replacement := *flag, *flag
 	if err := replacement.PreParse(); err != nil {
 		return nil, err
@@ -326,8 +336,15 @@ func setTemporaryImagePickerFlag[T string | *string | *int64](flag *requestflag.
 	return func() { *flag = original }, nil
 }
 
-func imagePickerUsesITerm() bool {
-	return os.Getenv("TERM_PROGRAM") == "iTerm.app" && savedImageProtocol("auto", true, os.Getenv) == "iterm"
+func imagePickerUsesITerm(getenv func(string) string) bool {
+	if getenv("TERM_PROGRAM") != "iTerm.app" {
+		return false
+	}
+	if imageTerminalRemote(getenv) {
+		return savedImageProtocol("auto", true, getenv) == "iterm"
+	}
+	// CI can suppress image output. The local iTerm2 window still owns scrolling.
+	return getenv("TERM") != "dumb" && !imageTerminalMultiplexed(getenv)
 }
 
 func imagePickerRequested(command *cli.Command) bool {

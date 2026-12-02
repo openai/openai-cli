@@ -37,8 +37,11 @@ func TestImagePickerLayoutCommonSettingsVisible(t *testing.T) {
 	pickerKey(m, tea.KeyEnd)
 	pickerKey(m, tea.KeyEnter)
 	require.Equal(t, "more", m.page)
-	require.Equal(t, []string{"format", "back"}, []string{m.rows()[0].id, m.rows()[1].id})
-	require.Len(t, m.rows(), 2)
+	ids = nil
+	for _, row := range m.rows() {
+		ids = append(ids, row.id)
+	}
+	require.Equal(t, []string{"format", "template", "complexity", "moderation", "back"}, ids)
 }
 
 func TestImagePickerLayoutCommandVisibleDuringEditing(t *testing.T) {

@@ -209,8 +209,8 @@ A disk, write, close, or interruption failure during that copy can leave partial
 The error identifies that outcome instead of promising rollback.
 
 New destinations publish completed staging files without replacing concurrently created files.
-Filesystems without hardlink support use exclusive creation and a final local copy.
-That fallback can expose partial bytes during the local copy.
+The CLI uses exclusive creation and a final local copy on WSL 1 `wslfs` and filesystems without hardlink support.
+Readers can see partial bytes during this copy.
 The CLI removes its incomplete destination when it can verify ownership.
 
 Managed SIGINT and SIGTERM interruption removes owned staging files during normal cleanup.

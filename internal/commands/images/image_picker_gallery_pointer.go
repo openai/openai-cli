@@ -46,7 +46,7 @@ func (p *imagePickerInline) galleryWheel(msg tea.MouseWheelMsg) bool {
 }
 
 func (m *imagePicker) galleryModal() bool {
-	return m.focus == "path" || m.folder.busy == "submit" || m.folder.busy == "select"
+	return m.focus == "path" || m.focus == "setting" || m.folder.busy == "submit" || m.folder.busy == "select"
 }
 
 func (p *imagePickerInline) studioClick(msg tea.MouseClickMsg) bool {

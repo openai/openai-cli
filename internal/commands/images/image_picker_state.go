@@ -26,6 +26,7 @@ var (
 // Keep this record separate from preview preferences and root configuration.
 // It stores only the draft prompt and settings, not connection settings or credentials.
 type imagePickerState struct {
+	imageStudioOptions
 	Version    int    `json:"version"`
 	Prompt     string `json:"prompt"`
 	Model      string `json:"model"`
@@ -133,7 +134,8 @@ func saveImagePickerState(ctx context.Context, path string, settings imagePicker
 		return errImagePickerStateInvalid
 	}
 	state := imagePickerState{
-		Version: 2, Prompt: settings.prompt, Model: settings.model, Size: settings.size,
+		imageStudioOptions: settings.imageStudioOptions,
+		Version:            2, Prompt: settings.prompt, Model: settings.model, Size: settings.size,
 		Quality: settings.quality, Background: settings.background, Format: settings.format,
 		Count: settings.count, OutputDir: settings.outputDir,
 	}
@@ -215,6 +217,11 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 		return s, false
 	}
 	fields := map[string]*string{"prompt": &s.prompt, "model": &s.model, "size": &s.size, "quality": &s.quality, "background": &s.background, "format": &s.format, "count": &s.count, "output_dir": &s.outputDir}
+	optional := map[string]*string{
+		"svg_model": &s.SVGModel, "svg_effort": &s.SVGEffort, "complexity": &s.Complexity,
+		"frame_count": &s.FrameCount, "frame_duration_ms": &s.FrameDuration, "moderation": &s.Moderation,
+		"partial_images": &s.Partials, "output_compression": &s.Compression,
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	token, err := decoder.Token()
@@ -242,6 +249,9 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 		} else {
 			text, ok := value.(string)
 			field, known := fields[key]
+			if !known {
+				field, known = optional[key]
+			}
 			if !ok || !known {
 				return s, false
 			}
@@ -250,6 +260,11 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 	}
 	token, err = decoder.Token()
 	count := len(fields) + 1
+	for name := range optional {
+		if seen[name] {
+			count++
+		}
+	}
 	if version == "1" {
 		// Legacy prompts were not drafts. Restore only their settings.
 		s.prompt = ""
@@ -271,7 +286,7 @@ func validImagePickerState(settings imagePickerSettings) bool {
 		total += len(value)
 	}
 	m := imagePicker{settings: settings}
-	for _, field := range []string{"model", "size", "quality", "background", "format", "count"} {
+	for _, field := range []string{"quality", "background", "format", "count"} {
 		found := false
 		for _, choice := range m.choices(field) {
 			found = found || choice.value == m.value(field)
@@ -280,7 +295,7 @@ func validImagePickerState(settings imagePickerSettings) bool {
 			return false
 		}
 	}
-	return settings.background != "transparent" || settings.format != "jpeg"
+	return (settings.background != "transparent" || settings.format != "jpeg") && studioModelID(settings.model) && settings.validStudioSize() && settings.validStudioOptions()
 }
 
 type imagePickerStateReader struct {

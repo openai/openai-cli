@@ -136,12 +136,10 @@ func TestManagedDownloadPublicationWithoutHardlinks(t *testing.T) {
 			if err := stage.closeWriter(); err != nil {
 				t.Fatal(err)
 			}
+			if concurrent {
+				require.NoError(t, os.WriteFile(filepath.Join(directory, "output.bin"), []byte("unrelated"), 0o600))
+			}
 			link := func(string, string) error {
-				if concurrent {
-					if err := os.WriteFile(filepath.Join(directory, "output.bin"), []byte("unrelated"), 0o600); err != nil {
-						return err
-					}
-				}
 				return errors.New("synthetic filesystem without hardlink support")
 			}
 			saved, incomplete, err := publishNewDownload(context.Background(), stage, "output.bin", link)
@@ -152,6 +150,8 @@ func TestManagedDownloadPublicationWithoutHardlinks(t *testing.T) {
 				payload = []byte("unrelated")
 			} else if err != nil || saved == nil || incomplete {
 				t.Errorf("fallback publication = %v, %v, %v", saved, incomplete, err)
+			} else {
+				require.False(t, os.SameFile(stage.info, saved), "exclusive copy must publish an independent file")
 			}
 			actual, readErr := os.ReadFile(filepath.Join(directory, "output.bin"))
 			if readErr != nil || !bytes.Equal(actual, payload) {

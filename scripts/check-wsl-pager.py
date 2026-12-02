@@ -97,6 +97,7 @@ PROCESS_CASES = {
     "TestMainFilesWorkflowDownloadBytes": [
         "text", "binary",
     ],
+    "TestNewDownloadPublicationOnLinux": [],
     "TestMainDispatchOutputQuietPreservesSelectedPayloads": [
         "models_retrieve_model_synthetic", "--format_json_models_retrieve_model_synthetic",
         "--format_jsonl_files_list", "--format_yaml_files_list", "--format_raw_files_list",

@@ -13,6 +13,38 @@ func imageModelTestRow(id string, status imagemodels.Status, failure imagemodels
 	return imagemodels.Result{Entry: imagemodels.Entry{ID: id}, Status: status, Failure: failure}
 }
 
+func TestAccountModelListTerminal(t *testing.T) {
+	active := imageModelTestRow("gpt-image-1", imagemodels.StatusVisible, "")
+	retiring := imageModelTestRow("gpt-image-2", imagemodels.StatusVisible, "")
+	retiring.ShutdownDate = "2099-01-01"
+	retired := imageModelTestRow("dall-e-2", imagemodels.StatusRetired, "")
+	retired.ShutdownDate = "2025-01-01"
+	unknown := imageModelTestRow("gpt-image-unknown", imagemodels.StatusUnknown, imagemodels.FailureInvalidResponse)
+	for _, tc := range []struct {
+		name         string
+		models       []imagemodels.Result
+		all          bool
+		result, hint string
+	}{
+		{"empty", nil, false, "No active image models listed for this API key.", "Browse known models\n  openai images models --offline"},
+		{"one", []imagemodels.Result{active}, false, "Image models for this API key\n  gpt-image-1", "Try this model\n  openai images generate --model gpt-image-1 --prompt \"A blue teapot\""},
+		{"mixed", []imagemodels.Result{active, retired, retiring}, false, "Image models for this API key\n  gpt-image-1\n  gpt-image-2  retires 2099-01-01\n\nRetired models hidden: 1. Use --all to include them.", "Try this model\n  openai images generate --model gpt-image-2 --prompt \"A blue teapot\""},
+		{"new model", []imagemodels.Result{imageModelTestRow("gpt-image-next", imagemodels.StatusVisible, "")}, false, "Image models for this API key\n  gpt-image-next  capabilities unverified", ""},
+		{"retired", []imagemodels.Result{retired}, true, "Image models for this API key\n  dall-e-2  Retired 2025-01-01", ""},
+		{"partial", []imagemodels.Result{unknown}, false, "Image models for this API key\n  gpt-image-unknown  Could not check", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, hint strings.Builder
+			if err := writeAccountModelList(&out, tc.models, tc.all, "openai", &hint, nil); err != nil {
+				t.Fatal(err)
+			}
+			if strings.TrimSpace(out.String()) != tc.result || strings.TrimSpace(hint.String()) != tc.hint {
+				t.Fatalf("output %q, hint %q", out.String(), hint.String())
+			}
+		})
+	}
+}
+
 func TestImageModelsPresentationPartialAndHidden(t *testing.T) {
 	report := imageModelsReport{Source: "live", Models: []imagemodels.Result{
 		imageModelTestRow("gpt-image-2.5-sunburst", imagemodels.StatusVisible, ""),

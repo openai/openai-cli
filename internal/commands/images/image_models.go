@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -30,6 +31,7 @@ Checks known image models individually, without loading the full API model list.
 No images are generated. Checks stop after 15 seconds, with no retries.
 
   --all       Include dated versions, retired models and models not visible to your key
+  --account   List image models visible to your API key
   --offline   Show known names immediately, without an API key or access check
 
 Use an exact name from the list:
@@ -52,6 +54,7 @@ func RegisterModels(root *cli.Command, opts ModelOptions) {
 				Description:        "Checks known image models individually. Metadata visibility does not guarantee generation permissions. No images are generated.",
 				CustomHelpTemplate: imageModelsHelp, HideHelpCommand: true, Suggest: true,
 				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "account", Usage: "List image models visible to your API key", HideDefault: true},
 					&cli.BoolFlag{Name: "all", Usage: "Include known snapshots, retired models and models not visible to your key", HideDefault: true},
 					&cli.BoolFlag{Name: "offline", Usage: "Show known names without an API request or access check", HideDefault: true},
 				},
@@ -99,6 +102,9 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 	human := opts.HumanOutput(command)
 	report := imageModelsReport{Source: "live", Complete: true}
 	var results []imagemodels.Result
+	if command.Bool("offline") && command.Bool("account") {
+		return fmt.Errorf("--account requires a live model list; omit --offline")
+	}
 	if command.Bool("offline") {
 		report.Source, report.Complete = "offline", false
 		for _, entry := range imagemodels.Catalog(command.Bool("all")) {
@@ -113,7 +119,7 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 			return err
 		}
 		client := openai.NewClient(opts.DefaultRequestOptions(command)...)
-		if human && cliterminal.IsWriterTerminal(os.Stderr) && !root.Bool("debug") && opts.DiagnosticsAllowed(ctx) {
+		if human && !command.Bool("account") && cliterminal.IsWriterTerminal(os.Stderr) && !root.Bool("debug") && opts.DiagnosticsAllowed(ctx) {
 			if _, err := fmt.Fprintln(os.Stderr, "Checking image models..."); err != nil {
 				return err
 			}
@@ -121,8 +127,16 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 		interruptContext, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 		checkContext, cancel := context.WithTimeout(interruptContext, 15*time.Second)
-		results = imagemodels.Discover(checkContext, &client.Models, command.Bool("all"), options...)
+		if command.Bool("account") {
+			report.Source = "account"
+			results, err = imagemodels.Account(checkContext, &client.Models, options...)
+		} else {
+			results = imagemodels.Discover(checkContext, &client.Models, command.Bool("all"), options...)
+		}
 		cancel()
+		if err != nil {
+			return err
+		}
 	}
 	for _, result := range results {
 		report.Models = append(report.Models, result)
@@ -147,7 +161,7 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if report.Source == "live" && !report.Complete {
+	if report.Source != "offline" && !report.Complete {
 		return &ModelsError{results: results, invocation: invocation}
 	}
 	return nil
@@ -167,6 +181,9 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 	var command *cli.Command
 	if len(commands) > 0 {
 		command = commands[0]
+	}
+	if report.Source == "account" && cliterminal.IsWriterTerminal(out) {
+		return writeAccountModelList(out, report.Models, all, invocation, hints, command)
 	}
 	presenter := clihelp.NewSuggestedText(hints, command)
 	var text strings.Builder
@@ -207,8 +224,12 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 		fmt.Fprintf(&guidance, "Choose a model:\n  %s\n", clihelp.SuggestedCommand(command, []io.Writer{presenter}, fmt.Sprintf("%s images generate --prompt \"A tiny orange robot\" --model %s", invocation, choice)))
 	}
 
-	text.WriteString("\nKnown image IDs from this CLI; newly released models may not be listed.\n")
-	if report.Source == "live" {
+	if report.Source == "account" {
+		text.WriteString("\nModel metadata identifies known image families. Capabilities of other IDs are unknown.\n")
+	} else {
+		text.WriteString("\nKnown image IDs from this CLI; newly released models may not be listed.\n")
+	}
+	if report.Source != "offline" {
 		text.WriteString("Visible means model information was accessible; generation permissions can differ.\n")
 	}
 	if err := readable.WriteText(out, text.String()); err != nil {
@@ -218,6 +239,69 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 		return presenter.WriteText(guidance.String())
 	}
 	return nil
+}
+
+// The API already filtered this list by key. Show a status only when it adds information.
+func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool, invocation string, hints io.Writer, command *cli.Command) error {
+	var rows strings.Builder
+	var choice string
+	catalog := imagemodels.Catalog(true)
+	best := len(catalog)
+	hidden := 0
+	for _, model := range models {
+		if !all && model.Status == imagemodels.StatusRetired {
+			hidden++
+			continue
+		}
+		fmt.Fprintf(&rows, "  %s", model.ID)
+		if model.Status != imagemodels.StatusVisible {
+			fmt.Fprintf(&rows, "  %s", imageModelStatusText(model))
+		} else {
+			rank := slices.IndexFunc(catalog, func(entry imagemodels.Entry) bool { return entry.ID == model.ID })
+			if model.ShutdownDate != "" {
+				fmt.Fprintf(&rows, "  retires %s", model.ShutdownDate)
+			}
+			if rank < 0 {
+				rows.WriteString("  capabilities unverified")
+			} else if rank < best {
+				choice = model.ID
+				best = rank
+			}
+		}
+		rows.WriteByte('\n')
+	}
+	var result string
+	if rows.Len() > 0 {
+		result = "Image models for this API key\n" + rows.String()
+	} else {
+		result = "No active image models listed for this API key.\n"
+	}
+	if hidden > 0 {
+		result += fmt.Sprintf("\nRetired models hidden: %d. Use --all to include them.\n", hidden)
+	}
+	if err := readable.WriteText(out, result); err != nil || hints == nil {
+		return err
+	}
+	presenter := clihelp.NewSuggestedText(hints, command)
+	var label, example string
+	switch {
+	case choice != "":
+		if command != nil {
+			for _, flag := range []string{"base-url", "header", "api-key", "admin-api-key", "organization", "project", requestconfig.MTLSClientCertFileFlag, requestconfig.MTLSClientKeyFileFlag} {
+				if imageConnectionOverride(command.Root(), flag) {
+					return presenter.WriteText("\nTo generate an image, use this model with the same connection options.\n")
+				}
+			}
+		}
+		label = "Try this model"
+		example = invocation + " images generate --model " + choice + " --prompt \"A blue teapot\""
+	case len(models) == 0:
+		label = "Browse known models"
+		example = invocation + " images models --offline"
+	default:
+		return nil
+	}
+	return presenter.WriteText("\n" + label + "\n  " + clihelp.SuggestedCommand(command, []io.Writer{presenter}, example) + "\n")
 }
 
 func imageModelStatusText(model imagemodels.Result) string {

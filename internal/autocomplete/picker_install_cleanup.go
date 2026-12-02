@@ -30,7 +30,7 @@ func removePickerScriptsWithoutProfile(ctx context.Context, options PickerInstal
 	if err != nil {
 		return false, err
 	}
-	return reconcilePickerScripts(ctx, scripts, options, callerProfile, pickerFileSnapshot{}, true)
+	return reconcilePickerScripts(ctx, scripts, options, callerProfile, "", pickerFileSnapshot{}, true)
 }
 
 // Recover aliases in the surviving prefix without guessing the spelling of
@@ -66,7 +66,7 @@ func pickerAbsentProfileIdentity(ctx context.Context, profile string) (string, e
 // ever-growing journal. Deleting callers hold the script lock and either the
 // profile lock or proof of its absent parent; status only detects debt. Each
 // removal still validates opened bytes/identity.
-func reconcilePickerScripts(ctx context.Context, root *os.Root, options PickerInstallation, callerProfile string, active pickerFileSnapshot, remove bool) (changed bool, err error) {
+func reconcilePickerScripts(ctx context.Context, root *os.Root, options PickerInstallation, callerProfile, activePath string, active pickerFileSnapshot, remove bool) (changed bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -77,6 +77,7 @@ func reconcilePickerScripts(ctx context.Context, root *os.Root, options PickerIn
 	defer directory.Close()
 	caller := options
 	caller.Profile = callerProfile
+	activeName := filepath.Base(activePath)
 	for {
 		if err := ctx.Err(); err != nil {
 			return changed, err
@@ -87,7 +88,9 @@ func reconcilePickerScripts(ctx context.Context, root *os.Root, options PickerIn
 				return changed, err
 			}
 			block := pickerInstalledBlock{Shell: options.Shell, Script: name}
-			if !pickerScriptMatchesProfile(options, callerProfile, block) {
+			// The profile references this name. It never represents obsolete
+			// state, even if its file identity changes after publication.
+			if name == activeName || !pickerScriptMatchesProfile(options, callerProfile, block) {
 				continue
 			}
 			snapshot, err := readPickerFile(ctx, root, name)

@@ -125,11 +125,10 @@ def first_use_receipt():
               "calls": []}
     for name, attempted in (("ci-ineligible", False), ("eligible-first", True),
                             ("eligible-repeat", True), ("opted-out", False)):
-        stage = [".openai-picker-" + "A" * 26] if attempted else []
+        lock_opens = [{"name": "..bashrc.openai-picker.lock", "mask": 0x20}] if attempted else []
         result["calls"].append({"case": name, "attempted_setup": attempted, "exit_code": 0, "pty_eof": True,
-                                "staging": {"created": stage, "deleted": stage.copy(),
-                                            "sequence": [{"name": value, "mask": mask} for value in stage
-                                                         for mask in (0x100, 0x200)]},
+                                "profile_lock_opens": lock_opens,
+                                "staging": {"created": [], "deleted": [], "sequence": []},
                                 **captured_fields("pty", output)})
     return result
 
@@ -839,12 +838,16 @@ class DriverReceiptTests(unittest.TestCase):
     def test_first_use_requires_two_attempts_and_two_negative_controls(self):
         receipts.require_first_use_receipt(first_use_receipt())
         for index in range(4):
-            for fault in ("no-stage", "stage", "unremoved-stage", "wrong-status", "missing-eof"):
+            for fault in ("incorrect-lock-open", "wrong-lock-name", "foreign-staging", "unremoved-stage",
+                          "wrong-status", "missing-eof"):
                 bad = first_use_receipt()
                 call = bad["calls"][index]
-                if fault == "no-stage":
-                    call["staging"] = {"created": [], "deleted": [], "sequence": []}
-                elif fault == "stage":
+                attempted = index in (1, 2)
+                if fault == "incorrect-lock-open":
+                    call["profile_lock_opens"] = [] if attempted else [{"name": "..bashrc.openai-picker.lock", "mask": 0x20}]
+                elif fault == "wrong-lock-name":
+                    call["profile_lock_opens"] = [{"name": ".bashrc", "mask": 0x20}]
+                elif fault == "foreign-staging":
                     call["staging"] = {"created": [".openai-picker-" + "B" * 26],
                                        "deleted": [".openai-picker-" + "B" * 26],
                                        "sequence": [{"name": ".openai-picker-" + "B" * 26, "mask": mask}
@@ -855,7 +858,7 @@ class DriverReceiptTests(unittest.TestCase):
                     call["exit_code"] = 1
                 else:
                     call["pty_eof"] = False
-                if (fault == "no-stage" and index in (0, 3)) or (fault == "stage" and index in (1, 2)):
+                if fault == "foreign-staging" and attempted:
                     continue
                 with self.subTest(index=index, fault=fault), self.assertRaises(RuntimeError):
                     receipts.require_first_use_receipt(bad)
@@ -898,6 +901,9 @@ class DriverReceiptTests(unittest.TestCase):
     def test_first_use_rejects_reordered_duplicate_and_incomplete_staging_events(self):
         for fault in ("reverse", "duplicate", "incomplete"):
             receipt = first_use_receipt()
+            name = ".openai-picker-" + "A" * 26
+            receipt["calls"][1]["staging"] = {"created": [name], "deleted": [name],
+                                               "sequence": [{"name": name, "mask": mask} for mask in (0x100, 0x200)]}
             sequence = receipt["calls"][1]["staging"]["sequence"]
             if fault == "reverse":
                 sequence.reverse()
