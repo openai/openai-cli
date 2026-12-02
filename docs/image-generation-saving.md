@@ -376,3 +376,20 @@ automatic saving prints a warning and skips the preview. Use an explicit
 before saving a new preference. Other CLI settings and preview caches are not
 rewritten. Existing global API configuration validation still runs for these
 local commands, so stale base URL or mTLS settings may need correcting first.
+
+## Save images from Responses
+
+Add `--image-output-dir DIRECTORY` to `openai responses create` or `openai responses retrieve`.
+The directory must exist. The flag saves completed image tool results and preserves normal response output.
+In an interactive terminal, the saved paths appear after the Response. A relative output directory keeps those paths short.
+For example, save images from a stored response to the current directory:
+
+```sh
+openai responses retrieve resp_example --image-output-dir .
+```
+
+For a new response, include the image generation tool in the request.
+For streaming, set the tool’s `partial_images` option to receive progress previews.
+A compatible interactive terminal can display previews. Pipes and structured output retain their normal contents.
+The CLI saves each completed image once per invocation, even when multiple stream events contain it.
+The CLI adds a numeric suffix to a new filename when a file already exists. Cancellation preserves completed files and discards unfinished images.
