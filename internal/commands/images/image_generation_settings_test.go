@@ -79,3 +79,42 @@ func TestImageSettingsValidationDoesNotEchoInput(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAIImageFormatContracts(t *testing.T) {
+	for _, tc := range []struct {
+		op, fields, message string
+	}{
+		{"edit", `{"mask":{},"markup":{}}`, "--markup or --mask"},
+		{"edit", `{"mask":{},"markup":null,"output_format":"webp"}`, ""},
+		{"edit", `{"output_format":"gif","mask":{}}`, "does not support a mask"},
+		{"edit", `{"output_format":"svg"}`, "images generate only"},
+		{"generate", `{"output_format":"svg","n":2}`, "exactly one image"},
+		{"generate", `{"output_format":"svg","n":1,"svg":{"model":"example"}}`, ""},
+		{"generate", `{"output_format":"png","svg":{"model":"example"}}`, "requires --output-format svg"},
+		{"generate", `{"output_format":"svg","prompt_rewriter":true}`, "omit prompt_rewriter"},
+		{"generate", `{"output_format":"svg","partial_images":1}`, "streaming or partial"},
+		{"generate", `{"output_format":"gif","stream":true}`, "streaming or partial"},
+		{"generate", `{"output_format":"gif","output_compression":0}`, "omit --output-compression"},
+		{"generate", `{"frame_duration_ms":200}`, "require --output-format gif"},
+		{"edit", `{"output_format":"gif","frame_duration_ms":19}`, "at least 20"},
+		{"edit", `{"output_format":"gif","frame_duration_ms":655360}`, ""},
+		{"generate", `{"output_format":"future","frame_count":4}`, ""},
+		{"generate", `{"output_format":"gif","frame_count":1}`, "from 2 to 16"},
+		{"generate", `{"output_format":"gif","frame_count":2,"frame_duration_ms":200}`, ""},
+		{"generate", `{"stream":false,"output_format":"future","future_setting":123}`, ""},
+		{"generate", `{"output_format":"gif","frame_count":null,"output_compression":null}`, ""},
+	} {
+		t.Run(tc.op+"/"+tc.fields, func(t *testing.T) {
+			err := validateOpenAIImageFormat(tc.op, gjson.Parse(tc.fields))
+			if tc.message == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("got %v, expected %q", err, tc.message)
+			}
+		})
+	}
+}
