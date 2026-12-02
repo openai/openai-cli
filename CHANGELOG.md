@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.59.0](https://github.com/openai/openai-cli/compare/v1.58.5...v1.59.0) (2026-12-02)
+
+
+### Features
+
+* **api:** add health alert rules and notification retrieval ([#852](https://github.com/openai/openai-cli/issues/852)) ([16a6be3](https://github.com/openai/openai-cli/commit/16a6be314589bae132475ff2bd6930bc3a9b64e5))
+
+
+### Bug Fixes
+
+* **ci:** validate CodeQL merges against live target refs ([#655](https://github.com/openai/openai-cli/issues/655)) ([e40dd98](https://github.com/openai/openai-cli/commit/e40dd98f24e75da4f661a47efeaab901fd7c44fb))
+
 ## [1.58.5](https://github.com/openai/openai-cli/compare/v1.58.4...v1.58.5) (2026-12-01)
 
 
