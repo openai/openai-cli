@@ -34,6 +34,8 @@ func (state *destructiveInvocation) writeResult(value gjson.Result, opts ShowJSO
 	action := strings.ToLower(target.Verb) + " " + target.Target
 	var message string
 	switch {
+	case value.Exists() && !target.matchesResponse(value):
+		message = "The API did not confirm the request to " + action + "."
 	case state.status == http.StatusAccepted:
 		message = "Request accepted to " + action + "."
 	case state.status != http.StatusOK && state.status != http.StatusNoContent:
@@ -43,7 +45,7 @@ func (state *destructiveInvocation) writeResult(value gjson.Result, opts ShowJSO
 		message = "Request pending to " + action + "."
 	case target.Verb == "Cancel" && value.Get("id").Str == target.ID && value.Get("status").Str == "cancelling":
 		message = "Cancellation requested for " + target.Target + "."
-	case target.confirmed(value) || target.Void && (state.status == http.StatusNoContent || state.empty):
+	case target.completed(value) || target.Void && (state.status == http.StatusNoContent || state.empty):
 		message = target.Past + " " + target.Target + "."
 	default:
 		message = "The API did not confirm the request to " + action + "."
@@ -77,7 +79,7 @@ func showCertificateDeactivation[T any](source jsonview.Iterator[T], maximum int
 	for iter.Next() {
 		item := iter.Current().Result
 		id := item.Get("id").Str
-		if !remaining[id] || item.Get("active").Type != gjson.False || item.Get("object").Str != expectedObject ||
+		if !remaining[id] || !state.target.matchesScope(item) || item.Get("active").Type != gjson.False || item.Get("object").Str != expectedObject ||
 			!gjson.Valid(item.Raw) || limitsUniqueObject(item) != nil || item.Get("error").Type != gjson.Null {
 			valid = false
 		}

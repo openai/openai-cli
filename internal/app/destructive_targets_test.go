@@ -29,7 +29,8 @@ func TestDestructiveTargetAliasesAndScopes(t *testing.T) {
 				require.Equal(t, "Remove", target.Verb)
 				require.Equal(t, "Removed", target.Past)
 				require.Equal(t, "role role_1 from user usr_2 in project proj_3", target.Target)
-				require.True(t, target.confirmed(gjson.Parse(`{"deleted":true,"object":"user.role.deleted"}`)))
+				value := gjson.Parse(`{"deleted":true,"object":"user.role.deleted"}`)
+				require.True(t, target.matchesResponse(value) && target.completed(value))
 				return nil
 			}}
 			root := &cli.Command{Name: "openai", Commands: []*cli.Command{
@@ -107,8 +108,9 @@ func TestDestructiveResponseEvidence(t *testing.T) {
 		{"conversation", "id", "c", `{"id":"c","object":"conversation"}`, true},
 		{"conversation", "id", "c", `{"id":"i","object":"conversation"}`, false},
 	} {
-		target := destructiveTarget{ID: tc.id, IDField: tc.field, receipt: tc.receipt, parentID: "skill_a"}
-		require.Equal(t, tc.ok, target.confirmed(gjson.Parse(tc.json)), "%s %s", tc.receipt, tc.json)
+		target := destructiveTarget{ID: tc.id, IDField: tc.field, receipt: tc.receipt, scope: map[string]string{"skill_id": "skill_a"}}
+		value := gjson.Parse(tc.json)
+		require.Equal(t, tc.ok, target.matchesResponse(value) && target.completed(value), "%s %s", tc.receipt, tc.json)
 	}
 }
 
@@ -119,8 +121,8 @@ func TestDestructiveObjectDiscriminators(t *testing.T) {
 	} {
 		spec := destructiveActions[tc.route]
 		target := destructiveTarget{ID: "a", IDField: "id", receipt: spec.receipt, objectType: spec.objectType}
-		require.True(t, target.confirmed(gjson.Parse(`{"id":"a","deleted":true,"object":"`+tc.object+`"}`)), tc.route)
-		require.False(t, target.confirmed(gjson.Parse(`{"id":"a","deleted":true,"object":"error"}`)), tc.route)
+		require.True(t, target.matchesResponse(gjson.Parse(`{"id":"a","deleted":true,"object":"`+tc.object+`"}`)), tc.route)
+		require.False(t, target.matchesResponse(gjson.Parse(`{"id":"a","deleted":true,"object":"error"}`)), tc.route)
 	}
 }
 

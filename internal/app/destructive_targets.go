@@ -16,11 +16,12 @@ import (
 )
 
 type destructiveTarget struct {
-	Verb, Past, Target            string
-	ID, IDField                   string
-	Void, KeepResult              bool
-	receipt, parentID, objectType string
-	CertificateIDs                []string
+	Verb, Past, Target  string
+	ID, IDField         string
+	Void, KeepResult    bool
+	receipt, objectType string
+	scope               map[string]string
+	CertificateIDs      []string
 }
 
 type destructiveAction struct {
@@ -146,15 +147,19 @@ func lookupDestructiveTarget(cmd *cli.Command, req *http.Request) (destructiveTa
 			return destructiveTarget{}, fmt.Errorf("cannot identify the target without --%s", name)
 		}
 		words[i] = displayDestructiveID(value)
-		if target.ID == "" {
+		if target.ID == "" && len(target.CertificateIDs) == 0 {
 			target.ID = value
+		} else {
+			if target.scope == nil {
+				target.scope = make(map[string]string)
+			}
+			target.scope[strings.ReplaceAll(name, "-", "_")] = value
 		}
 	}
 	target.Target = strings.Join(words, " ")
 	switch action.receipt {
 	case "version":
 		target.IDField = "version"
-		target.parentID, _ = cmd.Value("skill-id").(string)
 	case "organization.spend_limit.deleted":
 		if orgID := req.Header.Get("OpenAI-Organization"); orgID != "" {
 			target.Target = "hard spend limit for organization " + displayDestructiveID(orgID)
@@ -212,21 +217,31 @@ func certificatesToDeactivate(req *http.Request) ([]string, error) {
 	return ids, nil
 }
 
-// Only summarize when the successful endpoint returned its documented receipt.
-// Some organization endpoints acknowledge removals without returning an ID.
-func (target destructiveTarget) confirmed(value gjson.Result) bool {
+// A routing parent can be absent from a receipt, but it must match when present.
+func (target destructiveTarget) matchesScope(value gjson.Result) bool {
+	for field, expected := range target.scope {
+		if parent := value.Get(field); parent.Exists() && (parent.Type != gjson.String || parent.Str != expected) {
+			return false
+		}
+	}
+	return true
+}
+
+func (target destructiveTarget) matchesResponse(value gjson.Result) bool {
 	if !value.IsObject() || !gjson.Valid(value.Raw) || limitsUniqueObject(value) != nil {
 		return false
 	}
-	if value.Get("error").Type != gjson.Null || value.Get("last_error").Type != gjson.Null {
-		return false
-	}
-	status := value.Get("status")
-	if status.Exists() && (status.Type != gjson.String || status.Str == "" || status.Str != target.receipt && status.Str != "deleted") {
+	if value.Get("error").Type != gjson.Null || value.Get("last_error").Type != gjson.Null || !target.matchesScope(value) {
 		return false
 	}
 	object := value.Get("object")
-	if target.objectType != "" && object.Exists() && (object.Type != gjson.String || object.Str != target.objectType) {
+	return target.objectType == "" || !object.Exists() || object.Type == gjson.String && object.Str == target.objectType
+}
+
+// Some organization endpoints acknowledge removals without returning an ID.
+func (target destructiveTarget) completed(value gjson.Result) bool {
+	status := value.Get("status")
+	if status.Exists() && (status.Type != gjson.String || status.Str == "" || status.Str != target.receipt && status.Str != "deleted") {
 		return false
 	}
 	deleted := value.Get("deleted")
@@ -240,9 +255,7 @@ func (target destructiveTarget) confirmed(value gjson.Result) bool {
 		return sameID && deleted.Type == gjson.True
 	case "version":
 		versionID := value.Get("id")
-		parent := value.Get("skill_id")
-		return sameID && deleted.Type == gjson.True && versionID.Type == gjson.String && versionID.Str != "" &&
-			(!parent.Exists() || parent.Type == gjson.String && parent.Str == target.parentID)
+		return sameID && deleted.Type == gjson.True && versionID.Type == gjson.String && versionID.Str != ""
 	case "archived":
 		return sameID && value.Get("status").Str == "archived"
 	case "cancelled":
