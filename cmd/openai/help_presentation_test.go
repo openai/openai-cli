@@ -27,6 +27,9 @@ func TestMainFullHelpLinksToTheRightKeySetup(t *testing.T) {
 		{"admin roles update", "help setup admin"},
 		{"admin:organization:projects list", "help setup admin"},
 		{"projects list", "help setup admin"},
+		{"projects limits", "help setup admin"},
+		{"projects limits show", "help setup admin"},
+		{"costs report", "help setup admin"},
 		{"models retrieve", "help setup"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {

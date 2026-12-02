@@ -60,6 +60,12 @@ func configureCompletionValues(root *cli.Command) {
 		command.Metadata["completion-root-flag-values"] = overrides
 	}
 	formats(root.Command("codex"), "auto", "text", "json")
+	if costs := root.Command("costs"); costs != nil {
+		report := costs.Command("report")
+		formats(report, "auto", "text", "json")
+		bind(report, "group-by", []string{"project"})
+		bind(report, "export", []string{"csv"})
+	}
 	if tokenizer := root.Command("tokenizer"); tokenizer != nil {
 		formats(tokenizer, "auto", "text")
 		for _, name := range []string{"count", "inspect", "encodings", "licenses"} {
