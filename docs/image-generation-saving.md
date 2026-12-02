@@ -373,6 +373,7 @@ local commands, so stale base URL or mTLS settings may need correcting first.
 
 Add `--image-output-dir DIRECTORY` to `openai responses create` or `openai responses retrieve`.
 The directory must exist. The flag saves completed image tool results and preserves normal response output.
+In an interactive terminal, the saved paths appear after the Response. A relative output directory keeps those paths short.
 For example, save images from a stored response to the current directory:
 
 ```sh

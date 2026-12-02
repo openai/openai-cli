@@ -3,7 +3,6 @@ package images
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -22,6 +21,8 @@ type responseSavingKey struct{}
 // ResponseImageSaver keeps one invocation's completed tool calls and preview positions.
 type ResponseImageSaver struct {
 	directory      string
+	requestedDir   string
+	receipts       []string
 	completed      map[string]bool
 	previews       map[string]int64
 	count          int
@@ -59,7 +60,7 @@ func ConfigureResponseSaving(root *cli.Command, diagnosticsAllowed func(context.
 			if err != nil {
 				return imageSavingFailure("Choose an existing writable directory for --image-output-dir.", err)
 			}
-			saver := &ResponseImageSaver{directory: directory, completed: map[string]bool{}, previews: map[string]int64{}}
+			saver := &ResponseImageSaver{directory: directory, requestedDir: requested, completed: map[string]bool{}, previews: map[string]int64{}}
 			if diagnosticsAllowed(ctx) && responseImageTerminal(cmd) {
 				saver.diagnostics = os.Stderr
 				saver.mode, err = storedImageInlineMode(ctx)
@@ -75,6 +76,14 @@ func ConfigureResponseSaving(root *cli.Command, diagnosticsAllowed func(context.
 				}
 			}
 			actionErr := next(context.WithValue(ctx, responseSavingKey{}, saver), cmd)
+			// Keep normal response output together and leave completed paths visible
+			// even when a later stream event or file write failed.
+			for _, path := range saver.receipts {
+				if err := readable.WriteText(saver.diagnostics, "Saved image: "+path); err != nil {
+					saver.record(err)
+					break
+				}
+			}
 			if saver.firstError == nil {
 				return actionErr
 			}
@@ -171,9 +180,7 @@ func (s *ResponseImageSaver) saveItem(ctx context.Context, item, index gjson.Res
 	if s.diagnostics == nil {
 		return nil
 	}
-	if err := readable.WriteText(s.diagnostics, fmt.Sprintf("Saved image: %q", saved.Path)); err != nil {
-		return err
-	}
+	s.receipts = append(s.receipts, imageReceiptPath(ctx, s.requestedDir, saved.Path))
 	_, err = displaySavedImage(ctx, saved, s.diagnostics, s.diagnostics, s.mode)
 	return err
 }
