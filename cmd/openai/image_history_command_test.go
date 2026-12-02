@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -52,4 +53,67 @@ func TestMainImageHistoryLatestUsesCurrentProject(t *testing.T) {
 	empty := run("empty", "images", "history", "path", "latest")
 	require.NotZero(t, empty.code)
 	require.Contains(t, empty.stderr, "No saved image history for this project")
+}
+
+func TestMainImageHistoryRecipeRequiresReusableEditInputs(t *testing.T) {
+	source, payload := imageUploadSource(t)
+	for _, tc := range []struct {
+		name, image, guide, stdin string
+		explicitGuide             bool
+	}{
+		{"piped mask", source, "mask", "", false}, {"piped markup", source, "markup", "", false},
+		{"stdin image", "/dev/stdin", "", string(payload), false}, {"fd image", "/dev/fd/0", "", string(payload), false},
+		{"local mask", source, "mask", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Contains(t, r.Header.Get("Content-Type"), "multipart/form-data")
+				require.True(t, bytes.Contains(body, payload), "image bytes missing on wire")
+				if tc.guide != "" {
+					require.Contains(t, string(body), `name="`+tc.guide+`"`)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, imageGenerationResponse(payload))
+			}))
+			defer server.Close()
+			home := t.TempDir()
+			input := tc.stdin
+			args := []string{"images", "edit", "--image", tc.image, "--prompt", "Test attachment"}
+			if tc.explicitGuide {
+				args = append(args, "--"+tc.guide, source)
+			} else if tc.guide != "" {
+				encoded, err := json.Marshal(map[string]string{tc.guide: source})
+				require.NoError(t, err)
+				input = string(encoded)
+			}
+			edit := runImageGeneration(t, server, home, input, args...)
+			require.Zero(t, edit.code, edit.stderr)
+			record := runImageGeneration(t, server, home, "", "images", "history", "show", "latest")
+			require.Zero(t, record.code, record.stderr)
+			var saved struct {
+				Incomplete bool `json:"incomplete_recipe"`
+				Request    map[string]json.RawMessage
+			}
+			require.NoError(t, json.Unmarshal([]byte(record.stdout), &saved))
+			recipe := runImageGeneration(t, server, home, "", "images", "history", "recipe", "latest", "--language", "curl")
+			if tc.explicitGuide {
+				require.False(t, saved.Incomplete)
+				require.Contains(t, saved.Request, tc.guide)
+				require.Zero(t, recipe.code, recipe.stderr)
+				require.Contains(t, recipe.stdout, "mask=@")
+				return
+			}
+			require.True(t, saved.Incomplete)
+			if tc.guide != "" {
+				require.NotContains(t, saved.Request, tc.guide)
+			} else {
+				require.NotContains(t, saved.Request, "image")
+			}
+			require.NotZero(t, recipe.code)
+			require.Empty(t, recipe.stdout)
+			require.Contains(t, recipe.stderr, "Some inputs were private or supplied on stdin")
+		})
+	}
 }
