@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/clihelp"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
@@ -30,11 +32,11 @@ func imageHistoryCommand() *cli.Command {
 	cmd := &cli.Command{Name: "history", Usage: "Browse private saved image records from the past 30 days.", Description: "List saved generations and edits. History uses the current endpoint and project. Each result points to its original file. Set OPENAI_IMAGE_HISTORY=off to skip recording future saves.", Metadata: map[string]any{imageHistoryLocal: true}, Action: runImageHistory}
 	for _, spec := range []struct{ name, usage, args string }{
 		{"list", "List saved generations and edits.", ""},
-		{"show", "Show settings, usage, paths, checksums, and revised prompts.", "ID"},
-		{"recipe", "Export request settings as JSON or a curl, Python, or Node.js example.", "ID"},
-		{"path", "Print a saved output path for reuse in an edit.", "ID [VARIANT]"},
-		{"export", "Write the verified original image bytes to a file or pipe.", "ID [VARIANT]"},
-		{"remove", "Forget one record and keep the image files.", "ID"},
+		{"show", "Show settings, usage, paths, checksums, and revised prompts.", "ID|latest"},
+		{"recipe", "Export request settings as JSON or a curl, Python, or Node.js example.", "ID|latest"},
+		{"path", "Print a saved output path for reuse in an edit.", "ID|latest [VARIANT]"},
+		{"export", "Write the verified original image bytes to a file or pipe.", "ID|latest [VARIANT]"},
+		{"remove", "Forget one record and keep the image files.", "ID|latest"},
 		{"clear", "Forget all records in this project and keep the image files.", ""},
 	} {
 		sub := &cli.Command{Name: spec.name, Usage: spec.usage, ArgsUsage: spec.args, Action: runImageHistory}
@@ -86,6 +88,9 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 			_, err = fmt.Fprintln(out, "No saved image history for this project.")
 			return err
 		}
+		if format != "text" && cliterminal.IsWriterTerminal(out) {
+			return printTerminalImageHistory(out, c, entries)
+		}
 		for _, e := range entries {
 			prompt := imageHistoryString(e.Request, "prompt")
 			if _, err = fmt.Fprintf(out, "%s  %s  %s  %d image(s)  %q\n", e.ID, e.Created.Local().Format("2006-01-02 15:04"), e.Operation, len(e.Files), prompt); err != nil {
@@ -99,8 +104,15 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 		}
 		return printHistoryOutcome(out, format, "cleared", len(entries))
 	}
+	selector := args[0]
+	if selector == "latest" {
+		if len(entries) == 0 {
+			return imageSavingFailure("No saved image history for this project.", nil)
+		}
+		selector = entries[0].ID
+	}
 	for _, e := range entries {
-		if e.ID != args[0] {
+		if e.ID != selector {
 			continue
 		}
 		switch action {
@@ -159,6 +171,65 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 	}
 	return imageSavingFailure("No matching image history ID in this project. Use images history list.", nil)
 }
+
+func printTerminalImageHistory(out io.Writer, command *cli.Command, entries []imageHistoryEntry) error {
+	width := 80
+	if file, ok := out.(interface{ Fd() uintptr }); ok {
+		if columns, _, err := term.GetSize(file.Fd()); err == nil && columns > 0 {
+			width = columns
+		}
+	}
+	for i, entry := range entries {
+		prompt := imagePickerLine(imageHistoryString(entry.Request, "prompt"))
+		if strings.TrimSpace(prompt) == "" {
+			prompt = "Untitled image"
+		}
+		count := "images"
+		if len(entry.Files) == 1 {
+			count = "image"
+		}
+		// Keep selectors complete so people can copy them from a narrow terminal.
+		selector := entry.ID
+		if i == 0 {
+			selector = "latest"
+		}
+		metadata := fmt.Sprintf("%s · %d %s · %s", entry.Created.Local().Format("Jan 2, 2006 15:04"),
+			len(entry.Files), count, imagePickerLine(entry.Operation))
+		if ansi.StringWidth(metadata)+len(selector)+5 > width {
+			metadata += "\n  " + selector
+		} else {
+			metadata += " · " + selector
+		}
+		if _, err := fmt.Fprintf(out, "%s\n  %s\n", ansi.Truncate(prompt, width, "…"), metadata); err != nil {
+			return err
+		}
+	}
+	root := command.Root()
+	invocation := clihelp.DisplayInvocation(root)
+	var repeatOptions bool
+	for _, flag := range []string{"project", "organization", "base-url", "header", "api-key"} {
+		if root.Count(flag) == 0 {
+			continue
+		}
+		// Project identifiers can be replayed. Keep endpoints and credentials out of receipts.
+		if flag == "project" || flag == "organization" {
+			value := root.String(flag)
+			if plain, _ := cliterminal.QuoteProperties(value); plain {
+				invocation += " --" + flag + "=" + value
+				continue
+			}
+		}
+		repeatOptions = true
+	}
+	if repeatOptions {
+		if _, err := fmt.Fprintln(out, "\nRepeat your connection options with this command."); err != nil {
+			return err
+		}
+	}
+	_, err := fmt.Fprintf(out, "\n%s images history path latest\n", invocation)
+	return err
+}
+
 func printHistoryOutcome(out io.Writer, format, action string, n int) error {
 	if format == "json" {
 		return json.NewEncoder(out).Encode(map[string]int{action: n})
