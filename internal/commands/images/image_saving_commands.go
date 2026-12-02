@@ -40,11 +40,11 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 		}
 		registerImageSavingFlags(command)
 		if name == "edit" {
-			command.UsageText = "openai images edit [--image=PATH | --reference=JSON]... [--prompt=TEXT] [FLAGS]"
-			command.Flags = append(command.Flags, &requestflag.Flag[[]map[string]any]{
+			command.UsageText = "openai images edit [--image=PATH | --reference=SOURCE]... [--prompt=TEXT] [FLAGS]"
+			command.Flags = append(command.Flags, &editReferenceFlag{&requestflag.Flag[[]map[string]any]{
 				Name: "reference", BodyPath: "images", InputPolicy: requestflag.InputPolicyTyped,
-				Usage: `Edit an image from a JSON reference with image_url or file_id, such as '{"file_id":"file-example"}'. Repeat for multiple sources.`,
-			})
+				Usage: `Edit an image from a file ID, HTTPS URL, or reference object such as '{"file_id":"file-example"}'. Repeat for multiple sources.`,
+			}})
 		}
 		if name == "generate" {
 			command.Description = imageGenerationSavingHelp

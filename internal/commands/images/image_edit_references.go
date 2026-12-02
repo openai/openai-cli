@@ -3,11 +3,45 @@ package images
 import (
 	"encoding/json"
 	"errors"
+	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
 
 	requestconfig "github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
+
+// Only command-line references accept shorthand. The embedded request flag
+// keeps the existing typed collection for request files and piped JSON/YAML.
+type editReferenceFlag struct {
+	*requestflag.Flag[[]map[string]any]
+}
+
+var imageFileID = regexp.MustCompile(`^file-[A-Za-z0-9_-]+$`)
+
+func (f *editReferenceFlag) Set(name, source string) error {
+	var field string
+	switch {
+	case imageFileID.MatchString(source):
+		field = "file_id"
+	case strings.HasPrefix(strings.ToLower(source), "https://"):
+		u, err := url.ParseRequestURI(source)
+		if err != nil || u.Hostname() == "" || strings.IndexFunc(source, unicode.IsSpace) >= 0 {
+			return errors.New("supply a valid HTTPS image URL")
+		}
+		field = "image_url"
+	default:
+		return f.Flag.Set(name, source)
+	}
+	// JSON quoting preserves query parameters and prevents YAML reinterpreting the URL.
+	object, err := json.Marshal(map[string]string{field: source})
+	if err != nil {
+		return err
+	}
+	return f.Flag.Set(name, string(object))
+}
 
 // PreparingEdit restricts request union selection to the image edit workflow.
 func PreparingEdit(command *cli.Command) bool {

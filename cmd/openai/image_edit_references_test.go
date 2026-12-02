@@ -34,8 +34,11 @@ func TestMainImageEditReferencesSelectJSON(t *testing.T) {
 		name, input string
 		flags       []string
 	}{
-		{"flags", "", []string{"--reference", `{"image_url":"https://example.test/source.png"}`, "--reference", `{"file_id":"file-example"}`, "--prompt", "Test edit"}},
-		{"piped", `{"images":[{"image_url":"https://example.test/source.png"},{"file_id":"file-example"}],"markup":{"file_id":"file-overlay"},"moderation":"low","prompt":"Test edit"}`, nil},
+		{"flags", "", []string{"--reference", `{"image_url":"https://example.test/source.png?style=a%2Bb&view=1"}`, "--reference", `{"file_id":"file-example"}`, "--prompt", "Test edit"}},
+		{"short flags", "", []string{"--reference", "https://example.test/source.png?style=a%2Bb&view=1", "--reference", "file-example", "--prompt", "Test edit"}},
+		{"mixed flags", "", []string{"--reference", "https://example.test/source.png?style=a%2Bb&view=1", "--reference", `{"file_id":"file-example"}`, "--prompt", "Test edit"}},
+		{"piped YAML", "images:\n  - image_url: https://example.test/source.png?style=a%2Bb&view=1\n  - file_id: file-example\nprompt: Test edit\n", nil},
+		{"piped", `{"images":[{"image_url":"https://example.test/source.png?style=a%2Bb&view=1"},{"file_id":"file-example"}],"markup":{"file_id":"file-overlay"},"moderation":"low","prompt":"Test edit"}`, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("OPENAI_UNTRUSTED_STDIN", "true")
@@ -45,7 +48,7 @@ func TestMainImageEditReferencesSelectJSON(t *testing.T) {
 			got := <-requests
 			require.Equal(t, "/images/edits", got.Path)
 			require.Equal(t, "application/json", got.Media)
-			require.Equal(t, []any{map[string]any{"image_url": "https://example.test/source.png"}, map[string]any{"file_id": "file-example"}}, got.Body["images"])
+			require.Equal(t, []any{map[string]any{"image_url": "https://example.test/source.png?style=a%2Bb&view=1"}, map[string]any{"file_id": "file-example"}}, got.Body["images"])
 			if tt.name == "piped" {
 				require.Equal(t, "low", got.Body["moderation"])
 				require.Equal(t, map[string]any{"file_id": "file-overlay"}, got.Body["markup"])
@@ -64,8 +67,8 @@ func TestMainImageEditSourceHelp(t *testing.T) {
 		got := runMainDispatch(t, "bash", args...)
 		require.Zero(t, got.code, got.stderr)
 		help := strings.Join(strings.Fields(got.stdout), " ")
-		require.Contains(t, help, "[--image=PATH | --reference=JSON]")
-		require.Contains(t, help, "--image for local files or --reference for JSON references")
+		require.Contains(t, help, "[--image=PATH | --reference=SOURCE]")
+		require.Contains(t, help, "--image for local files or --reference for a file ID, HTTPS URL, or JSON reference")
 		require.Contains(t, help, "images for references")
 		require.NotContains(t, help, "Required request inputs: --image, --prompt")
 	}
@@ -77,5 +80,14 @@ func TestMainImageEditSourceHelp(t *testing.T) {
 		got := runMainDispatch(t, "bash", args...)
 		require.Equal(t, 1, got.code)
 		require.Contains(t, got.stderr, "--image or --reference")
+	}
+}
+
+func TestMainImageEditRejectsInvalidShorthand(t *testing.T) {
+	for _, source := range []string{"https://?private=hidden-marker", "https://private host/hidden-marker", "file-", "source.png"} {
+		got := runMainDispatch(t, "bash", "openai", "images", "edit", "--reference", source, "--prompt", "fixture")
+		require.NotZero(t, got.code)
+		require.Empty(t, got.stdout)
+		require.NotContains(t, got.stderr, "hidden-marker")
 	}
 }

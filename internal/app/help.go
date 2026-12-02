@@ -125,7 +125,7 @@ func configureImageHelpContent(root *cli.Command) {
 	if images == nil {
 		return
 	}
-	const editInputs = "Supply a prompt. Choose --image for local files or --reference for JSON references. " +
+	const editInputs = "Supply a prompt. Choose --image for local files or --reference for a file ID, HTTPS URL, or JSON reference. " +
 		"Piped JSON/YAML accepts image for local files or images for references."
 	const formats = "This local command supports --format auto or text only."
 	const selection = "It cannot use --transform or --raw-output."
@@ -156,7 +156,10 @@ func configureImageHelpContent(root *cli.Command) {
 				"Use --output-dir to choose an existing folder.\n" +
 				"For API data without saving, use --format json without --name or --output-dir.\n" +
 				"Size and quality choices depend on the model.",
-			Examples: []clihelp.Example{{Description: "Edit and save an image:", Command: `images edit --image "photo.png" --prompt "Make the sky purple" --name purple-sky`}},
+			Examples: []clihelp.Example{
+				{Description: "Edit and save an image:", Command: `images edit --image "photo.png" --prompt "Make the sky purple" --name purple-sky`},
+				{Description: "Edit an uploaded image:", Command: `images edit --reference file-demo --prompt "Make the sky purple"`},
+			},
 		},
 		"create-variation": {
 			InputNote:   "Use images edit to create a new variation.",
