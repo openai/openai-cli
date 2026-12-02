@@ -89,6 +89,7 @@ func ConfigureCommand(root *cli.Command) {
 	localcommands.ConfigureSubgroups(root)
 	registerLimitsCommands(root)
 	localcommands.ConfigureTasks(root)
+	admin.RegisterOrganizationAudit(root, GetDefaultRequestOptions, prepareAdminRead)
 	registerAudioCommands(root)
 	filecommands.Configure(root)
 	configureVectorStoreWorkspace(root)
