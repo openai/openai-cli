@@ -375,7 +375,7 @@ func collectListIterator[T any](list *registeredList, source PreparedListIterato
 	}
 	err := rows.Err()
 	if err == nil && !emitted && list.notice == "" && len(list.rows) == 0 {
-		list.notice = keyInventoryEmptyMessage(opts)
+		list.notice = registeredListEmptyMessage(opts)
 	}
 	return err
 }

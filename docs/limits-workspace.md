@@ -91,9 +91,11 @@ Existing administration commands remain available for scripts.
 # Existing scriptable commands use integer cents.
 openai admin spend-limit update --currency USD --interval month --threshold-amount 12550
 openai admin spend-alerts list --max-items -1
-openai projects rate-limits list-rate-limits --project-id proj_example
+openai projects rate-limits list --project-id proj_example
 openai admin usage costs --help
 ```
+
+The direct rate-limit commands also accept their original names, `list-rate-limits` and `update-rate-limit`.
 
 ## Supported changes
 
@@ -131,7 +133,7 @@ The public API reference leaves support for ordinary daily-token updates unconfi
 For a project that supports these updates, use the tokens-per-day flag.
 
 ```sh
-openai projects rate-limits update-rate-limit \
+openai projects rate-limits update \
   --project-id proj_example --rate-limit-id rl_example \
   --max-tokens-per-1-day 100000
 ```

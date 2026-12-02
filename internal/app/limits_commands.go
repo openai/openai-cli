@@ -53,6 +53,12 @@ func registerLimitsCommands(root *cli.Command) {
 		if rates == nil {
 			continue
 		}
+		rates.Description = "Use list to find project rate-limit IDs and update to change a limit."
+		for _, names := range [][2]string{{"list-rate-limits", "list"}, {"update-rate-limit", "update"}} {
+			if command := rates.Command(names[0]); command != nil && rates.Command(names[1]) == nil {
+				command.Aliases = append(command.Aliases, names[1])
+			}
+		}
 		update := rates.Command("update-rate-limit")
 		if update == nil {
 			continue
