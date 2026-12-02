@@ -170,7 +170,7 @@ func inspectPickerInstallation(ctx context.Context, options PickerInstallation) 
 	if !bytes.Equal(script.data, current) {
 		return installed, false, ctx.Err()
 	}
-	pending, err := reconcilePickerScripts(ctx, scripts, options, callerProfile, script, false)
+	pending, err := reconcilePickerScripts(ctx, scripts, options, callerProfile, installed.Script, script, false)
 	return installed, !pending && err == nil, err
 }
 
@@ -251,7 +251,7 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 	if remove && installed == nil {
 		// A previous removal may have committed the profile before script
 		// cleanup failed. Retry provable ownership in the selected directory.
-		result.Changed, err = reconcilePickerScripts(ctx, scriptRoot, options, callerProfile, pickerFileSnapshot{}, true)
+		result.Changed, err = reconcilePickerScripts(ctx, scriptRoot, options, callerProfile, "", pickerFileSnapshot{}, true)
 		return result, err
 	}
 	var previous pickerFileSnapshot
@@ -268,8 +268,9 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 	var next pickerInstalledBlock
 	var newSnapshot pickerFileSnapshot
 	created := false
+	repairOnly := false
 	defer func() {
-		if err != nil && created {
+		if err != nil && created && !repairOnly {
 			err = errors.Join(err, removePickerSnapshot(context.Background(), scriptRoot, filepath.Base(next.Script), newSnapshot))
 		}
 	}()
@@ -308,7 +309,10 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 			}
 		}
 		if newSnapshot.info == nil {
-			if !bytes.Equal(profile.data, desired) {
+			// An unchanged profile already references the script. Keep it
+			// if verification, cancellation, or later cleanup fails.
+			repairOnly = bytes.Equal(profile.data, desired)
+			if !repairOnly {
 				if err := preflightPickerProfileRename(); err != nil {
 					if canceled := ctx.Err(); canceled != nil {
 						return result, canceled
@@ -323,6 +327,12 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 				return result, err
 			}
 			created = true
+			result.Changed = repairOnly
+			// The staging link is gone. Verify the published name before a
+			// profile can commit it, or a script-only repair can report success.
+			if err := checkPickerSnapshot(ctx, scriptRoot, filepath.Base(next.Script), newSnapshot); err != nil {
+				return result, fmt.Errorf("verify published shell integration script: %w", err)
+			}
 		}
 	}
 	if !bytes.Equal(profile.data, desired) {
@@ -340,14 +350,17 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 			return result, err
 		}
 		result.Changed = true
-	} else if created {
-		result.Changed = true
 	}
 	// After the profile commit the new script belongs to that profile. A
 	// superseded cleanup failure must not remove its active replacement.
 	created = false
-	cleaned, err := reconcilePickerScripts(ctx, scriptRoot, options, callerProfile, newSnapshot, true)
+	cleaned, err := reconcilePickerScripts(ctx, scriptRoot, options, callerProfile, next.Script, newSnapshot, true)
 	result.Changed = result.Changed || cleaned
+	if repairOnly && err == nil {
+		if err := checkPickerSnapshot(ctx, scriptRoot, filepath.Base(next.Script), newSnapshot); err != nil {
+			return result, fmt.Errorf("verify repaired shell integration script after cleanup: %w", err)
+		}
+	}
 	return result, err
 }
 

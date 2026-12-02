@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -204,26 +206,27 @@ func TestPickerNativeSetupContract(t *testing.T) {
 			require.False(t, result.Changed)
 			requireNativePickerSnapshot(t, before)
 		}
-		if contract == "refused" {
-			// Refused WSL can lose script readback after staging cleanup. Keep
-			// that independent path outside the native refusal receipt.
-			t.Log("Missing-script readback is unqualified under the refusal contract")
-			return
+		t.Cleanup(func() {
+			if t.Failed() {
+				logPickerRepairPublication(t, options, path, before[path].data)
+			}
+		})
+		for round := range 3 {
+			require.NoError(t, os.Remove(path))
+			withoutScript := nativePickerSnapshot(t, filepath.Dir(options.Profile))
+			result, err := InstallPicker(t.Context(), options)
+			require.NoError(t, err, "repair %d", round+1)
+			require.True(t, result.Changed)
+			require.Equal(t, path, result.ScriptPath)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err, "read after repair %d", round+1)
+			require.True(t, bytes.Equal(before[path].data, data), "repaired script must match the original bytes")
+			requireNativePickerSnapshot(t, withoutScript)
+			result, err = InstallPicker(t.Context(), options)
+			require.NoError(t, err)
+			require.False(t, result.Changed)
+			t.Logf("Repaired missing script without changing the profile (round %d)", round+1)
 		}
-		require.NoError(t, os.Remove(path))
-		withoutScript := nativePickerSnapshot(t, filepath.Dir(options.Profile))
-		result, err := InstallPicker(t.Context(), options)
-		require.NoError(t, err)
-		require.True(t, result.Changed)
-		require.Equal(t, path, result.ScriptPath)
-		data, err := os.ReadFile(path)
-		require.NoError(t, err)
-		require.Equal(t, before[path].data, data)
-		requireNativePickerSnapshot(t, withoutScript)
-		result, err = InstallPicker(t.Context(), options)
-		require.NoError(t, err)
-		require.False(t, result.Changed)
-		t.Log("Repaired missing script without changing the profile")
 	})
 	run("seeded_remove", func(t *testing.T) {
 		options := pickerInstallFixture(t, CompletionStyleBash)
@@ -363,6 +366,59 @@ func logRefusedPickerInstall(t *testing.T, options PickerInstallation, installEr
 			t.Logf("script %q matches fixture bytes: %t", name, bytes.Equal(snapshot.data, want))
 		}
 	}
+}
+
+// Compare direct and rooted opens after a failed repair and across a fresh,
+// private hard-link publication. Report metadata and equality only.
+func logPickerRepairPublication(t *testing.T, options PickerInstallation, path string, want []byte) {
+	t.Helper()
+	observe := func(label string, root *os.Root, name string) {
+		info, err := root.Lstat(name)
+		if err != nil {
+			t.Logf("%s: lstat: %v", label, err)
+			return
+		}
+		if !info.Mode().IsRegular() {
+			t.Logf("%s: mode=%s", label, info.Mode())
+			return
+		}
+		st := info.Sys().(*syscall.Stat_t)
+		t.Logf("%s: inode=%d links=%d mode=%#o size=%d", label, st.Ino, st.Nlink, st.Mode, st.Size)
+		read := func(method string, file *os.File, err error) {
+			if err != nil {
+				t.Logf("%s %s: open: %v", label, method, err)
+				return
+			}
+			defer file.Close()
+			opened, err := file.Stat()
+			if err != nil || !os.SameFile(info, opened) {
+				t.Logf("%s %s: opened identity differs or stat failed: %v", label, method, err)
+				return
+			}
+			data, err := io.ReadAll(io.LimitReader(file, int64(len(want))+1))
+			t.Logf("%s %s: matches=%t read=%v", label, method, bytes.Equal(want, data), err)
+		}
+		flags := os.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW
+		file, err := root.OpenFile(name, flags, 0)
+		read("rooted", file, err)
+		file, err = os.OpenFile(filepath.Join(root.Name(), name), flags, 0)
+		read("direct", file, err)
+	}
+	root, err := os.OpenRoot(options.Directory)
+	if err == nil {
+		observe("after InstallPicker returned", root, filepath.Base(path))
+		root.Close()
+	} else {
+		t.Logf("open fixture directory: %v", err)
+	}
+	probe, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	defer probe.Close()
+	require.NoError(t, probe.WriteFile("stage", want, 0600))
+	require.NoError(t, probe.Link("stage", "published"))
+	observe("before stage removal", probe, "published")
+	require.NoError(t, probe.Remove("stage"))
+	observe("after stage removal", probe, "published")
 }
 
 type pickerScriptPublicationObserver struct {
