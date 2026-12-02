@@ -148,10 +148,11 @@ The [JSON edit API](https://developers.openai.com/api/reference/resources/images
 Use a JSON request file or stdin for the complete JSON edit body, including optional mask or markup references.
 
 ```sh
-openai images edit --reference '{"file_id":"file-example"}' --prompt "Make the sky purple"
+openai images edit --reference file-example --prompt "Make the sky purple"
 ```
 
-Repeat `--reference` to supply additional URL or file-ID references in order.
+Use an HTTPS URL or a file ID. Repeat `--reference` for additional sources in order.
+Reference objects such as `'{"file_id":"file-example"}'` also work.
 Explicit models and nulls keep
 the existing request semantics. In multipart requests, explicit null fields
 retain their existing empty form-part encoding rather than acquiring defaults.
