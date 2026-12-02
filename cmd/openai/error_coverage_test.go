@@ -195,7 +195,7 @@ func buildErrorCoverageManifest(root *cli.Command) (errorCoverageManifest, error
 		}
 		if entry.HasChildren && (command.Action != nil || len(command.Arguments) != 0 || command.ArgValidator != nil) {
 			switch name {
-			case "help", "help setup", "tokenizer",
+			case "help", "help setup", "tokenizer", "images history",
 				"admin limits", "admin organization limits",
 				"projects limits", "admin projects limits", "admin organization projects limits":
 				entry.Class += "; reviewed positional-error group"
@@ -530,6 +530,9 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 				message = "Unknown help topic. Run openai help to see commands."
 			case "help setup":
 				message = "Setup help takes no additional arguments."
+			case "images history":
+				message = "Check the arguments with images history --help."
+				code = 1
 			case "tokenizer":
 				// This action-bearing group owns positional input validation.
 				message = "Tokenizer takes no positional input. Open the editor without arguments, or use tokenizer count --text TEXT."
