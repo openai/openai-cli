@@ -308,16 +308,16 @@ func TestBashCompletionFilePrefixesAreLiteral(t *testing.T) {
 			want:      []string{"field@data://fixture.txt"},
 		},
 		{
-			name:      "file protocol",
+			name:      "file protocol inside one replacement word",
 			words:     []string{"openai", "files", "@file://fix"},
 			filenames: []string{"fixture.txt"},
-			want:      []string{"//fixture.txt"},
+			want:      []string{"@file://fixture.txt"},
 		},
 		{
-			name:      "data protocol",
+			name:      "data protocol inside one replacement word",
 			words:     []string{"openai", "files", "@data://fix"},
 			filenames: []string{"fixture.txt"},
-			want:      []string{"//fixture.txt"},
+			want:      []string{"@data://fixture.txt"},
 		},
 		{
 			name:      "split file protocol",
@@ -402,7 +402,12 @@ openai() {
 
 COMP_WORDS=("$@")
 COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
-__openai_bash_autocomplete
+# These single-word fixtures represent literal argument contents, including backslashes.
+if [[ $COMP_CWORD -eq 4 ]]; then COMP_WORDS[4]="'${COMP_WORDS[4]}'"; fi
+COMP_LINE='openai responses create --input '
+for ((i=4; i<=COMP_CWORD; i++)); do COMP_LINE+="${COMP_WORDS[i]}"; done
+COMP_POINT=${#COMP_LINE}
+__openai_bash_autocomplete openai "${COMP_WORDS[COMP_CWORD]}"
 
 for completion in "${COMPREPLY[@]}"; do
   printf '%s\n' "$completion"

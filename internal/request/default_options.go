@@ -12,6 +12,9 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// AdminCredentialsRequiredMetadata identifies operations that require an admin key on the standard API.
+const AdminCredentialsRequiredMetadata = "admin-credentials-required"
+
 const BaseURLHTTPSRequired = " must use HTTPS, except for localhost or a loopback IP address"
 const BaseURLHostRequired = " must be an absolute HTTP(S) URL with a valid host"
 

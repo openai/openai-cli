@@ -3,6 +3,9 @@
 Shell completion suggests known values without an API key or network connection.
 Load the existing [completion script](shell-completion.md) for your shell.
 Reload Bash and Zsh completion after upgrading to enable value suggestions.
+Reload Zsh, Fish, or PowerShell completion to see descriptions of file purposes.
+These shells keep descriptions separate from the value they insert. Bash lists the values by name.
+Command descriptions identify operations that require an Admin API key on the standard API.
 Older loaded Bash and Zsh scripts retain their previous value behavior.
 Current scripts preserve literal colon arguments alongside static value suggestions.
 
@@ -50,3 +53,9 @@ No new command, flag, shell setup, or request validation is added.
 Model suggestions are a short offline list from the public model catalog.
 Use `openai models list` to check which model IDs your project can see.
 Model visibility and endpoint compatibility are separate.
+
+### Try file-purpose descriptions
+
+In Zsh, load the completion script for each binary you want to compare.
+Type `openai files list --purpose`, add a space, then press Tab.
+The menu shows which purposes identify inputs and which identify outputs.

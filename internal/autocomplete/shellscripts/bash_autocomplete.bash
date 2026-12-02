@@ -74,7 +74,7 @@ ____APPNAME___bash_autocomplete() {
     else
       source="${COMP_LINE:0:COMP_POINT}"
     fi
-    # Readline splits '=' and ':' into words. Preserve source gaps when joining
+    # Readline splits '=', ':', and '@' into words. Preserve source gaps when joining
     # those words. Walk backwards so earlier commands cannot interfere.
     for ((word_index = COMP_CWORD; word_index >= 0; word_index--)); do
       raw="${COMP_WORDS[word_index]}"
@@ -97,8 +97,8 @@ ____APPNAME___bash_autocomplete() {
       [[ $word_index -eq $COMP_CWORD ]] && raw="$current_raw"
       previous=$((word_index - 1))
       if [[ ${#completion_args[@]} -gt 0 && "${adjacent[previous]-}" == 1 &&
-            ( ( -n "$raw" && -z "${raw//[=:]/}" ) ||
-              ( -n "${COMP_WORDS[previous]}" && -z "${COMP_WORDS[previous]//[=:]/}" ) ) ]]; then
+            ( ( -n "$raw" && -z "${raw//[=:@]/}" ) ||
+              ( -n "${COMP_WORDS[previous]}" && -z "${COMP_WORDS[previous]//[=:@]/}" ) ) ]]; then
         previous=$((${#completion_args[@]} - 1))
         completion_args[previous]+="$raw"
       else
@@ -181,87 +181,52 @@ ____APPNAME___bash_autocomplete() {
     completions=$(COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX="$value_prefix" OPENAI_CLI_COMPLETION_BASH_CWD="$completion_directory" "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
     exit_code=$?
 
-    local last_token="$cur"
-
-    # If the last token has been split apart by a ':', join it back together.
-    # Ex: 'a:b' will be represented in COMP_WORDS as 'a', ':', 'b'
-    if [[ $COMP_CWORD -ge 2 ]]; then
-      local prev2="${COMP_WORDS[COMP_CWORD - 2]}"
-      local prev1="${COMP_WORDS[COMP_CWORD - 1]}"
-      if [[ "$prev2" =~ ^@(file|data)$ && "$prev1" == ":" && "$cur" =~ ^// ]]; then
-        last_token="$prev2:$cur"
-      fi
+    local assignment="$completions" file_part
+    # File references use the same literal paths and replacement span as file flags.
+    if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$current_value" =~ ^([^@]*)@(file://|data://)? && "${BASH_REMATCH[1]}" != *'\' ]]; then
+      assignment="${BASH_REMATCH[1]}@${BASH_REMATCH[2]}"
+      exit_code=10
     fi
 
-    # Check for custom file completion patterns
-    local prefix=""
-    local file_part="$cur"
-    local force_file_completion=false
-    if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$last_token" =~ (.*)@(file://|data://)?(.*)$ ]]; then
-      local before_at="${BASH_REMATCH[1]}"
-      local protocol="${BASH_REMATCH[2]}"
-      file_part="${BASH_REMATCH[3]}"
-
-      if [[ "$protocol" == "" ]]; then
-        prefix="$before_at@"
-      else
-        if [[ "$before_at" == "" ]]; then
-          prefix="//"
-        else
-          prefix="$before_at@$protocol"
-        fi
-      fi
-
-      force_file_completion=true
-    fi
-
-    if [[ "$force_file_completion" == true ]]; then
+    case $exit_code in
+    10|12) # File completion, including Bash 3.2 (which has no mapfile).
       COMPREPLY=()
+      local replacement_prefix="" replacement_word="$current_word"
+      [[ $file_word_start -ge 0 ]] && replacement_word="$file_current_word"
+      file_part="${current_value#"$assignment"}"
+      # Readline replaces the callback word, after its last word break.
+      # Restore only the part that Readline includes in its replacement.
+      if [[ $# -ge 2 && "$current_value" == *"$replacement_word" ]]; then
+        replacement_prefix="${current_value%"$replacement_word"}"
+      fi
+      if [[ "$exit_code" -eq 12 ]]; then
+        file="$assignment-"
+        COMPREPLY+=("${file#"$replacement_prefix"}")
+      fi
       while IFS= read -r file; do
-        COMPREPLY+=("$prefix$file")
-      done < <(compgen -f -- "$file_part")
-    else
-      case $exit_code in
-      10|12) # File completion, including Bash 3.2 (which has no mapfile).
-        COMPREPLY=()
-        local current_value="${completion_args[${#completion_args[@]} - 1]}"
-        local assignment="$completions" replacement_prefix="" replacement_word="$current_word"
-        [[ $file_word_start -ge 0 ]] && replacement_word="$file_current_word"
-        file_part="${current_value#"$assignment"}"
-        # Readline replaces the callback word, after the last '=' or ':'.
-        # Restore only the part that Readline includes in its replacement.
-        if [[ $# -ge 2 && "$current_value" == *"$replacement_word" ]]; then
-          replacement_prefix="${current_value%"$replacement_word"}"
-        fi
-        if [[ "$exit_code" -eq 12 ]]; then
-          file="$assignment-"
-          COMPREPLY+=("${file#"$replacement_prefix"}")
+        [[ "$exit_code" -eq 12 && "$file" == "-" ]] && continue
+        file="$assignment$file"
+        COMPREPLY+=("${file#"$replacement_prefix"}")
+      done < <(____APPNAME___bash_literal_files "$file_part")
+      ;;
+    11) COMPREPLY=() ;; # no completion
+    0)
+      COMPREPLY=()
+      if [[ -n "$completions" ]]; then
+        local command_prefix=""
+        # The backend returns only the suffix after the last colon.
+        # Restore colons inside the word Readline replaces, including quoted
+        # or escaped colons. Separate ':' words already stay on the line.
+        if [[ "$current_word" == *:* && -n "${current_word//:}" ]]; then
+          command_prefix="${current_word%:*}:"
         fi
         while IFS= read -r file; do
-          [[ "$exit_code" -eq 12 && "$file" == "-" ]] && continue
-          file="$assignment$file"
-          COMPREPLY+=("${file#"$replacement_prefix"}")
-        done < <(____APPNAME___bash_literal_files "$file_part")
-        ;;
-      11) COMPREPLY=() ;; # no completion
-      0)
-        COMPREPLY=()
-        if [[ -n "$completions" ]]; then
-          local command_prefix=""
-          # The backend returns only the suffix after the last colon.
-          # Restore colons inside the word Readline replaces, including quoted
-          # or escaped colons. Separate ':' words already stay on the line.
-          if [[ "$current_word" == *:* && -n "${current_word//:}" ]]; then
-            command_prefix="${current_word%:*}:"
-          fi
-          while IFS= read -r file; do
-            # Assigned values retain their flag; command aliases retain colons.
-            COMPREPLY+=("${value_prefix:-$command_prefix}$file")
-          done <<<"$completions"
-        fi
-        ;;
-      esac
-    fi
+          # Assigned values retain their flag; command aliases retain colons.
+          COMPREPLY+=("${value_prefix:-$command_prefix}$file")
+        done <<<"$completions"
+      fi
+      ;;
+    esac
     return 0
   fi
 }
