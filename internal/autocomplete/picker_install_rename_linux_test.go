@@ -204,26 +204,32 @@ func TestPickerNativeSetupContract(t *testing.T) {
 			require.False(t, result.Changed)
 			requireNativePickerSnapshot(t, before)
 		}
-		if contract == "refused" {
-			// Refused WSL can lose script readback after staging cleanup. Keep
-			// that independent path outside the native refusal receipt.
-			t.Log("Missing-script readback is unqualified under the refusal contract")
-			return
+		t.Cleanup(func() {
+			if t.Failed() {
+				logPickerRepairPublication(t, options, path, before[path].data)
+			}
+		})
+		for round := range 3 {
+			require.NoError(t, os.Remove(path))
+			withoutScript := nativePickerSnapshot(t, filepath.Dir(options.Profile))
+			result, err := InstallPicker(t.Context(), options)
+			require.NoError(t, err, "repair %d", round+1)
+			require.True(t, result.Changed)
+			require.Equal(t, path, result.ScriptPath)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err, "read after repair %d", round+1)
+			require.True(t, bytes.Equal(before[path].data, data), "repaired script must match the original bytes")
+			require.NoError(t, checkPickerChildRead(t.Context(), path, before[path].data), "fresh process read after repair %d", round+1)
+			staging, err := filepath.Glob(filepath.Join(options.Directory, ".openai-picker-*"))
+			require.NoError(t, err)
+			require.Empty(t, staging, "repair %d must remove its staging entries", round+1)
+			requireNativePickerSnapshot(t, withoutScript)
+			result, err = InstallPicker(t.Context(), options)
+			require.NoError(t, err)
+			require.False(t, result.Changed)
+			requireNativePickerSnapshot(t, withoutScript)
+			t.Logf("Repaired missing script without changing the profile (round %d)", round+1)
 		}
-		require.NoError(t, os.Remove(path))
-		withoutScript := nativePickerSnapshot(t, filepath.Dir(options.Profile))
-		result, err := InstallPicker(t.Context(), options)
-		require.NoError(t, err)
-		require.True(t, result.Changed)
-		require.Equal(t, path, result.ScriptPath)
-		data, err := os.ReadFile(path)
-		require.NoError(t, err)
-		require.Equal(t, before[path].data, data)
-		requireNativePickerSnapshot(t, withoutScript)
-		result, err = InstallPicker(t.Context(), options)
-		require.NoError(t, err)
-		require.False(t, result.Changed)
-		t.Log("Repaired missing script without changing the profile")
 	})
 	run("seeded_remove", func(t *testing.T) {
 		options := pickerInstallFixture(t, CompletionStyleBash)

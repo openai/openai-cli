@@ -436,6 +436,46 @@ func TestPickerInstallRollbackAndMissingScriptRemoval(t *testing.T) {
 	}
 }
 
+type pickerEditOnPublication struct {
+	context.Context
+	path   string
+	edited bool
+}
+
+func (ctx *pickerEditOnPublication) Err() error {
+	if !ctx.edited {
+		file, err := os.OpenFile(ctx.path, os.O_WRONLY|os.O_TRUNC, 0)
+		if err == nil {
+			ctx.edited = true
+			_, err = file.WriteString("edited during publication")
+			return errors.Join(err, file.Close(), ctx.Context.Err())
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return ctx.Context.Err()
+}
+
+func TestPickerRepairReportsEditedPublication(t *testing.T) {
+	options := pickerInstallFixture(t, CompletionStyleBash)
+	first, err := InstallPicker(t.Context(), options)
+	require.NoError(t, err)
+	before, err := os.ReadFile(options.Profile)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(first.ScriptPath))
+	ctx := &pickerEditOnPublication{Context: t.Context(), path: first.ScriptPath}
+	_, err = InstallPicker(ctx, options)
+	require.True(t, ctx.edited)
+	require.ErrorIs(t, err, errPickerInstallChanged)
+	preserved, err := os.ReadFile(first.ScriptPath)
+	require.NoError(t, err)
+	require.Equal(t, "edited during publication", string(preserved))
+	after, err := os.ReadFile(options.Profile)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(before, after))
+}
+
 func TestPickerInstallScriptPublicationIsExclusiveAndCancellable(t *testing.T) {
 	options := pickerInstallFixture(t, CompletionStyleBash)
 	root, err := openPickerDirectory(t.Context(), options.Directory, true)
