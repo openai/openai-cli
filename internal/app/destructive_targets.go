@@ -149,7 +149,8 @@ func lookupDestructiveTarget(cmd *cli.Command, req *http.Request) (destructiveTa
 		words[i] = displayDestructiveID(value)
 		if target.ID == "" && len(target.CertificateIDs) == 0 {
 			target.ID = value
-		} else {
+		}
+		if strings.HasSuffix(name, "-id") {
 			if target.scope == nil {
 				target.scope = make(map[string]string)
 			}
@@ -217,7 +218,7 @@ func certificatesToDeactivate(req *http.Request) ([]string, error) {
 	return ids, nil
 }
 
-// A routing parent can be absent from a receipt, but it must match when present.
+// Named target and parent IDs can be absent from receipts, but must match when present.
 func (target destructiveTarget) matchesScope(value gjson.Result) bool {
 	for field, expected := range target.scope {
 		if parent := value.Get(field); parent.Exists() && (parent.Type != gjson.String || parent.Str != expected) {
@@ -233,6 +234,11 @@ func (target destructiveTarget) matchesResponse(value gjson.Result) bool {
 	}
 	if value.Get("error").Type != gjson.Null || value.Get("last_error").Type != gjson.Null || !target.matchesScope(value) {
 		return false
+	}
+	if target.ID != "" {
+		if id := value.Get(target.IDField); id.Exists() && (id.Type != gjson.String || id.Str != target.ID) {
+			return false
+		}
 	}
 	object := value.Get("object")
 	return target.objectType == "" || !object.Exists() || object.Type == gjson.String && object.Str == target.objectType

@@ -31,6 +31,7 @@ func TestDestructiveTargetAliasesAndScopes(t *testing.T) {
 				require.Equal(t, "role role_1 from user usr_2 in project proj_3", target.Target)
 				value := gjson.Parse(`{"deleted":true,"object":"user.role.deleted"}`)
 				require.True(t, target.matchesResponse(value) && target.completed(value))
+				require.False(t, target.matchesResponse(gjson.Parse(`{"deleted":true,"object":"user.role.deleted","role_id":"role_other"}`)))
 				return nil
 			}}
 			root := &cli.Command{Name: "openai", Commands: []*cli.Command{

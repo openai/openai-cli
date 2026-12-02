@@ -40,7 +40,7 @@ func (state *destructiveInvocation) writeResult(value gjson.Result, opts ShowJSO
 		message = "Request accepted to " + action + "."
 	case state.status != http.StatusOK && state.status != http.StatusNoContent:
 		message = "The API did not confirm the request to " + action + "."
-	case value.Get("id").Str == target.ID && target.ID != "" &&
+	case value.Get(target.IDField).Str == target.ID && target.ID != "" &&
 		(value.Get("status").Str == "queued" || value.Get("status").Str == "pending" || value.Get("status").Str == "in_progress"):
 		message = "Request pending to " + action + "."
 	case target.Verb == "Cancel" && value.Get("id").Str == target.ID && value.Get("status").Str == "cancelling":
