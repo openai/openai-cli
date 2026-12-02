@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 
+	"github.com/openai/openai-cli/internal/commands/usage"
 	"github.com/openai/openai-cli/internal/modeldefaults"
 	"github.com/openai/openai-go/v3"
 	"github.com/urfave/cli/v3"
@@ -25,6 +26,15 @@ func configureCompletionValues(root *cli.Command) {
 	bind(root, "format", OutputFormats)
 	bind(root, "format-error", OutputFormats)
 	// Bind the original API flags. Nested routes and task shortcuts share them.
+	if projects := root.Command("admin:organization:projects"); projects != nil {
+		bind(projects.Command("setup"), "role", []string{"member", "owner"})
+	}
+	if group := root.Command("admin:organization:usage"); group != nil {
+		report := group.Command("report")
+		bind(report, "group-by", []string{"project", "user", "api-key", "model"})
+		bind(report, "export", []string{"csv"})
+		bind(report, "activity", usage.ReportActivities())
+	}
 	bindCreateModel := func(resource string, models ...string) {
 		if command := root.Command(resource); command != nil {
 			bind(command.Command("create"), "model", models)

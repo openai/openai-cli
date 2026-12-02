@@ -46,7 +46,7 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 			&cli.BoolFlag{Name: "yes", Usage: "Apply the displayed setup steps without a confirmation prompt."},
 		},
 		Metadata: map[string]any{
-			CredentialsRequiredMetadata: true,
+			CredentialsRequiredMetadata:   true,
 			"completion-root-flag-values": map[string][]string{"format": projectSetupFormats},
 			"help-content": clihelp.Content{
 				Description: "Create a project or resume setup by ID. Use --email for an existing member, or add --invite to send an invitation. Use --group-id and --group-role-id to grant group access.",
