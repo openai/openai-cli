@@ -107,6 +107,14 @@ The CLI packages the selected folder under its own name. It includes hidden file
 Select only the files you intend to share. Remove symbolic links and special files before uploading.
 Packaging uses temporary disk space. To upload an existing ZIP, pass its filename or use `--files -` for stdin.
 
+To find the upload example from the terminal, run `openai explore upload a skill`.
+To download the default version or a specific version, use the Skill ID returned by `skills create`.
+
+```sh
+openai skills download skill_example -o default.zip
+openai skills download skill_example --version 2 -o v2.zip
+```
+
 ### Windows shells
 
 Windows PowerShell 5.1 can transform binary data in pipelines and redirection.

@@ -29,6 +29,7 @@ func shellBinarySaveCommands() [][]string {
 		{"containers", "files", "content", "retrieve", "cntr_synthetic", "file_synthetic"},
 		{"live", "sessions", "download-recording", "sess_synthetic"},
 		{"skills", "content", "retrieve", "skill_synthetic"},
+		{"skills", "download", "skill_synthetic"},
 		{"skills", "versions", "content", "retrieve", "skill_synthetic", "1"},
 		{"videos", "download-content", "video_synthetic"},
 	}
