@@ -164,6 +164,7 @@ func TestMainExploreRanksCommandsForCommonTasks(t *testing.T) {
 		{"speech to text", "transcribe"},
 		{"audio to text", "audio transcribe"},
 		{"upload a JSONL file", "files upload"},
+		{"upload a skill", "skills create --files ./demo-skill"},
 		{"upload a file for a future batch", "files upload"},
 		{"start a batch", "batches submit requests.jsonl"},
 	} {
