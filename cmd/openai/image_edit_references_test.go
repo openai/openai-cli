@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -51,5 +52,30 @@ func TestMainImageEditReferencesSelectJSON(t *testing.T) {
 			}
 			assertImageGenerationFiles(t, filepath.Join(home, "Downloads", "gpt-images"), result.stdout, 1, png)
 		})
+	}
+}
+
+func TestMainImageEditSourceHelp(t *testing.T) {
+	for _, args := range [][]string{
+		{"openai", "images", "edit", "--help"},
+		{"openai", "help", "--all", "images", "edit"},
+		{"openai", "--base-url", "https://custom.example/v1", "images", "edit", "--help"},
+	} {
+		got := runMainDispatch(t, "bash", args...)
+		require.Zero(t, got.code, got.stderr)
+		help := strings.Join(strings.Fields(got.stdout), " ")
+		require.Contains(t, help, "[--image=PATH | --reference=JSON]")
+		require.Contains(t, help, "--image for local files or --reference for JSON references")
+		require.Contains(t, help, "images for references")
+		require.NotContains(t, help, "Required request inputs: --image, --prompt")
+	}
+	full := runMainDispatch(t, "bash", "openai", "help", "--all", "images", "edit")
+	require.Contains(t, full.stdout, `{"file_id":"file-example"}`)
+	for _, opts := range [][]string{nil, {"--format-error", "json"}} {
+		args := append([]string{"openai"}, opts...)
+		args = append(args, "images", "edit", "--prompt", "fixture")
+		got := runMainDispatch(t, "bash", args...)
+		require.Equal(t, 1, got.code)
+		require.Contains(t, got.stderr, "--image or --reference")
 	}
 }

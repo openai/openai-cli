@@ -598,6 +598,8 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 		if len(required) == 0 {
 			required = requiredAfterInput
 			switch strings.Join(command.Path, " ") {
+			case "images edit":
+				required = []string{"--image or --reference", "--prompt"}
 			case "audio voices create", "audio:voices create":
 				// An empty request selects audio_sample. Voice preflight reports
 				// all branch requirements before generic shared-field checks.
