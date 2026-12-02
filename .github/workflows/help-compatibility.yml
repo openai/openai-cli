@@ -737,6 +737,8 @@ jobs:
           if os.environ["RUNNER_OS"] == "Linux":
               fish_suggestion_cases = {
                   'TestFishFileCompletionPreservesAssignments': [
+                      'openai_responses_create_--metadata_\'{"a":"@first.txt","b":"@assets/log',
+                      'openai_responses_create_--metadata_\'{"a":"@first.txt","b":"@assets/log"}\'',
                       'openai_--file_assets/lo',
                       'openai_responses_create_--request-file_-',
                       'openai_responses_create_--request-file=-',
