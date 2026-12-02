@@ -160,7 +160,7 @@ def run(binary, output, case):
         api.close()
 
 
-def repeated_shell(binary, output, *, iterm2=False):
+def repeated_shell(binary, output, *, iterm2=False, ci=False):
     output.mkdir()
     api = fixture('success')
     process = None
@@ -191,6 +191,8 @@ def repeated_shell(binary, output, *, iterm2=False):
             env['COLORTERM'] = 'truecolor'
             if iterm2:
                 env['TERM_PROGRAM'] = 'iTerm.app'
+            if ci:
+                env['CI'] = '1'
             process = SplitProcess(wrapper, env, stderr_pipe=True)
             launch_start = 0
             for round_number in (1, 2):
@@ -230,6 +232,8 @@ def repeated_shell(binary, output, *, iterm2=False):
                 assert b'\x1b[6n' not in raw and b'\x1b[5n' not in raw
                 assert b'$p' not in raw and b'\x1b]11;?' not in raw
                 assert all(int(match[1]) not in MODES for match in CONTROL.finditer(raw))
+                if ci:
+                    assert b'\x1b]1337;File=' not in raw, 'CI displayed a native image'
             process.send(b'SYNTHETIC shell command\n')
             process.wait_for(lambda: process.status is not None)
             assert process.status == 0
@@ -258,12 +262,12 @@ if __name__ == '__main__':
     parser.add_argument('output', type=pathlib.Path)
     cases = ('quit', 'busy-cancel', 'print-only', 'sigterm', 'sighup', 'inherited-encoding',
              'inherited-tracking', 'unknown-terminal', 'generation-failure', 'resize',
-             'removed-executable', 'apple-terminal', 'open-full', 'repeated-shell', 'iterm2-shell')
+             'removed-executable', 'apple-terminal', 'open-full', 'repeated-shell', 'iterm2-shell', 'iterm2-shell-ci')
     parser.add_argument('--case', choices=cases, action='append')
     args = parser.parse_args()
     args.output.mkdir()
     for case in args.case or cases:
-        if case in ('repeated-shell', 'iterm2-shell'):
-            repeated_shell(args.binary.resolve(), args.output / case, iterm2=case == 'iterm2-shell')
+        if case in ('repeated-shell', 'iterm2-shell', 'iterm2-shell-ci'):
+            repeated_shell(args.binary.resolve(), args.output / case, iterm2=case != 'repeated-shell', ci=case == 'iterm2-shell-ci')
         else:
             run(args.binary.resolve(), args.output / case, case)

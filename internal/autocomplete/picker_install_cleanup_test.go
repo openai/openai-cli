@@ -126,6 +126,32 @@ func (ctx pickerCancelAfterProfileCommit) Err() error {
 	return ctx.Context.Err()
 }
 
+func TestPickerReconciliationPreservesReferencedName(t *testing.T) {
+	options := pickerInstallFixture(t, CompletionStyleBash)
+	result, err := InstallPicker(t.Context(), options)
+	require.NoError(t, err)
+	root, err := os.OpenRoot(options.Directory)
+	require.NoError(t, err)
+	defer root.Close()
+	name := filepath.Base(result.ScriptPath)
+	original, err := readPickerFile(t.Context(), root, name)
+	require.NoError(t, err)
+	// A new file at the profile's active name has a different identity.
+	// Preserve it during cleanup even when it contains the expected bytes.
+	require.NoError(t, root.Rename(name, "original"))
+	require.NoError(t, root.WriteFile(name, original.data, 0600))
+	for _, remove := range []bool{false, true} {
+		pending, err := reconcilePickerScripts(t.Context(), root, options, options.Profile, result.ScriptPath, original, remove)
+		require.NoError(t, err)
+		require.False(t, pending)
+	}
+	current, err := readPickerFile(t.Context(), root, name)
+	require.NoError(t, err)
+	require.NotNil(t, current.info)
+	require.False(t, os.SameFile(original.info, current.info))
+	require.True(t, bytes.Equal(original.data, current.data))
+}
+
 func TestPickerInstallRetriesSupersededScriptCleanup(t *testing.T) {
 	options := pickerInstallFixture(t, CompletionStyleBash)
 	first, err := InstallPicker(t.Context(), options)

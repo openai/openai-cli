@@ -15,9 +15,11 @@ openai costs report --from 2026-10-01 --to 2026-10-08 --timezone UTC --group-by 
 openai costs report --from 2026-10-01 --to 2026-10-08 --project-id proj_example
 openai --format json costs report --from 2026-10-01 --to 2026-10-08
 openai costs report --from 2026-10-01 --to 2026-10-08 --export csv > costs.csv
+openai costs report --since 30d --group-by project
 ```
 
 Use an inclusive start date and an exclusive end date, both in `YYYY-MM-DD`.
+Alternatively, `--since 30d` selects the 30 complete days ending at today's UTC midnight.
 For all of October, use `--from 2026-10-01 --to 2026-11-01`.
 The Costs API reports whole UTC days. UTC is the default.
 A named timezone works only when both local midnights coincide with UTC midnights.

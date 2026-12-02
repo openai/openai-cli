@@ -31,12 +31,13 @@ type projectCostKey struct {
 // Discard the accumulator after an error. Rows also preserves that failure.
 // Unknown fields do not contribute to this deliberately narrow projection.
 type ProjectCostAccumulator struct {
+	window reportWindow
 	totals map[projectCostKey]costDecimal
 	err    error
 }
 
-func NewProjectCostAccumulator() *ProjectCostAccumulator {
-	return &ProjectCostAccumulator{totals: make(map[projectCostKey]costDecimal)}
+func NewProjectCostAccumulator(start, end int64) *ProjectCostAccumulator {
+	return &ProjectCostAccumulator{window: reportWindow{start, end}, totals: make(map[projectCostKey]costDecimal)}
 }
 
 // AddPage validates a complete page and returns its pagination fields.
@@ -66,9 +67,14 @@ func (a *ProjectCostAccumulator) AddPage(ctx context.Context, raw []byte) (more 
 	}
 	for bucketIndex, rawBucket := range page.Data {
 		var bucket struct {
+			Start   json.RawMessage   `json:"start_time"`
+			End     json.RawMessage   `json:"end_time"`
 			Results []json.RawMessage `json:"results"`
 		}
-		if err = decodeCostObject(ctx, rawBucket, &bucket, "results"); err != nil {
+		if err = decodeCostObject(ctx, rawBucket, &bucket, "results", "start_time", "end_time"); err != nil {
+			return false, "", fmt.Errorf("invalid costs bucket %d: %w", bucketIndex, err)
+		}
+		if err = a.window.validateBucket(bucket.Start, bucket.End); err != nil {
 			return false, "", fmt.Errorf("invalid costs bucket %d: %w", bucketIndex, err)
 		}
 		if bucket.Results == nil {
