@@ -342,7 +342,10 @@ class PublisherTest(unittest.TestCase):
         for field in ("head", "base"):
             with self.subTest(field=field):
                 self.setUp()
-                self.pr[field]["sha"] = "d" * 40
+                if field == "base":
+                    self.responses["git/ref/heads/main"]["object"]["sha"] = "d" * 40
+                else:
+                    self.pr[field]["sha"] = "d" * 40
                 with self.assertRaises(publisher.StaleRun):
                     publisher.report(self.get, "test/cli", 1, dict(id=42, run_attempt=2))
                 self.assertEqual(self.write_routes, [])
@@ -360,7 +363,10 @@ class PublisherTest(unittest.TestCase):
                 def get(route, **kwargs):
                     result = self.get(route, **kwargs)
                     if route.endswith("actions/artifacts/1/zip"):
-                        self.pr[field]["sha"] = "d" * 40
+                        if field == "base":
+                            self.responses["git/ref/heads/main"]["object"]["sha"] = "d" * 40
+                        else:
+                            self.pr[field]["sha"] = "d" * 40
                     return result
 
                 with self.assertRaises(publisher.StaleRun):
@@ -657,6 +663,8 @@ class CIPublisherTest(unittest.TestCase):
                     if route.endswith("attempts/2/jobs?per_page=100&page=1"):
                         if field == "merge_commit_sha":
                             self.fixture.pr[field] = "d" * 40
+                        elif field == "base":
+                            self.responses["git/ref/heads/main"]["object"]["sha"] = "d" * 40
                         else:
                             self.fixture.pr[field]["sha"] = "d" * 40
                     return result
@@ -671,6 +679,7 @@ class CIPublisherTest(unittest.TestCase):
         base, merge = "d" * 40, "e" * 40
         self.fixture.pr.update(number=4, merge_commit_sha=merge)
         self.fixture.pr["base"].update(ref="next", sha=base)
+        self.responses["git/ref/heads/next"]["object"]["sha"] = base
         self.run["pull_requests"] = [{"number": 4, "base": {"sha": base}}]
         self.run["referenced_workflows"] = [{"path": f"test/cli/{publisher.SOURCE_WORKFLOW}@{merge}",
                                                "ref": "refs/pull/4/merge", "sha": merge}]
