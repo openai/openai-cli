@@ -148,7 +148,13 @@ func TestPickerNativeSetupContract(t *testing.T) {
 				require.NoError(t, os.WriteFile(options.Profile, []byte("# original\n"), 0600))
 			}
 			before := nativePickerSnapshot(t, filepath.Dir(options.Profile))
-			result, installErr := InstallPicker(t.Context(), options)
+			script, err := renderInstalledPicker(options)
+			require.NoError(t, err)
+			observer := pickerScriptPublicationObserver{
+				Context: t.Context(),
+				script:  filepath.Join(options.Directory, pickerScriptName(options, script)),
+			}
+			result, installErr := InstallPicker(&observer, options)
 			if contract == "refused" {
 				// Observe this fresh fixture before TempDir removes it, even after FailNow.
 				t.Cleanup(func() {
@@ -158,7 +164,12 @@ func TestPickerNativeSetupContract(t *testing.T) {
 				})
 			}
 			checkOperation(t, installErr)
+			require.NoError(t, observer.err)
+			t.Logf("Observed script publication: %t", observer.published)
 			if contract == "refused" {
+				if errors.Is(installErr, unix.ENOSYS) {
+					require.False(t, observer.published, "ENOSYS must refuse before script publication")
+				}
 				require.False(t, result.Changed)
 				requireNativePickerSnapshot(t, before)
 				if !existing {
@@ -173,6 +184,7 @@ func TestPickerNativeSetupContract(t *testing.T) {
 				require.Empty(t, staging, "refusal before capture must clean temporary profile state")
 				return
 			}
+			require.True(t, observer.published, "the observer must see a successful publication")
 			require.True(t, result.Changed)
 			installed, err := IsPickerInstalled(t.Context(), options)
 			require.NoError(t, err)
@@ -181,7 +193,7 @@ func TestPickerNativeSetupContract(t *testing.T) {
 	}
 	run("seeded_noop", func(t *testing.T) {
 		options := pickerInstallFixture(t, CompletionStyleBash)
-		seedNativePickerInstallation(t, options)
+		path := seedNativePickerInstallation(t, options)
 		before := nativePickerSnapshot(t, filepath.Dir(options.Profile))
 		for range 2 {
 			installed, err := IsPickerInstalled(t.Context(), options)
@@ -191,6 +203,32 @@ func TestPickerNativeSetupContract(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, result.Changed)
 			requireNativePickerSnapshot(t, before)
+		}
+		t.Cleanup(func() {
+			if t.Failed() {
+				logPickerRepairPublication(t, options, path, before[path].data)
+			}
+		})
+		for round := range 3 {
+			require.NoError(t, os.Remove(path))
+			withoutScript := nativePickerSnapshot(t, filepath.Dir(options.Profile))
+			result, err := InstallPicker(t.Context(), options)
+			require.NoError(t, err, "repair %d", round+1)
+			require.True(t, result.Changed)
+			require.Equal(t, path, result.ScriptPath)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err, "read after repair %d", round+1)
+			require.True(t, bytes.Equal(before[path].data, data), "repaired script must match the original bytes")
+			require.NoError(t, checkPickerChildRead(t.Context(), path, before[path].data), "fresh process read after repair %d", round+1)
+			staging, err := filepath.Glob(filepath.Join(options.Directory, ".openai-picker-*"))
+			require.NoError(t, err)
+			require.Empty(t, staging, "repair %d must remove its staging entries", round+1)
+			requireNativePickerSnapshot(t, withoutScript)
+			result, err = InstallPicker(t.Context(), options)
+			require.NoError(t, err)
+			require.False(t, result.Changed)
+			requireNativePickerSnapshot(t, withoutScript)
+			t.Logf("Repaired missing script without changing the profile (round %d)", round+1)
 		}
 	})
 	run("seeded_remove", func(t *testing.T) {
@@ -331,6 +369,27 @@ func logRefusedPickerInstall(t *testing.T, options PickerInstallation, installEr
 			t.Logf("script %q matches fixture bytes: %t", name, bytes.Equal(snapshot.data, want))
 		}
 	}
+}
+
+type pickerScriptPublicationObserver struct {
+	context.Context
+	script    string
+	published bool
+	err       error
+}
+
+func (observer *pickerScriptPublicationObserver) Err() error {
+	// The installer checks context after linking the script and before
+	// changing the profile. Record the path even if rollback removes it.
+	if !observer.published && observer.err == nil {
+		_, err := os.Lstat(observer.script)
+		if err == nil {
+			observer.published = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			observer.err = err
+		}
+	}
+	return observer.Context.Err()
 }
 
 func seedNativePickerInstallation(t *testing.T, options PickerInstallation) string {

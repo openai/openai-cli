@@ -198,6 +198,9 @@ def require_first_use_receipt(receipt):
         if (raw != baseline or b"OpenAI CLI" not in raw or b"USAGE\r\n  openai [GLOBAL FLAGS] COMMAND\r\n" not in raw
                 or not raw.endswith(b"\r\nFIRST_USE_STATUS:0\r\n")):
             raise RuntimeError("First-use receipt changed ordinary help output")
+        expected_opens = [{"name": "..bashrc.openai-picker.lock", "mask": 0x20}] if attempted else []
+        if item.get("profile_lock_opens") != expected_opens:
+            raise RuntimeError("First-use receipt lost the profile lock open evidence")
         stages = item.get("staging")
         if not isinstance(stages, dict) or set(stages) != {"created", "deleted", "sequence"}:
             raise RuntimeError("First-use receipt lost staging evidence")
@@ -224,9 +227,8 @@ def require_first_use_receipt(receipt):
                 deleted.append(name)
             else:
                 raise RuntimeError("First-use receipt duplicated or reordered a staging event")
-        if (active or created != stages["created"] or deleted != stages["deleted"]
-                or bool(created) != attempted):
-            raise RuntimeError("First-use receipt lacks the required positive and negative admission controls")
+        if active or created != stages["created"] or deleted != stages["deleted"] or (created and not attempted):
+            raise RuntimeError("First-use receipt lost profile staging cleanup")
 
 
 def receipt_bytes(item, field, limit):

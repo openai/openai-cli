@@ -1194,28 +1194,33 @@ class FirstUseAdmissionTests(unittest.TestCase):
         name += b"\0" * (-len(name) % 4)
         return struct.pack("iIII", watch, mask, 0, len(name)) + name
 
-    def test_admission_requires_observed_staging_and_complete_cleanup(self):
-        events = startup.profile_events(self.event(0x100) + self.event(0x200), 7)
-        self.assertEqual(startup.staging_events(events, True),
-                         {"created": [".openai-picker-" + "A" * 26], "deleted": [".openai-picker-" + "A" * 26],
-                          "sequence": events})
-        self.assertEqual(startup.staging_events([], False), {"created": [], "deleted": [], "sequence": []})
-        for values, expected in (([], True), (events, False), (events[:1], True), (events[1:], False)):
+    def test_admission_requires_a_profile_lock_open_and_complete_cleanup(self):
+        lock_open = {"name": "..bashrc.openai-picker.lock", "mask": 0x20}
+        stages = startup.profile_events(self.event(0x100) + self.event(0x200), 7)
+        empty = {"created": [], "deleted": [], "sequence": []}
+        self.assertEqual(startup.setup_attempt_events([lock_open, *stages], True),
+                         ([lock_open], {"created": [".openai-picker-" + "A" * 26],
+                                        "deleted": [".openai-picker-" + "A" * 26],
+                                        "sequence": stages}))
+        self.assertEqual(startup.setup_attempt_events([lock_open], True), ([lock_open], empty))
+        self.assertEqual(startup.setup_attempt_events([], False), ([], empty))
+        for values, expected in (([], True), ([lock_open], False), (stages, True), (stages, False),
+                                 ([lock_open, stages[0]], True), ([lock_open, lock_open], True)):
             with self.subTest(values=values, expected=expected), self.assertRaises(AssertionError):
-                startup.staging_events(values, expected)
+                startup.setup_attempt_events(values, expected)
 
     def test_staging_rejects_delete_before_create_and_duplicate_pairs(self):
         create, delete = self.event(0x100), self.event(0x200)
         for data in (delete + create, create + delete + create + delete,
                      create + create + delete + delete, create + delete + delete):
             with self.subTest(data=data), self.assertRaises(AssertionError):
-                startup.staging_events(startup.profile_events(data, 7), True)
+                startup.setup_attempt_events(startup.profile_events(data, 7), True)
 
     def test_unrelated_account_events_cannot_prove_admission(self):
         for name in (".bash_history", ".openai", ".openai-picker-recovery-example", ".openai-picker-short"):
             events = startup.profile_events(self.event(0x100, name) + self.event(0x200, name), 7)
             with self.subTest(name=name), self.assertRaises(AssertionError):
-                startup.staging_events(events, True)
+                startup.setup_attempt_events(events, True)
 
     def test_event_loss_truncation_wrong_watch_and_overflow_fail(self):
         valid = self.event(0x100)
@@ -1225,14 +1230,16 @@ class FirstUseAdmissionTests(unittest.TestCase):
                 startup.profile_events(data, 7)
         for mask in (0x40, 0x80, 0x40000100):
             with self.subTest(mask=mask), self.assertRaises(AssertionError):
-                startup.staging_events(startup.profile_events(self.event(mask), 7), True)
+                startup.setup_attempt_events(startup.profile_events(self.event(mask), 7), True)
 
     def test_observer_drains_events_without_timing_polling_and_closes_once(self):
         observer = startup.ProfileObserver.__new__(startup.ProfileObserver)
         observer.fd, observer.watch = 99, 7
-        with unittest.mock.patch.object(startup.os, "read", side_effect=[self.event(0x100), self.event(0x200), BlockingIOError]), \
+        with unittest.mock.patch.object(startup.os, "read", side_effect=[self.event(0x20, ".bashrc"),
+                                                                        self.event(0x20, "..bashrc.openai-picker.lock"),
+                                                                        BlockingIOError]), \
                 unittest.mock.patch.object(startup.os, "close") as close:
-            startup.staging_events(observer.read(), True)
+            self.assertEqual(observer.read(), [{"name": "..bashrc.openai-picker.lock", "mask": 0x20}])
             observer.close()
             observer.close()
         close.assert_called_once_with(99)
