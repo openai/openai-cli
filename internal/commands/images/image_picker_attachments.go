@@ -11,6 +11,12 @@ import (
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 )
 
+const studioMarkupModelNote = "Choose a GPT Image 2.5 or 2.6 model for this annotation, or remove it in Attachments."
+
+func (s imagePickerSettings) unsupportedMarkup() bool {
+	return s.editMarkup != "" && !studio25(s.model) && !studio26(s.model)
+}
+
 func (s imagePickerSettings) actionLabel() string {
 	if s.editSources != "" {
 		return "Edit"
@@ -140,10 +146,16 @@ func (m *imagePicker) applyAttachmentEditor(session *attachmentSession) {
 }
 
 func (m *imagePicker) noteEditInputs(count int) {
-	if m.settings.format == "svg" {
+	switchedToPNG := m.settings.format == "svg"
+	if switchedToPNG {
 		m.settings.setStudioFormat("png")
-		m.setNote("Edit inputs ready. File type changed to PNG for editing.", imageSecondary)
-		return
 	}
-	m.setNote(fmt.Sprintf("%d edit input(s) ready. Review your prompt before submitting.", count), imageSuccess)
+	switch {
+	case m.settings.unsupportedMarkup():
+		m.setNote(studioMarkupModelNote, imageWarning)
+	case switchedToPNG:
+		m.setNote("Edit inputs ready. File type changed to PNG for editing.", imageSecondary)
+	default:
+		m.setNote(fmt.Sprintf("%d edit input(s) ready. Review your prompt before submitting.", count), imageSuccess)
+	}
 }

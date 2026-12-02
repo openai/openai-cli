@@ -26,13 +26,17 @@ func studio26(model string) bool {
 	return model == "gpt-image-2.6-sunburst" || model == "gpt-image-2.6-flare"
 }
 
-func (s imagePickerSettings) customDimensions() bool {
-	switch s.model {
-	case "gpt-image-2", "gpt-image-2-2026-04-21", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
+func studio25(model string) bool {
+	switch model {
+	case "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
 		"gpt-image-2.5-sunburst-2026-09-08", "gpt-image-2.5-flare-2026-09-08":
 		return true
 	}
-	return studio26(s.model)
+	return false
+}
+
+func (s imagePickerSettings) customDimensions() bool {
+	return s.model == "gpt-image-2" || s.model == "gpt-image-2-2026-04-21" || studio25(s.model) || studio26(s.model)
 }
 
 func (s imagePickerSettings) sizeChoices() []string {

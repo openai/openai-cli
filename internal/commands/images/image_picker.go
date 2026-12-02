@@ -789,6 +789,8 @@ func (m *imagePicker) selectCurrent(field string) {
 
 func (m *imagePicker) validPrompt() bool {
 	switch {
+	case m.settings.unsupportedMarkup():
+		m.setNote(studioMarkupModelNote, imageWarning)
 	case !m.settings.validStudioSize():
 		m.setNote("Adjust custom dimensions to the model’s size limits.", imageWarning)
 	case strings.TrimSpace(m.settings.prompt) == "":

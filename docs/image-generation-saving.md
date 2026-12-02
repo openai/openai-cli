@@ -163,6 +163,8 @@ In Images Studio, press F4 to open the local attachment editor. Open the private
 Choose, paste, or drop PNG, JPEG, or WebP images.
 Select the first image to add marks with the pen, text, shapes, or eraser.
 Use **Use attachments** to keep your selection and return to Studio.
+Use a GPT Image 2.5 or 2.6 model to submit an annotation.
+Studio keeps the annotation if you switch models. Remove it to submit a source-only edit on an older model.
 The editor stores new input copies and PNG markup in your private `openai/image-attachments` cache directory.
 Ctrl+G submits the edit after you review the prompt and settings.
 Escape in Studio cancels the attachment editor.

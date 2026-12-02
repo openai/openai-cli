@@ -429,11 +429,19 @@ func (m *imagePicker) commandViewport(width, height int) ([]string, int, int) {
 	return lines[start:min(len(lines), start+height)], start, len(lines)
 }
 
-func (m *imagePicker) commandLines(width int) []string {
+func (m *imagePicker) commandText() string {
+	if m.settings.unsupportedMarkup() {
+		return studioMarkupModelNote
+	}
 	command := cliterminal.FormatCommand(m.settings.args(), m.shell)
 	if command == "" {
-		command = imagePickerUnsupportedShell
+		return imagePickerUnsupportedShell
 	}
+	return command
+}
+
+func (m *imagePicker) commandLines(width int) []string {
+	command := m.commandText()
 	var lines []string
 	var line strings.Builder
 	used, width := 0, max(1, width)

@@ -107,3 +107,33 @@ func TestStudioRestoresEditSourcesOnlyForOriginalConnection(t *testing.T) {
 	got = restoreImagePickerDraft(imagePickerOptions{editScope: "project-b"}, m.settings)
 	require.Equal(t, m.settings.prompt, got.Prompt)
 }
+
+func TestStudioMarkupRequiresCompatibleModel(t *testing.T) {
+	m := pickerForTest(t)
+	m.shell = "bash"
+	m.settings.prompt = "Add a star"
+	m.settings.editSources = filepath.Join(t.TempDir(), "source.png")
+	m.settings.editMarkup = filepath.Join(t.TempDir(), "overlay.png")
+	for _, model := range []string{"gpt-image-2", "gpt-image-2-2026-04-21", "gpt-image-1.5", "gpt-image-1-mini", "custom-image"} {
+		m.field = "model"
+		m.apply(model)
+		for _, action := range []string{"generate", "print"} {
+			require.Nil(t, m.activate(imagePickerRow{id: action}))
+			require.Empty(t, m.result.Args)
+			require.Equal(t, studioMarkupModelNote, m.note)
+		}
+		require.Equal(t, studioMarkupModelNote, m.commandText())
+	}
+	for _, model := range []string{"gpt-image-2.5-sunburst", "gpt-image-2.5-flare-2026-09-08", "gpt-image-2.6-flare"} {
+		m.field = "model"
+		m.apply(model)
+		require.NotNil(t, m.activate(imagePickerRow{id: "print"}))
+		require.Equal(t, m.settings.editMarkup, pickerArg(t, m.result.Args, "--markup"))
+	}
+	m.settings.editMarkup = ""
+	m.field = "model"
+	m.apply("gpt-image-1.5")
+	require.NotNil(t, m.activate(imagePickerRow{id: "print"}))
+	require.Equal(t, m.settings.editSources, pickerArg(t, m.result.Args, "--image"))
+	require.NotContains(t, m.result.Args, "--markup")
+}
