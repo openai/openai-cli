@@ -39,6 +39,12 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 			continue
 		}
 		registerImageSavingFlags(command)
+		if name == "edit" {
+			command.Flags = append(command.Flags, &requestflag.Flag[[]map[string]any]{
+				Name: "reference", BodyPath: "images", InputPolicy: requestflag.InputPolicyTyped,
+				Usage: "Edit an image from a JSON reference with image_url or file_id. Repeat for multiple sources.",
+			})
+		}
 		if name == "generate" {
 			command.Description = imageGenerationSavingHelp
 			command.CustomHelpTemplate = imageGenerationQuickHelp
@@ -129,6 +135,7 @@ func imageSavingWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 		var streaming bool
 		var warnPreference bool
 		var err error
+		var jsonBody gjson.Result
 		bodyType := requestconfig.ApplicationJSON
 		if command.Name != "generate" {
 			if command.Args().Len() != 0 {
@@ -145,15 +152,15 @@ func imageSavingWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			}()
 			command.Metadata[imageMultipartMetadata] = state
 			defer delete(command.Metadata, imageMultipartMetadata)
-			options, err = opts.RequestOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, bodyType, false)
+			options, err = opts.RequestOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, bodyType, false,
+				func(raw []byte) { jsonBody = gjson.ParseBytes(raw) })
 			plan, streaming = state.plan, state.streaming
 		} else {
-			var body gjson.Result
 			options, err = opts.RequestOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, bodyType, false,
-				func(raw []byte) { body = gjson.ParseBytes(raw) })
-			if err == nil {
-				plan, streaming, err = prepareImageSaving(ctx, command, body)
-			}
+				func(raw []byte) { jsonBody = gjson.ParseBytes(raw) })
+		}
+		if err == nil && (bodyType == requestconfig.ApplicationJSON || jsonBody.Exists()) {
+			plan, streaming, err = prepareImageSaving(ctx, command, jsonBody)
 			if err == nil && plan != nil {
 				options = append(options, plan.options...)
 			}

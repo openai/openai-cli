@@ -67,6 +67,16 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 			p.prepareExpanded()
 		}
 	}
+	// The browser editor owns the current draft until it returns. Let the
+	// picker handle keyboard cancellation; suppress gallery input while editing.
+	if p.model != nil && p.model.editSession != nil {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg:
+			return false, nil
+		case tea.MouseWheelMsg, tea.MouseClickMsg, tea.MouseReleaseMsg:
+			return true, nil
+		}
+	}
 	if ok, cmd := p.historyMessages(msg); ok {
 		draw(true)
 		return true, cmd

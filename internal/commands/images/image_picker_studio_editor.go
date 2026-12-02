@@ -200,7 +200,7 @@ func (m *imagePicker) studioActions(width int) string {
 		// The value editor owns the keyboard until the user accepts or cancels.
 		return ""
 	}
-	generate, command := "Generate", "View command"
+	generate, command := m.settings.actionLabel(), "View command"
 	disabled := m.generating || m.folder.busy == "submit" || m.folder.busy == "select"
 	label := func(text string, index int) string {
 		if disabled {

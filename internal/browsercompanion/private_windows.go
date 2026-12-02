@@ -1,6 +1,6 @@
 //go:build windows
 
-package audiolive
+package browsercompanion
 
 import (
 	"crypto/rand"
@@ -10,8 +10,8 @@ import (
 	"github.com/openai/openai-cli/internal/windowsfile"
 )
 
-func privateDirectory() (string, error) {
-	path := filepath.Join(os.TempDir(), "openai-audio-"+rand.Text())
+func PrivateDirectory(parent, prefix string) (string, error) {
+	path := filepath.Join(parent, prefix+rand.Text())
 	file, err := windowsfile.CreatePrivateDirectory(path)
 	if err != nil {
 		return "", err

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/openai/openai-cli/internal/imageoutput"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -82,6 +83,18 @@ func newImageHistoryCapture(command *cli.Command, body gjson.Result) *imageHisto
 
 // Never open or consume upload readers when collecting optional history.
 func (c *imageHistoryCapture) multipartSettings(body map[string]any) {
+	for _, name := range []string{"mask", "markup"} {
+		if body[name] != nil && c.entry.Request[name] == nil {
+			c.entry.IncompleteRecipe = true
+		}
+	}
+	if actual, ok := body["image"].([]any); ok {
+		var paths []string
+		_ = json.Unmarshal(c.entry.Request["image"], &paths)
+		if len(paths) != len(actual) {
+			c.entry.IncompleteRecipe = true
+		}
+	}
 	for _, key := range imageRecipeFields {
 		if _, ok := c.entry.Request[key]; ok {
 			continue
@@ -99,7 +112,7 @@ func (c *imageHistoryCapture) multipartSettings(body map[string]any) {
 	}
 }
 func historySourcePath(name string) (string, bool) {
-	if name == "" || name == "-" || name == "@-" || strings.Contains(name, "://") || strings.HasPrefix(name, "data:") {
+	if name == "" || request.IsStdinPath(name) || name == "@-" || strings.Contains(name, "://") || strings.HasPrefix(name, "data:") {
 		return "", false
 	}
 	p, err := filepath.Abs(name)

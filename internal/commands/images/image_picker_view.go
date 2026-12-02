@@ -354,16 +354,16 @@ func (m *imagePicker) footer(width int, keyStyle, muted lipgloss.Style) []string
 	if m.generating {
 		return []string{keyStyle.Render("[Ctrl+C]") + " " + muted.Render("Cancel generation"), muted.Render("Your prompt and settings stay here.")}
 	}
-	primary := [][2]string{{"↑↓", "Move"}, {"Enter", "Select"}, {"Ctrl+G", "Generate"}}
+	primary := [][2]string{{"↑↓", "Move"}, {"Enter", "Select"}, {"Ctrl+G", m.settings.actionLabel()}}
 	secondary := [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}}
 	enter := "Select"
 	switch m.focus {
 	case "prompt":
-		enter = "Generate"
+		enter = m.settings.actionLabel()
 		primary = [][2]string{{"Enter", enter}, {"↓", "Settings"}, {"Alt+Enter", "New line"}}
-		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", "Generate"}}
+		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", m.settings.actionLabel()}}
 	case "command":
-		enter = "Generate"
+		enter = m.settings.actionLabel()
 		primary = [][2]string{{"Enter", enter}, {"↑↓", "Scroll"}}
 		if cliterminal.ShellQuoter(m.shell) != nil {
 			primary = append(primary, [2]string{"Ctrl+P", "Print command"})
@@ -379,7 +379,7 @@ func (m *imagePicker) footer(width int, keyStyle, muted lipgloss.Style) []string
 	case "images":
 		enter = "Expand images"
 		primary = [][2]string{{"Enter", enter}, {"↑↓", "Select"}}
-		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", "Generate"}}
+		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", m.settings.actionLabel()}}
 	}
 	if m.viewHeight() < 12 && !m.workspace {
 		return []string{imagePickerShortcutLine([][2]string{{"Enter", enter}, {"Ctrl+C", "Quit"}}, width, keyStyle, muted)}

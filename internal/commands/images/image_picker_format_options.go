@@ -11,6 +11,7 @@ import (
 // Empty optional settings leave model defaults to the API. Only active settings
 // become command arguments, including when old drafts reopen in a newer build.
 type imageStudioOptions struct {
+	Fidelity      string `json:"input_fidelity,omitempty"`
 	Complexity    string `json:"complexity,omitempty"`
 	SVGModel      string `json:"svg_model,omitempty"`
 	SVGEffort     string `json:"svg_effort,omitempty"`
@@ -67,7 +68,22 @@ func (s *imagePickerSettings) setStudioFormat(format string) {
 	}
 }
 
+func (s imagePickerSettings) fidelityChoices() []string {
+	if s.editSources != "" {
+		switch s.model {
+		case "gpt-image-1.5":
+			return []string{"", "low", "high"}
+		case "gpt-image-1-mini":
+			return []string{"", "low"}
+		}
+	}
+	return nil
+}
+
 func (s *imagePickerSettings) normalizeStudioModel() {
+	if !slices.Contains(s.fidelityChoices(), s.Fidelity) {
+		s.Fidelity = ""
+	}
 	if !studio26(s.model) {
 		s.Complexity = ""
 		if s.format == "gif" || s.format == "svg" {
@@ -85,8 +101,11 @@ func (s imagePickerSettings) appendStudioArgs(args []string) []string {
 			args = append(args, flag, value)
 		}
 	}
+	appendOption("--input-fidelity", s.Fidelity)
 	appendOption("--complexity", s.Complexity)
-	appendOption("--moderation", s.Moderation)
+	if s.editSources == "" {
+		appendOption("--moderation", s.Moderation)
+	}
 	appendOption("--partial-images", s.Partials)
 	if s.format == "jpeg" || s.format == "webp" {
 		appendOption("--output-compression", s.Compression)
@@ -118,6 +137,7 @@ func (s *imagePickerSettings) restoreStudioOptions(req map[string]json.RawMessag
 			_ = json.Unmarshal(req[key], dest)
 		}
 	}
+	read("input_fidelity", &restored.Fidelity, false)
 	read("moderation", &restored.Moderation, false)
 	read("complexity", &restored.Complexity, false)
 	read("partial_images", &restored.Partials, true)
@@ -168,7 +188,14 @@ func (m *imagePicker) studioOptionRows() []imagePickerRow {
 	case "jpeg", "webp":
 		row("compression", "Compression (%)", "100 (default)")
 	}
-	row("moderation", "Moderation", "Auto")
+	if s.editSources == "" {
+		row("moderation", "Moderation", "Auto")
+	} else if s.fidelityChoices() != nil {
+		row("fidelity", "Input fidelity", "Model default")
+	}
+	if m.workspace {
+		rows = append(rows, imagePickerRow{id: "attachments", label: "Attachments", value: attachmentStatus(len(s.attachments().sources))})
+	}
 	if s.count == "1" && s.format != "svg" && s.format != "gif" {
 		row("partials", "Partial images", "None")
 	}
@@ -188,6 +215,8 @@ func (m *imagePicker) studioOptionValue(field string) string {
 		return s.FrameDuration
 	case "complexity":
 		return s.Complexity
+	case "fidelity":
+		return s.Fidelity
 	case "moderation":
 		return s.Moderation
 	case "partials":
@@ -216,6 +245,8 @@ func (m *imagePicker) studioChoices(field string) []imagePickerRow {
 		for i := 2; i <= 16; i++ {
 			values = append(values, strconv.Itoa(i))
 		}
+	case "fidelity":
+		values = m.settings.fidelityChoices()
 	case "moderation":
 		values = []string{"", "low"}
 	case "partials":
@@ -237,6 +268,8 @@ func (m *imagePicker) applyStudioOption(value string) {
 		s.SVGEffort = value
 	case "frames":
 		s.FrameCount = value
+	case "fidelity":
+		s.Fidelity = value
 	case "moderation":
 		s.Moderation = value
 	case "partials":
@@ -272,6 +305,9 @@ func studioInt(value string, min, max int64) bool {
 }
 
 func (s imagePickerSettings) validStudioOptions() bool {
+	if s.Fidelity != "" && !slices.Contains(s.fidelityChoices(), s.Fidelity) {
+		return false
+	}
 	if s.Complexity != "" && (!studio26(s.model) || !slices.Contains([]string{"low", "medium", "high"}, s.Complexity)) {
 		return false
 	}

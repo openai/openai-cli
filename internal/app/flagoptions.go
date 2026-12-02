@@ -93,6 +93,12 @@ func flagOptionsWithStdin(
 			ObserveMultipart: func(body io.Closer) { images.ObserveMultipart(cmd, body) },
 		},
 	}
+	if images.PreparingEdit(cmd) {
+		hooks.PreflightMultipart = func(body map[string]any) error { return images.PreflightEdit(cmd, body) }
+		hooks.VariantFields = images.EditRequestFields
+		hooks.SelectBodyType = images.EditBodyType
+		hooks.Encoding.ValidateJSON = images.ValidateEditReferences
+	}
 	if audio.IsVoiceAction(cmd) {
 		hooks.EmbedMultipart = func(body map[string]any, stdin *requestconfig.OnceStdinReader) (map[string]any, error) {
 			return audio.EmbedVoiceBody(cmd, body, stdin)

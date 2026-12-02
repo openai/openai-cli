@@ -28,6 +28,7 @@ import (
 
 // imagePickerOptions configures the interactive image settings.
 type imagePickerOptions struct {
+	editScope     string
 	accountModels func() tea.Cmd
 	Prompt        string
 	// Shell selects quoting for the displayed command, never execution.
@@ -70,6 +71,8 @@ func runImagePicker(parent context.Context, input, output *os.File, options imag
 	if err != nil {
 		return imagePickerResult{}, err
 	}
+	model.editContext = parent
+	defer model.stopAttachmentEditor()
 	initialSettings := model.settings
 	model.workspace = options.workspace != nil
 	defer model.cancelFolderWork()
@@ -270,7 +273,9 @@ func (w *imagePickerOutput) Err() error {
 }
 
 type imagePickerSettings struct {
+	editScope string
 	imageStudioOptions
+	editSources, editMarkup                                            string // NUL separates paths without a filename encoding assumption.
 	prompt, model, size, quality, background, format, count, outputDir string
 }
 
@@ -278,6 +283,8 @@ type imagePicker struct {
 	accountModels     func() tea.Cmd
 	accountPending    bool
 	accountIDs        []string
+	editContext       context.Context
+	editSession       *attachmentSession
 	settings          imagePickerSettings
 	settingInput      forminput.Editor
 	linkedSize        string
@@ -351,6 +358,22 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.result = imagePickerResult{Canceled: true}
 			return m, tea.Quit
 		}
+	}
+	if session, ok := message.(*attachmentSession); ok {
+		m.applyAttachmentEditor(session)
+		return m, nil
+	}
+	if m.editSession != nil {
+		switch event := message.(type) {
+		case tea.KeyPressMsg:
+			if event.String() == "esc" {
+				m.editSession.cancel()
+			}
+		case tea.WindowSizeMsg:
+			m.width, m.height = event.Width, event.Height
+			m.clampCommandOffset()
+		}
+		return m, nil
 	}
 	// Ignore queued keys and paste after submission; run the captured command once.
 	if len(m.result.Args) != 0 {
@@ -443,6 +466,10 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		switch key {
+		case "f4":
+			if m.workspace {
+				return m, m.startAttachmentEditor()
+			}
 		case "ctrl+g":
 			return m, m.activate(imagePickerRow{id: "generate"})
 		case "ctrl+p":
@@ -577,7 +604,10 @@ func (m *imagePicker) choices(field string) []imagePickerRow {
 	case "format":
 		values = []string{"png", "jpeg", "webp"}
 		if studio26(m.settings.model) {
-			values = append(values, "svg", "gif")
+			if m.settings.editSources == "" {
+				values = append(values, "svg")
+			}
+			values = append(values, "gif")
 		}
 	case "count":
 		limit := 10
@@ -677,7 +707,7 @@ func (m *imagePicker) apply(value string) {
 	case "background":
 		s.background = value
 		if value == "transparent" && s.format == "jpeg" {
-			s.format = "png"
+			s.setStudioFormat("png")
 			m.setNote("File type changed to PNG to keep transparency.", imageWarning)
 		}
 	case "format":
@@ -699,6 +729,8 @@ func (m *imagePicker) apply(value string) {
 
 func (m *imagePicker) activate(row imagePickerRow) tea.Cmd {
 	switch row.id {
+	case "attachments":
+		return m.startAttachmentEditor()
 	case "folder", "folder-default", "folder-current", "folder-path", "folder-back":
 		return m.activateFolder(row.id)
 	case "choice":
@@ -726,7 +758,7 @@ func (m *imagePicker) activate(row imagePickerRow) tea.Cmd {
 		}
 	case "width", "height", "exact-model", "svg-model", "duration", "compression":
 		m.beginSetting(row.id)
-	case "model", "size", "quality", "background", "format", "count", "complexity", "template", "svg-effort", "frames", "moderation", "partials":
+	case "model", "size", "quality", "background", "format", "count", "complexity", "template", "svg-effort", "frames", "moderation", "partials", "fidelity":
 		m.returnPage, m.returnSelected = m.page, m.selected
 		m.choose(row.id)
 

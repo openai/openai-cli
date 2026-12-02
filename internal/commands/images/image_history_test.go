@@ -124,6 +124,11 @@ func TestImageHistoryRejectsChangedOutputBeforeExport(t *testing.T) {
 	require.Empty(t, out.Bytes())
 }
 func TestImageHistorySafeMetadataAndRecipe(t *testing.T) {
+	for _, alias := range []string{"-", "/dev/fd/0", "/dev/stdin", "@-"} {
+		_, ok := historySourcePath(alias)
+		require.False(t, ok, "read-once source %q cannot produce a reusable recipe", alias)
+	}
+
 	usage := historyUsage(gjson.Parse(`{"total_tokens":17,"input_tokens_details":{"image_tokens":10,"private":"do-not-copy"},"provider":"secret"}`))
 	require.JSONEq(t, `{"total_tokens":17,"input_tokens_details":{"image_tokens":10}}`, string(usage))
 	e := imageHistoryEntry{Operation: "generate", Request: map[string]json.RawMessage{"prompt": json.RawMessage(`"user's cat\n$(echo NEVER_EXECUTE)"`), "n": json.RawMessage("2")}}
@@ -154,4 +159,16 @@ func TestImageHistoryComparisonAndRestoreWithoutRequest(t *testing.T) {
 	require.Equal(t, "review me", string(m.draft))
 	require.Equal(t, "low", m.settings.quality)
 	require.Empty(t, m.result.Args)
+}
+
+func TestImageHistoryFlagsUnrecordedMultipartInputs(t *testing.T) {
+	for _, body := range []map[string]any{
+		{"mask": "private stdin"}, {"markup": "private stdin"}, {"image": []any{"first", "another"}},
+	} {
+		capture := imageHistoryCapture{entry: imageHistoryEntry{Request: map[string]json.RawMessage{"image": json.RawMessage(`["/first"]`)}}}
+		capture.multipartSettings(body)
+		require.True(t, capture.entry.IncompleteRecipe)
+		require.NotContains(t, capture.entry.Request, "mask")
+		require.NotContains(t, capture.entry.Request, "markup")
+	}
 }

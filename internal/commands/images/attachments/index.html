@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Image attachments</title>
+    <link rel="stylesheet" href="/editor.css" />
+    <script defer src="/editor.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Image attachments</h1>
+      <div>
+        <button id="cancel">Cancel</button>
+        <button id="save" class="primary" disabled>Use attachments</button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <label class="file-label"
+          >Add images<input
+            id="files"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+        /></label>
+        <p>Choose, drop, or paste images. The edit uses their listed order.</p>
+        <ol id="sources" aria-label="Attached images"></ol>
+        <button id="remove" disabled>Remove selected</button>
+        <button id="first" disabled>Move to first</button>
+        <p>
+          Use attachments saves new local copies. Submit the edit from the
+          terminal.
+        </p>
+      </aside>
+      <section aria-label="Image preview">
+        <div id="tools" hidden>
+          <label
+            >Tool
+            <select id="tool">
+              <option value="select">Select</option>
+              <option value="pen" selected>Pen</option>
+              <option value="text">Text</option>
+              <option value="line">Line</option>
+              <option value="arrow">Arrow</option>
+              <option value="rectangle">Rectangle</option>
+              <option value="circle">Circle</option>
+              <option value="triangle">Triangle</option>
+              <option value="diamond">Diamond</option>
+              <option value="star">Star</option>
+              <option value="heart">Heart</option>
+              <option value="eraser">Eraser</option>
+            </select></label
+          >
+          <label>Ink <input type="color" id="ink" value="#e14a3b" /></label>
+          <label id="text-label" hidden
+            >Text <input type="text" id="caption"
+          /></label>
+          <button id="undo" disabled>Undo</button
+          ><button id="redo" disabled>Redo</button
+          ><button id="clear" disabled>Clear marks</button>
+        </div>
+        <p id="hint">Add an image to preview it.</p>
+        <div class="surface">
+          <canvas id="canvas" aria-label="Image and markup preview"></canvas>
+        </div>
+      </section>
+    </main>
+    <p id="status" role="status"></p>
+  </body>
+</html>
