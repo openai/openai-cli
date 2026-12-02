@@ -208,7 +208,7 @@ func printTerminalImageHistory(out io.Writer, command *cli.Command, entries []im
 	invocation := clihelp.DisplayInvocation(root)
 	var repeatOptions bool
 	for _, flag := range []string{"project", "organization", "base-url", "header", "api-key"} {
-		if root.Count(flag) == 0 {
+		if !imageConnectionOverride(root, flag) {
 			continue
 		}
 		// Project identifiers can be replayed. Keep endpoints and credentials out of receipts.

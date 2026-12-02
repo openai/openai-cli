@@ -68,6 +68,12 @@ func testConfiguredListCommands(t *testing.T, direct bool) {
 					t.Parallel()
 					observerSlots <- struct{}{}
 					t.Cleanup(func() { <-observerSlots })
+					if slices.Equal(path, []string{"openai", "images", "history"}) && name == "list" {
+						// Image history reads private local records, including with --pager.
+						screen := testListPresentation(t, args, "print-return", 0, 0, false)
+						require.Contains(t, screen, "No saved image history for this project.")
+						return
+					}
 					testListPresentation(t, args, "discover", 0, 1, pageLimit)
 				})
 			}
@@ -245,7 +251,7 @@ func listTableFixture(path, id string) (record, heading string) {
 	}
 }
 
-func testListPresentation(t *testing.T, args []string, action string, status, requests int, pageLimit bool) {
+func testListPresentation(t *testing.T, args []string, action string, status, requests int, pageLimit bool) string {
 	t.Helper()
 	var calls atomic.Int32
 	var heading atomic.Value
@@ -308,4 +314,5 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 		}
 	}
 	require.Equal(t, int32(requests), calls.Load(), "GET requests for %v", args)
+	return screen
 }
