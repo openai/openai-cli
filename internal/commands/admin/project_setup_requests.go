@@ -44,11 +44,12 @@ func (r projectSetupResult) summary() string {
 }
 
 type projectSetupRun struct {
-	ctx    context.Context
-	cmd    *cli.Command
-	org    openai.AdminOrganizationService
-	input  projectSetupInput
-	result projectSetupResult
+	ctx             context.Context
+	cmd             *cli.Command
+	org             openai.AdminOrganizationService
+	input           projectSetupInput
+	result          projectSetupResult
+	inviteAttempted bool
 }
 
 func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, in projectSetupInput) (projectSetupResult, error) {
@@ -114,6 +115,9 @@ func (r *projectSetupRun) project() error {
 }
 
 func (r *projectSetupRun) failure(resp *http.Response, msg string) error {
+	if r.inviteAttempted {
+		msg += " Omit --send-first-invite when resuming."
+	}
 	return projectSetupFailure(r.ctx, resp, msg+" Check project "+r.result.ProjectID+" before resuming with --project-id "+r.result.ProjectID+".")
 }
 
@@ -136,6 +140,9 @@ func (r *projectSetupRun) currentMember() (bool, error) {
 	resp = nil
 	checked, err := r.org.Projects.Users.Get(r.ctx, r.result.ProjectID, userID, option.WithResponseInto(&resp))
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		if r.input.SendFirstInvite {
+			return false, r.failure(nil, "This teammate already belongs to the organization. Omit both invitation flags to add project access.")
+		}
 		return false, nil
 	}
 	if err != nil || !projectSetupHTTPSuccess(resp) {

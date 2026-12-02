@@ -53,10 +53,22 @@ openai --organization org_example projects setup --project-id proj_example \
 
 Setup checks existing assignments before writing. It keeps a matching pending invitation.
 After acceptance, it verifies the assigned project role before continuing with group access.
-If the invitation’s state is uncertain, setup stops before sending another email.
+By default, resuming with `--invite` checks the invitation or membership without sending another invitation.
+
+If setup stopped before sending the invitation, resume with `--send-first-invite`.
+For example, setup can create the project and then fail to resolve the group role.
+After correcting that role, use the existing project ID:
+
+```sh
+openai --organization org_example projects setup --project-id proj_example \
+  --email alex@example.com --invite --send-first-invite --group-id group_example \
+  --group-role-id role_example --yes
+```
+
+The command checks organization membership and invitation history for the recipient and project before sending.
+If the send outcome is uncertain, omit `--send-first-invite` on subsequent runs.
+An empty invitation list alone cannot establish whether the API received the send.
 Check `openai admin invites list` and `openai projects users list --project-id proj_example`.
-Send a fresh invitation explicitly only after confirming that no matching invitation or membership exists.
-Resume group setup separately with the same project and group IDs when the invitation no longer needs attention.
 
 ## Create and inspect a project
 

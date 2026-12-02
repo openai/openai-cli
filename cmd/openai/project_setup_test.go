@@ -340,12 +340,84 @@ func TestMainProjectSetupResumeReadsExistingGrants(t *testing.T) {
 	require.Contains(t, got.stdout, `"invite_1"`, got.stdout)
 }
 
+func TestMainProjectSetupSendsFirstInviteAfterRoleLookupFailure(t *testing.T) {
+	const empty = `{"data":[],"has_more":false}`
+	const pending = `{"data":[` + setupInvite + `],"has_more":false}`
+	server := projectSetupServer(t, []projectSetupStep{
+		{"POST", "/organization/projects", `{"name":"Demo"}`, 200, setupProject},
+		{"GET", "/projects/proj_created/roles/role_typo", "", 404, `{}`},
+		// Resume the same project with the corrected role and send its first invitation.
+		{"GET", setupExistingProject, "", 200, setupProject},
+		{"GET", "/projects/proj_created/roles/role_1", "", 200, setupGroupRole},
+		{"GET", "/organization/invites", "", 200, empty},
+		{"GET", "/organization/users", "", 200, empty},
+		{"POST", "/organization/invites", `{"email":"alex@example.test","role":"reader","projects":[{"id":"proj_created","role":"member"}]}`, 200, setupInvite},
+		{"GET", "/organization/invites/invite_1", "", 200, setupInvite},
+		{"GET", setupProjectGroups + "/group_1", "", 404, `{}`},
+		{"POST", setupProjectGroups, `{"group_id":"group_1","role":"role_1"}`, 200, setupGroup},
+		{"GET", setupRolePath, "", 200, setupGroupRole},
+		// Repeating the same command reuses both the invitation and group grant.
+		{"GET", setupExistingProject, "", 200, setupProject},
+		{"GET", "/projects/proj_created/roles/role_1", "", 200, setupGroupRole},
+		{"GET", "/organization/invites", "", 200, pending},
+		{"GET", "/organization/invites/invite_1", "", 200, setupInvite},
+		{"GET", setupProjectGroups + "/group_1", "", 200, setupGroup},
+		{"GET", setupRolePath, "", 200, setupGroupRole},
+	}, "Bearer "+setupAdminKey)
+	home := t.TempDir()
+	common := []string{"--email", "alex@example.test", "--invite", "--group-id", "group_1", "--yes", "--format", "json"}
+	first := runProjectSetup(t, server, home, setupAdminKey, append(common, "--name", "Demo", "--group-role-id", "role_typo")...)
+	require.NotZero(t, first.code)
+	require.Contains(t, first.stderr, "No access changes were made")
+	corrected := append(common, "--project-id", "proj_created", "--group-role-id", "role_1", "--send-first-invite")
+	for range 2 {
+		got := runProjectSetup(t, server, home, setupAdminKey, corrected...)
+		require.Zero(t, got.code, "%+v", got)
+		var receipt map[string]any
+		require.NoError(t, json.Unmarshal([]byte(got.stdout), &receipt))
+		require.Equal(t, "invite_1", receipt["invite_id"])
+		require.Equal(t, "pending", receipt["invite_status"])
+		require.Equal(t, "role_1", receipt["group_role_id"])
+	}
+}
+
+func TestMainProjectSetupDoesNotRetryUncertainFirstInvite(t *testing.T) {
+	const empty = `{"data":[],"has_more":false}`
+	server := projectSetupServer(t, []projectSetupStep{
+		{"GET", setupExistingProject, "", 200, setupProject},
+		{"GET", "/organization/invites", "", 200, empty},
+		{"GET", "/organization/users", "", 200, empty},
+		{"POST", "/organization/invites", `{"email":"alex@example.test","role":"reader","projects":[{"id":"proj_created","role":"member"}]}`, 503, `{}`},
+		{"GET", setupExistingProject, "", 200, setupProject},
+		{"GET", "/organization/invites", "", 200, empty},
+		{"GET", "/organization/users", "", 200, empty},
+	}, "Bearer "+setupAdminKey)
+	home := t.TempDir()
+	resume := []string{"--project-id", "proj_created", "--email", "alex@example.test", "--invite", "--yes"}
+	first := runProjectSetup(t, server, home, setupAdminKey, append(resume, "--send-first-invite")...)
+	require.NotZero(t, first.code)
+	require.Contains(t, first.stderr, "may have been sent")
+	require.Contains(t, first.stderr, "Omit --send-first-invite")
+	got := runProjectSetup(t, server, home, setupAdminKey, resume...)
+	require.NotZero(t, got.code)
+	require.Contains(t, got.stderr, "No matching pending invitation")
+}
+
 func TestMainProjectSetupDryRunAndInvalidChoices(t *testing.T) {
 	server := projectSetupServer(t, nil, "")
 	got := runProjectSetup(t, server, t.TempDir(), "", "--name", "Demo", "--email", "alex@example.test", "--invite", "--dry-run", "--format", "json")
 	require.Zero(t, got.code, "%+v", got)
 	require.True(t, json.Valid([]byte(got.stdout)))
+	resume := []string{"--project-id", "proj_1", "--email", "alex@example.test", "--invite", "--dry-run", "--format", "text"}
+	got = runProjectSetup(t, server, t.TempDir(), "", resume...)
+	require.Zero(t, got.code)
+	require.Contains(t, got.stdout, "Check existing invitation or membership")
+	got = runProjectSetup(t, server, t.TempDir(), "", append(resume, "--send-first-invite")...)
+	require.Zero(t, got.code)
+	require.Contains(t, got.stdout, "Send first invitation")
 	for _, flags := range [][]string{
+		{"--name", "Demo", "--email", "alex@example.test", "--invite", "--send-first-invite"},
+		{"--project-id", "proj_1", "--email", "alex@example.test", "--send-first-invite"},
 		{"--name", "Demo", "--project-id", "proj_1", "--email", "alex@example.test"},
 		{"--project-id", "proj_1", "--residency", "EU_STORAGE_PROCESSING", "--email", "alex@example.test"},
 		{"--name", "Demo", "--group-id", "group_1"},
@@ -369,6 +441,10 @@ func TestMainProjectSetupProtectsPartialWrites(t *testing.T) {
 			[]projectSetupStep{{"GET", setupExistingProject, "", 200, setupProject}, {"GET", "/organization/invites", "", 200, `{"data":[],"has_more":false}`}, {"GET", "/organization/users", "", 200, `{"data":[],"has_more":false}`}}, "No matching pending invitation"},
 		{"conflicting pending invitation", []string{"--project-id", "proj_created", "--email", "alex@example.test", "--invite"},
 			[]projectSetupStep{{"GET", setupExistingProject, "", 200, setupProject}, {"GET", "/organization/invites", "", 200, `{"data":[` + strings.Replace(setupInvite, "proj_created", "proj_other", 1) + `],"has_more":false}`}}, "conflicts"},
+		{"first invitation refuses expired history", []string{"--project-id", "proj_created", "--email", "alex@example.test", "--invite", "--send-first-invite"},
+			[]projectSetupStep{{"GET", setupExistingProject, "", 200, setupProject}, {"GET", "/organization/invites", "", 200, `{"data":[` + strings.Replace(setupInvite, "pending", "expired", 1) + `],"has_more":false}`}, {"GET", "/organization/users", "", 200, `{"data":[],"has_more":false}`}}, "already had an invitation"},
+		{"first invitation refuses an existing organization member", []string{"--project-id", "proj_created", "--email", "alex@example.test", "--invite", "--send-first-invite"},
+			[]projectSetupStep{{"GET", setupExistingProject, "", 200, setupProject}, {"GET", "/organization/invites", "", 200, `{"data":[],"has_more":false}`}, {"GET", "/organization/users", "", 200, `{"data":[{"id":"user_added","email":"alex@example.test"}],"has_more":false}`}, {"GET", setupExistingProject + "/users/user_added", "", 404, `{}`}}, "already belongs to the organization"},
 		{"incomplete list cannot send an invitation", []string{"--name", "Demo", "--email", "alex@example.test", "--invite"},
 			[]projectSetupStep{{"POST", "/organization/projects", `{"name":"Demo"}`, 200, setupProject}, {"GET", "/organization/invites", "", 200, `{"data":[],"has_more":true}`}}, "complete invitation list"},
 		{"uncertain invitation is never replayed", []string{"--name", "Demo", "--email", "alex@example.test", "--invite"},
@@ -385,17 +461,14 @@ func TestMainProjectSetupProtectsPartialWrites(t *testing.T) {
 
 func TestMainProjectSetupResumeAfterInviteAcceptance(t *testing.T) {
 	accepted := strings.Replace(setupInvite, `"status":"pending"`, `"status":"accepted"`, 1)
-	for _, withHistory := range []bool{true, false} {
-		list := `{"data":[],"has_more":false}`
-		if withHistory {
-			list = `{"data":[` + accepted + `],"has_more":false}`
-		}
+	for _, record := range []string{accepted, "", strings.Replace(accepted, `"id":"invite_1",`, "", 1)} {
+		list := `{"data":[` + record + `],"has_more":false}`
 		steps := []projectSetupStep{
 			{"GET", setupExistingProject, "", 200, setupProject},
 			{"GET", "/projects/proj_created/roles/role_1", "", 200, setupGroupRole},
 			{"GET", "/organization/invites", "", 200, list},
 		}
-		if withHistory {
+		if record == accepted {
 			steps = append(steps, projectSetupStep{"GET", "/organization/invites/invite_1", "", 200, accepted})
 		}
 		steps = append(steps, []projectSetupStep{

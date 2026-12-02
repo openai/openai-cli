@@ -2,13 +2,14 @@ package admin
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
 )
 
-// An organization invitation can cover several projects. Reuse only a pending
+// An organization invitation can cover several projects. Reuse only an
 // invitation for this exact project and role. Never replace another invitation.
 func (r *projectSetupRun) invite() error {
 	in := r.input
@@ -17,6 +18,7 @@ func (r *projectSetupRun) invite() error {
 	query := openai.AdminOrganizationInviteListParams{Limit: openai.Int(100)}
 	cursors := map[string]bool{}
 	var inviteID, acceptedID string
+	var previouslyInvited bool
 	for {
 		var resp *http.Response
 		list, err := svc.List(r.ctx, query, option.WithResponseInto(&resp))
@@ -27,6 +29,11 @@ func (r *projectSetupRun) invite() error {
 			return r.failure(nil, "The invitation list was incomplete.")
 		}
 		for _, invite := range list.Data {
+			if in.SendFirstInvite && strings.EqualFold(invite.Email, in.Email) && slices.ContainsFunc(invite.Projects, func(p openai.InviteProject) bool {
+				return p.ID == project.ID
+			}) {
+				previouslyInvited = true
+			}
 			if invite.Status == openai.InviteStatusExpired {
 				continue
 			}
@@ -65,19 +72,24 @@ func (r *projectSetupRun) invite() error {
 		inviteID = acceptedID
 	}
 	if inviteID == "" {
-		// An earlier POST may have completed before a read replica catches up.
-		// Resuming can confirm an invitation, but must never replay that send.
 		if in.ProjectID != "" {
 			found, err := r.currentMember()
 			if err != nil || found {
 				return err
 			}
-			return r.failure(nil, "No matching pending invitation is visible. Check accepted membership and organization invitations before sending a new invitation explicitly.")
+			// Missing readbacks alone do not prove an earlier send failed.
+			if !in.SendFirstInvite {
+				return r.failure(nil, "No matching pending invitation is visible. Use --send-first-invite only if setup stopped before sending it.")
+			}
+			if previouslyInvited {
+				return r.failure(nil, "This recipient already had an invitation for this project. Inspect the invitation history.")
+			}
 		}
 		var resp *http.Response
+		r.inviteAttempted = true
 		invite, err := svc.New(r.ctx, openai.AdminOrganizationInviteNewParams{Email: in.Email, Role: openai.AdminOrganizationInviteNewParamsRoleReader, Projects: []openai.AdminOrganizationInviteNewParamsProject{project}}, option.WithResponseInto(&resp))
 		if err != nil || !projectSetupHTTPSuccess(resp) {
-			return r.failure(resp, "The invitation may have been sent. Inspect organization invitations before retrying.")
+			return r.failure(resp, "The invitation may have been sent. Inspect organization invitations.")
 		}
 		matches, err := r.matchesInvite(invite)
 		if err != nil {

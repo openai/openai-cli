@@ -38,7 +38,8 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 			&cli.StringFlag{Name: "project-id", Usage: "Resume setup on this existing project instead of creating one."},
 			&cli.StringFlag{Name: "residency", Usage: "Request a residency configuration when creating a project."},
 			&cli.StringFlag{Name: "email", Usage: "Email of the teammate to add or invite."},
-			&cli.BoolFlag{Name: "invite", Usage: "Send an organization reader invitation for the specified project instead of adding an existing member."},
+			&cli.BoolFlag{Name: "invite", Usage: "Invite an organization reader for a new project. On resume, check the invitation or membership."},
+			&cli.BoolFlag{Name: "send-first-invite", Usage: "With --project-id and --invite, send the first invitation if setup previously stopped before sending it."},
 			&cli.StringFlag{Name: "group-id", Usage: "Grant this organization group access to the project."},
 			&cli.StringFlag{Name: "group-role-id", Usage: "Project role ID to grant to the group."},
 			&cli.BoolFlag{Name: "dry-run", Usage: "Preview the requested steps without contacting the API."},
@@ -49,8 +50,8 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 			CredentialsRequiredMetadata:   true,
 			"completion-root-flag-values": map[string][]string{"format": projectSetupFormats},
 			"help-content": clihelp.Content{
-				Description: "Create a project or resume setup by ID. Use --email for an existing member, or add --invite to send an invitation. Use --group-id and --group-role-id to grant group access.",
-				Notes:       "Preview with --dry-run. Scripts require --yes to apply. After a partial result, use --project-id for the same project. An invitation requires the recipient to accept.",
+				Description: "Use --email for an existing member. With --name, --invite sends an invitation. With --project-id, --invite checks for an invitation or membership. Add --send-first-invite only if the earlier setup stopped before sending. Use --group-id and --group-role-id to grant group access.",
+				Notes:       "Preview with --dry-run. Scripts require --yes to apply. If an invitation may have been sent, omit --send-first-invite when resuming. The recipient must accept the invitation.",
 				Examples: []clihelp.Example{
 					{Description: "Set up a project interactively:", Command: "projects setup"},
 					{Description: "Create a project and verify a member in a script:", Command: "projects setup --name Demo --email alex@example.com --role member --yes --format json"},
@@ -102,7 +103,11 @@ func runProjectSetup(ctx context.Context, cmd *cli.Command, policy Options) erro
 			role = answer
 		}
 	}
-	input := projectSetupInput{Name: name, ProjectID: cmd.String("project-id"), Residency: cmd.String("residency"), Email: email, Role: role, Invite: cmd.Bool("invite"), GroupID: cmd.String("group-id"), GroupRoleID: cmd.String("group-role-id")}
+	input := projectSetupInput{
+		Name: name, ProjectID: cmd.String("project-id"), Residency: cmd.String("residency"),
+		Email: email, Role: role, Invite: cmd.Bool("invite"), SendFirstInvite: cmd.Bool("send-first-invite"),
+		GroupID: cmd.String("group-id"), GroupRoleID: cmd.String("group-role-id"),
+	}
 	if err := input.validate(cmd); err != nil {
 		return err
 	}
@@ -173,7 +178,7 @@ func projectSetupOrganization(cmd *cli.Command) (string, error) {
 type projectSetupInput struct {
 	Name, ProjectID, Residency string
 	Email, Role                string
-	Invite                     bool
+	Invite, SendFirstInvite    bool
 	GroupID, GroupRoleID       string
 }
 
@@ -187,6 +192,9 @@ func (in projectSetupInput) validate(cmd *cli.Command) error {
 	}
 	if in.Residency != "" && (in.ProjectID != "" || !projectSetupField(in.Residency)) {
 		return invalid("Use --residency only when creating a project.")
+	}
+	if in.SendFirstInvite && (in.ProjectID == "" || !in.Invite) {
+		return invalid("--send-first-invite requires --project-id and --invite.")
 	}
 	if in.Email == "" && in.GroupID == "" {
 		return invalid("Supply --email for a teammate or --group-id and --group-role-id for a group.")
@@ -233,7 +241,12 @@ func (in projectSetupInput) preview(org string) string {
 	}
 	if in.Email != "" {
 		action := "Add existing organization member"
-		if in.Invite {
+		switch {
+		case in.SendFirstInvite:
+			action = "Send first invitation as organization reader if no invitation or membership exists"
+		case in.Invite && in.ProjectID != "":
+			action = "Check existing invitation or membership"
+		case in.Invite:
 			action = "Invite as organization reader"
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s (project %s)", action, in.Email, in.Role))
