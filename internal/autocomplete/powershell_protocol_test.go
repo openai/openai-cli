@@ -16,6 +16,60 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+func TestPowerShellCompletionDescriptions(t *testing.T) {
+	pwsh, err := exec.LookPath("pwsh")
+	if err != nil {
+		t.Skip("PowerShell is not available")
+	}
+	adapter, err := shellCompletions[CompletionStylePowershell](&cli.Command{}, "openai")
+	require.NoError(t, err)
+	probe := `
+$ErrorActionPreference = 'Stop'
+function openai {
+  $script:observed = $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS
+  $global:LASTEXITCODE = 0
+  switch ($script:mode) {
+    'described' {
+      Write-Error -ErrorAction Continue 'synthetic diagnostic'
+      'batch' + [char]9 + 'Batch API input'
+    }
+    'legacy' { 'batch' }
+    'failure' { $global:LASTEXITCODE = 1; 'backend diagnostic' }
+    'throw' { throw 'synthetic backend failure' }
+  }
+}
+` + adapter + `
+foreach ($previous in @($null, '', 'other-adapter')) {
+  $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS = $previous
+  $before = $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS
+  foreach ($mode in @('described', 'legacy', 'failure', 'throw')) {
+    $script:observed = $null
+    $line = 'openai files create --purpose b'
+    $matches = @((TabExpansion2 $line $line.Length).CompletionMatches)
+    if ($script:observed -cne '1' -or $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS -cne $before) {
+      throw "Description capability leaked or missing for $mode"
+    }
+    if ($mode -eq 'throw') { continue }
+    $value = if ($mode -eq 'failure') { 'b' } else { 'batch' }
+    $tip = if ($mode -eq 'described') { 'Batch API input' } else { $value }
+    if ($matches.Count -ne 1 -or $matches[0].CompletionText -cne $value -or
+        $matches[0].ListItemText -cne $value -or $matches[0].ToolTip -cne $tip) {
+      throw "Unexpected completion for $mode"
+    }
+  }
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "descriptions.ps1")
+	require.NoError(t, os.WriteFile(path, []byte(probe), 0600))
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-File", path)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+}
+
 func TestPowerShellFileCompletionPreservesPaths(t *testing.T) {
 	pwsh, err := exec.LookPath("pwsh")
 	if err != nil {

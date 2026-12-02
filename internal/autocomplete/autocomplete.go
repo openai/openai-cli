@@ -161,6 +161,15 @@ func NewShellCompletion(name string, usage string) ShellCompletion {
 	return ShellCompletion{Name: name, Usage: usage}
 }
 
+// NewValueCompletions creates completion records for values without descriptions.
+func NewValueCompletions(names []string) []ShellCompletion {
+	choices := make([]ShellCompletion, len(names))
+	for i, name := range names {
+		choices[i].Name = name
+	}
+	return choices
+}
+
 type ShellCompletionBehavior int
 
 const (
@@ -178,9 +187,9 @@ type CompletionResult struct {
 	FileValuePrefix string
 	// Older adapters cannot preserve paths for newly enabled file values.
 	requiresFileValueSupport bool
-	// Older Bash/Zsh adapters cannot safely insert every quoted static value.
-	requiresStaticValueSupport bool
-	offersStdinPath            bool
+	// Static flag values use adapter capabilities for quoting and descriptions.
+	staticValues    bool
+	offersStdinPath bool
 }
 
 func isFlag(arg string) bool {
@@ -240,6 +249,10 @@ type shellCompletionBuilder struct {
 }
 
 func (scb *shellCompletionBuilder) createFromCommand(input string, command *cli.Command, result []ShellCompletion) []ShellCompletion {
+	usage := command.Usage
+	if required, _ := command.Metadata[request.AdminCredentialsRequiredMetadata].(bool); required {
+		usage = "Admin API key required; " + usage
+	}
 	matchingNames := make([]string, 0, len(command.Names()))
 
 	for _, name := range command.Names() {
@@ -252,14 +265,14 @@ func (scb *shellCompletionBuilder) createFromCommand(input string, command *cli.
 		index := strings.LastIndex(input, ":") + 1
 		if index > 0 {
 			for _, name := range matchingNames {
-				result = append(result, NewShellCompletion(name[index:], command.Usage))
+				result = append(result, NewShellCompletion(name[index:], usage))
 			}
 			return result
 		}
 	}
 
 	for _, name := range matchingNames {
-		result = append(result, NewShellCompletion(name, command.Usage))
+		result = append(result, NewShellCompletion(name, usage))
 	}
 	return result
 }
@@ -513,7 +526,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 }
 
 func flagValueCompletion(root, selected *cli.Command, flag cli.Flag, prefix, assignment string, style CompletionStyle) CompletionResult {
-	values, _ := root.Metadata["completion-flag-values"].(map[cli.Flag][]string)
+	values, _ := root.Metadata["completion-flag-values"].(map[cli.Flag][]ShellCompletion)
 	choices := values[flag]
 	// Overrides apply only to this selected command and the actual root flag.
 	// A same-name local flag must keep its own completion contract.
@@ -521,27 +534,26 @@ func flagValueCompletion(root, selected *cli.Command, flag cli.Flag, prefix, ass
 	for _, rootFlag := range root.Flags {
 		if rootFlag == flag {
 			if override, ok := overrides[rootFlag.Names()[0]]; ok {
-				choices = override
+				choices = NewValueCompletions(override)
 			}
 			break
 		}
 	}
 	var completions []ShellCompletion
 	for _, value := range choices {
-		if strings.HasPrefix(value, prefix) {
-			name := value
+		if strings.HasPrefix(value.Name, prefix) {
 			// Readline replaces the word after '='. Other adapters replace the
 			// complete assigned argument through their existing value protocol.
 			if style != CompletionStyleBash {
-				name = assignment + name
+				value.Name = assignment + value.Name
 			}
-			completions = append(completions, NewShellCompletion(name, ""))
+			completions = append(completions, value)
 		}
 	}
 	if len(completions) != 0 {
 		return CompletionResult{
-			Completions:                completions,
-			requiresStaticValueSupport: style == CompletionStyleBash || style == CompletionStyleZsh,
+			Completions:  completions,
+			staticValues: true,
 		}
 	}
 	if wrapped, ok := flag.(interface{ CLIStringFlag() *cli.StringFlag }); ok {
@@ -623,10 +635,10 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 	if result.requiresFileValueSupport && os.Getenv("OPENAI_CLI_COMPLETION_FILE_VALUES") != "1" {
 		result = CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
 	}
-	if result.requiresStaticValueSupport && os.Getenv("OPENAI_CLI_COMPLETION_STATIC_VALUES") != "1" {
+	if result.staticValues && (completionStyle == CompletionStyleBash || completionStyle == CompletionStyleZsh) && os.Getenv("OPENAI_CLI_COMPLETION_STATIC_VALUES") != "1" {
 		result = CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
 	}
-	if completionStyle == CompletionStyleBash && result.requiresStaticValueSupport {
+	if completionStyle == CompletionStyleBash && result.staticValues {
 		// Readline's filename mode appends '/' when a replacement is a directory.
 		// The adapter supplies the assignment part included in its replacement.
 		// Only static values use this safeguard; commands and flags stay unchanged.
@@ -653,6 +665,7 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 
+	descriptions := os.Getenv("OPENAI_CLI_COMPLETION_DESCRIPTIONS") == "1"
 	for _, completion := range result.Completions {
 		name := completion.Name
 		if completionStyle == CompletionStyleZsh {
@@ -664,9 +677,12 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 		if sentence, _, found := strings.Cut(usage, ". "); found {
 			usage = sentence + "."
 		}
+		if result.staticValues && !descriptions {
+			usage = ""
+		}
 		if completionStyle == CompletionStyleZsh && usage != "" {
 			name += ":" + usage
-		} else if completionStyle == CompletionStyleFish && usage != "" {
+		} else if usage != "" && (completionStyle == CompletionStyleFish || completionStyle == CompletionStylePowershell && descriptions) {
 			name += "\t" + usage
 		}
 		if _, err := fmt.Fprintln(cmd.Writer, name); err != nil {
