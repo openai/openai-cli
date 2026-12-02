@@ -1,0 +1,440 @@
+// Package usage reports organization usage by an API-supported dimension.
+package usage
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"sync"
+	"text/tabwriter"
+	"time"
+	"unicode"
+
+	"github.com/openai/openai-cli/internal/clihelp"
+	"github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/commands/admin"
+	"github.com/openai/openai-cli/internal/commands/reporting"
+	"github.com/openai/openai-cli/internal/jsonview"
+	"github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/output/transform"
+	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/terminal"
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/urfave/cli/v3"
+)
+
+// Options supplies the application's existing Admin request policy.
+type Options struct {
+	PrepareRequest        func(*cli.Command) ([]option.RequestOption, error)
+	DefaultRequestOptions func(*cli.Command) []option.RequestOption
+}
+
+// ReportActivities returns every accepted activity selector, including the combined report.
+func ReportActivities() []string {
+	return append([]string{"all"}, activityNames...)
+}
+
+// ReportCommand returns the report action for the Admin usage group.
+func ReportCommand(options Options) *cli.Command {
+	return &cli.Command{
+		Name: "report", Usage: "Report organization API usage by project or another supported grouping.",
+		HideHelpCommand: true,
+		Metadata: map[string]any{
+			admin.CredentialsRequiredMetadata: true,
+			"completion-root-flag-values":     map[string][]string{"format": {"auto", "text", "json"}},
+			"help-content": clihelp.Content{
+				Description: "Requires an organization Admin API key and reads every page. Defaults to all usage activities " +
+					"for the last 30 complete UTC days, grouped by project. Select one with --activity. " +
+					"Missing measures remain unknown. " +
+					"Use --format json or --export csv for machine-readable output.",
+				Examples: []clihelp.Example{{Description: "Report the last 30 complete UTC days:", Command: "admin usage report --since 30d --group-by project"}},
+			},
+		},
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "since", Usage: "Relative range of complete UTC days, such as 30d (default)", OnlyOnce: true},
+			&cli.StringFlag{Name: "from", Usage: "Inclusive UTC start date (YYYY-MM-DD)", OnlyOnce: true},
+			&cli.StringFlag{Name: "to", Usage: "Exclusive UTC end date (YYYY-MM-DD)", OnlyOnce: true},
+			&cli.StringFlag{Name: "group-by", Usage: "Group by project, user, api-key, or model, where supported", Value: "project", OnlyOnce: true},
+			&cli.StringFlag{Name: "activity", Usage: "Usage activity: " + strings.Join(ReportActivities(), ", "), Value: "all", OnlyOnce: true},
+			&cli.StringFlag{Name: "export", Usage: "Write CSV to stdout: csv; use without --format", OnlyOnce: true},
+		},
+		Action: func(ctx context.Context, command *cli.Command) error { return handleReport(ctx, command, options) },
+	}
+}
+
+type report struct {
+	From       string           `json:"from"`
+	To         string           `json:"to"`
+	Timezone   string           `json:"timezone"`
+	StartTime  int64            `json:"start_time"`
+	EndTime    int64            `json:"end_time"`
+	GroupBy    string           `json:"group_by"`
+	Partial    bool             `json:"partial"`
+	Activities []activityReport `json:"activities"`
+}
+
+type activityReport struct {
+	Activity string               `json:"activity"`
+	Status   string               `json:"status"`
+	Reason   string               `json:"reason,omitempty"`
+	Rows     []transform.UsageRow `json:"rows"`
+}
+
+func handleReport(parent context.Context, command *cli.Command, policies Options) error {
+	root := command.Root()
+	if command.Args().Present() {
+		return &commands.LocalError{Message: "usage reports take no positional arguments"}
+	}
+	format, err := reportFormat(command)
+	if err != nil {
+		return err
+	}
+	activityName := command.String("activity")
+	activity, ok := activities[activityName]
+	if !ok && activityName != "all" {
+		return &commands.LocalError{Message: "choose --activity from all, " + strings.Join(activityNames, ", ")}
+	}
+	group := command.String("group-by")
+	dimension, ok := apiGroupings[group]
+	if !ok {
+		return &commands.LocalError{Message: "usage reports support --group-by project, user, api-key, or model"}
+	}
+	if activityName != "all" && !activity.supportsGroup(group) {
+		return &commands.LocalError{Message: fmt.Sprintf("%s usage supports --group-by %s", activityName, strings.ReplaceAll(activity.groupings, " ", ", "))}
+	}
+	from, to, since := command.String("from"), command.String("to"), command.String("since")
+	for _, name := range []string{"from", "to", "since"} {
+		if command.IsSet(name) && command.String(name) == "" {
+			return &commands.LocalError{Message: "--" + name + " requires a value"}
+		}
+	}
+	if from == "" && to == "" && since == "" {
+		since = "30d"
+	}
+	from, to, err = reporting.ResolveDates(from, to, since, time.Now())
+	if err != nil {
+		return &commands.LocalError{Message: err.Error(), Cause: err}
+	}
+	start, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return &commands.LocalError{Message: "--from requires a YYYY-MM-DD UTC date", Cause: err}
+	}
+	end, err := time.Parse(time.DateOnly, to)
+	if err != nil {
+		return &commands.LocalError{Message: "--to requires a YYYY-MM-DD UTC date", Cause: err}
+	}
+	if start.Unix() <= 0 || !start.Before(end) {
+		return &commands.LocalError{Message: "choose dates after the Unix epoch with --to later than --from"}
+	}
+	options, err := policies.PrepareRequest(command)
+	if err != nil {
+		return err
+	}
+	result := report{
+		From: from, To: to, Timezone: "UTC", StartTime: start.Unix(), EndTime: end.Unix(),
+		GroupBy: group,
+	}
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for range interrupts {
+			cancel()
+		}
+	}()
+	stop := sync.OnceFunc(func() {
+		signal.Stop(interrupts)
+		close(interrupts)
+		<-drained
+	})
+	defer stop()
+	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
+	names := activityNames
+	if activityName != "all" {
+		names = []string{activityName}
+	}
+	err = collectActivities(ctx, client, options, names, dimension, &result)
+	// Drain delivered interrupts and restore normal handling before writing to stdout.
+	stop()
+	if err == nil {
+		err = ctx.Err()
+	}
+	interrupted := ctx.Err() != nil && parent.Err() == nil
+	if interrupted && errors.Is(err, context.Canceled) {
+		return &reportInterrupt{err}
+	}
+	if err != nil {
+		return err
+	}
+	if err := writeReport(parent, root.Writer, format, dimension, result); err != nil {
+		return &commands.LocalError{Message: "Could not write the usage report. Check the output file or pipe.", Cause: err}
+	}
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	for _, summary := range result.Activities {
+		if summary.Status != "unavailable" {
+			return nil
+		}
+	}
+	return &commands.LocalError{Message: "No usage activities were available. Check the selected organization, Admin key permissions, and grouping."}
+}
+
+type reportInterrupt struct{ error }
+
+func (e *reportInterrupt) Unwrap() error { return e.error }
+func (e *reportInterrupt) ExitCode() int { return 130 }
+
+func reportFormat(command *cli.Command) (string, error) {
+	root := command.Root()
+	format := strings.ToLower(root.String("format"))
+	if root.IsSet("transform") || root.IsSet("raw-output") {
+		return "", &commands.LocalError{Message: "usage reports do not support --transform or --raw-output; use --format json"}
+	}
+	if command.IsSet("export") {
+		if command.String("export") != "csv" || root.IsSet("format") {
+			return "", &commands.LocalError{Message: "use --export csv without --format"}
+		}
+		return "csv", nil
+	}
+	switch format {
+	case "", "auto", "text":
+		return "text", nil
+	case "json":
+		return format, nil
+	}
+	return "", &commands.LocalError{Message: "usage reports support --format auto, text, or json; use --export csv for CSV"}
+}
+
+func collectActivities(ctx context.Context, client openai.Client, options []option.RequestOption, names []string, dimension string, result *report) error {
+	for _, name := range names {
+		activity := activities[name]
+		summary := activityReport{Activity: name, Status: "complete", Rows: []transform.UsageRow{}}
+		if !activity.supportsGroup(result.GroupBy) {
+			summary.Status, summary.Reason = "unavailable", "grouping_not_supported"
+		} else {
+			rows, partial, err := readUsage(ctx, client, options, activity, dimension, result.StartTime, result.EndTime)
+			if err != nil {
+				reason := activityUnavailable(err)
+				if len(names) == 1 || reason == "" {
+					return usageReadFailure(name, err)
+				}
+				summary.Status, summary.Reason = "unavailable", reason
+			} else {
+				summary.Rows = rows
+				switch {
+				case partial:
+					summary.Status = "partial"
+				case len(rows) == 0:
+					summary.Status = "no_records"
+				}
+			}
+		}
+		result.Partial = result.Partial || summary.Status == "partial" || summary.Status == "unavailable"
+		result.Activities = append(result.Activities, summary)
+	}
+	return ctx.Err()
+}
+
+func activityUnavailable(err error) string {
+	var apiError *openai.Error
+	if errors.As(err, &apiError) {
+		switch apiError.StatusCode {
+		case http.StatusForbidden:
+			return "access_denied"
+		case http.StatusNotFound, http.StatusNotImplemented:
+			return "endpoint_unavailable"
+		}
+	}
+	return ""
+}
+
+func usageReadFailure(activity string, err error) error {
+	var apiError *openai.Error
+	if !errors.As(err, &apiError) {
+		return err
+	}
+	message := fmt.Sprintf("Could not read %s usage (HTTP %d). No report was written.", activity, apiError.StatusCode)
+	switch apiError.StatusCode {
+	case http.StatusUnauthorized:
+		message += " Check the Admin API key and any explicit Authorization header."
+	case http.StatusForbidden:
+		message += " Check the selected organization and the Admin API key's Usage API permissions."
+	}
+	return &commands.LocalError{Message: message}
+}
+
+func readUsage(ctx context.Context, client openai.Client, options []option.RequestOption, activity usageActivity, dimension string, start, end int64) ([]transform.UsageRow, bool, error) {
+	request := append([]option.RequestOption{}, options...)
+	request = append(request,
+		option.WithQuery("start_time", strconv.FormatInt(start, 10)),
+		option.WithQuery("end_time", strconv.FormatInt(end, 10)),
+		option.WithQuery("bucket_width", "1d"),
+		option.WithQuery("limit", "31"),
+		option.WithQuery("group_by[]", dimension),
+	)
+	accumulator := transform.NewUsageAccumulator(activity.object, dimension, activity.metrics, start, end)
+	seen := map[string]bool{}
+	cursor := ""
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		var raw []byte
+		pageOptions := append([]option.RequestOption{}, request...)
+		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw))
+		if cursor != "" {
+			pageOptions = append(pageOptions, option.WithQuery("page", cursor))
+		}
+		if err := activity.request(&client.Admin.Organization.Usage, ctx, pageOptions...); err != nil {
+			return nil, false, err
+		}
+		more, next, err := accumulator.AddPage(ctx, raw)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, false, ctx.Err()
+			}
+			return nil, false, &commands.LocalError{Message: "The Usage API returned invalid report data. No report was written.", Cause: err}
+		}
+		if !more {
+			return accumulator.Rows(ctx)
+		}
+		if next == "" || seen[next] {
+			return nil, false, &commands.LocalError{Message: "Usage report pagination stalled: missing or repeated next_page. No report was written."}
+		}
+		seen[next] = true
+		cursor = next
+	}
+}
+
+func writeReport(ctx context.Context, destination io.Writer, format, dimension string, result report) error {
+	out := output.Writer{Context: ctx, Sink: destination}
+	switch format {
+	case "json":
+		return json.NewEncoder(out).Encode(result)
+	case "csv":
+		return writeCSV(ctx, out, terminal.IsWriterTerminal(destination), dimension, result.Activities)
+	}
+	if _, err := fmt.Fprintf(out, "Period: %s to %s UTC (end exclusive)\n", result.From, result.To); err != nil {
+		return err
+	}
+	if result.Partial {
+		if _, err := io.WriteString(out, "Partial report: some activities or measures are unavailable.\n"); err != nil {
+			return err
+		}
+	}
+	for _, summary := range result.Activities {
+		if err := writeActivity(ctx, out, dimension, summary); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeActivity(ctx context.Context, out io.Writer, dimension string, summary activityReport) error {
+	if _, err := fmt.Fprintf(out, "\nUsage: %s\n", summary.Activity); err != nil {
+		return err
+	}
+	if summary.Status == "unavailable" {
+		_, err := fmt.Fprintf(out, "Unavailable (%s).\n", strings.ReplaceAll(summary.Reason, "_", " "))
+		return err
+	}
+	if len(summary.Rows) == 0 {
+		_, err := io.WriteString(out, "No usage records.\n")
+		return err
+	}
+	activity := activities[summary.Activity]
+	table := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	header := []string{strings.ToUpper(strings.ReplaceAll(dimension, "_", " "))}
+	for _, metric := range activity.metrics {
+		header = append(header, strings.ToUpper(strings.ReplaceAll(metric.Name, "_", " ")))
+	}
+	if _, err := fmt.Fprintln(table, strings.Join(header, "\t")); err != nil {
+		return err
+	}
+	for _, row := range summary.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		group := "(unattributed)"
+		if row.GroupID != nil {
+			group = safeCell(*row.GroupID)
+			if group == "" {
+				group = "(empty ID)"
+			}
+		}
+		record := []string{group}
+		for _, metric := range activity.metrics {
+			record = append(record, valueOr(row.Metrics[metric.Name], "unknown"))
+		}
+		if _, err := fmt.Fprintln(table, strings.Join(record, "\t")); err != nil {
+			return err
+		}
+	}
+	return table.Flush()
+}
+
+func writeCSV(ctx context.Context, out io.Writer, tty bool, dimension string, summaries []activityReport) error {
+	writer := csv.NewWriter(out)
+	header := []string{"activity", dimension, "measure", "value", "status", "reason"}
+	if err := writer.Write(header); err != nil {
+		return err
+	}
+	for _, summary := range summaries {
+		if err := writeActivityCSV(ctx, writer, tty, summary); err != nil {
+			return err
+		}
+	}
+	writer.Flush()
+	return writer.Error()
+}
+
+func writeActivityCSV(ctx context.Context, writer *csv.Writer, tty bool, summary activityReport) error {
+	if len(summary.Rows) == 0 {
+		return writer.Write([]string{summary.Activity, "", "", "", summary.Status, summary.Reason})
+	}
+	activity := activities[summary.Activity]
+	for _, row := range summary.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		group := valueOr(row.GroupID, "")
+		trimmed := strings.TrimLeftFunc(group, unicode.IsSpace)
+		if strings.ContainsAny(group, "\t\r\n") || trimmed != "" && strings.ContainsRune("=+-@'", rune(trimmed[0])) {
+			group = "'" + group
+		}
+		if tty {
+			group = safeCell(group)
+		}
+		for _, metric := range activity.metrics {
+			value := valueOr(row.Metrics[metric.Name], "")
+			if err := writer.Write([]string{summary.Activity, group, metric.Name, value, summary.Status, summary.Reason}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func valueOr(value *string, fallback string) string {
+	if value == nil {
+		return fallback
+	}
+	return *value
+}
+
+func safeCell(value string) string {
+	return readable.Text(jsonview.SanitizeTerminalString(value))
+}

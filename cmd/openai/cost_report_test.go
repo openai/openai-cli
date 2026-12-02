@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 const costReportFrom = "2026-10-01"
@@ -68,6 +70,37 @@ func costReportServer(t *testing.T, handler http.HandlerFunc) (*httptest.Server,
 	}))
 	t.Cleanup(server.Close)
 	return server, requests
+}
+
+func TestMainCostReportLastCompleteDays(t *testing.T) {
+	server, requests := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		start, startErr := strconv.ParseInt(query.Get("start_time"), 10, 64)
+		end, endErr := strconv.ParseInt(query.Get("end_time"), 10, 64)
+		assert.NoError(t, startErr)
+		assert.NoError(t, endErr)
+		assert.EqualValues(t, 30*86400, end-start)
+		assert.EqualValues(t, 0, end%86400)
+		assert.WithinDuration(t, time.Now().UTC(), time.Unix(end, 0), 24*time.Hour)
+		_, _ = io.WriteString(w, costReportPage("", "", false))
+	})
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), "openai", "costs", "report", "--since", "30d", "--format", "json")
+	require.Zero(t, got.code, "%+v", got)
+	require.Empty(t, got.stderr)
+	require.JSONEq(t, "[]", gjson.Get(got.stdout, "rows").Raw)
+	conflict := runMainDispatchWithEnv(t, "bash", costReportEnv(server), append(costReportArgs(), "--since", "30d")...)
+	require.NotZero(t, conflict.code)
+	require.EqualValues(t, 1, requests.Load())
+}
+
+func TestMainCostReportRejectsReversedBucket(t *testing.T) {
+	server, _ := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":[{"start_time":1790899200,"end_time":1790812800,"results":[]}],"has_more":false}`)
+	})
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), costReportArgs()...)
+	require.NotZero(t, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "invalid report data")
 }
 
 func TestMainCostReportPaginationAndExactJSON(t *testing.T) {

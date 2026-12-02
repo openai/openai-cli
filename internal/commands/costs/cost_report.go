@@ -13,11 +13,13 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 	"unicode"
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
+	"github.com/openai/openai-cli/internal/commands/reporting"
 	"github.com/openai/openai-cli/internal/jsonview"
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/transform"
@@ -39,21 +41,26 @@ func Register(root *cli.Command, options Options) {
 	root.Commands = append(root.Commands, &cli.Command{
 		Name: "costs", Usage: "Report organization costs by project.", HideHelpCommand: true,
 		Commands: []*cli.Command{{
-			Name: "report", Usage: "Total project costs over an explicit date range.", HideHelpCommand: true,
+			Name: "report", Usage: "Total project costs over a date range.", HideHelpCommand: true,
 			DisableSliceFlagSeparator: true,
 			Metadata: map[string]any{
 				admin.CredentialsRequiredMetadata: true,
 				"help-content": clihelp.Content{
 					Description: "Requires an organization Admin API key. Start is inclusive; end is exclusive. " +
 						"The Costs API reports whole UTC days. Both dates must start at midnight UTC. " +
-						"Reads every page before printing a report. Supports --format text or json, or --export csv. " +
+						"Reads every page before printing a report. Repeat --project-id to filter by project. " +
+						"Supports --format text or json, or --export csv. " +
 						"Does not read stdin or support --transform or --raw-output.",
-					Examples: []clihelp.Example{{Description: "Report one week of project costs:", Command: "costs report --from 2026-10-01 --to 2026-10-08"}},
+					Examples: []clihelp.Example{
+						{Description: "Report the last 30 complete UTC days:", Command: "costs report --since 30d"},
+						{Description: "Report one week of project costs:", Command: "costs report --from 2026-10-01 --to 2026-10-08"},
+					},
 				},
 			},
 			Flags: []cli.Flag{
-				&cli.StringFlag{Name: "from", Usage: "Inclusive start date, YYYY-MM-DD", Required: true, OnlyOnce: true},
-				&cli.StringFlag{Name: "to", Usage: "Exclusive end date, YYYY-MM-DD", Required: true, OnlyOnce: true},
+				&cli.StringFlag{Name: "from", Usage: "Inclusive start date, YYYY-MM-DD (requires --to)", OnlyOnce: true},
+				&cli.StringFlag{Name: "to", Usage: "Exclusive end date, YYYY-MM-DD (requires --from)", OnlyOnce: true},
+				&cli.StringFlag{Name: "since", Usage: "Last N complete UTC days, for example 30d", OnlyOnce: true},
 				&cli.StringFlag{Name: "timezone", Usage: "Timezone for both dates. Both local midnights must coincide with midnight UTC.", Value: "UTC", OnlyOnce: true},
 				&cli.StringFlag{Name: "group-by", Usage: "Report grouping: project", Value: "project", OnlyOnce: true},
 				&cli.StringSliceFlag{Name: "project-id", Usage: "Include only this exact project ID; repeat for multiple projects"},
@@ -99,7 +106,14 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 			return &localcommands.LocalError{Message: "--project-id requires a nonempty project ID"}
 		}
 	}
-	period, err := parseCostReportRange(command.String("from"), command.String("to"), command.String("timezone"))
+	if command.IsSet("since") && (command.IsSet("from") || command.IsSet("to") || command.String("since") == "") {
+		return &localcommands.LocalError{Message: "Use --since with a day count such as 30d and omit --from and --to."}
+	}
+	from, to, err := reporting.ResolveDates(command.String("from"), command.String("to"), command.String("since"), time.Now())
+	if err != nil {
+		return &localcommands.LocalError{Message: err.Error(), Cause: err}
+	}
+	period, err := parseCostReportRange(from, to, command.String("timezone"))
 	if err != nil {
 		return &localcommands.LocalError{Message: err.Error(), Cause: err}
 	}
@@ -137,7 +151,7 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 		BucketWidth: openai.AdminOrganizationUsageCostsParamsBucketWidth1d,
 		GroupBy:     []string{"project_id"}, ProjectIDs: command.StringSlice("project-id"),
 	}
-	accumulator := transform.NewProjectCostAccumulator()
+	accumulator := transform.NewProjectCostAccumulator(period.StartTime, period.EndTime)
 	seen := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
