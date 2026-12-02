@@ -205,7 +205,9 @@ func TestPickerNativeSetupContract(t *testing.T) {
 			requireNativePickerSnapshot(t, before)
 		}
 		t.Cleanup(func() {
-			logPickerRepairPublication(t, options, path, before[path].data)
+			if t.Failed() {
+				logPickerRepairPublication(t, options, path, before[path].data)
+			}
 		})
 		for round := range 3 {
 			require.NoError(t, os.Remove(path))
@@ -217,10 +219,15 @@ func TestPickerNativeSetupContract(t *testing.T) {
 			data, err := os.ReadFile(path)
 			require.NoError(t, err, "read after repair %d", round+1)
 			require.True(t, bytes.Equal(before[path].data, data), "repaired script must match the original bytes")
+			require.NoError(t, checkPickerChildRead(t.Context(), path, before[path].data), "fresh process read after repair %d", round+1)
+			staging, err := filepath.Glob(filepath.Join(options.Directory, ".openai-picker-*"))
+			require.NoError(t, err)
+			require.Empty(t, staging, "repair %d must remove its staging entries", round+1)
 			requireNativePickerSnapshot(t, withoutScript)
 			result, err = InstallPicker(t.Context(), options)
 			require.NoError(t, err)
 			require.False(t, result.Changed)
+			requireNativePickerSnapshot(t, withoutScript)
 			t.Logf("Repaired missing script without changing the profile (round %d)", round+1)
 		}
 	})

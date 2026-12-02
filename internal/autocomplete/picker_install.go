@@ -255,10 +255,21 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 		return result, err
 	}
 	var previous pickerFileSnapshot
+	resumedRepair := false
 	if installed != nil {
-		previous, err = readPickerFile(ctx, scriptRoot, filepath.Base(installed.Script))
+		name := filepath.Base(installed.Script)
+		previous, err = readPickerFile(ctx, scriptRoot, name)
 		if err != nil {
-			return result, err
+			var resumeErr error
+			resumedRepair, resumeErr = resumePickerScriptRepair(ctx, scriptRoot, options, *installed)
+			result.Changed = resumedRepair
+			if !resumedRepair || resumeErr != nil {
+				return result, errors.Join(err, resumeErr)
+			}
+			previous, err = readPickerFile(ctx, scriptRoot, name)
+			if err != nil {
+				return result, err
+			}
 		}
 		if previous.info != nil && !validInstalledPickerScript(options, *installed, previous.data) {
 			return result, errors.New("installed shell integration script was modified; existing files were kept")
@@ -312,22 +323,14 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 			// An unchanged profile already references the script. Keep it
 			// if verification, cancellation, or later cleanup fails.
 			repairOnly = bytes.Equal(profile.data, desired)
-			if !repairOnly {
-				if err := preflightPickerProfileRename(); err != nil {
-					if canceled := ctx.Err(); canceled != nil {
-						return result, canceled
-					}
-					return result, err
-				}
-			}
 			// Unique content addresses permit an exclusive create. No existing
 			// script is replaced and a profile never names a partial file.
-			newSnapshot, err = writePickerScript(ctx, scriptRoot, filepath.Base(next.Script), script)
+			newSnapshot, err = writePickerScriptForProfile(ctx, scriptRoot, filepath.Base(next.Script), script, repairOnly)
+			result.Changed = result.Changed || repairOnly && newSnapshot.info != nil
 			if err != nil {
 				return result, err
 			}
 			created = true
-			result.Changed = repairOnly
 			// The staging link is gone. Verify the published name before a
 			// profile can commit it, or a script-only repair can report success.
 			if err := checkPickerSnapshot(ctx, scriptRoot, filepath.Base(next.Script), newSnapshot); err != nil {
@@ -356,7 +359,7 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 	created = false
 	cleaned, err := reconcilePickerScripts(ctx, scriptRoot, options, callerProfile, next.Script, newSnapshot, true)
 	result.Changed = result.Changed || cleaned
-	if repairOnly && err == nil {
+	if err == nil && (repairOnly || resumedRepair && next.Script == installed.Script) {
 		if err := checkPickerSnapshot(ctx, scriptRoot, filepath.Base(next.Script), newSnapshot); err != nil {
 			return result, fmt.Errorf("verify repaired shell integration script after cleanup: %w", err)
 		}
@@ -687,6 +690,10 @@ func openPickerManagedDirectory(ctx context.Context, path string, create bool) (
 }
 
 func readPickerFile(ctx context.Context, root *os.Root, name string) (pickerFileSnapshot, error) {
+	return readPickerFileWithMetadata(ctx, root, name, checkPickerFileMetadata)
+}
+
+func readPickerFileWithMetadata(ctx context.Context, root *os.Root, name string, metadata func(*os.File) error) (pickerFileSnapshot, error) {
 	var snapshot pickerFileSnapshot
 	if err := ctx.Err(); err != nil {
 		return snapshot, err
@@ -710,7 +717,7 @@ func readPickerFile(ctx context.Context, root *os.Root, name string) (pickerFile
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 		return snapshot, errors.Join(errPickerInstallChanged, err)
 	}
-	if err := checkPickerFileMetadata(file); err != nil {
+	if err := metadata(file); err != nil {
 		return snapshot, err
 	}
 	if opened.Size() > pickerInstallLimit {
@@ -727,7 +734,7 @@ func readPickerFile(ctx context.Context, root *os.Root, name string) (pickerFile
 	if len(data) > pickerInstallLimit {
 		return snapshot, errors.New("shell integration file exceeds the setup size limit")
 	}
-	if err := checkPickerFileMetadata(file); err != nil {
+	if err := metadata(file); err != nil {
 		return snapshot, err
 	}
 	return pickerFileSnapshot{current, data}, ctx.Err()
@@ -754,6 +761,19 @@ func writePickerScript(ctx context.Context, root *os.Root, name string, data []b
 		return pickerFileSnapshot{}, err
 	}
 	defer root.Remove(temporary)
+	snapshot, err := finishPickerScriptFile(ctx, file, data)
+	if err != nil {
+		return pickerFileSnapshot{}, err
+	}
+	// Publish only a complete script, exclusively. A crash during writing
+	// leaves an unreferenced temporary file, never a broken final script.
+	if err := root.Link(temporary, name); err != nil {
+		return pickerFileSnapshot{}, err
+	}
+	return snapshot, nil
+}
+
+func finishPickerScriptFile(ctx context.Context, file *os.File, data []byte) (pickerFileSnapshot, error) {
 	_, writeErr := file.Write(data)
 	if writeErr == nil {
 		writeErr = file.Sync()
@@ -764,16 +784,7 @@ func writePickerScript(ctx context.Context, root *os.Root, name string, data []b
 		writeErr = checkPickerFileMetadata(file)
 	}
 	original, fileStatErr := file.Stat()
-	err = errors.Join(writeErr, fileStatErr, file.Close(), ctx.Err())
-	if err != nil {
-		return pickerFileSnapshot{}, err
-	}
-	// Publish only a complete script, exclusively. A crash during writing
-	// leaves an unreferenced temporary file, never a broken final script.
-	if err := root.Link(temporary, name); err != nil {
-		return pickerFileSnapshot{}, err
-	}
-	return pickerFileSnapshot{original, data}, nil
+	return pickerFileSnapshot{original, data}, errors.Join(writeErr, fileStatErr, file.Close(), ctx.Err())
 }
 
 func replacePickerProfile(ctx context.Context, root *os.Root, name string, previous pickerFileSnapshot, data []byte) error {

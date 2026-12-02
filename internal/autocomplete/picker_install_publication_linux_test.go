@@ -18,15 +18,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// These controls use only disposable fixtures and never change the real repair result.
 func logPickerRepairPublication(t *testing.T, options PickerInstallation, path string, want []byte) {
 	t.Helper()
 	root, err := os.OpenRoot(options.Directory)
 	if err == nil {
-		samplePickerPublishedName(t, "after repair", root, filepath.Base(path), want)
+		observePickerPublishedName(t, "after repair failure", root, filepath.Base(path), want)
 		root.Close()
 	} else {
 		t.Logf("open repair fixture: %v", err)
+	}
+}
+
+func TestPickerPublicationMethods(t *testing.T) {
+	if os.Getenv("OPENAI_CLI_TEST_PICKER_PUBLICATION_METHODS") != "1" {
+		t.Skip("Set OPENAI_CLI_TEST_PICKER_PUBLICATION_METHODS=1 to run publication diagnostics")
+	}
+	want, err := renderInstalledPicker(pickerInstallFixture(t, CompletionStyleBash))
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, method := range []string{"unlink", "pinned", "pinned-sync", "private-unlink", "private-replace", "anonymous"} {
 		root, err := os.OpenRoot(t.TempDir())
@@ -44,7 +53,8 @@ func logPickerRepairPublication(t *testing.T, options PickerInstallation, path s
 			t.Logf("%s probe: %v", method, err)
 		} else {
 			// No stage, inode, or directory descriptor survives into this check.
-			probePickerChildRead(t, method, filepath.Join(root.Name(), "published"), want)
+			err := checkPickerChildRead(t.Context(), filepath.Join(root.Name(), "published"), want)
+			t.Logf("%s child after close: %v", method, err)
 		}
 	}
 }
@@ -237,23 +247,26 @@ func pickerProbeFileMatches(file *os.File, want []byte) (bool, error) {
 	return bytes.Equal(want, data), err
 }
 
-func probePickerChildRead(t *testing.T, method, path string, want []byte) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func checkPickerChildRead(ctx context.Context, path string, want []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/cat", "--", path)
 	cmd.Env = []string{"LC_ALL=C"}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
-		t.Logf("%s child pipe: %v", method, err)
-		return
+		return err
 	}
 	if err := cmd.Start(); err != nil {
-		pipe.Close()
-		t.Logf("%s child start: %v", method, err)
-		return
+		return errors.Join(err, pipe.Close())
 	}
 	data, readErr := io.ReadAll(io.LimitReader(pipe, int64(len(want))+1))
 	closeErr := pipe.Close()
 	waitErr := cmd.Wait()
-	t.Logf("%s child after close: matches=%t read=%v close=%v wait=%v", method, bytes.Equal(want, data), readErr, closeErr, waitErr)
+	if err := errors.Join(readErr, closeErr, waitErr, ctx.Err()); err != nil {
+		return err
+	}
+	if !bytes.Equal(data, want) {
+		return errors.New("child process read different script bytes")
+	}
+	return nil
 }
