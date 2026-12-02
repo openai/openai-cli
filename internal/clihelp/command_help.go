@@ -507,6 +507,7 @@ var examples = map[string][]Example{
 	"responses create":  {{"Create a text response:", `responses create --input "Say hello"`}},
 	"files create":      {{"Upload an existing file:", `files create --file ./example.txt --purpose assistants`}},
 	"files upload":      {{"Upload an existing file:", `files upload --file ./example.txt --purpose assistants`}},
+	"skills create":     {{"Upload a skill from a folder containing SKILL.md:", "skills create --files ./demo-skill"}},
 	"images generate":   {{"Generate an image:", `images generate --prompt "A tiny orange robot"`}},
 	"images inline":     {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline on":  {{"Turn automatic image previews on:", "images inline on"}},

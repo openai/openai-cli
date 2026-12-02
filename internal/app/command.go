@@ -46,6 +46,7 @@ func ConfigureCommand(root *cli.Command) {
 	configureBatchCommands(root)
 	configureSkillFolders(root)
 	clihelp.DescribeRequestInputs(root)
+	configureSkillDownload(root)
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
 	configureResponseAnswerOutput(root)
