@@ -308,6 +308,14 @@ func changePickerInstallation(ctx context.Context, options PickerInstallation, r
 			}
 		}
 		if newSnapshot.info == nil {
+			if !bytes.Equal(profile.data, desired) {
+				if err := preflightPickerProfileRename(); err != nil {
+					if canceled := ctx.Err(); canceled != nil {
+						return result, canceled
+					}
+					return result, err
+				}
+			}
 			// Unique content addresses permit an exclusive create. No existing
 			// script is replaced and a profile never names a partial file.
 			newSnapshot, err = writePickerScript(ctx, scriptRoot, filepath.Base(next.Script), script)
