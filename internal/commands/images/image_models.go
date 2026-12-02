@@ -288,7 +288,7 @@ func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool,
 	case choice != "":
 		if command != nil {
 			for _, flag := range []string{"base-url", "header", "api-key", "admin-api-key", "organization", "project", requestconfig.MTLSClientCertFileFlag, requestconfig.MTLSClientKeyFileFlag} {
-				if command.Root().Count(flag) > 0 {
+				if imageConnectionOverride(command.Root(), flag) {
 					return presenter.WriteText("\nTo generate an image, use this model with the same connection options.\n")
 				}
 			}
