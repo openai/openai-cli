@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/clihelp"
 	clioutput "github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/readable"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
@@ -81,6 +82,9 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 	if action == "clear" && !c.Bool("yes") {
 		return imageSavingFailure("Confirm clearing this project's local history with images history clear --yes.", nil)
 	}
+	if action == "list" && c.Bool("pager") && c.IsSet("browse") && !c.Bool("browse") {
+		return cli.Exit(imageSavingFailure("--pager and --browse=false cannot be combined", nil), 2)
+	}
 	store, err := imageHistoryFor(c)
 	if err != nil {
 		return imageSavingFailure("Could not locate private image history.", err)
@@ -92,11 +96,8 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 	out := imageCommandWriter(c)
 	switch action {
 	case "list":
-		if c.Bool("pager") && c.IsSet("browse") && !c.Bool("browse") {
-			return cli.Exit("--pager and --browse=false cannot be combined", 2)
-		}
 		if format == "json" {
-			return json.NewEncoder(out).Encode(entries)
+			return writeHistoryJSON(out, entries, "")
 		}
 		terminal := cliterminal.IsWriterTerminal(out)
 		write := func(dst io.Writer) error {
@@ -138,15 +139,16 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 		}
 		switch action {
 		case "show":
-			enc := json.NewEncoder(out)
-			enc.SetIndent("", "  ")
-			return enc.Encode(e)
+			return writeHistoryJSON(out, e, "  ")
 		case "recipe":
 			if e.IncompleteRecipe {
 				return imageSavingFailure("Some inputs were private or supplied on stdin. Use history show to inspect the saved settings.", nil)
 			}
 			if format == "json" && c.String("language") != "json" {
 				return imageSavingFailure("Use the default output format for executable examples.", nil)
+			}
+			if c.String("language") == "json" {
+				return writeHistoryJSON(out, e.Request, "  ")
 			}
 			return writeHistoryRecipe(out, e, c.String("language"))
 		case "path", "export":
@@ -174,7 +176,7 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 				return imageSavingFailure("The saved image is missing, unreadable, or changed.", err)
 			}
 			if format == "json" {
-				return json.NewEncoder(out).Encode(file.Path)
+				return writeHistoryJSON(out, file.Path, "")
 			}
 			// A path containing control characters is safe to print as JSON or to pipe.
 			if cliterminal.IsWriterTerminal(out) {
@@ -191,6 +193,22 @@ func runImageHistory(ctx context.Context, c *cli.Command) error {
 		}
 	}
 	return imageSavingFailure("No matching image history ID in this project. Use images history list.", nil)
+}
+
+// Escape terminal controls in JSON string values while preserving their decoded values.
+func writeHistoryJSON(out io.Writer, value any, indent string) error {
+	var display strings.Builder
+	dst := out
+	terminal := cliterminal.IsWriterTerminal(out)
+	if terminal {
+		dst = &display
+	}
+	enc := json.NewEncoder(dst)
+	enc.SetIndent("", indent)
+	if err := enc.Encode(value); err != nil || !terminal {
+		return err
+	}
+	return readable.WriteText(out, display.String())
 }
 
 func printTerminalImageHistory(out io.Writer, command *cli.Command, entries []imageHistoryEntry) error {
