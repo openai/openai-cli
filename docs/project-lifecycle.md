@@ -20,6 +20,44 @@ fit, the CLI shows labeled records. The interactive detail view shows the name,
 full ID, status, UTC dates, and residency on separate labeled lines.
 Use `--format json` for the original API fields.
 
+## Set up project access
+
+Run `openai projects setup` in a terminal to create a project for an existing organization member.
+The command shows the target and role before asking for confirmation.
+
+Preview a new project, an invitation, and a group grant with synthetic values:
+
+```sh
+openai --organization org_example projects setup --name Reports \
+  --residency EU_STORAGE_PROCESSING --email alex@example.com --invite \
+  --group-id group_example --group-role-id role_example --dry-run
+```
+
+Replace `--dry-run` with `--yes` to apply the steps.
+The preview works offline. The organization must support the requested residency.
+The invitation grants organization reader and requests the selected project role.
+The recipient must accept before receiving access. Omit `--invite` for an existing organization member.
+Use `--role owner` only when the teammate needs project ownership. The default project role is `member`.
+The group grant requires permission to read the requested project role and grant it to the group.
+A fresh read verifies the member, invitation, or group role and the receipt includes the project ID.
+Use `--format json` for scripting.
+
+After an interruption, inspect the returned project ID. If the create response was lost, find the project with `openai projects list`.
+Resume with that exact project instead of creating another:
+
+```sh
+openai --organization org_example projects setup --project-id proj_example \
+  --email alex@example.com --invite --group-id group_example \
+  --group-role-id role_example --yes --format json
+```
+
+Setup checks existing assignments before writing. It keeps a matching pending invitation.
+After acceptance, it verifies the assigned project role before continuing with group access.
+If the invitation’s state is uncertain, setup stops before sending another email.
+Check `openai admin invites list` and `openai projects users list --project-id proj_example`.
+Send a fresh invitation explicitly only after confirming that no matching invitation or membership exists.
+Resume group setup separately with the same project and group IDs when the invitation no longer needs attention.
+
 ## Create and inspect a project
 
 Create a project with a name:
