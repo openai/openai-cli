@@ -30,7 +30,7 @@ Checks known image models individually, without loading the full API model list.
 No images are generated. Checks stop after 15 seconds, with no retries.
 
   --all       Include dated versions, retired models and models not visible to your key
-  --account   List visible image-family IDs, including IDs outside the built-in catalog
+  --account   List image models visible to your API key
   --offline   Show known names immediately, without an API key or access check
 
 Use an exact name from the list:
@@ -53,7 +53,7 @@ func RegisterModels(root *cli.Command, opts ModelOptions) {
 				Description:        "Checks known image models individually. Metadata visibility does not guarantee generation permissions. No images are generated.",
 				CustomHelpTemplate: imageModelsHelp, HideHelpCommand: true, Suggest: true,
 				Flags: []cli.Flag{
-					&cli.BoolFlag{Name: "account", Usage: "List image-family IDs from the account model list", HideDefault: true},
+					&cli.BoolFlag{Name: "account", Usage: "List image models visible to your API key", HideDefault: true},
 					&cli.BoolFlag{Name: "all", Usage: "Include known snapshots, retired models and models not visible to your key", HideDefault: true},
 					&cli.BoolFlag{Name: "offline", Usage: "Show known names without an API request or access check", HideDefault: true},
 				},
@@ -118,7 +118,7 @@ func handleImagesModels(ctx context.Context, command *cli.Command, opts ModelOpt
 			return err
 		}
 		client := openai.NewClient(opts.DefaultRequestOptions(command)...)
-		if human && cliterminal.IsWriterTerminal(os.Stderr) && !root.Bool("debug") && opts.DiagnosticsAllowed(ctx) {
+		if human && !command.Bool("account") && cliterminal.IsWriterTerminal(os.Stderr) && !root.Bool("debug") && opts.DiagnosticsAllowed(ctx) {
 			if _, err := fmt.Fprintln(os.Stderr, "Checking image models..."); err != nil {
 				return err
 			}
@@ -181,6 +181,9 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 	if len(commands) > 0 {
 		command = commands[0]
 	}
+	if report.Source == "account" && cliterminal.IsWriterTerminal(out) {
+		return writeAccountModelList(out, report.Models, all, invocation, hints, command)
+	}
 	presenter := clihelp.NewSuggestedText(hints, command)
 	var text strings.Builder
 	var guidance strings.Builder
@@ -235,6 +238,53 @@ func writeImageModels(out io.Writer, report imageModelsReport, all bool, invocat
 		return presenter.WriteText(guidance.String())
 	}
 	return nil
+}
+
+// The API already filtered this list by key. Show a status only when it adds information.
+func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool, invocation string, hints io.Writer, command *cli.Command) error {
+	var rows strings.Builder
+	var choice string
+	hidden := 0
+	for _, model := range models {
+		if !all && model.Status == imagemodels.StatusRetired {
+			hidden++
+			continue
+		}
+		fmt.Fprintf(&rows, "  %s", model.ID)
+		if model.Status != imagemodels.StatusVisible {
+			fmt.Fprintf(&rows, "  %s", imageModelStatusText(model))
+		} else {
+			if model.ShutdownDate != "" {
+				fmt.Fprintf(&rows, "  retires %s", model.ShutdownDate)
+			}
+			if choice == "" {
+				choice = model.ID
+			}
+		}
+		rows.WriteByte('\n')
+	}
+	var result, example string
+	if rows.Len() > 0 {
+		result = "Image models for this API key\n" + rows.String()
+	} else {
+		result = "No active image models listed for this API key.\n"
+	}
+	if hidden > 0 {
+		result += fmt.Sprintf("\nRetired models hidden: %d. Use --all to include them.\n", hidden)
+	}
+	if err := readable.WriteText(out, result); err != nil || hints == nil {
+		return err
+	}
+	switch {
+	case choice != "":
+		example = invocation + " images generate --model " + choice + " --prompt \"A blue teapot\""
+	case len(models) == 0:
+		example = invocation + " images models --offline"
+	default:
+		return nil
+	}
+	presenter := clihelp.NewSuggestedText(hints, command)
+	return presenter.WriteText("\n" + clihelp.SuggestedCommand(command, []io.Writer{presenter}, example) + "\n")
 }
 
 func imageModelStatusText(model imagemodels.Result) string {
