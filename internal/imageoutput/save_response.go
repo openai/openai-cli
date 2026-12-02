@@ -20,16 +20,19 @@ import (
 // Decode items independently, without retaining another raw copy of large
 // base64 payloads, so malformed siblings do not prevent saving valid images.
 type responseImageItem struct {
-	Base64 string
-	err    error
+	RevisedPrompt string
+	Base64        string
+	err           error
 }
 
 func (item *responseImageItem) UnmarshalJSON(raw []byte) error {
 	var decoded struct {
-		Base64 string `json:"b64_json"`
+		Base64        string          `json:"b64_json"`
+		RevisedPrompt json.RawMessage `json:"revised_prompt"`
 	}
 	item.err = json.Unmarshal(raw, &decoded)
 	item.Base64 = decoded.Base64
+	_ = json.Unmarshal(decoded.RevisedPrompt, &item.RevisedPrompt)
 	return nil
 }
 
@@ -43,8 +46,9 @@ func (e responseJSONError) Unwrap() error { return e.cause }
 // SavedImage identifies the bytes successfully written by the save operation.
 // SHA256 lets an optional preview verify a reopened file before decoding it.
 type SavedImage struct {
-	Path   string
-	SHA256 [sha256.Size]byte
+	Path          string
+	SHA256        [sha256.Size]byte
+	RevisedPrompt string
 }
 
 // SaveResponse saves every base64 image, returning completed files in
@@ -108,6 +112,7 @@ func SaveResponse(ctx context.Context, raw []byte, directory string, name ...str
 			}
 			continue
 		}
+		file.RevisedPrompt = item.RevisedPrompt
 		saved = append(saved, file)
 	}
 	return saved, errors.Join(failures...)

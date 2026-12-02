@@ -91,6 +91,38 @@ final image, and `--max-items` cannot truncate a saving stream. For API events,
 use an explicit data format and `--stream true`. An incomplete stream fails
 without claiming that an image was saved.
 
+## Saved result history
+
+Press Ctrl+Y in Images Studio to open the current project's local history.
+Choose a result with the arrows. Enter shows its settings, sources, usage, and output path.
+Press R to restore settings without submitting.
+G restores one result to the gallery. A restores all. X clears the gallery.
+C asks before clearing history. Delete removes the selected image from the active gallery when the gallery has focus.
+These actions keep the original image files.
+
+Pin a result with P. Select another and press V to compare them.
+Use + and - to zoom the center of either view. Escape returns to history.
+
+```sh
+openai images history
+openai images history show ID
+openai images history recipe ID --language python
+openai images history export ID 2 > second.png
+openai images history clear --yes
+```
+
+Replace ID with a generation ID from the list. Variants start at 1.
+Recipe exports support JSON, curl, Python, and Node.js.
+Image export verifies the saved checksum before writing bytes to stdout.
+JSON output without saving creates no history record.
+
+History stores private metadata for 30 days under the CLI configuration directory.
+It records prompts, request settings, local source paths, saved paths, checksums, and available token counts.
+Metadata expires when you next use history or save images. Original files stay in their chosen directory.
+Set `OPENAI_IMAGE_HISTORY=off` to disable new records.
+Select the same endpoint, organization, and project to see the same history.
+Without an explicit project, the current API key also selects the local scope.
+
 ## Editing and variations
 
 OpenAI retired the `images create-variation` endpoint. The CLI shows an edit command before uploading an image.

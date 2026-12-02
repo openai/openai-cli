@@ -1,0 +1,175 @@
+package images
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/openai/openai-cli/internal/clihelp"
+	cliterminal "github.com/openai/openai-cli/internal/terminal"
+	"github.com/urfave/cli/v3"
+)
+
+const imageHistoryLocal = "openai-images-history-local"
+
+func IsHistoryCommand(command *cli.Command) bool {
+	root := command.Root()
+	group := root.Command(root.Args().First())
+	if group == nil || group.Name != "images" {
+		return false
+	}
+	local := group.Command(group.Args().First())
+	return local != nil && local.Metadata[imageHistoryLocal] == true
+}
+func imageHistoryCommand() *cli.Command {
+	cmd := &cli.Command{Name: "history", Usage: "Browse private saved image records from the past 30 days.", Description: "List saved generations and edits. History uses the current endpoint and project. Each result points to its original file. Set OPENAI_IMAGE_HISTORY=off to skip recording future saves.", Metadata: map[string]any{imageHistoryLocal: true}, Action: runImageHistory}
+	for _, spec := range []struct{ name, usage, args string }{
+		{"list", "List saved generations and edits.", ""},
+		{"show", "Show settings, usage, paths, checksums, and revised prompts.", "ID"},
+		{"recipe", "Export request settings as JSON or a curl, Python, or Node.js example.", "ID"},
+		{"path", "Print a saved output path for reuse in an edit.", "ID [VARIANT]"},
+		{"export", "Write the verified original image bytes to a file or pipe.", "ID [VARIANT]"},
+		{"remove", "Forget one record and keep the image files.", "ID"},
+		{"clear", "Forget all records in this project and keep the image files.", ""},
+	} {
+		sub := &cli.Command{Name: spec.name, Usage: spec.usage, ArgsUsage: spec.args, Action: runImageHistory}
+		if spec.name == "recipe" {
+			sub.Flags = []cli.Flag{&cli.StringFlag{Name: "language", Value: "json", Usage: "Export json, curl, python or node."}}
+		}
+		if spec.name == "clear" {
+			sub.Flags = []cli.Flag{&cli.BoolFlag{Name: "yes", Usage: "Confirm clearing image history for this project."}}
+		}
+		cmd.Commands = append(cmd.Commands, sub)
+	}
+	return cmd
+}
+func runImageHistory(ctx context.Context, c *cli.Command) error {
+	action := c.Name
+	if action == "history" {
+		action = "list"
+	}
+	args := c.Args().Slice()
+	want := 1
+	if action == "list" || action == "clear" {
+		want = 0
+	}
+	if len(args) < want || len(args) > want && !((action == "path" || action == "export") && len(args) == 2) {
+		return imageSavingFailure("Check the arguments with images history --help.", nil)
+	}
+	format := c.Root().String("format")
+	if format != "" && format != "auto" && format != "text" && format != "json" || c.Root().String("transform") != "" || c.Root().Bool("raw-output") {
+		return imageSavingFailure("Image history supports text or JSON output.", nil)
+	}
+	if action == "clear" && !c.Bool("yes") {
+		return imageSavingFailure("Confirm clearing this project's local history with images history clear --yes.", nil)
+	}
+	store, err := imageHistoryFor(c)
+	if err != nil {
+		return imageSavingFailure("Could not locate private image history.", err)
+	}
+	entries, err := store.list(ctx, true)
+	if err != nil {
+		return imageSavingFailure("Could not read private image history.", err)
+	}
+	out := imageCommandWriter(c)
+	switch action {
+	case "list":
+		if format == "json" {
+			return json.NewEncoder(out).Encode(entries)
+		}
+		if len(entries) == 0 {
+			_, err = fmt.Fprintln(out, "No saved image history for this project.")
+			return err
+		}
+		for _, e := range entries {
+			prompt := imageHistoryString(e.Request, "prompt")
+			if _, err = fmt.Fprintf(out, "%s  %s  %s  %d image(s)  %q\n", e.ID, e.Created.Local().Format("2006-01-02 15:04"), e.Operation, len(e.Files), prompt); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "clear":
+		if err = store.clear(ctx, entries); err != nil {
+			return imageSavingFailure("Could not clear every local history record. Saved images are kept.", err)
+		}
+		return printHistoryOutcome(out, format, "cleared", len(entries))
+	}
+	for _, e := range entries {
+		if e.ID != args[0] {
+			continue
+		}
+		switch action {
+		case "show":
+			enc := json.NewEncoder(out)
+			enc.SetIndent("", "  ")
+			return enc.Encode(e)
+		case "recipe":
+			if e.IncompleteRecipe {
+				return imageSavingFailure("Some inputs were private or supplied on stdin. Use history show to inspect the saved settings.", nil)
+			}
+			if format == "json" && c.String("language") != "json" {
+				return imageSavingFailure("Use the default output format for executable examples.", nil)
+			}
+			return writeHistoryRecipe(out, e, c.String("language"))
+		case "path", "export":
+			index := 1
+			if len(args) == 2 {
+				index, err = strconv.Atoi(args[1])
+				if err != nil {
+					return clihelp.MissingInput(imageSavingFailure("Choose a numeric image variant starting at 1.", nil))
+				}
+			}
+			file, err := e.variant(index)
+			if err != nil {
+				return imageSavingFailure(err.Error(), err)
+			}
+			if action == "export" {
+				if cliterminal.IsWriterTerminal(out) || format == "json" {
+					return imageSavingFailure("Redirect the original image bytes to a file or pipe using the default output format.", nil)
+				}
+				if err := exportHistoryResult(ctx, out, file); err != nil {
+					return imageSavingFailure("Could not export the original image. Check that the saved file still matches the record.", err)
+				}
+				return nil
+			}
+			if err := copyHistoryResult(ctx, io.Discard, file); err != nil {
+				return imageSavingFailure("The saved image is missing, unreadable, or changed.", err)
+			}
+			if format == "json" {
+				return json.NewEncoder(out).Encode(file.Path)
+			}
+			// A path containing control characters is safe to print as JSON or to pipe.
+			if cliterminal.IsWriterTerminal(out) {
+				_, err = fmt.Fprintf(out, "%q\n", file.Path)
+			} else {
+				_, err = fmt.Fprintln(out, file.Path)
+			}
+			return err
+		case "remove":
+			if err = store.remove(e.ID); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return imageSavingFailure("Could not remove this local history record.", err)
+			}
+			return printHistoryOutcome(out, format, "removed", 1)
+		}
+	}
+	return imageSavingFailure("No matching image history ID in this project. Use images history list.", nil)
+}
+func printHistoryOutcome(out io.Writer, format, action string, n int) error {
+	if format == "json" {
+		return json.NewEncoder(out).Encode(map[string]int{action: n})
+	}
+	_, err := fmt.Fprintf(out, "History records %s: %d. Saved images are kept.\n", action, n)
+	return err
+}
+func imageHistoryString(request map[string]json.RawMessage, key string) string {
+	var s string
+	if json.Unmarshal(request[key], &s) == nil {
+		return s
+	}
+	return strings.TrimSpace(string(request[key]))
+}

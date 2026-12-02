@@ -263,7 +263,11 @@ func (m *imagePicker) studioHints(g imageStudioGeometry, multiple, scrollable bo
 	default:
 		keys = append(keys, [2]string{"Tab", "Pane"}, [2]string{"↑↓", "Move"}, [2]string{"Enter", "Select"}, [2]string{"Esc", "Back"})
 	}
-	return m.workspaceKeys(append(keys, exit), g.frameWidth-8)
+	keys = append(keys, exit)
+	if !m.generating && (m.focus == "images" || m.focus == "prompt") {
+		keys = append(keys, [2]string{"Ctrl+Y", "History"})
+	}
+	return m.workspaceKeys(keys, g.frameWidth-8)
 }
 
 func (m *imagePicker) studioKey(key string, g imageStudioGeometry) (bool, tea.Cmd) {

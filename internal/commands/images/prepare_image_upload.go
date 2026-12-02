@@ -29,29 +29,20 @@ func PrepareMultipartBody(command *cli.Command, body map[string]any) error {
 		return nil
 	}
 	settings := make(map[string]any)
-	for _, name := range []string{"prompt", "model", "n", "size", "quality", "output_format", "background", "response_format", "partial_images", "stream"} {
-		if value, found := body[name]; found {
-			inspected, replay, err := inspectImageMultipartSetting(state.context, name, value)
-			body[name] = replay
-			if err != nil {
-				return imageSavingFailure(err.Error(), err)
-			}
-			settings[name] = inspected
-		}
-	}
+	fields := []string{"prompt", "model", "n", "size", "quality", "output_format", "background", "response_format", "partial_images", "stream"}
 	if usesOpenAIImagesAPI(command) {
-		// File contents remain with the multipart encoder. Format checks only
-		// need to know whether the request includes these fields.
-		for _, name := range []string{"mask", "markup", "output_compression", "svg", "prompt_rewriter"} {
+		fields = append(fields, "frame_count", "frame_duration_ms", "output_compression")
+		// Leave source images with the encoder. The format check only needs
+		// the presence of these fields.
+		for _, name := range []string{"mask", "markup", "svg", "prompt_rewriter"} {
 			if body[name] != nil {
 				settings[name] = true
 			}
 		}
-		for _, name := range []string{"frame_count", "frame_duration_ms"} {
-			if body[name] == nil {
-				continue
-			}
-			inspected, replay, err := inspectImageMultipartSetting(state.context, name, body[name])
+	}
+	for _, name := range fields {
+		if value, found := body[name]; found {
+			inspected, replay, err := inspectImageMultipartSetting(state.context, name, value)
 			body[name] = replay
 			if err != nil {
 				return imageSavingFailure(err.Error(), err)
@@ -72,6 +63,9 @@ func PrepareMultipartBody(command *cli.Command, body map[string]any) error {
 		return err
 	}
 	if state.plan != nil {
+		if capture := state.plan.history; capture != nil {
+			capture.multipartSettings(body)
+		}
 		for name, value := range state.plan.defaults {
 			body[name] = value
 		}
@@ -98,7 +92,8 @@ func inspectImageMultipartSetting(ctx context.Context, name string, value any) (
 // Multipart scalar text has the same meaning whether supplied by stdin or a
 // file. Normalize only the inspection view; replay keeps the original bytes.
 func inspectImageMultipartScalar(name, text string) any {
-	if name == "n" || name == "partial_images" || name == "stream" || name == "frame_count" || name == "frame_duration_ms" {
+	switch name {
+	case "n", "partial_images", "stream", "frame_count", "frame_duration_ms", "output_compression":
 		parsed := gjson.Parse(text)
 		if gjson.Valid(text) && (parsed.Type == gjson.Number || parsed.Type == gjson.True || parsed.Type == gjson.False || parsed.Type == gjson.Null) {
 			return json.RawMessage(text)

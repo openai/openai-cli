@@ -30,6 +30,9 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 	if images == nil {
 		return
 	}
+	if images.Command("history") == nil {
+		images.Commands = append(images.Commands, imageHistoryCommand())
+	}
 	for _, name := range []string{"generate", "edit", "create-variation"} {
 		command := images.Command(name)
 		if command == nil {
@@ -169,6 +172,7 @@ func imageSavingWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			}
 			plan.inline = mode
 			plan.diagnostics = os.Stderr
+			plan.historyWarnings = opts.DiagnosticsAllowed != nil && opts.DiagnosticsAllowed(ctx) && opts.ErrorFormat != nil && opts.ErrorFormat(command.Root()) == "text"
 		}
 		restore, err := selectImageGenerationStream(command, streaming)
 		if err != nil {
