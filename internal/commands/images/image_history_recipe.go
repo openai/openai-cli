@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openai/openai-cli/internal/readable"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 )
 
@@ -54,7 +55,7 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 		if edit {
 			b.WriteString("import { createReadStream } from 'node:fs';\n")
 		}
-		fmt.Fprintf(&b, "\nconst request = %s;\n", body)
+		fmt.Fprintf(&b, "\nconst request = %s;\n", readable.Text(string(body)))
 		if edit {
 			if method == "createVariation" {
 				b.WriteString("request.image = createReadStream(request.image[0]);\n")

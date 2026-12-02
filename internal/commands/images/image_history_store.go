@@ -54,12 +54,16 @@ func imageHistoryFor(command *cli.Command) (imageHistoryStore, error) {
 	}
 	root := command.Root()
 	value := func(flag, env string) string {
-		if v := root.String(flag); v != "" {
-			return v
+		if root.IsSet(flag) {
+			return root.String(flag)
 		}
 		return os.Getenv(env)
 	}
-	base := value("base-url", "OPENAI_BASE_URL")
+	// The request client applies a base URL override only when it is nonempty.
+	base := root.String("base-url")
+	if base == "" {
+		base = os.Getenv("OPENAI_BASE_URL")
+	}
 	if base == "" {
 		base = "https://api.openai.com/v1"
 	}

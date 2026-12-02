@@ -117,3 +117,49 @@ func TestMainImageHistoryRecipeRequiresReusableEditInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestMainImageHistoryExplicitlyClearedProject(t *testing.T) {
+	png := imageGenerationPNG(t)
+	requestProjects := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestProjects <- r.Header.Get("OpenAI-Project")
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, imageGenerationResponse(png))
+	}))
+	defer server.Close()
+	env := append(imageGenerationEnv(server, t.TempDir()), "OPENAI_PROJECT_ID=fixture-project")
+	run := func(args ...string) mainDispatchResult {
+		return runMainDispatchWithEnv(t, "bash", env, append([]string{"openai"}, args...)...)
+	}
+	for _, tc := range []struct {
+		args            []string
+		prompt, project string
+	}{
+		{nil, "Project result", "fixture-project"}, {[]string{"--project="}, "Default result", ""},
+	} {
+		got := run(append(tc.args, "images", "generate", "--prompt", tc.prompt)...)
+		require.Zero(t, got.code, got.stderr)
+		require.Equal(t, tc.project, <-requestProjects)
+	}
+	for _, tc := range []struct {
+		args   []string
+		wanted string
+	}{
+		{nil, "Project result"}, {[]string{"--project="}, "Default result"},
+	} {
+		got := run(append(tc.args, "--format", "json", "images", "history")...)
+		require.Zero(t, got.code, got.stderr)
+		var rows []struct{ Request struct{ Prompt string } }
+		require.NoError(t, json.Unmarshal([]byte(got.stdout), &rows))
+		require.Len(t, rows, 1)
+		require.Equal(t, tc.wanted, rows[0].Request.Prompt)
+	}
+	rotated := run("--project=", "--api-key=sk-other-fixture", "--format", "json", "images", "history")
+	require.Zero(t, rotated.code, rotated.stderr)
+	require.JSONEq(t, "[]", rotated.stdout)
+	cleared := run("--project=", "images", "history", "clear", "--yes")
+	require.Zero(t, cleared.code, cleared.stderr)
+	original := run("images", "history", "show", "latest")
+	require.Zero(t, original.code, original.stderr)
+	require.Contains(t, original.stdout, "Project result")
+}
