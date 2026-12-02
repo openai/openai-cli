@@ -337,6 +337,12 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	if err := opts.Context.Err(); err != nil {
 		return err
 	}
+	if saver := images.ResponseSaving(opts.Context); saver != nil {
+		saver.SaveOutput(opts.Context, res)
+		if err := opts.Context.Err(); err != nil {
+			return err
+		}
+	}
 	if responseAnswerOnly(opts.Context) {
 		return showOnlyResponseAnswer(res, opts)
 	}
@@ -497,9 +503,20 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 	if handled, err := showModelsListSelection(source, itemsToDisplay, opts); handled {
 		return err
 	}
+	render := selectOutputTransformer(opts, selectTransformer)
+	if saver := images.ResponseSaving(opts.Context); saver != nil {
+		next := render
+		render = func(ctx context.Context, event gjson.Result) (gjson.Result, error) {
+			saver.ObserveEvent(ctx, event)
+			if err := ctx.Err(); err != nil {
+				return gjson.Result{}, err
+			}
+			return next(ctx, event)
+		}
+	}
 	iter := clioutput.NewIterator(source, clioutput.IteratorOptions{
 		Context:   opts.Context,
-		Transform: selectOutputTransformer(opts, selectTransformer),
+		Transform: render,
 		Route:     transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind},
 		Limit:     itemsToDisplay,
 	})
