@@ -270,7 +270,7 @@ func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool,
 		}
 		rows.WriteByte('\n')
 	}
-	var result, example string
+	var result string
 	if rows.Len() > 0 {
 		result = "Image models for this API key\n" + rows.String()
 	} else {
@@ -282,16 +282,26 @@ func writeAccountModelList(out io.Writer, models []imagemodels.Result, all bool,
 	if err := readable.WriteText(out, result); err != nil || hints == nil {
 		return err
 	}
+	presenter := clihelp.NewSuggestedText(hints, command)
+	var label, example string
 	switch {
 	case choice != "":
+		if command != nil {
+			for _, flag := range []string{"base-url", "header", "api-key", "admin-api-key", "organization", "project", requestconfig.MTLSClientCertFileFlag, requestconfig.MTLSClientKeyFileFlag} {
+				if imageConnectionOverride(command.Root(), flag) {
+					return presenter.WriteText("\nTo generate an image, use this model with the same connection options.\n")
+				}
+			}
+		}
+		label = "Try this model"
 		example = invocation + " images generate --model " + choice + " --prompt \"A blue teapot\""
 	case len(models) == 0:
+		label = "Browse known models"
 		example = invocation + " images models --offline"
 	default:
 		return nil
 	}
-	presenter := clihelp.NewSuggestedText(hints, command)
-	return presenter.WriteText("\n" + clihelp.SuggestedCommand(command, []io.Writer{presenter}, example) + "\n")
+	return presenter.WriteText("\n" + label + "\n  " + clihelp.SuggestedCommand(command, []io.Writer{presenter}, example) + "\n")
 }
 
 func imageModelStatusText(model imagemodels.Result) string {
