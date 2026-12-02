@@ -774,7 +774,10 @@ func writePickerScript(ctx context.Context, root *os.Root, name string, data []b
 }
 
 func finishPickerScriptFile(ctx context.Context, file *os.File, data []byte) (pickerFileSnapshot, error) {
-	_, writeErr := file.Write(data)
+	written, writeErr := file.Write(data)
+	if writeErr == nil && written != len(data) {
+		writeErr = io.ErrShortWrite
+	}
 	if writeErr == nil {
 		writeErr = file.Sync()
 	}
@@ -784,7 +787,8 @@ func finishPickerScriptFile(ctx context.Context, file *os.File, data []byte) (pi
 		writeErr = checkPickerFileMetadata(file)
 	}
 	original, fileStatErr := file.Stat()
-	return pickerFileSnapshot{original, data}, errors.Join(writeErr, fileStatErr, file.Close(), ctx.Err())
+	// Cleanup can verify the prefix this attempt wrote. Publication requires a complete write.
+	return pickerFileSnapshot{original, data[:written]}, errors.Join(writeErr, fileStatErr, file.Close(), ctx.Err())
 }
 
 func replacePickerProfile(ctx context.Context, root *os.Root, name string, previous pickerFileSnapshot, data []byte) error {
