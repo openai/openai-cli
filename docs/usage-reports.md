@@ -22,7 +22,7 @@ Use `--activity` to select one activity per report. The default is `all`.
 | --- | --- | --- |
 | Completions and decisions | Input tokens, output tokens, model requests | project, user, api-key, model |
 | Embeddings and moderations | Input tokens, model requests | project, user, api-key, model |
-| Images | Images, model requests | project, api-key, model |
+| Images | Images, model requests | project, user, api-key, model |
 | Audio speeches | Characters, model requests | project, user, api-key, model |
 | Audio transcriptions | Seconds, model requests | project, user, api-key, model |
 | Code interpreter sessions | Sessions | project |

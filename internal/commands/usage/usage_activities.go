@@ -59,7 +59,7 @@ var activities = map[string]usageActivity{
 		metrics: []transform.UsageMetric{{Name: "input_tokens"}, {Name: "num_model_requests"}},
 	},
 	"images": {
-		request: usagePage((*openai.AdminOrganizationUsageService).Images), object: "organization.usage.images.result", groupings: "project api-key model",
+		request: usagePage((*openai.AdminOrganizationUsageService).Images), object: "organization.usage.images.result", groupings: "project user api-key model",
 		metrics: []transform.UsageMetric{{Name: "images"}, {Name: "num_model_requests"}},
 	},
 	"audio-speeches": {

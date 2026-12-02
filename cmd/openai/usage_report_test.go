@@ -126,6 +126,39 @@ func TestMainUsageReportRelativeRangeAndCSV(t *testing.T) {
 	require.Equal(t, "activity,model,measure,value,status,reason\naudio-transcriptions,'=demo,seconds,17,complete,\naudio-transcriptions,'=demo,num_model_requests,1,complete,\n", got.stdout)
 }
 
+func TestMainUsageReportImagesByUser(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/organization/usage/images" {
+			_, _ = io.WriteString(w, usageReportPage("", "", false))
+			return
+		}
+		if groups := r.URL.Query()["group_by[]"]; len(groups) != 1 || groups[0] != "user_id" {
+			t.Errorf("group_by[] = %q; want user_id", groups)
+		}
+		switch page := r.URL.Query().Get("page"); page {
+		case "":
+			_, _ = io.WriteString(w, usageReportPage(`{"object":"organization.usage.images.result","user_id":"user_a","images":3,"num_model_requests":2},
+				{"object":"organization.usage.images.result","user_id":"user_b","images":4,"num_model_requests":1}`, "two", true))
+		case "two":
+			_, _ = io.WriteString(w, usageReportPage(`{"object":"organization.usage.images.result","user_id":"user_a","images":5,"num_model_requests":3}`, "", false))
+		default:
+			t.Errorf("unexpected images page: %q", page)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(server.Close)
+	for _, activity := range []string{"images", "all"} {
+		t.Run(activity, func(t *testing.T) {
+			got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), usageReportArgs("--activity", activity, "--group-by", "user", "--export", "csv")...)
+			require.Zero(t, got.code, "%+v", got)
+			require.Empty(t, got.stderr)
+			require.Contains(t, got.stdout, "images,user_a,images,8,complete,\nimages,user_a,num_model_requests,5,complete,\n"+
+				"images,user_b,images,4,complete,\nimages,user_b,num_model_requests,1,complete,\n")
+		})
+	}
+}
+
 func TestMainUsageReportStoragePeakAndInvalidRequests(t *testing.T) {
 	server, count := usageReportFixture(t, "vector_stores", "project_id", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, usageReportPage(`{"object":"organization.usage.vector_stores.result","project_id":"proj_demo","usage_bytes":9},{"object":"organization.usage.vector_stores.result","project_id":"proj_demo","usage_bytes":11}`, "", false))
