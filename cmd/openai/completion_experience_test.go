@@ -195,6 +195,7 @@ func TestMainCompletionPreservesTypedDoubleDash(t *testing.T) {
 func TestMainCompletionAssignedFileValues(t *testing.T) {
 	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
 		for _, args := range [][]string{
+			{"@completion", "zsh", "--install-picker", "--profile=assets/lo"},
 			{"audio", "transcribe", "--file=assets/lo"}, {"transcribe", "--file=assets/lo"},
 			{"files", "upload", "--file=assets/lo"}, {"images", "edit", "--image=assets/a=b"},
 			{"audio", "transcriptions", "create", "--file="}, {"audio:transcriptions", "create", "--file=assets/lo"},
@@ -211,6 +212,8 @@ func TestMainCompletionAssignedFileValues(t *testing.T) {
 			code int
 		}{
 			{[]string{"transcribe", "--file", "--file=assets/lo"}, 10},
+			{[]string{"@completion", "zsh", "--uninstall-picker", "--profile", "assets/lo"}, 10},
+			{[]string{"files", "list", "--profile=assets/lo"}, 11},
 			{[]string{"transcribe", "--model=assets/lo"}, 11},
 			{[]string{"transcribe", "--unknown=assets/lo"}, 11},
 			{[]string{"transcribe", "--", "--file=assets/lo"}, 0},
@@ -219,6 +222,21 @@ func TestMainCompletionAssignedFileValues(t *testing.T) {
 			if got.code != tc.code || got.stdout != "" || got.stderr != "" {
 				t.Errorf("%s assignment control failed for %q: %+v", style, tc.args, got)
 			}
+		}
+	}
+}
+
+func TestMainZshQuotedCompletionSetup(t *testing.T) {
+	for _, word := range []string{"'@completion'", `"@completion"`} {
+		result := runMainDispatch(t, "zsh", mainCompletionArgs("zsh", word, "zsh", "--install-picker", "--profile", "star")...)
+		if result != (mainDispatchResult{code: 10}) {
+			t.Errorf("setup profile after %s: %+v", word, result)
+		}
+	}
+	for _, words := range [][]string{{"@compl"}, {"help", "@compl"}} {
+		result := runMainDispatch(t, "zsh", mainCompletionArgs("zsh", words...)...)
+		if result.stdout != "" || result.stderr != "" {
+			t.Errorf("hidden command appeared for %q: %+v", words, result)
 		}
 	}
 }

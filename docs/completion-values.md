@@ -33,8 +33,16 @@ Suggestions cover these existing flags:
 
 - `--format` and `--format-error` suggest the CLI's supported output formats.
 - Local Codex, tokenizer, image preview, and image preference commands suggest their supported `--format` values.
+- `tokenizer count` and `tokenizer inspect` suggest the embedded encodings for `--encoding`.
+- `@completion --profile` completes the path to a shell startup file. Quote `'@completion'` in PowerShell.
 - `files upload --purpose` and `files create --purpose` suggest supported upload purposes.
 - `files list --purpose` also suggests known output purposes, such as `batch_output`.
+- `files list --order` suggests `asc` and `desc` for creation time.
+- `audio speech create` suggests audio formats for `--response-format` and `sse` or `audio` for `--stream-format`.
+- `audio transcriptions create` and `audio translations create` suggest their respective `--response-format` values. Only transcription offers `diarized_json`.
+  Individual models can support fewer formats.
+- `embeddings create --encoding-format` suggests `float` and `base64`.
+- `batches submit` completes one local JSONL path, either as its positional argument or after `--file`.
 - `--model` suggests model IDs for Responses and Chat Completions creation,
   embeddings, moderation, image generation and editing, speech, and transcription.
 
@@ -53,6 +61,22 @@ No new command, flag, shell setup, or request validation is added.
 Model suggestions are a short offline list from the public model catalog.
 Use `openai models list` to check which model IDs your project can see.
 Model visibility and endpoint compatibility are separate.
+
+### Complete a file reference inside JSON
+
+When a request flag expands nested file references, Tab completes the path in the current JSON string.
+With `first.txt` and `second.txt` in the current directory, press Tab after `@sec` in this example.
+
+```text
+openai responses create --metadata '{"first":"@first.txt","second":"@sec
+```
+
+The shell completes `second.txt`. Finish the JSON and shell quoting before running the command.
+You can use `@path`, `@file://path`, or `@data://path`. Earlier references keep their original spelling.
+Keys, literal text, and strings inside explicit `-structured` input keep their normal meaning.
+In Fish and Bash 3.2, complete the reference before closing its JSON string.
+These shells leave an already closed argument intact when the cursor returns to the filename.
+See [shell and file input](shell-file-input.md) for the request parsing rules.
 
 ### Try file-purpose descriptions
 

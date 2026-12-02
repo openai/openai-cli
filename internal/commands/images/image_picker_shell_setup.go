@@ -84,7 +84,7 @@ func ConfigureShellSetup(root *cli.Command, receipt func(context.Context, string
 		&cli.BoolFlag{Name: "install-picker", Usage: "Enable Tab shortcuts in future shell sessions"},
 		&cli.BoolFlag{Name: "uninstall-picker", Usage: "Remove the managed Tab shortcut setup"},
 		&cli.BoolFlag{Name: "automatic", Usage: "Requires --install-picker. Omit the shell name and --profile. Setup selects the preferred shell and honors opt-outs."},
-		&cli.StringFlag{Name: "profile", Usage: "Use this startup file; required for zsh unless ZDOTDIR is exported and absolute"},
+		&cli.StringFlag{Name: "profile", Usage: "Use this startup file; required for zsh unless ZDOTDIR is exported and absolute", TakesFile: true},
 	)
 	next := completion.Action
 	completion.Action = func(ctx context.Context, command *cli.Command) error {

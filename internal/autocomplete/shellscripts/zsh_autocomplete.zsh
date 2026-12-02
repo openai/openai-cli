@@ -14,8 +14,44 @@ ____APPNAME___zsh_autocomplete() {
   fi
 
   # The backend completes the last argument, so stop at the cursor's word.
-  temp=$(COMPLETION_STYLE=zsh OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" "${words[1]}" __complete "${words[@]:1:$((CURRENT - 1))}")
+  local -a args=("${words[@]:1:$((CURRENT - 1))}")
+  local logical="$PREFIX" json_right=""
+  [[ -n "$QIPREFIX" ]] || logical="${(Q)PREFIX}"
+  if [[ "$logical" == *'@'* && ( "$logical" == *'{'* || "$logical" == *'['* ) && ${#args} -gt 0 ]]; then
+    # Without COMPLETE_IN_WORD, Zsh supplies the entire word as PREFIX.
+    # LBUFFER and RBUFFER still describe the cursor inside a quoted JSON value.
+    if [[ "$RBUFFER" == '"'* ]]; then
+      local anchor="${logical%%@*}@" left
+      left="$anchor${LBUFFER##*"$anchor"}"
+      if [[ "$LBUFFER" == *"$anchor"* && "$logical" == "$left"* && "$RBUFFER" == "${logical#"$left"}"* ]]; then
+        json_right="${logical#"$left"}"
+        logical="$left"
+      fi
+    fi
+    args[-1]="$logical"
+  fi
+  temp=$(OPENAI_CLI_COMPLETION_JSON_CWD="$PWD" COMPLETION_STYLE=zsh OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" "${words[1]}" __complete "${args[@]}")
   exit_code=$?
+
+  if (( exit_code == 13 )); then
+    [[ -n "$temp" ]] || return 1
+    local record suffix raw="${cur#"$QIPREFIX"}" right="$json_right"
+    raw="${raw%"$QISUFFIX"}"
+    if [[ -n "$right" && "$raw" != *"$right" ]]; then
+      # Assigned shell quotes remain in words[CURRENT].
+      if [[ "$raw" == *"$right'" ]]; then right+="'"; else return 1; fi
+    fi
+    for record in "${(@f)temp}"; do
+      [[ "$record" == '='* ]] || continue
+      suffix="${record#=}"
+      if [[ -z "$QIPREFIX" && "$cur" != -*=\'* && "$cur" != -*=\"* && -n "$suffix" ]]; then
+        suffix="${(q)suffix}"
+      fi
+      opts+=("${raw%"$right"}$suffix$right")
+    done
+    compadd -Q -U -S '' -- "${opts[@]}"
+    return
+  fi
 
   # Check for custom file completion patterns
   # Patterns can appear anywhere in the word (e.g., inside quotes: 'my file is @file://path')
