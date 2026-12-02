@@ -22,7 +22,7 @@ func costTestResult(project, currency, amount string) string {
 }
 
 func TestProjectCostAccumulatorExactTotalsAndStableRows(t *testing.T) {
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	first := `{"data":[{"results":[` + strings.Join([]string{
 		costTestResult(`"proj_b"`, "usd", "9007199254740993.00000000000000000001"),
 		costTestResult(`"proj_a"`, "usd", "0.1"),
@@ -71,7 +71,7 @@ func TestProjectCostAccumulatorDecimalArithmetic(t *testing.T) {
 		{"small exponent addition", "1e-1000000000", "2e-1000000000", "3e-1000000000"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", tc.left)+","+costTestResult(`null`, "usd", tc.right)))
 			require.NoError(t, err)
 			rows, err := accumulator.Rows(t.Context())
@@ -84,7 +84,7 @@ func TestProjectCostAccumulatorDecimalArithmetic(t *testing.T) {
 func TestProjectCostAccumulatorMatchesRationalOracle(t *testing.T) {
 	random := rand.New(rand.NewSource(20261009))
 	for trial := 0; trial < 200; trial++ {
-		accumulator := NewProjectCostAccumulator()
+		accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 		want := new(big.Rat)
 		for term := 0; term < 12; term++ {
 			coefficient := strconv.FormatInt(random.Int63n(2000000000000)-1000000000000, 10)
@@ -108,7 +108,7 @@ func TestProjectCostAccumulatorMatchesRationalOracle(t *testing.T) {
 }
 
 func TestProjectCostAccumulatorUnknownFieldsAndEmptyPages(t *testing.T) {
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	_, _, err := accumulator.AddPage(t.Context(), []byte(`{"object":"page","data":[],"has_more":false,"next_page":null,"future":{"number":9007199254740993123456789,"value":[null,true]}}`))
 	require.NoError(t, err)
 	rows, err := accumulator.Rows(t.Context())
@@ -142,7 +142,7 @@ func TestProjectCostAccumulatorRejectsDuplicateKnownKeys(t *testing.T) {
 		{"unicode case fold", strings.Replace(page, `"results":`, `"re\u017fults":[],"results":`, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			_, _, err := accumulator.AddPage(t.Context(), []byte(tc.input))
 			require.ErrorContains(t, err, "duplicate costs field")
 			rows, rowsErr := accumulator.Rows(t.Context())
@@ -164,7 +164,7 @@ func TestProjectCostAccumulatorRejectsIncompletePages(t *testing.T) {
 		`{"data":[],"has_more":false} {}`, `{"data":[],"has_more":false`,
 	} {
 		t.Run(input, func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			_, _, err := accumulator.AddPage(t.Context(), []byte(input))
 			require.Error(t, err)
 			rows, rowsErr := accumulator.Rows(t.Context())
@@ -192,7 +192,7 @@ func TestProjectCostAccumulatorRejectsIncompleteMoneyAndUnknownObjects(t *testin
 		`{"object":"organization.usage.future.result","amount":{"currency":"usd","value":1}}`,
 	} {
 		t.Run(input, func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`"proj_a"`, "usd", "2")+","+input))
 			require.Error(t, err)
 			rows, rowsErr := accumulator.Rows(t.Context())
@@ -205,7 +205,7 @@ func TestProjectCostAccumulatorRejectsIncompleteMoneyAndUnknownObjects(t *testin
 }
 
 func TestProjectCostAccumulatorRequiresResultObject(t *testing.T) {
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	missingObject := `{"project_id":"proj_a","amount":{"currency":"usd","value":3}}`
 	_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`"proj_a"`, "usd", "2")+","+missingObject))
 	require.ErrorContains(t, err, "cost result requires object")
@@ -215,7 +215,7 @@ func TestProjectCostAccumulatorRequiresResultObject(t *testing.T) {
 }
 
 func TestProjectCostAccumulatorLargeExactCoefficient(t *testing.T) {
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	large := strings.Repeat("9", 256*1024)
 	_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", large)+","+costTestResult(`null`, "usd", "1")))
 	require.NoError(t, err)
@@ -224,7 +224,7 @@ func TestProjectCostAccumulatorLargeExactCoefficient(t *testing.T) {
 	require.Equal(t, "1"+strings.Repeat("0", len(large)), rows[0].Amount)
 
 	// The expansion budget does not cap digits already supplied by the API.
-	accumulator = NewProjectCostAccumulator()
+	accumulator = NewProjectCostAccumulator(1790812800, 1791417600)
 	large = strings.Repeat("1", costMaxExpansion+1)
 	_, _, err = accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", large)+","+costTestResult(`null`, "usd", "1")))
 	require.NoError(t, err)
@@ -236,17 +236,17 @@ func TestProjectCostAccumulatorLargeExactCoefficient(t *testing.T) {
 func TestProjectCostAccumulatorCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	_, _, err := accumulator.AddPage(ctx, costTestPage(costTestResult(`null`, "usd", "1")))
 	require.ErrorIs(t, err, context.Canceled)
-	rows, err := NewProjectCostAccumulator().Rows(ctx)
+	rows, err := NewProjectCostAccumulator(1790812800, 1791417600).Rows(ctx)
 	require.Nil(t, rows)
 	require.ErrorIs(t, err, context.Canceled)
 
 	t.Run("while reading a large unknown field", func(t *testing.T) {
 		ctx := costTestCancelAfter(t, 5)
 		input := []byte(`{"unknown":"` + strings.Repeat("x", 1024*1024) + `","data":[],"has_more":false}`)
-		_, _, err := NewProjectCostAccumulator().AddPage(ctx, input)
+		_, _, err := NewProjectCostAccumulator(1790812800, 1791417600).AddPage(ctx, input)
 		require.ErrorIs(t, err, context.Canceled)
 	})
 	t.Run("during exact addition", func(t *testing.T) {
@@ -263,7 +263,7 @@ func TestProjectCostAccumulatorCancellation(t *testing.T) {
 
 func TestProjectCostAccumulatorCancellationDuringSorting(t *testing.T) {
 	const count = 1024
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	for i := count - 1; i >= 0; i-- {
 		key := projectCostKey{project: fmt.Sprintf("proj_%04d", i), assigned: true, currency: "usd"}
 		accumulator.totals[key] = costDecimal{digits: "1"}
@@ -287,7 +287,7 @@ func TestProjectCostAccumulatorCancellationDuringSorting(t *testing.T) {
 }
 
 func TestProjectCostAccumulatorSortingPropagatesOtherPanics(t *testing.T) {
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	accumulator.totals[projectCostKey{currency: "usd"}] = costDecimal{digits: "1"}
 	accumulator.totals[projectCostKey{currency: "eur"}] = costDecimal{digits: "1"}
 	checks := 0
@@ -310,7 +310,7 @@ func (ctx costTestErrContext) Err() error { return ctx.err() }
 
 func TestProjectCostAccumulatorUnrepresentableExponent(t *testing.T) {
 	for _, value := range []string{"1e999999999999999999999999999", "1e-999999999999999999999999999"} {
-		accumulator := NewProjectCostAccumulator()
+		accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 		_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", value)))
 		if err == nil {
 			_, err = accumulator.Rows(t.Context())
@@ -328,7 +328,7 @@ func TestProjectCostAccumulatorOutputExpansionBoundary(t *testing.T) {
 					scale = -inserted
 				}
 				input := "1e" + strconv.Itoa(-scale)
-				accumulator := NewProjectCostAccumulator()
+				accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 				_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", input)))
 				require.NoError(t, err)
 				rows, err := accumulator.Rows(t.Context())
@@ -344,7 +344,7 @@ func TestProjectCostAccumulatorOutputExpansionBoundary(t *testing.T) {
 		}
 	}
 	for _, input := range []string{"1e309", "1e1000000000", "-1e-1000000000", fmt.Sprintf("1e%d", costMaxInt)} {
-		accumulator := NewProjectCostAccumulator()
+		accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 		_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", input)))
 		require.NoError(t, err)
 		rows, err := accumulator.Rows(t.Context())
@@ -360,7 +360,7 @@ func TestProjectCostAccumulatorOutputExpansionBoundary(t *testing.T) {
 func TestProjectCostAccumulatorAdditionExpansionBoundary(t *testing.T) {
 	for _, inserted := range []int{costMaxExpansion - 1, costMaxExpansion, costMaxExpansion + 1, 1000000000} {
 		t.Run(fmt.Sprintf("inserted=%d", inserted), func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			input := "1e" + strconv.Itoa(inserted)
 			_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", input)+","+costTestResult(`null`, "usd", "1")))
 			if inserted > costMaxExpansion {
@@ -388,7 +388,7 @@ func TestProjectCostAccumulatorExpansionBudgetPersistsAcrossPages(t *testing.T) 
 		{"credits and zero", []string{"1", "1e1048576", "-1", "0", "1e2097152", "1e3145728"}, 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			for index, value := range tc.values {
 				_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", value)))
 				if index < tc.failAt {
@@ -405,7 +405,7 @@ func TestProjectCostAccumulatorExpansionBudgetPersistsAcrossPages(t *testing.T) 
 }
 
 func TestProjectCostAccumulatorRetainsOriginalCoefficientAfterCancellation(t *testing.T) {
-	accumulator := NewProjectCostAccumulator()
+	accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 	// The five original coefficient digits survive normalization, credits, and zero.
 	for _, value := range []string{"100.00", "-100.00", "0", "1", fmt.Sprintf("1e%d", costMaxExpansion+4)} {
 		_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", value)))
@@ -419,7 +419,7 @@ func TestProjectCostAccumulatorRetainsOriginalCoefficientAfterCancellation(t *te
 func TestProjectCostAccumulatorCarryRespectsExpansionBudget(t *testing.T) {
 	for _, exponent := range []int{costMaxExpansion - 1, costMaxExpansion} {
 		t.Run(fmt.Sprintf("exponent=%d", exponent), func(t *testing.T) {
-			accumulator := NewProjectCostAccumulator()
+			accumulator := NewProjectCostAccumulator(1790812800, 1791417600)
 			large := "9e" + strconv.Itoa(exponent)
 			for _, value := range []string{large, "9"} {
 				_, _, err := accumulator.AddPage(t.Context(), costTestPage(costTestResult(`null`, "usd", value)))

@@ -6,12 +6,14 @@ import (
 )
 
 func registerAdminSetup(root *cli.Command) {
-	admin.RegisterSetup(root, admin.Options{
+	policy := admin.Options{
 		DefaultRequestOptions: GetDefaultRequestOptions,
 		TextOutput: func(root *cli.Command) bool {
 			return resolvedOutputFormat(ShowJSONOpts{Format: root.String("format")}) == "text" && errorOutputFormat(root) == "text"
 		},
 		IsTerminal:         isTerminal,
 		DiagnosticsAllowed: commandAllowsOutputDiagnostics,
-	})
+	}
+	admin.RegisterSetup(root, policy)
+	admin.RegisterProjectSetup(root, policy)
 }
