@@ -45,6 +45,9 @@ func ValidateBaseURL(value, source string) error {
 // GetDefaultRequestOptions keeps feature middleware composition with its current owner.
 func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	opts := requestconfig.DefaultOptions(cmd, Version, audio.CaptureText, captureSaveReceiptPolicy(cmd), webhooks.CaptureTestRequest)
+	if apiAuthenticationCustomBase(cmd.Root()) {
+		opts = append(opts, option.WithMiddleware(requestconfig.GatewayErrorEnvelope))
+	}
 	if cmd.Metadata[listPagerMetadata] == true {
 		opts = append(opts, option.WithMiddleware(registeredListRequest))
 	}

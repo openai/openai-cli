@@ -206,6 +206,13 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		// including the error envelope and unknown fields, without inventing
 		// an HTTP failure status. Extraction paths are relative to this event.
 		value = gjson.ParseBytes(streamerr.Event.Data)
+	} else if limitsFailure == nil && (root.IsSet("format-error") || root.String("transform-error") != "") {
+		// Ordinary stream results already appear on stdout in inherited data
+		// formats. Only explicit error options request their original payload on stderr.
+		var result *clioutput.StreamResultError
+		if errors.As(failure, &result) && !errors.Is(failure, context.Canceled) && !errors.Is(failure, context.DeadlineExceeded) {
+			value = result.Event
+		}
 	}
 	if value.Type == gjson.Null {
 		// A string-only payload cannot fail encoding. Do not fabricate status
@@ -276,7 +283,7 @@ func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.
 }
 
 func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, requestID string, output ...io.Writer) string {
-	if apierr.StatusCode == http.StatusBadRequest || apierr.StatusCode == http.StatusUnauthorized {
+	if apierr.StatusCode == http.StatusBadRequest || apierr.StatusCode == http.StatusUnauthorized || apierr.StatusCode == http.StatusForbidden {
 		var project string
 		switch apierr.Code {
 		case "mismatched_project":
@@ -295,6 +302,22 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 	case http.StatusUnauthorized:
 		message = readableAPIAuthenticationMessage(root, failure, apierr, surface, output...)
 	case http.StatusForbidden:
+		switch apierr.Code {
+		case "invalid_project_invite":
+			command := commandErrorContext(root, failure)
+			if command.Name == "create" && localcommands.ResourceName(command) == "admin:organization:invites" {
+				return "The invite refers to an unavailable project.\nCheck the project IDs in the invite's --project entries. Use active projects in this organization." +
+					apiRecoveryStep(root, surface, output, "Invite options", "help admin invites create")
+			}
+		case "unsupported_country_region_territory":
+			message := "This API endpoint does not support requests from this country or region."
+			if apiAuthenticationCustomBase(root) {
+				message += "\nCheck which regions your API provider supports."
+			} else {
+				message += "\nSupported locations: https://developers.openai.com/api/docs/supported-countries"
+			}
+			return message + apiRecoveryStep(root, surface, output, "Endpoint settings", "--help --base-url")
+		}
 		message = readablePermissionRecovery(root, failure, apierr, surface, output...)
 	case http.StatusNotFound:
 		message = "The requested resource is unavailable.\nCheck the resource or model ID and your key's access to it."
@@ -302,14 +325,16 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 		resource := localcommands.ResourceName(command)
 		if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
 			path := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
-			help := clihelp.DisplayInvocation(root) + " help --all " + path
+			help := apiRecoveryInstruction(command, output, "help --all "+path, "To see the lookup options, run ", "For lookup options, ")
 			message = "The API could not retrieve the stored Response.\n" +
 				"Check the Response ID from the create result. Use the same project and API address.\n" +
-				"To see the lookup options, run " + clihelp.SuggestedCommandPath(command, output, help)
+				help
 		} else if apierr.Code == "model_not_found" {
 			message = readableMissingModel(command) + modelListRecoveryStep(root, surface, output)
 		} else if resource == "models" && command.Name == "retrieve" {
 			message += modelListRecoveryStep(root, surface, output)
+		} else if guidance := missingResourceLookup(root, command, surface, output); guidance != "" {
+			message = guidance
 		} else if guidance := readableSpendNotFoundMessage(root, failure); guidance != "" {
 			message = guidance
 		}
@@ -358,6 +383,28 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 	return message
 }
 
+func missingResourceLookup(root, command *cli.Command, surface apiErrorSurface, output []io.Writer) string {
+	resource := localcommands.ResourceName(command)
+	if command.Name != "retrieve" && !(resource == "files" && command.Name == "get") {
+		return ""
+	}
+	var target, topic string
+	switch resource {
+	case "files":
+		target, topic = "file", "help files list"
+	case "batches":
+		target, topic = "batch", "help batches list"
+	case "vector-stores":
+		target, topic = "vector store", "help vector-stores list"
+	case "admin:organization:projects":
+		target, topic = "project", "help admin projects list"
+	default:
+		return ""
+	}
+	return "The API could not retrieve the " + target + ".\nCheck its ID against the items accessible with the same connection settings." +
+		apiRecoveryStep(root, surface, output, "List options", topic)
+}
+
 func modelListRecoveryStep(root *cli.Command, surface apiErrorSurface, output []io.Writer) string {
 	return "\nList accessible models with the same connection and project settings." +
 		apiRecoveryStep(root, surface, output, "Model list options", "help models list")
@@ -399,9 +446,8 @@ func readableAPIArgumentMessage(apierr *openai.Error, command *cli.Command, outp
 	if command == nil {
 		return message + "\nCheck your arguments with --help."
 	}
-	invocation := clihelp.DisplayInvocation(command.Root())
 	pathToCommand := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
-	return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, invocation+" help "+pathToCommand)
+	return message + apiRecoveryStep(command, shellError, output, "Options and examples", "help "+pathToCommand)
 }
 
 func apiMissingRequiredInput(apierr *openai.Error) bool {

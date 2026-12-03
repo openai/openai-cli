@@ -188,10 +188,11 @@ on stderr unless a data format is selected. `--format-error` overrides the error
 format independently; see [error output](../README.md#usage) for precedence and
 structured error details.
 
-If the SDK returns an error event after a stream starts, stderr explains that
-output may be incomplete. Explicit error formats preserve the event JSON;
-`--transform-error error.code` extracts its error code. Already printed output
-stays on stdout and the command exits unsuccessfully.
+If an API stream reports a failure, readable stderr explains that output may be
+incomplete. Use `--format-error json` to preserve the original error event.
+For a Responses `error` event, `--transform-error code` selects its code.
+For `response.failed`, select `response.error.code`. Nested SDK error events use
+`error.code`. Partial output stays on stdout and the command exits unsuccessfully.
 
 ## Scope of this change
 

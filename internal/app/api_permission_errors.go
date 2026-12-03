@@ -17,6 +17,9 @@ import (
 var permissionScopeName = regexp.MustCompile(`^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$`)
 
 func readablePermissionRecovery(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
+	if apierr.StatusCode == http.StatusUnauthorized && apierr.Code == "invalid_api_key" {
+		return ""
+	}
 	message := readableAPIAccessPermissionMessage(root, failure, apierr)
 	if files := readableAPIPermissionMessage(failure, apierr); files != "" {
 		if strings.Contains(message, "Missing permission: api.webhooks.") {
@@ -26,7 +29,7 @@ func readablePermissionRecovery(root *cli.Command, failure error, apierr *openai
 		}
 	}
 	if message == "" {
-		if apierr.StatusCode != http.StatusForbidden {
+		if apierr.StatusCode != http.StatusForbidden && apierr.Code != "insufficient_permissions" && apierr.Code != "missing_scope" {
 			return ""
 		}
 		message = "The API denied access to this resource.\nCheck your key's permissions and its project access."

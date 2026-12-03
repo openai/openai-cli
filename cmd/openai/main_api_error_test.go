@@ -84,6 +84,44 @@ func TestMainAPIErrorsPreserveJSONDetailsAndExtraction(t *testing.T) {
 	}
 }
 
+func TestMainGatewayErrorEnvelope(t *testing.T) {
+	const body = `{"error":"invalid_scope","error_description":"synthetic private reason","detail":{"id":9007199254740995}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("x-request-id", "req_gateway_contract")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, body)
+	}))
+	defer server.Close()
+	run := func(flags ...string) mainDispatchResult {
+		args := append([]string{"./openai", "--base-url", server.URL, "models", "list"}, flags...)
+		result := runMainDispatchWithEnv(t, "bash", nil, args...)
+		if result.code != 1 || result.stdout != "" {
+			t.Fatalf("gateway error returned exit %d and stdout %q", result.code, result.stdout)
+		}
+		return result
+	}
+	text := run("--format-error", "text").stderr
+	if !strings.Contains(text, "HTTP 403") || !strings.Contains(text, "req_gateway_contract") || strings.Contains(text, "private reason") {
+		t.Fatalf("unexpected readable gateway error: %q", text)
+	}
+	if got := decodeMainErrorObject(t, "json", run("--format-error", "json").stderr); !reflect.DeepEqual(got, decodeMainErrorObject(t, "json", body)) {
+		t.Fatalf("gateway fields changed: %#v", got)
+	}
+	if got := strings.TrimSpace(run("--format-error", "jsonl", "--transform-error", "error").stderr); got != `"invalid_scope"` {
+		t.Fatalf("gateway error selector returned %q", got)
+	}
+	for _, envelope := range []string{
+		`{"error":"invalid_scope"}`,
+		`{"error":"extension_code","error_uri":"https://example.invalid/help"}`,
+	} {
+		result := runMainAPIErrorResponse(t, http.StatusForbidden, "application/json", envelope, "--format-error", "json")
+		if !reflect.DeepEqual(decodeMainErrorObject(t, "json", result.stderr), decodeMainErrorObject(t, "json", envelope)) {
+			t.Errorf("gateway error without description changed: %q", result.stderr)
+		}
+	}
+}
+
 // SDK decoding failures may not retain the HTTP response. They still need a
 // structured diagnostic, but must not be assigned an invented HTTP status.
 func TestMainAPIErrorsWithUnexpectedJSONShapes(t *testing.T) {
@@ -106,7 +144,11 @@ func TestMainAPIErrorsWithUnexpectedJSONShapes(t *testing.T) {
 					} else {
 						payload = decodeMainStructuredError(t, format, result.stderr)
 					}
-					if _, exists := payload["status_code"]; exists {
+					if strings.HasPrefix(details, `"`) {
+						if payload["status_code"] != json.Number("502") {
+							t.Errorf("gateway error lost its HTTP status: %#v", payload)
+						}
+					} else if _, exists := payload["status_code"]; exists {
 						t.Errorf("invented an HTTP status: %#v", payload)
 					}
 					if strings.Contains(result.stderr, "synthetic private response detail") {

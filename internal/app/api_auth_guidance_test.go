@@ -64,6 +64,31 @@ func TestAPIRecoveryStepNamesSourceLauncherDirectory(t *testing.T) {
 	require.Empty(t, apiRecoveryStep(root, workspaceError, nil, "Permission checks", "help permissions"))
 }
 
+func TestAPIRecoveryInstructionsCoverSourceLaunchers(t *testing.T) {
+	cleanAPIAuthGuidanceEnvironment(t)
+	const note = "\nRun this command from the CLI repository root."
+	for _, test := range []struct {
+		status int
+		topic  string
+	}{
+		{http.StatusBadRequest, "help responses retrieve"},
+		{http.StatusUnauthorized, "help setup"},
+		{http.StatusNotFound, "help --all responses retrieve"},
+	} {
+		var message string
+		command := &cli.Command{Name: "retrieve", Action: func(_ context.Context, command *cli.Command) error {
+			apierr := &openai.Error{StatusCode: test.status}
+			message = readableAPIStatusMessage(command.Root(), withCommandError(command, apierr), apierr, shellError, "")
+			return nil
+		}}
+		root := apiAuthGuidanceTestCommand(nil)
+		root.Commands = append(root.Commands, &cli.Command{Name: "responses", Commands: []*cli.Command{command}})
+		root.Metadata["help-invocation"] = "go run ./cmd/openai"
+		require.NoError(t, root.Run(t.Context(), []string{"openai", "--base-url", "http://localhost:1", "responses", "retrieve"}))
+		require.Contains(t, message, "go run ./cmd/openai "+test.topic+note)
+	}
+}
+
 func TestAPIAuthGuidanceConfigurationSources(t *testing.T) {
 	for _, test := range []struct {
 		name string
