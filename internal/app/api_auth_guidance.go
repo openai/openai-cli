@@ -19,6 +19,19 @@ import (
 const apiAuthenticationKeyURL = "https://platform.openai.com/settings/organization/api-keys"
 const apiAuthenticationIPAllowlistURL = "https://developers.openai.com/api/docs/guides/ip-allowlist"
 
+// Recovery topics contain only local, fixed arguments. Never copy request overrides
+// into a new shell command, even for read-only diagnostics.
+func apiRecoveryStep(root *cli.Command, surface apiErrorSurface, output []io.Writer, label, topic string) string {
+	if surface == workspaceError {
+		return ""
+	}
+	native, _ := clihelp.ShellInvocations(root, clihelp.DisplayInvocation(root), terminal.ParentShell(context.Background()))
+	if native == "" {
+		return "\n" + label + ": use the same executable with " + topic + "."
+	}
+	return "\n" + label + ": " + clihelp.SuggestedCommand(root, output, native+" "+topic)
+}
+
 // Human guidance names configuration sources, never their values. The existing
 // presenter retains status, request IDs, structured data and error identity.
 func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
@@ -39,7 +52,7 @@ func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *
 		}
 		return strings.Join(lines, "\n")
 	}
-	if message := readableAPIAccessPermissionMessage(root, failure, apierr); message != "" {
+	if message := readablePermissionRecovery(root, failure, apierr, surface, output...); message != "" {
 		return message
 	}
 	credential, override := apiAuthenticationCredentialSource(root, flag, variable, label)

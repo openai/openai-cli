@@ -91,6 +91,24 @@ func TestMainReadableAPIArgumentGuidance(t *testing.T) {
 			[]string{"chat:completions", "create", "--model", "model-synthetic", "--message", `{"role":"user","content":"synthetic"}`}, []string{"--message", "Check the value's type", "help chat:completions create"}},
 		{"nested command flag", "session.model", "invalid_value", 400,
 			[]string{"live:sessions", "accept", "--session-id", "sess_synthetic", "--session", `{"type":"live","model":"synthetic"}`}, []string{"--session.model", "help live:sessions accept"}},
+		{"invalid project", "", "invalid_project", 400,
+			[]string{"models", "list"}, []string{"could not use the requested project", "./openai --help --project"}},
+		{"mismatched project", "", "mismatched_project", 401,
+			[]string{"models", "list"}, []string{"does not match this credential", "./openai --help --project"}},
+		{"unavailable project", "", "not_authorized_invalid_project", 401,
+			[]string{"models", "list"}, []string{"cannot access the requested project", "./openai --help --project"}},
+		{"project permission", "", "insufficient_permissions", 403,
+			[]string{"models", "list"}, []string{"permissions", "./openai help permissions"}},
+		{"unsupported operation", "", "not_implemented", 501,
+			[]string{"files", "list"}, []string{"does not support this operation", "./openai --help --base-url"}},
+		{"unsupported method", "", "", 405,
+			[]string{"files", "list"}, []string{"does not support this operation", "./openai --help --base-url"}},
+		{"model lookup", "", "", 404,
+			[]string{"models", "retrieve", "synthetic-model"}, []string{"requested resource is unavailable", "./openai help models list"}},
+		{"missing generation model", "model", "model_not_found", 404,
+			[]string{"responses", "create", "--model", "synthetic-model", "--input", "test"}, []string{"Check --model", "./openai help models list"}},
+		{"rejected model", "model", "model_not_found", 422,
+			[]string{"embeddings", "create", "--model", "synthetic-model", "--input", "test"}, []string{"Check --model", "./openai help models list"}},
 		{"required value", "input", "missing_required_parameter", 400,
 			[]string{"embeddings", "create", "--model", "model-synthetic", "--input", "synthetic"}, []string{"Add --input with a value"}},
 		{"unsupported field", "temperature", "unsupported_parameter", 400,
@@ -155,6 +173,24 @@ func TestMainReadableAPIRecoveryMatchesFailure(t *testing.T) {
 				t.Fatalf("unexpected recovery guidance: %q", got.stderr)
 			}
 		})
+	}
+}
+
+func TestMainPermissionHelp(t *testing.T) {
+	// Local help must work before credential and request configuration is valid.
+	env := []string{"OPENAI_BASE_URL=not-an-api-address", "OPENAI_API_KEY=synthetic-private-key"}
+	got := runMainDispatchWithEnv(t, "bash", env, "openai", "help", "permissions")
+	if got.code != 0 || got.stderr != "" || strings.Contains(got.stdout, "synthetic-private") {
+		t.Fatalf("permission guide failed: %+v", got)
+	}
+	for _, want := range []string{"custom endpoint", "OPENAI_ADMIN_KEY", "--project", "--header", "missing permission"} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("permission guide lacks %q: %s", want, got.stdout)
+		}
+	}
+	bad := runMainDispatchWithEnv(t, "bash", env, "openai", "help", "permissions", "synthetic-private")
+	if bad.code != 3 || bad.stdout != "" || strings.TrimSpace(bad.stderr) != "Permission help takes no additional arguments." {
+		t.Fatalf("unexpected extra-argument guidance: %+v", bad)
 	}
 }
 

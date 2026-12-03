@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -10,9 +11,31 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-go/v3"
 	"github.com/tidwall/gjson"
+	"github.com/urfave/cli/v3"
 )
 
 var permissionScopeName = regexp.MustCompile(`^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$`)
+
+func readablePermissionRecovery(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
+	message := readableAPIAccessPermissionMessage(root, failure, apierr)
+	if files := readableAPIPermissionMessage(failure, apierr); files != "" {
+		if strings.Contains(message, "Missing permission: api.webhooks.") {
+			message += "\n" + files
+		} else {
+			message = files
+		}
+	}
+	if message == "" {
+		if apierr.StatusCode != http.StatusForbidden {
+			return ""
+		}
+		message = "The API denied access to this resource.\nCheck your key's permissions and its project access."
+		if isCostReportCommand(commandErrorContext(root, failure)) {
+			message = "The API denied access to organization costs.\nCheck that your admin credential can read costs for the selected organization."
+		}
+	}
+	return message + apiRecoveryStep(root, surface, output, "Permission checks", "help permissions")
+}
 
 // Interpret only the API's explicit missing-scope diagnostic. Never display its
 // prose or use it to change request, retry, authentication, or exit behavior.

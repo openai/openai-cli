@@ -4,6 +4,11 @@ Command errors go to stderr and keep their failing exit status.
 Readable API errors lead with guidance. The HTTP status and available request ID appear below it.
 For a missing API key, the CLI prints the setup command for the executable you launched.
 The setup guide shows how to set `OPENAI_API_KEY`. Admin commands use `OPENAI_ADMIN_KEY`.
+For a rejected or mismatched project, `openai --help --project` shows the project option and its environment variable.
+For a permission error, `openai help permissions` explains how to check the endpoint, credential, and role.
+For an unsupported HTTP operation, `openai --help --base-url` shows how to select the API endpoint.
+For an unavailable model, `openai help models list` shows how to list accessible model IDs.
+Use the original connection and project settings when you run that list.
 For a temporary server error, you can repeat a read. Check a write's result before repeating it.
 An unfamiliar HTTP error includes the available information to share with the API provider.
 For an unknown local failure, the CLI shows help for the command you ran and explains how to report it.
