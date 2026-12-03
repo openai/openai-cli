@@ -31,7 +31,9 @@ def windows_check(binary, home, env):
     profile.write_bytes(original)
     args = [str(binary), '@completion', 'bash', '--install-suggestions', '--profile', str(profile)]
     result = subprocess.run(args, env=env, capture_output=True, text=True, timeout=20)
-    assert result.returncode and not result.stdout, 'unexpected success installing native Windows suggestions'
+    assert result.returncode == 2 and not result.stdout, 'incorrect native Windows setup exit'
+    message = 'Command insertion needs a Unix CLI build. On Windows, use the Linux CLI inside WSL.'
+    assert message in result.stderr, 'incorrect native Windows setup guidance'
     assert profile.read_bytes() == original, 'native Windows installation changed the profile'
     return {'powershell_insertion_rejected': True, 'native_install_refused': True, 'untouched_profile': True}
 
