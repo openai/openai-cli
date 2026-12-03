@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -11,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,6 +59,12 @@ type historyPreview struct {
 	lines []string
 	err   error
 }
+type historyEditVerified struct {
+	panel *imageHistoryPanel
+	job   uint64
+	path  string
+	err   error
+}
 type historyRestored struct {
 	panel *imageHistoryPanel
 	err   error
@@ -92,6 +100,17 @@ func (p *imagePickerInline) historyMessages(msg tea.Msg) (bool, tea.Cmd) {
 			if msg.err != nil {
 				h.notice = "Preview unavailable. The saved file may have changed."
 				h.preview = nil
+			}
+		}
+	case historyEditVerified:
+		if h == msg.panel && h.job == msg.job {
+			h.mode = "list"
+			if msg.err != nil {
+				h.notice = "The saved image is missing, unreadable, or changed."
+			} else if err := p.model.stageHistoryOutput(msg.path); err != nil {
+				h.notice = err.Error()
+			} else {
+				p.closeImageHistory()
 			}
 		}
 	case historyRestored:
@@ -163,7 +182,7 @@ func (p *imagePickerInline) historyKey(key string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if h.mode == "load" {
+	if h.mode == "load" || h.mode == "verify" {
 		return true, nil
 	}
 	if h.mode == "clear" || h.mode == "remove" {
@@ -246,8 +265,22 @@ func (p *imagePickerInline) historyKey(key string) (bool, tea.Cmd) {
 			h.zoom = 1
 			return true, p.historyRender()
 		case "r":
-			p.model.restoreHistoryDraft(*row.entry)
-			p.closeImageHistory()
+			if err := p.model.restoreHistoryDraft(*row.entry); err != nil {
+				h.notice = err.Error()
+			} else {
+				p.closeImageHistory()
+			}
+		case "e":
+			file := row.file()
+			ctx, cancel := context.WithCancel(w.context)
+			h.cancel = cancel
+			h.job++
+			job := h.job
+			h.mode = "verify"
+			return true, func() tea.Msg {
+				defer cancel()
+				return historyEditVerified{h, job, file.Path, copyHistoryResult(ctx, io.Discard, file)}
+			}
 		case "g", "a":
 			rows := []imageHistoryRow{row}
 			if key == "a" {
@@ -310,7 +343,13 @@ func (p *imagePickerInline) historyKey(key string) (bool, tea.Cmd) {
 	}
 	return true, nil
 }
-func (m *imagePicker) restoreHistoryDraft(e imageHistoryEntry) {
+func (m *imagePicker) restoreHistoryDraft(e imageHistoryEntry) error {
+	if len(e.Files) == 0 {
+		return errors.New("This history entry has no saved result.")
+	}
+	if e.Operation != "generate" && e.Operation != "edit" {
+		return errors.New("Studio cannot restore variations. Press E to edit the saved result.")
+	}
 	setting := func(key, otherwise string) string {
 		if value := imageHistoryString(e.Request, key); value != "" && value != "null" {
 			return value
@@ -318,12 +357,62 @@ func (m *imagePicker) restoreHistoryDraft(e imageHistoryEntry) {
 		return otherwise
 	}
 	s := imagePickerSettings{prompt: setting("prompt", ""), model: setting("model", defaultSavedImageModel), size: setting("size", "auto"), quality: setting("quality", "auto"), format: setting("output_format", "png"), count: setting("n", "1"), background: setting("background", "auto"), outputDir: filepath.Dir(e.Files[0].Path)}
+	if e.Operation == "edit" {
+		if err := s.restoreHistoryEditInputs(e); err != nil {
+			return err
+		}
+	}
 	s.restoreStudioOptions(e.Request)
 	m.settings = s
 	m.draft = []rune(s.prompt)
 	m.cursor = len(m.draft)
 	m.focusPrompt()
 	m.setNote("Restored settings. Review the draft before submitting.", imageSecondary)
+	return nil
+}
+
+// Restore all inputs before changing the draft. Replaying only part of an edit
+// can submit a different request, even when its prompt and settings match.
+func (s *imagePickerSettings) restoreHistoryEditInputs(e imageHistoryEntry) error {
+	if _, masked := e.Request["mask"]; masked {
+		return errors.New("Restore the mask with images history recipe, or press E to edit the saved result.")
+	}
+	if e.IncompleteRecipe || e.Request["images"] != nil {
+		return errors.New("History lacks the original local edit inputs. Press E to edit the saved result.")
+	}
+	if e.Request["moderation"] != nil || e.Request["style"] != nil {
+		return errors.New("Use images history recipe for these edit options, or press E to edit the saved result.")
+	}
+	var sources []string
+	if err := json.Unmarshal(e.Request["image"], &sources); err != nil || len(sources) == 0 || len(sources) > 16 {
+		return errors.New("History lacks the original local edit inputs. Press E to edit the saved result.")
+	}
+	for _, path := range sources {
+		if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) || verifyImagePickerInput(path, false) != nil {
+			return errors.New("An original edit input is unavailable. Press E to edit the saved result.")
+		}
+	}
+	var markup string
+	if value, present := e.Request["markup"]; present {
+		if json.Unmarshal(value, &markup) != nil || !filepath.IsAbs(markup) || strings.ContainsRune(markup, 0) || verifyImagePickerInput(markup, true) != nil {
+			return errors.New("The original markup is unavailable. Press E to edit the saved result.")
+		}
+	}
+	s.editSources, s.editMarkup = strings.Join(sources, "\x00"), markup
+	if raw, present := e.Request["input_fidelity"]; present {
+		var fidelity string
+		if json.Unmarshal(raw, &fidelity) != nil || !slices.Contains(s.fidelityChoices(), fidelity) {
+			return errors.New("Use images history recipe for this input fidelity, or press E to edit the saved result.")
+		}
+	}
+	return nil
+}
+func (m *imagePicker) stageHistoryOutput(path string) error {
+	if err := m.setHistoryEditSource(path); err != nil {
+		return errors.New("Choose a saved PNG, JPEG, or WebP result that still exists.")
+	}
+	m.focusPrompt()
+	return nil
 }
 func (w *imagePickerWorkspace) removeSelectedGalleryImage(m *imagePicker) {
 	idx := w.selected
@@ -455,6 +544,8 @@ func (h *imageHistoryPanel) view(m *imagePicker) []string {
 		rows = []string{"Loading history…"}
 	case "restore":
 		rows = []string{"Restoring saved results…"}
+	case "verify":
+		rows = []string{"Verifying saved image…"}
 	case "render":
 		rows = []string{"Preparing preview…"}
 	case "view":
@@ -509,7 +600,7 @@ func (h *imageHistoryPanel) view(m *imagePicker) []string {
 		}
 		title = fmt.Sprintf("Image history · %d results", len(h.rows))
 		hint = "↑↓ Select · Enter Details · Esc Back"
-		actions := []string{"R Restore settings · G Restore image · A Restore all", "P Pin comparison · V View/compare · X Clear gallery", "Delete Forget generation · C Clear history"}
+		actions := []string{"R Restore settings · E Edit result · G Restore image · A Restore all", "P Pin comparison · V View/compare · X Clear gallery", "Delete Forget generation · C Clear history"}
 		available := max(1, height-len(actions)-4)
 		h.offset = max(0, max(h.index-available+1, min(h.offset, h.index)))
 		for i := h.offset; i < min(len(h.rows), h.offset+available); i++ {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -27,15 +28,18 @@ var (
 // It stores only the draft prompt and settings, not connection settings or credentials.
 type imagePickerState struct {
 	imageStudioOptions
-	Version    int    `json:"version"`
-	Prompt     string `json:"prompt"`
-	Model      string `json:"model"`
-	Size       string `json:"size"`
-	Quality    string `json:"quality"`
-	Background string `json:"background"`
-	Format     string `json:"format"`
-	Count      string `json:"count"`
-	OutputDir  string `json:"output_dir"`
+	EditScope   string `json:"edit_scope,omitempty"`
+	EditSources string `json:"edit_sources,omitempty"`
+	EditMarkup  string `json:"edit_markup,omitempty"`
+	Version     int    `json:"version"`
+	Prompt      string `json:"prompt"`
+	Model       string `json:"model"`
+	Size        string `json:"size"`
+	Quality     string `json:"quality"`
+	Background  string `json:"background"`
+	Format      string `json:"format"`
+	Count       string `json:"count"`
+	OutputDir   string `json:"output_dir"`
 }
 
 func imagePickerStatePath() (string, error) {
@@ -135,6 +139,9 @@ func saveImagePickerState(ctx context.Context, path string, settings imagePicker
 	}
 	state := imagePickerState{
 		imageStudioOptions: settings.imageStudioOptions,
+		EditScope:          settings.editScope,
+		EditSources:        base64.StdEncoding.EncodeToString([]byte(settings.editSources)),
+		EditMarkup:         base64.StdEncoding.EncodeToString([]byte(settings.editMarkup)),
 		Version:            2, Prompt: settings.prompt, Model: settings.model, Size: settings.size,
 		Quality: settings.quality, Background: settings.background, Format: settings.format,
 		Count: settings.count, OutputDir: settings.outputDir,
@@ -218,10 +225,11 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 	}
 	fields := map[string]*string{"prompt": &s.prompt, "model": &s.model, "size": &s.size, "quality": &s.quality, "background": &s.background, "format": &s.format, "count": &s.count, "output_dir": &s.outputDir}
 	optional := map[string]*string{
-		"svg_model": &s.SVGModel, "svg_effort": &s.SVGEffort, "complexity": &s.Complexity,
+		"edit_scope": &s.editScope, "input_fidelity": &s.Fidelity, "svg_model": &s.SVGModel, "svg_effort": &s.SVGEffort, "complexity": &s.Complexity,
 		"frame_count": &s.FrameCount, "frame_duration_ms": &s.FrameDuration, "moderation": &s.Moderation,
 		"partial_images": &s.Partials, "output_compression": &s.Compression,
 	}
+	encodedPaths := map[string]*string{"edit_sources": &s.editSources, "edit_markup": &s.editMarkup}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	token, err := decoder.Token()
@@ -249,6 +257,15 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 		} else {
 			text, ok := value.(string)
 			field, known := fields[key]
+			if editPath, matched := encodedPaths[key]; matched {
+				// Encode paths separately so non-UTF-8 filenames survive round trips.
+				decoded, decodeErr := base64.StdEncoding.DecodeString(text)
+				if !ok || decodeErr != nil {
+					return s, false
+				}
+				*editPath = string(decoded)
+				continue
+			}
 			if !known {
 				field, known = optional[key]
 			}
@@ -260,12 +277,20 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 	}
 	token, err = decoder.Token()
 	count := len(fields) + 1
+	for name := range encodedPaths {
+		if seen[name] {
+			count++
+		}
+	}
 	for name := range optional {
 		if seen[name] {
 			count++
 		}
 	}
 	if version == "1" {
+		if s.editSources != "" || s.editMarkup != "" {
+			return s, false
+		}
 		// Legacy prompts were not drafts. Restore only their settings.
 		s.prompt = ""
 		delete(seen, "prompt")
@@ -275,6 +300,9 @@ func decodeImagePickerState(data []byte) (imagePickerSettings, bool) {
 }
 
 func validImagePickerState(settings imagePickerSettings) bool {
+	if !settings.validEditDraft() {
+		return false
+	}
 	if settings.outputDir != "" && (!filepath.IsAbs(settings.outputDir) || strings.ContainsRune(settings.outputDir, 0)) {
 		return false
 	}

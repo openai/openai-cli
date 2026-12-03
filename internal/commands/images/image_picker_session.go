@@ -49,8 +49,15 @@ func runImagePickerSession(ctx context.Context, input, output *os.File, options 
 	if stateErr != nil {
 		path = ""
 	}
+	bindEditScope := func(result *imagePickerResult) {
+		result.settings.editScope = ""
+		if result.settings.editSources != "" {
+			result.settings.editScope = options.editScope
+		}
+	}
 	if generate := options.generate; generate != nil {
 		options.generate = func(requestCtx context.Context, result *imagePickerResult) error {
+			bindEditScope(result)
 			if err := finishImagePickerSelection(requestCtx, output, diagnostics, path, result); err != nil {
 				return err
 			}
@@ -58,6 +65,7 @@ func runImagePickerSession(ctx context.Context, input, output *os.File, options 
 		}
 	}
 	result, err := runImagePicker(ctx, input, output, options)
+	bindEditScope(&result)
 	if err != nil || result.Canceled {
 		if result.changed {
 			result.draftSaved = saveImagePickerExitDraft(ctx, diagnostics, path, result.settings)
@@ -73,6 +81,11 @@ func runImagePickerSession(ctx context.Context, input, output *os.File, options 
 
 func restoreImagePickerDraft(options imagePickerOptions, settings imagePickerSettings) imagePickerOptions {
 	if options.initial != nil {
+		return options
+	}
+	if settings.editSources != "" && (options.editScope == "" || settings.editScope != options.editScope) {
+		options.initialNote = "This edit draft belongs to another connection. Choose attachments for this session."
+		options.initialTone = imageWarning
 		return options
 	}
 	options.initial = &settings

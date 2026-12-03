@@ -14,6 +14,15 @@ func (s imagePickerSettings) args() []string {
 	args := []string{"images", "generate", "--model", s.model, "--size", s.size,
 		"--quality", s.quality, "--output-format", s.format, "--background", s.background, "--count", s.count}
 	args = s.appendStudioArgs(args)
+	if edit := s.attachments(); len(edit.sources) != 0 {
+		args[1] = "edit"
+		for _, path := range edit.sources {
+			args = append(args, "--image", path)
+		}
+		if edit.markup != "" {
+			args = append(args, "--markup", edit.markup)
+		}
+	}
 	if s.outputDir != "" {
 		args = append(args, "--output-dir", s.outputDir)
 	}

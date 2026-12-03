@@ -10,11 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/openai/openai-cli/internal/browsercompanion"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -173,44 +173,7 @@ func Run(ctx context.Context, options Options) error {
 }
 
 func (c *companion) launchFile() (string, func(), error) {
-	directory, err := privateDirectory()
-	if err != nil {
-		return "", nil, err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		os.Remove(directory)
-		return "", nil, err
-	}
-	cleanup := func() { root.Remove("start.html"); root.Close(); os.Remove(directory) }
-	file, err := privateFile(root, "start.html")
-	if err != nil {
-		cleanup()
-		return "", nil, err
-	}
-	// The capability stays in a private file and browser memory, never process arguments.
-	// The launch requires desktop Chromium's built-in loopback resolution.
-	// Client Hints exclude browsers that merely advertise a compatible user-agent string.
-	launchURL, _ := json.Marshal(c.origin + "/#" + c.token)
-	_, err = fmt.Fprintf(file, `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Open live translation</title>
-<p>Open this private launch page in current Chrome or Edge.</p>
-<script>
-try {
-  const agent = navigator.userAgentData;
-  if (globalThis.isSecureContext === true && agent && agent.mobile === false &&
-      ["Windows", "macOS", "Linux", "Chrome OS"].includes(agent.platform) &&
-      Array.isArray(agent.brands) && agent.brands.some(entry => entry && entry.brand === "Chromium" &&
-        typeof entry.version === "string" && /^[0-9]{3}$/.test(entry.version) && Number(entry.version) >= 100)) {
-    location.replace(%s);
-  }
-} catch {}
-</script>`, launchURL)
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		cleanup()
-		return "", nil, err
-	}
-	return filepath.Join(directory, "start.html"), cleanup, nil
+	return browsercompanion.LaunchFile(c.origin, c.token)
 }
 
 func (c *companion) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -238,10 +201,8 @@ func (c *companion) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	origin := r.Header.Get("Origin")
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-OpenAI-Audio")), []byte(c.token)) != 1 ||
-		(origin != "" && origin != c.origin) || (r.Method != http.MethodGet && origin != c.origin) ||
-		(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") {
+		!browsercompanion.SameOrigin(r, c.origin) {
 		http.Error(w, "Reopen live translation from the CLI.", http.StatusForbidden)
 		return
 	}

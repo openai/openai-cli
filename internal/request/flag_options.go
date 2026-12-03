@@ -20,8 +20,10 @@ import (
 // PreparationHooks keeps feature validation and multipart specialization with
 // assembly while shared request code owns input precedence and upload cleanup.
 type PreparationHooks struct {
-	DebugCapture        debugmiddleware.CaptureOptions
-	PreflightMultipart  func(map[string]any) error
+	DebugCapture       debugmiddleware.CaptureOptions
+	PreflightMultipart func(map[string]any) error
+	// VariantFields selects validation and binary-path declarations for a resolved request union.
+	VariantFields       func(*cli.Command, map[string]any) []cli.Flag
 	ValidateCredentials func() error
 	// SelectBodyType resolves file unions after stdin policy has checked file
 	// paths, but before opening them.
@@ -135,7 +137,13 @@ func FlagOptions(
 		}
 	}
 
-	if missingFlags := requestflag.GetMissingRequiredFlags(cmd, requestContents.Body); len(missingFlags) > 0 {
+	fields := cmd
+	if body, ok := requestContents.Body.(map[string]any); ok && hooks.VariantFields != nil {
+		// Parsing and dispatch keep the original command. Only required fields and
+		// file-input wrapping depend on the request representation.
+		fields = &cli.Command{Flags: hooks.VariantFields(cmd, body)}
+	}
+	if missingFlags := requestflag.GetMissingRequiredFlags(fields, requestContents.Body); len(missingFlags) > 0 {
 		names := make([]string, 0, len(missingFlags))
 		for _, flag := range missingFlags {
 			names = append(names, flag.Names()[0])
@@ -151,7 +159,7 @@ func FlagOptions(
 
 	// FileInput values are file paths, so wrap trusted values with FilePathValue
 	// for automatic expansion. In untrusted-stdin mode, reject piped values.
-	if err := WrapFileInputValues(cmd, &requestContents, stdinSecurity); err != nil {
+	if err := WrapFileInputValues(fields, &requestContents, stdinSecurity); err != nil {
 		return nil, err
 	}
 	resolvedStdin, err := StdinConsumers(requestContents, ignoreStdin)

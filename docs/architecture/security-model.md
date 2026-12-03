@@ -101,8 +101,8 @@ The opener receives only the file URL, without the capability in its arguments.
 The launch directory and file use private creation permissions, including the
 existing protected Windows file helpers
 ([launch ownership](../../internal/audiolive/server.go),
-[Non-Windows private files](../../internal/audiolive/private_other.go),
-[Windows private files](../../internal/audiolive/private_windows.go)).
+[Non-Windows private files](../../internal/browsercompanion/private_other.go),
+[Windows private files](../../internal/browsercompanion/private_windows.go)).
 Static page assets contain no credential or retained recording. Their delivery
 does not authorize private routes.
 
