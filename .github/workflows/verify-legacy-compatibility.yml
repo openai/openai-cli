@@ -1,0 +1,96 @@
+name: Verify seven shipping CLI changes
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/verify-legacy-compatibility.yml
+      - scripts/compat-legacy/**
+permissions: {}
+
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == 'openai/openai-cli' && github.head_ref == 'codex/compat-old-prs-dec02'
+    name: '${{ matrix.feature.number }} on ${{ matrix.os }}'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        feature:
+          - number: 402
+            sha: b9e2d8be01c5fa0599ff078f573153d2b7619397
+          - number: 405
+            sha: c35604d7b28d9574b017c918b369d756688be76d
+          - number: 411
+            sha: 2a2c60a5644c30194da5a25ef3be078078d6646c
+          - number: 417
+            sha: aa65073e71a6f5249eb7f3d31fdbf3fc3055ec58
+          - number: 421
+            sha: 3872c7897680781c0ebe0743e7776c464e672a02
+          - number: 422
+            sha: 3565f8027a6cd7c923f1306d4df391776868e43d
+          - number: 748
+            sha: 6436472232f7795907fb6b3c9dc3afc0573e3bb7
+        include:
+          - os: windows-11-arm
+            feature:
+              number: 402
+              sha: b9e2d8be01c5fa0599ff078f573153d2b7619397
+    steps:
+      - name: Check out the verification scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: checks
+          persist-credentials: false
+      - name: Check out the shipping commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ matrix.feature.sha }}
+          path: shipping
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: shipping/.go-version
+          cache: false
+      - name: Prepare pinned temporary Linux shell fixtures
+        if: matrix.feature.number == 411 && runner.os == 'Linux'
+        working-directory: shipping
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/completion-shells"
+          mkdir -p "$fixture/bin"
+          python3 -I -B .github/scripts/download_minimum_shells.py "$fixture/archives"
+          cd "$fixture"
+          tar -xJf archives/fish-4.0.0.tar.xz -C bin fish
+          tar -xJf archives/zsh-5.8.tar.xz
+          cd zsh-5.8
+          ./configure --disable-dynamic --with-tcsetpgrp --prefix="$fixture" --enable-fndir="$fixture/functions"
+          make -j2 config.h config.modules
+          make -j2 -C Src
+          make install.fns
+          ln -s "$PWD/Src/zsh" "$fixture/bin/zsh"
+          "$fixture/bin/zsh" -fc 'autoload -Uz compinit && compinit -D'
+          "$fixture/bin/fish" --version
+          echo "$fixture/bin" >> "$GITHUB_PATH"
+      - name: Run the shipping CLI and its focused tests
+        working-directory: shipping
+        shell: pwsh
+        env:
+          GOTOOLCHAIN: local
+          EXPECTED_GOARCH: ${{ matrix.os == 'windows-11-arm' && 'arm64' || 'amd64' }}
+        run: |
+          python -I -B ../checks/scripts/compat-legacy/run_shipping.py --pr ${{ matrix.feature.number }} --commit ${{ matrix.feature.sha }} --output "$env:RUNNER_TEMP/compat-result.json"
+          exit $LASTEXITCODE
+      - name: Retain test results
+        if: '!cancelled()'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-${{ matrix.feature.number }}-${{ matrix.os }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/compat-result.json
+          if-no-files-found: error
+          retention-days: 7
