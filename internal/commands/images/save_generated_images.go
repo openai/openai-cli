@@ -25,7 +25,7 @@ const imageGenerationQuickHelp = `{{$bin := or (index .Root.Metadata "help-invoc
   {{suggest . (printf "%s images generate --prompt \"A tiny orange robot\"" $bin)}}
 
 Run without flags to choose settings
-in an interactive terminal. Ctrl+C exits.
+in an interactive terminal. Ctrl+Y opens history. Ctrl+C exits.
 Saves to ~/Downloads/gpt-images/.
 
 COMMON OPTIONS
@@ -54,6 +54,8 @@ For API data without saving, use --format json without --name or --output-dir.
 `
 
 type imageOutputPlan struct {
+	history         *imageHistoryCapture
+	historyWarnings bool
 	directory, name string
 	options         []option.RequestOption
 	defaults        map[string]any
@@ -164,6 +166,7 @@ func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Re
 	plan := &imageOutputPlan{directory: directory, name: name, defaults: make(map[string]any), partialImages: partials}
 	// File, stdin, and other direct request contents are not display text.
 	plan.loadingPrompt, _ = ctx.Value(imagePickerLoadingPromptKey{}).(string)
+	plan.history = newImageHistoryCapture(command, body)
 	set := func(field string, value any) {
 		plan.defaults[field] = value
 		plan.options = append(plan.options, option.WithJSONSet(field, value))
@@ -213,6 +216,16 @@ func (p *imageOutputPlan) save(ctx context.Context, response []byte, out io.Writ
 		p.setLoadingStage(clioutput.LoadingSaved)
 	}
 	p.stopLoadingFeedback()
+	if len(saved) > 0 {
+		if err := p.history.save(ctx, p.defaults, saved, response); err != nil && p.historyWarnings && p.diagnostics != nil && ctx.Err() == nil {
+			const warning = "Saved image files. Their local history record could not be written."
+			if workspace, _ := ctx.Value(imagePickerWorkspaceKey{}).(*imagePickerWorkspace); workspace != nil {
+				workspace.send(imagePickerWorkspaceRows{[]string{warning}})
+			} else {
+				fmt.Fprintln(p.diagnostics, warning)
+			}
+		}
+	}
 	previewOutput := out
 	out = clioutput.Writer{Context: context.WithoutCancel(ctx), Sink: out}
 	if saveErr != nil {

@@ -163,6 +163,11 @@ func configureImageHelpContent(root *cli.Command) {
 				"The options below describe the legacy variations contract.",
 			Examples: []clihelp.Example{{Description: "Create a variation with images edit:", Command: `images edit --image "photo.png" --prompt "Create a variation of this image" --name variation`}},
 		},
+		"history": {
+			Description: "List saved generations and edits for the current connection and project. " +
+				"Private local history keeps result metadata for 30 days. Use latest for the newest result, or use a full ID. Clearing history keeps the original files.",
+			Examples: []clihelp.Example{{Description: "List saved image results:", Command: "images history"}},
+		},
 		"preview": {
 			CompactNote: "Preview a local PNG, JPEG, or WebP in a supported terminal. The preview limit is 64 MiB and 16 megapixels.",
 			Description: imagecommands.PreviewDetails + "\nReplace photo.png with your saved image's path.\n" +

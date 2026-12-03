@@ -67,6 +67,16 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 			p.prepareExpanded()
 		}
 	}
+	if ok, cmd := p.historyMessages(msg); ok {
+		draw(true)
+		return true, cmd
+	}
+	if p.workspace.history != nil {
+		switch msg.(type) {
+		case tea.MouseWheelMsg, tea.MouseClickMsg, tea.MouseReleaseMsg, tea.PasteMsg:
+			return true, nil
+		}
+	}
 	switch msg := msg.(type) {
 	case imagePickerNativeWritten:
 		if err := p.workspace.finishNativeTransfer(msg.transfer); err != nil {
@@ -231,6 +241,10 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 	case tea.MouseReleaseMsg:
 		return true, nil
 	case tea.KeyPressMsg:
+		if ok, cmd := p.historyKey(msg.String()); ok {
+			draw(true)
+			return true, cmd
+		}
 		if !p.workspace.expanded {
 			switch msg.String() {
 			case "esc", "tab", "shift+tab", "left", "right", "up", "down", "home", "end", "pgup", "pgdown":

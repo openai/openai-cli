@@ -64,6 +64,10 @@ func saveFinalImageStream[T any](ctx context.Context, source jsonview.Iterator[T
 			if err != nil {
 				return imageSavingFailure("The completed image event could not be saved. Check API usage before trying again.", err)
 			}
+			if plan.history != nil {
+				plan.history.entry.Usage = historyUsage(event.Get("usage"))
+				plan.history.streamRevised = event.Get("revised_prompt").String()
+			}
 			return plan.save(ctx, []byte(response.Raw), out)
 		case "error", "image_generation.failed", "image_edit.failed":
 			return imageSavingFailure("Image processing failed before a final image was received. Check API usage before trying again.", nil)

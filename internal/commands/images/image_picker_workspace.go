@@ -35,6 +35,7 @@ type imagePickerWorkspaceStage clioutput.LoadingStage
 // The UI goroutine owns the screen and history. Request workers publish events;
 // the receipt list also survives cancellation before the UI consumes an event.
 type imagePickerWorkspace struct {
+	history                                   *imageHistoryPanel
 	out                                       *os.File
 	context                                   context.Context
 	root                                      *cli.Command
@@ -121,6 +122,10 @@ func (w *imagePickerWorkspace) saved(ctx context.Context, files []imageoutput.Sa
 		w.receipts = append(w.receipts, file.Path)
 		w.receiptMu.Unlock()
 	}
+	return w.restoreSaved(ctx, files, mode)
+}
+
+func (w *imagePickerWorkspace) restoreSaved(ctx context.Context, files []imageoutput.SavedImage, mode string) error {
 	selectedProtocol := savedImageProtocol(mode, true, os.Getenv)
 	if selectedProtocol == "font" {
 		// Retain the gallery for the whole batch. Expanded and resized previews
@@ -269,7 +274,7 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	nativeExpanded := w.konsole && w.expanded && w.selected >= 0 && w.selected < len(w.images) && w.images[w.selected].protocol != ""
+	nativeExpanded := w.history == nil && w.konsole && w.expanded && w.selected >= 0 && w.selected < len(w.images) && w.images[w.selected].protocol != ""
 	if err := w.setKonsoleScreen(ctx, nativeExpanded); err != nil {
 		return err
 	}
@@ -302,7 +307,9 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 	w.nativeReady = make(map[int]bool)
 	w.nativeChrome = make(map[int]imagePickerStudioNativeChrome)
 	var lines []string
-	if w.expanded && len(w.images) > 0 {
+	if w.history != nil {
+		lines = w.history.view(m)
+	} else if w.expanded && len(w.images) > 0 {
 		lines = w.expandedView(m, busy)
 	} else {
 		lines = w.inlineView(m, busy)
@@ -402,7 +409,7 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 		w.originQueryPending, w.originQueryRevision = true, w.frameRevision
 		output.WriteString(ansi.RequestCursorPositionReport)
 	}
-	if !busy && !w.expanded && w.header.Cursor != nil {
+	if !busy && w.history == nil && !w.expanded && w.header.Cursor != nil {
 		cursor := w.header.Cursor
 		if cursor.Y > 0 {
 			output.WriteString(ansi.CursorDown(cursor.Y))
@@ -454,6 +461,9 @@ func imagePickerDeleteGraphics(column int) string {
 }
 
 func (w *imagePickerWorkspace) close() error {
+	if w.history != nil && w.history.cancel != nil {
+		w.history.cancel()
+	}
 	mouseErr := w.stopMouse()
 	w.transferWorkers.Wait()
 	if w.openCancel != nil {

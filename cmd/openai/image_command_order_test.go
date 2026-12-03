@@ -8,7 +8,7 @@ import (
 )
 
 func TestMainImageCommandHelpOrder(t *testing.T) {
-	want := []string{"generate", "edit", "preview", "models", "inline", "create-variation"}
+	want := []string{"generate", "edit", "preview", "history", "models", "inline", "create-variation"}
 	for _, args := range [][]string{
 		{"images"}, {"images", "--help"}, {"images", "-h"}, {"images", "--h"},
 		{"help", "images"}, {"help", "--all", "images"}, {"images", "help", "--all"},
@@ -19,6 +19,8 @@ func TestMainImageCommandHelpOrder(t *testing.T) {
 			require.Empty(t, result.stderr)
 			names := fullHelpCommandNames(result.stdout, map[string]bool{"ACTIONS": true, "SETTINGS": true, "RETIRED COMMANDS": true})
 			require.Equal(t, want, names, result.stdout)
+			actions := fullHelpCommandNames(result.stdout, map[string]bool{"ACTIONS": true})
+			require.Equal(t, []string{"generate", "edit", "preview", "history", "models"}, actions, result.stdout)
 			require.Less(t, strings.Index(result.stdout, "ACTIONS\n"), strings.Index(result.stdout, "SETTINGS\n"))
 			require.Less(t, strings.Index(result.stdout, "SETTINGS\n"), strings.Index(result.stdout, "RETIRED COMMANDS\n"))
 		})
@@ -37,7 +39,7 @@ func TestMainImageCommandCompletionOrder(t *testing.T) {
 			result := runMainDispatch(t, style, append(prefix, "images", "")...)
 			require.Zero(t, result.code, result.stderr)
 			require.Empty(t, result.stderr)
-			want := []string{"generate", "edit", "preview", "models", "inline", "create-variation"}
+			want := []string{"generate", "edit", "preview", "history", "models", "inline", "create-variation"}
 			var names []string
 			for _, line := range strings.Split(strings.TrimSuffix(result.stdout, "\n"), "\n") {
 				name := line

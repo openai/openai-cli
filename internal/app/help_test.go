@@ -217,6 +217,7 @@ func TestConfigureHelpPreservesImageGuidance(t *testing.T) {
 		"generate":         {"interactive terminal", "picker reopens", "Ctrl+C exits", "~/Downloads/gpt-images/", "--format json", "without --name or --output-dir", "depend on the model"},
 		"edit":             {"Replace photo.png", "Keeps your original", "~/Downloads/gpt-images/", "existing folder", "--format json", "depend on the model"},
 		"create-variation": {"retired and no longer available", "GPT Image model", "Replace photo.png", "legacy variations contract"},
+		"history":          {"current connection and project", "30 days", "original files"},
 		"preview":          {"PNG, JPEG and WebP", "No API call or key", "original is unchanged", "Resize, then run", "preferences do not affect", "Replace photo.png", "Pipes, CI", "64 MiB", "16 megapixels", "--format auto or text only", "cannot use --transform or --raw-output"},
 		"models":           {"exact model names", "individually", "No images are generated", "15 seconds", "no retries", "--offline", "without an API key", "CLI's SDK", "newly released", "permissions or quota", "partial results", "exit nonzero"},
 	}

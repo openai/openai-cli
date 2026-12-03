@@ -126,7 +126,7 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Custom voices", "voices voice-consents"},
 	},
 	"images": {
-		{"Actions", "generate edit preview models"},
+		{"Actions", "generate edit preview history models"},
 		{"Settings", "inline"},
 		{"Retired commands", "create-variation"},
 	},
