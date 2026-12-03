@@ -27,6 +27,10 @@ func imageProgressProtocol(mode string, terminal bool, getenv func(string) strin
 // Rendering and output failures propagate, including cancellation, so callers
 // never continue writing another image after partially failed terminal output.
 func (p *imageOutputPlan) displayImageProgress(ctx context.Context, event gjson.Result, out io.Writer, protocol string) (unavailable bool, err error) {
+	return p.displayEncodedProgress(ctx, event.Get("b64_json"), event.Get("partial_image_index").Int(), out, protocol)
+}
+
+func (p *imageOutputPlan) displayEncodedProgress(ctx context.Context, encoded gjson.Result, index int64, out io.Writer, protocol string) (unavailable bool, err error) {
 	p.stopLoadingFeedback()
 	warn := func(message string) (bool, error) {
 		if err := ctx.Err(); err != nil {
@@ -37,7 +41,6 @@ func (p *imageOutputPlan) displayImageProgress(ctx context.Context, event gjson.
 		return true, readable.WriteText(clioutput.Writer{Context: ctx, Sink: out}, message)
 	}
 	const unavailableMessage = "Progress preview unavailable; waiting for the final image."
-	encoded := event.Get("b64_json")
 	if encoded.Type != gjson.String || encoded.String() == "" {
 		return warn(unavailableMessage)
 	}
@@ -45,7 +48,11 @@ func (p *imageOutputPlan) displayImageProgress(ctx context.Context, event gjson.
 	if err != nil {
 		return warn(unavailableMessage)
 	}
-	if _, err := fmt.Fprintf(clioutput.Writer{Context: ctx, Sink: out}, "Progress preview %d of %d:\n", event.Get("partial_image_index").Int()+1, p.partialImages); err != nil {
+	label := fmt.Sprintf("Progress preview %d", index+1)
+	if p.partialImages > 0 {
+		label += fmt.Sprintf(" of %d", p.partialImages)
+	}
+	if _, err := fmt.Fprintln(clioutput.Writer{Context: ctx, Sink: out}, label+":"); err != nil {
 		return false, err
 	}
 	// Share the saved-image sizing calculation, but not its recovery messages:

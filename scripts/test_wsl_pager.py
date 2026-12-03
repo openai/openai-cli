@@ -166,8 +166,9 @@ class AcceptanceTests(unittest.TestCase):
             pilot.require_test_pass(b"\xff\xfe" + passing_output().decode().encode("utf-16-le"), b"", 0)
 
     def test_process_exact_inventory(self):
-        self.assertEqual(len(pilot.PROCESS_CASES), 23)
-        self.assertEqual(len(pilot.PROCESS_TESTS), 148)
+        self.assertEqual(len(pilot.PROCESS_CASES), 24)
+        self.assertEqual(len(pilot.PROCESS_TESTS), 149)
+        self.assertIn("TestNewDownloadPublicationOnLinux", pilot.PROCESS_TESTS)
         self.assertNotIn("TestMainDispatchProcess", pilot.PROCESS_TESTS)
         pilot.require_test_pass(process_passing_output(), b"", 0, pilot.PROCESS_TESTS, "process")
 

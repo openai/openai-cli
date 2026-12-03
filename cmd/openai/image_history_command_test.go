@@ -163,3 +163,37 @@ func TestMainImageHistoryExplicitlyClearedProject(t *testing.T) {
 	require.Zero(t, original.code, original.stderr)
 	require.Contains(t, original.stdout, "Project result")
 }
+
+func TestMainImageHistoryVariationRecipe(t *testing.T) {
+	source, payload := imageUploadSource(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upload := readImageUpload(t, r)
+		require.Equal(t, "/images/variations", upload.path)
+		require.Equal(t, [][]byte{payload}, upload.files["image"])
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, imageGenerationResponse(payload))
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct{ name, path, stdin string }{
+		{"local file", source, ""},
+		{"stdin", "-", string(payload)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			result := runImageGeneration(t, server, home, tc.stdin, imageUploadArgs("create-variation", tc.path)...)
+			require.Zero(t, result.code, result.stderr)
+			recipe := runImageGeneration(t, server, home, "", "images", "history", "recipe", "latest")
+			if tc.stdin != "" {
+				require.NotZero(t, recipe.code)
+				require.Empty(t, recipe.stdout)
+				require.Contains(t, recipe.stderr, "Some inputs were private or supplied on stdin")
+				return
+			}
+			require.Zero(t, recipe.code, recipe.stderr)
+			var settings struct{ Image []string }
+			require.NoError(t, json.Unmarshal([]byte(recipe.stdout), &settings))
+			require.Equal(t, []string{source}, settings.Image)
+		})
+	}
+}

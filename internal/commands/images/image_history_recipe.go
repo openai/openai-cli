@@ -67,7 +67,14 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 		fmt.Fprintf(&b, "const result = await new OpenAI().images.%s(request);\n", method)
 		_, err = io.WriteString(out, b.String())
 	case "curl":
-		words := []string{"curl", "--fail-with-body", "-X", "POST", `"${OPENAI_BASE_URL:-https://api.openai.com/v1}/images/` + route + `"`, "-H", `"Authorization: Bearer ${OPENAI_API_KEY}"`}
+		words := []string{
+			"curl", "--fail-with-body", "-X", "POST", `"${OPENAI_BASE_URL:-https://api.openai.com/v1}/images/` + route + `"`,
+			"-H", `"Authorization: Bearer ${OPENAI_API_KEY}"`,
+			"-H", `"${OPENAI_PROJECT_ID:+OpenAI-Project: $OPENAI_PROJECT_ID}"`,
+			"-H", `"${OPENAI_ORG_ID:+OpenAI-Organization: $OPENAI_ORG_ID}"`,
+		}
+		type curlField struct{ flag, value string }
+		var fields []curlField
 		if edit {
 			keys := make([]string, 0, len(entry.Request))
 			for k := range entry.Request {
@@ -91,18 +98,46 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 					}
 					for _, p := range paths {
 						escaped := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(p)
-						words = append(words, "-F", cliterminal.ShellQuote(field+"=@\""+escaped+"\""))
+						fields = append(fields, curlField{"-F", field + "=@\"" + escaped + "\""})
 					}
 				default:
-					words = append(words, "--form-string", cliterminal.ShellQuote(key+"="+imageHistoryString(entry.Request, key)))
+					fields = append(fields, curlField{"--form-string", key + "=" + imageHistoryString(entry.Request, key)})
 				}
 			}
 		} else {
-			words = append(words, "-H", "'Content-Type: application/json'", "--data-binary", cliterminal.ShellQuote(string(body)))
+			words = append(words, "-H", "'Content-Type: application/json'")
+			fields = append(fields, curlField{"--data-binary", readable.Text(string(body))})
+		}
+		for _, field := range fields {
+			if strings.IndexByte(field.value, 0) >= 0 {
+				return imageSavingFailure("Use the Python or Node.js recipe for form values containing NUL.", nil)
+			}
+			words = append(words, field.flag, quoteHistoryCurlArgument(field.value))
 		}
 		_, err = fmt.Fprintln(out, strings.Join(words, " "))
 	default:
 		return errors.New("choose json, curl, python or node")
 	}
 	return err
+}
+
+// POSIX quotes preserve newlines. Other controls use one printf per argument.
+func quoteHistoryCurlArgument(value string) string {
+	if _, control := cliterminal.QuoteProperties(strings.ReplaceAll(value, "\n", "")); !control {
+		return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+	}
+	// Command substitution strips trailing newlines, so quote those separately.
+	prefix := strings.TrimRight(value, "\n")
+	var b strings.Builder
+	b.WriteString(`"$(printf '`)
+	for i := range len(prefix) {
+		fmt.Fprintf(&b, "\\%03o", prefix[i])
+	}
+	b.WriteString(`')"`)
+	if trailing := len(value) - len(prefix); trailing > 0 {
+		b.WriteByte('\'')
+		b.WriteString(strings.Repeat("\n", trailing))
+		b.WriteByte('\'')
+	}
+	return b.String()
 }

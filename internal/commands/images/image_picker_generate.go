@@ -49,7 +49,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 		// The picker reuses this binding across native frames and their cleanup.
 		var closeOutput func() error
 		konsole := interactiveImageEligible(true, true, os.Getenv, runtime.GOOS)
-		iterm := imagePickerUsesITerm()
+		iterm := imagePickerUsesITerm(os.Getenv)
 		if konsole || iterm {
 			// Bind before any nested writer so group signals leave a helper
 			// available to restore the temporary screen and terminal modes.
@@ -396,8 +396,15 @@ func setTemporaryImagePickerFlag[T string | *string | *int64 | map[string]any](f
 	return func() { *flag = original }, nil
 }
 
-func imagePickerUsesITerm() bool {
-	return os.Getenv("TERM_PROGRAM") == "iTerm.app" && savedImageProtocol("auto", true, os.Getenv) == "iterm"
+func imagePickerUsesITerm(getenv func(string) string) bool {
+	if getenv("TERM_PROGRAM") != "iTerm.app" {
+		return false
+	}
+	if imageTerminalRemote(getenv) {
+		return savedImageProtocol("auto", true, getenv) == "iterm"
+	}
+	// CI can suppress image output. The local iTerm2 window still owns scrolling.
+	return getenv("TERM") != "dumb" && !imageTerminalMultiplexed(getenv)
 }
 
 func imagePickerRequested(command *cli.Command) bool {

@@ -435,6 +435,10 @@ func configureHelpGroups(root *cli.Command) {
 				}
 			}
 		case "responses", "beta:responses":
+			const savedImagesNote = "Use --image-output-dir DIRECTORY to save completed image tool results."
+			if retrieve := command.Command("retrieve"); resource == "responses" && retrieve != nil {
+				setCompleteHelpContent(retrieve, clihelp.Content{Summary: retrieve.Usage, Description: retrieve.Description, CompactNote: savedImagesNote})
+			}
 			if create := command.Command("create"); create != nil {
 				path := strings.ReplaceAll(resource, ":", " ") + " create"
 				content := clihelp.Content{
@@ -444,7 +448,7 @@ func configureHelpGroups(root *cli.Command) {
 				}
 				modelBrief := "Model ID to use."
 				if resource == "responses" {
-					content.CompactNote = "Use --answer-only to save just the answer text."
+					content.CompactNote = "Use --answer-only to save just the answer text. " + savedImagesNote
 					modelBrief = "Fresh requests with input default to " + modeldefaults.Responses + " on global, US, and EU OpenAI endpoints."
 					for _, flag := range create.Flags {
 						if model, ok := flag.(*requestflag.Flag[string]); ok && model.Name == "model" {

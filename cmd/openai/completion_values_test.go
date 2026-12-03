@@ -92,6 +92,79 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 	}
 }
 
+func TestMainFilePurposeCompletionDescriptions(t *testing.T) {
+	type purpose struct{ value, description string }
+	batchInput := purpose{"batch", "Batch API input"}
+	batchOutput := purpose{"batch_output", "Batch API output"}
+	allPurposes := []purpose{
+		{"assistants", "Assistants API input"},
+		{"assistants_output", "Assistants API output"},
+		batchInput, batchOutput,
+		{"evals", "Evaluation datasets"},
+		{"fine-tune", "Fine-tuning data"},
+		{"fine-tune-results", "Fine-tuning results"},
+		{"user_data", "General-purpose file"},
+		{"vision", "Vision fine-tuning images"},
+	}
+	env := []string{
+		"OPENAI_CLI_COMPLETION_STATIC_VALUES=1",
+		"OPENAI_CLI_COMPLETION_DESCRIPTIONS=1",
+		"OPENAI_BASE_URL=invalid-completion-url",
+	}
+	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
+		for _, tc := range []struct {
+			args     []string
+			purposes []purpose
+		}{
+			{[]string{"files", "list", "--purpose", ""}, allPurposes},
+			{[]string{"files", "list", "--purpose=b"}, []purpose{batchInput, batchOutput}},
+			{[]string{"files", "create", "--purpose", "b"}, []purpose{batchInput}},
+			{[]string{"files", "upload", "sample.jsonl", "--purpose=b"}, []purpose{batchInput}},
+		} {
+			t.Run(style+"/"+strings.Join(tc.args, " "), func(t *testing.T) {
+				var want strings.Builder
+				for _, p := range tc.purposes {
+					if style != "bash" && strings.HasPrefix(tc.args[len(tc.args)-1], "--purpose=") {
+						want.WriteString("--purpose=")
+					}
+					want.WriteString(p.value)
+					switch style {
+					case "zsh":
+						want.WriteString(":" + p.description)
+					case "fish", "pwsh":
+						want.WriteString("\t" + p.description)
+					}
+					want.WriteByte('\n')
+				}
+				got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, tc.args...)...)
+				if got != (mainDispatchResult{stdout: want.String()}) {
+					t.Fatalf("completion got %+v; want stdout %q and exit 0", got, want.String())
+				}
+			})
+		}
+	}
+}
+
+func TestMainAdminCompletionDescriptions(t *testing.T) {
+	const hint = "Admin API key required"
+	env := []string{"OPENAI_CLI_COMPLETION_DESCRIPTIONS=1", "OPENAI_BASE_URL=invalid-completion-url"}
+	for _, style := range []string{"zsh", "fish", "pwsh"} {
+		separator := "\t"
+		if style == "zsh" {
+			separator = ":"
+		}
+		for _, path := range []string{"admin organization projects", "projects"} {
+			t.Run(style+"/"+path, func(t *testing.T) {
+				args := append(strings.Fields(path), "lis")
+				got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, args...)...)
+				if got.code != 0 || got.stderr != "" || !strings.HasPrefix(got.stdout, "list"+separator+hint) {
+					t.Fatalf("completion for %s lacks the Admin requirement: %+v", path, got)
+				}
+			})
+		}
+	}
+}
+
 func TestMainModelCompletion(t *testing.T) {
 	textModels := []string{"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"}
 	imageModels := []string{"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"}

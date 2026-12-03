@@ -140,6 +140,33 @@ func TestImagePickerMouseStopsBeforeWaitingForPreviewWorkers(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
+func TestImagePickerITermScrollRouting(t *testing.T) {
+	for _, test := range []struct {
+		ci, key, value string
+		iterm          bool
+	}{
+		{"1", "TERM_PROGRAM", "iTerm.app", true},
+		{"1", "TERM_PROGRAM", "WezTerm", false},
+		{"1", "TMUX", "active", false},
+		{"1", "STY", "active", false},
+		{"1", "ZELLIJ", "active", false},
+		{"1", "TERM", "screen-256color", false},
+		{"1", "TERM", "tmux-256color", false},
+		{"1", "TERM", "dumb", false},
+		{"1", "SSH_CONNECTION", "active", false},
+		{"1", "SSH_CLIENT", "active", false},
+		{"1", "SSH_TTY", "/dev/pts/1", false},
+		{"", "SSH_TTY", "/dev/pts/1", true},
+	} {
+		t.Run("CI="+test.ci+"/"+test.key+"="+test.value, func(t *testing.T) {
+			env := map[string]string{"CI": test.ci, "TERM": "xterm-256color", "TERM_PROGRAM": "iTerm.app"}
+			env[test.key] = test.value
+			getenv := func(key string) string { return env[key] }
+			require.Equal(t, test.iterm, imagePickerUsesITerm(getenv))
+		})
+	}
+}
+
 func TestImagePickerMouseShellEnvironment(t *testing.T) {
 	for _, test := range []struct {
 		name, key, value string

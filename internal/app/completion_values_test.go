@@ -30,8 +30,8 @@ func TestCompletionValuesPreserveFlagOwnership(t *testing.T) {
 	}{
 		{[]string{"-f", "j"}, []autocomplete.ShellCompletion{{Name: "json"}, {Name: "jsonl"}}},
 		{[]string{"--format-error", "j"}, []autocomplete.ShellCompletion{{Name: "json"}, {Name: "jsonl"}}},
-		{[]string{"files", "create", "-p", "ba"}, []autocomplete.ShellCompletion{{Name: "batch"}}},
-		{[]string{"files", "list", "--purpose", "ba"}, []autocomplete.ShellCompletion{{Name: "batch"}, {Name: "batch_output"}}},
+		{[]string{"files", "create", "-p", "ba"}, []autocomplete.ShellCompletion{{Name: "batch", Usage: "Batch API input"}}},
+		{[]string{"files", "list", "--purpose", "ba"}, []autocomplete.ShellCompletion{{Name: "batch", Usage: "Batch API input"}, {Name: "batch_output", Usage: "Batch API output"}}},
 	} {
 		got := autocomplete.GetCompletions(autocomplete.CompletionStyleBash, root, tc.args)
 		require.Equal(t, autocomplete.ShellCompletionBehaviorDefault, got.Behavior, tc.args)
