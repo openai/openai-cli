@@ -39,6 +39,9 @@ complete -C "$OPENAI_CLI_COMPLETION_LINE"
 		line string
 		want []string
 	}{
+		{`openai responses create --metadata '{"a":"@first.txt","b":"@assets/log`,
+			[]string{`{"a":"@first.txt","b":"@assets/logo.png`, `{"a":"@first.txt","b":"@assets/logo.png"}`}},
+		{`openai responses create --metadata '{"a":"@first.txt","b":"@assets/log"}'`, nil},
 		{"openai --file assets/lo", []string{"assets/logo.png", "assets/long name.png"}},
 		{"openai responses create --request-file -", []string{"-", "--file=logo.png"}},
 		{"openai responses create --request-file=-", []string{"--request-file=-", "--request-file=--file=logo.png"}},
