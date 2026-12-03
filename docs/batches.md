@@ -212,7 +212,10 @@ Failed requests and unsuccessful terminal states still return nonzero after savi
 An unknown status prints the response and exits nonzero without downloading.
 Neither command creates another batch or cancels remote work.
 
-Existing result paths fail preflight before API requests. Downloads never overwrite another process's files.
+With `--output-dir`, `batches wait` checks the result paths after it finishes polling the requested batch.
+`batches submit --wait` checks the same paths before uploading the input file.
+If the check finds `output.jsonl` or `error.jsonl`, the command stops before downloading results.
+Downloads never overwrite another process's files.
 A new directory uses private permissions. Each new file uses private permissions where the operating system supports them.
 Successful files remain saved if another download fails or local work stops.
 Ordinary download failures still allow the other available file to download.
