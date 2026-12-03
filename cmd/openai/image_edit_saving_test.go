@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/openai/openai-cli/internal/modeldefaults"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -155,6 +156,76 @@ func TestMainImageUploadSavingDefaultsAndSources(t *testing.T) {
 			original, err := os.ReadFile(source)
 			require.NoError(t, err)
 			require.Equal(t, payload, original)
+		})
+	}
+}
+
+func TestMainImageEditSavesSVG(t *testing.T) {
+	source, png := imageUploadSource(t)
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>`)
+	for _, tc := range []struct {
+		name           string
+		flags          []string
+		upload, author bool
+	}{
+		{"upload without author", []string{"--image", source}, true, false},
+		{"upload with author", []string{"--image", source, "--svg", `{"model":"fixture-author","reasoning":{"effort":"low"}}`, "--stream", "false", "--partial-images", "0"}, true, true},
+		{"reference with author", []string{"--reference", "file-fixture", "--svg.model", "fixture-author", "--svg.reasoning", `{"effort":"low"}`}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/v1/images/edits", r.URL.Path)
+				if tc.upload {
+					form := readImageUpload(t, r)
+					assert.Equal(t, [][]byte{png}, form.files["image[]"])
+					assert.Equal(t, []string{"svg"}, form.values["output_format"])
+					if tc.author {
+						assert.Equal(t, []string{"fixture-author"}, form.values["svg[model]"])
+						assert.Equal(t, []string{"low"}, form.values["svg[reasoning][effort]"])
+						assert.Equal(t, []string{"false"}, form.values["stream"])
+						assert.Equal(t, []string{"0"}, form.values["partial_images"])
+					} else {
+						assert.NotContains(t, form.values, "svg")
+						assert.NotContains(t, form.values, "svg[model]")
+						assert.NotContains(t, form.values, "stream")
+						assert.NotContains(t, form.values, "partial_images")
+					}
+				} else {
+					var body map[string]any
+					assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+					if assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) {
+						assert.Equal(t, []any{map[string]any{"file_id": "file-fixture"}}, body["images"])
+						assert.Equal(t, "svg", body["output_format"])
+						assert.NotContains(t, body, "stream")
+						assert.NotContains(t, body, "partial_images")
+						assert.Equal(t, map[string]any{"model": "fixture-author", "reasoning": map[string]any{"effort": "low"}}, body["svg"])
+					}
+				}
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, imageGenerationResponse(svg))
+			}))
+			defer server.Close()
+
+			home, dir := t.TempDir(), t.TempDir()
+			existing := filepath.Join(dir, "vector.svg")
+			require.NoError(t, os.WriteFile(existing, []byte("keep"), 0o600))
+			env := adminCredentialsProxyEnv(server.URL, append(imageGenerationEnv(server, home), "OPENAI_CLI_TEST_RESPONSES_SERVER="+server.URL))
+			args := []string{"openai", "--base-url", "https://api.openai.com/v1", "images", "edit", "--prompt", "Trace the circle", "--output-format", "svg", "--name", "vector", "--output-dir", dir}
+			got := runMainDispatchWithEnv(t, "bash", env, append(args, tc.flags...)...)
+			require.Zero(t, got.code, got.stderr)
+			require.Equal(t, int32(1), requests.Load())
+			require.Empty(t, got.stderr)
+			saved := filepath.Join(dir, "vector-2.svg")
+			require.Contains(t, got.stdout, fmt.Sprintf("%q", saved))
+			data, err := os.ReadFile(saved)
+			require.NoError(t, err)
+			require.Equal(t, svg, data)
+			original, err := os.ReadFile(existing)
+			require.NoError(t, err)
+			require.Equal(t, "keep", string(original))
 		})
 	}
 }

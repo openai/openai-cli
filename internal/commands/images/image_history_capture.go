@@ -87,8 +87,42 @@ func newImageHistoryCapture(command *cli.Command, body gjson.Result) *imageHisto
 	return &imageHistoryCapture{store: store, entry: entry}
 }
 
+// Keep only the documented author settings. Multipart values can include
+// upload readers. A partial capture must never become an executable recipe.
+func (e *imageHistoryEntry) captureMultipartSVG(value any) {
+	options, ok := value.(map[string]any)
+	if !ok {
+		e.IncompleteRecipe = true
+		return
+	}
+	fields := map[string]any{}
+	if model, ok := options["model"].(string); ok {
+		fields["model"] = model
+	}
+	if reasoning, ok := options["reasoning"].(map[string]any); ok {
+		safeReasoning := map[string]any{}
+		if effort, exists := reasoning["effort"]; exists {
+			switch effort.(type) {
+			case string, nil:
+				safeReasoning["effort"] = effort
+			}
+		}
+		fields["reasoning"] = safeReasoning
+		if len(safeReasoning) != len(reasoning) {
+			e.IncompleteRecipe = true
+		}
+	}
+	if len(fields) != len(options) {
+		e.IncompleteRecipe = true
+	}
+	e.Request["svg"], _ = json.Marshal(fields)
+}
+
 // Never open or consume upload readers when collecting optional history.
 func (c *imageHistoryCapture) multipartSettings(body map[string]any) {
+	if svg := body["svg"]; svg != nil {
+		c.entry.captureMultipartSVG(svg)
+	}
 	for _, name := range []string{"mask", "markup"} {
 		if body[name] != nil && c.entry.Request[name] == nil {
 			c.entry.IncompleteRecipe = true

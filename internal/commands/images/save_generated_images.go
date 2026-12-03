@@ -104,8 +104,9 @@ func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Re
 	if err := validateImageGenerationSettings(body); err != nil {
 		return nil, false, imageSavingFailure(err.Error(), err)
 	}
-	if usesOpenAIImagesAPI(command) {
-		if err := validateOpenAIImageFormat(command.Name, body); err != nil {
+	openAI := usesOpenAIImagesAPI(command)
+	if openAI {
+		if err := validateOpenAIImageFormat(body); err != nil {
 			return nil, false, imageSavingFailure(err.Error(), err)
 		}
 	}
@@ -193,6 +194,7 @@ func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Re
 	}
 	if !model.Exists() && !body.Get("response_format").Exists() {
 		set("model", defaultSavedImageModel)
+		svgEdit := openAI && command.Name == "edit" && body.Get("output_format").String() == "svg"
 		for _, preset := range []struct {
 			field string
 			value any
@@ -201,6 +203,9 @@ func prepareImageSaving(ctx context.Context, command *cli.Command, body gjson.Re
 			{"background", "auto"}, {"moderation", "auto"}, {"partial_images", 0}, {"stream", false},
 		} {
 			if preset.field == "moderation" && command.Name == "edit" {
+				continue
+			}
+			if svgEdit && (preset.field == "stream" || preset.field == "partial_images") {
 				continue
 			}
 			if !body.Get(preset.field).Exists() {

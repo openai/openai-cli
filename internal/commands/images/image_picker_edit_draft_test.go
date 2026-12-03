@@ -62,16 +62,46 @@ func TestStudioAttachmentEditorOwnsHistoryShortcut(t *testing.T) {
 	}
 }
 
-func TestStudioEditFormatsAndFidelity(t *testing.T) {
+func TestStudioKeepsSVGWhenAttachingEditInputs(t *testing.T) {
 	m := pickerForTest(t)
 	m.settings.model = "gpt-image-2.6-sunburst"
-	m.settings.setStudioFormat("svg")
+	m.field = "format"
+	m.apply("svg")
+	m.settings.SVGModel, m.settings.SVGEffort = "gpt-6-astra", "low"
 	source := historyTestImage(t)
+	// Browser uploads, drops, and pasted images return through this session.
+	done := make(chan struct{})
+	close(done)
+	session := &attachmentSession{cancel: func() {}, done: done, result: editAttachments{sources: []string{source.Path}}}
+	m.editSession = session
+	m.Update(session)
+	require.Equal(t, "svg", m.settings.format)
 	require.NoError(t, m.setHistoryEditSource(source.Path))
+	require.Contains(t, m.choices("format"), imagePickerRow{id: "choice", label: "SVG", value: "svg"})
+	path := pickerStatePath(t)
+	require.NoError(t, saveImagePickerState(t.Context(), path, m.settings))
+	loaded, found, err := loadImagePickerState(t.Context(), path)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, m.settings, loaded)
+	require.NotNil(t, m.activate(imagePickerRow{id: "print"}))
+	args := m.result.Args
+	require.Equal(t, "edit", args[1])
+	require.Equal(t, source.Path, pickerArg(t, args, "--image"))
+	require.Equal(t, "svg", pickerArg(t, args, "--output-format"))
+	require.Equal(t, "1", pickerArg(t, args, "--count"))
+	require.JSONEq(t, `{"model":"gpt-6-astra","reasoning":{"effort":"low"}}`, pickerArg(t, args, "--svg"))
+	m.field = "model"
+	m.apply("gpt-image-1.5")
 	require.Equal(t, "png", m.settings.format)
-	for _, option := range m.choices("format") {
-		require.NotEqual(t, "svg", option.value)
-	}
+	require.Empty(t, m.settings.SVGModel)
+	require.NotContains(t, m.choices("format"), imagePickerRow{id: "choice", label: "SVG", value: "svg"})
+}
+
+func TestStudioEditFidelity(t *testing.T) {
+	m := pickerForTest(t)
+	m.settings.model = "gpt-image-2.6-sunburst"
+	require.NoError(t, m.setHistoryEditSource(historyTestImage(t).Path))
 	require.Nil(t, m.settings.fidelityChoices())
 	m.settings.model = "gpt-image-1.5"
 	require.Equal(t, []string{"", "low", "high"}, m.settings.fidelityChoices())
