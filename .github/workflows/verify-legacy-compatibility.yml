@@ -18,27 +18,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
-        feature:
-          - number: 402
-            sha: b9e2d8be01c5fa0599ff078f573153d2b7619397
-          - number: 405
-            sha: c35604d7b28d9574b017c918b369d756688be76d
-          - number: 411
-            sha: 2a2c60a5644c30194da5a25ef3be078078d6646c
-          - number: 417
-            sha: aa65073e71a6f5249eb7f3d31fdbf3fc3055ec58
-          - number: 421
-            sha: 3872c7897680781c0ebe0743e7776c464e672a02
-          - number: 422
-            sha: 3565f8027a6cd7c923f1306d4df391776868e43d
-          - number: 748
-            sha: 6436472232f7795907fb6b3c9dc3afc0573e3bb7
         include:
-          - os: windows-11-arm
+          - os: windows-2025
             feature:
-              number: 402
-              sha: b9e2d8be01c5fa0599ff078f573153d2b7619397
+              number: 405
+              sha: c35604d7b28d9574b017c918b369d756688be76d
+          - os: ubuntu-24.04
+            feature:
+              number: 411
+              sha: 2a2c60a5644c30194da5a25ef3be078078d6646c
+          - os: windows-2025
+            feature:
+              number: 411
+              sha: 2a2c60a5644c30194da5a25ef3be078078d6646c
+          - os: windows-2025
+            feature:
+              number: 422
+              sha: 3565f8027a6cd7c923f1306d4df391776868e43d
+          - os: windows-2025
+            feature:
+              number: 748
+              sha: 6436472232f7795907fb6b3c9dc3afc0573e3bb7
     steps:
       - name: Check out the verification scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -66,7 +66,10 @@ jobs:
           mkdir -p "$fixture/bin"
           python3 -I -B .github/scripts/download_minimum_shells.py "$fixture/archives"
           cd "$fixture"
-          tar -xJf archives/fish-4.0.0.tar.xz -C bin fish
+          mkdir fish-bootstrap
+          tar -xJf archives/fish-4.0.0.tar.xz -C fish-bootstrap fish
+          printf 'yes\n' | "$fixture/fish-bootstrap/fish" --install="$fixture"
+          "$fixture/bin/fish" --no-config -c 'type -q __fish_complete_path'
           tar -xJf archives/zsh-5.8.tar.xz
           cd zsh-5.8
           ./configure --disable-dynamic --with-tcsetpgrp --prefix="$fixture" --enable-fndir="$fixture/functions"

@@ -129,6 +129,8 @@ class WindowsTerminal:
             checked(attr_add(attributes, 0, 0x00020016, self.pc, ctypes.sizeof(handle), None, None))
             info = ExtendedStartup()
             info.startup.cb = ctypes.sizeof(info)
+            # Suppress duplication of CI pipes. ConPTY supplies all three standard handles.
+            info.startup.flags = 0x100  # STARTF_USESTDHANDLES with zero handle values.
             info.attributes = ctypes.addressof(attributes)
             process = Process()
             block = ctypes.create_unicode_buffer("\0".join(k + "=" + env[k] for k in sorted(env, key=str.upper)) + "\0")

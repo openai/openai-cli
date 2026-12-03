@@ -1,7 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$Binary, [Parameter(Mandatory=$true)][string]$TempDirectory)
 $ErrorActionPreference = 'Stop'
 $env:PATH = (Split-Path -Parent $Binary) + [IO.Path]::PathSeparator + $env:PATH
-if ((Get-Command openai -CommandType Application).Source -ne $Binary) { throw 'Unexpected completion executable' }
+if (@(Get-Command openai -CommandType Application)[0].Source -ne $Binary) { throw 'Unexpected completion executable' }
 $adapter = Join-Path $TempDirectory 'completion.ps1'
 & $Binary '@completion' 'pwsh' | Set-Content -Encoding utf8 $adapter
 if ($LASTEXITCODE -ne 0) { throw 'Completion generation failed' }
@@ -11,9 +11,10 @@ $cases = [ordered]@{
     'openai --format=y' = @('--format=yaml')
     'openai files upload --purpose u' = @('user_data')
     'openai files list --purpose batch_o' = @('batch_output')
-    'openai files upload --purpose batch_o' = @()
-    'openai --format=zzz' = @()
+    'openai files upload --purpose batch_o' = @(' ')
+    'openai --format=zzz' = @(' ')
 }
+# The shipping adapter emits a single space to suppress filesystem fallback on an empty result.
 foreach ($case in $cases.GetEnumerator()) {
     $line = $case.Key
     $expansion = TabExpansion2 $line $line.Length

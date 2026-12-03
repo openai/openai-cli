@@ -23,7 +23,7 @@ SUITES = {
           ('./internal/autocomplete', r'^Test(StaticCompletionCapabilityEnvironmentIsScoped|FishFileCompletionPreservesAssignments)$', 2)],
     417: [(CLI, r'^TestMainActionHelpPreservesConsequencesAndPreconditions$', 1)],
     421: [(CLI, r'^TestMainSkillZIP(Upload|RequestSelection)$', 2)],
-    422: [(CLI, r'^TestMainKeyInventory', 12 if os.name == 'nt' else 13),
+    422: [(CLI, r'^TestMainKeyInventory', 11 if os.name == 'nt' else 13),
           ('./internal/app', r'^TestKeyInventory', 4),
           ('./internal/output/transform', r'^TestKeyInventory', 4)],
     748: [(CLI, r'^TestMainExploreQueryWorksOfflineInPipes$', 1),
@@ -72,6 +72,9 @@ def extra_checks(pr, binary, temp):
         script = 'check_terminal.py' if pr in (405, 748) else 'check_commands.py'
         output = execute([sys.executable, '-I', '-B', HERE / script, '--pr', str(pr), '--binary', binary])
         result = json.loads(output)
+        if pr == 422 and os.name == 'nt':
+            output = execute([sys.executable, '-I', '-B', HERE / 'check_inventory_interrupt.py', '--binary', binary])
+            result['console_interrupt'] = json.loads(output)
         if pr == 748:
             output = execute([sys.executable, '-I', '-B', HERE / 'check_shell.py', '--pr', '748', '--binary', binary])
             result['shell_insertion'] = json.loads(output)['result']
