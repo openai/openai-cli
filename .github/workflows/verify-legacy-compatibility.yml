@@ -19,16 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            revision: shipping
-            feature:
-              number: 411
-              sha: 2a2c60a5644c30194da5a25ef3be078078d6646c
-          - os: ubuntu-24.04
-            revision: main
-            feature:
-              number: 411
-              sha: 3e584b7a7b97c6b8e1d144a998b1571fc76a311d
           - os: windows-2025
             revision: main
             feature:
@@ -85,6 +75,7 @@ jobs:
         shell: pwsh
         env:
           GOTOOLCHAIN: local
+          VERIFY_WINDOWS_CANCEL: "1"
           VERIFY_REVISION: ${{ matrix.revision }}
           EXPECTED_GOARCH: ${{ matrix.os == 'windows-11-arm' && 'arm64' || 'amd64' }}
         run: |
@@ -97,6 +88,6 @@ jobs:
           name: compat-${{ matrix.feature.number }}-${{ matrix.os }}-${{ matrix.revision }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/compat-result.json
-            ${{ runner.temp }}/explore-frame.json
+            ${{ runner.temp }}/windows-cancel.json
           if-no-files-found: error
           retention-days: 7

@@ -68,6 +68,18 @@ def go_test(package, pattern, minimum, receipt):
 
 
 def extra_checks(pr, binary, temp, result):
+    if os.environ.get('VERIFY_WINDOWS_CANCEL') == '1':
+        if pr != 748 or os.name != 'nt':
+            raise RuntimeError('Expected the native Windows picker job')
+        output = Path(os.environ['RUNNER_TEMP']) / 'windows-cancel.json'
+        require_resize = 'yes' if os.environ['VERIFY_REVISION'] == 'fix' else 'no'
+        probe = subprocess.run([sys.executable, '-I', '-B', HERE / 'check_windows_cancel.py', '--binary', binary,
+                                '--output', output, '--expect-resize', require_resize], timeout=360)
+        if output.exists():
+            result['keyboard'] = json.loads(output.read_text(encoding='utf-8'))
+        if probe.returncode:
+            raise RuntimeError('Native keyboard check incomplete')
+        return
     if pr in (405, 748, 417, 421, 422):
         script = 'check_terminal.py' if pr in (405, 748) else 'check_commands.py'
         command = [sys.executable, '-I', '-B', HERE / script, '--pr', str(pr), '--binary', binary]
