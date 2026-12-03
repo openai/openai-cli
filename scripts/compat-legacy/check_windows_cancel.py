@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,15 @@ def drain(s):
         if isinstance(data,bytes):s.data.extend(data)
 
 
+def selected_command_printed(output, binary):
+    expected = os.path.normcase(str(binary))
+    for line in terminal.ansi.sub(b'', output).decode('utf-8', 'replace').splitlines():
+        match = re.fullmatch(r'''(?:&\s+)?(?:"([^"]+)"|'([^']+)'|(\S+))\s+tokenizer count''', line.strip())
+        if match and os.path.normcase(next(token for token in match.groups() if token)) == expected:
+            return True
+    return False
+
+
 def scenario(binary,home,kind,resize):
     s=terminal.Session([str(binary),'explore','--full-screen'],terminal.environment(home))
     rec={'kind':kind,'resize':resize}
@@ -153,7 +163,7 @@ def scenario(binary,home,kind,resize):
             while time.monotonic() < end:
                 drain(s)
                 _, left_picker, suffix = bytes(s.data[start:]).partition(b'\x1b[?1049l')
-                if left_picker and b'tokenizer count' in terminal.ansi.sub(b'', suffix):
+                if left_picker and selected_command_printed(suffix, binary):
                     rec['selected_command'] = True
                     break
                 time.sleep(.05)
