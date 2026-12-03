@@ -67,11 +67,14 @@ def go_test(package, pattern, minimum, receipt):
         raise RuntimeError('Go test failed or executed too few tests')
 
 
-def extra_checks(pr, binary, temp):
+def extra_checks(pr, binary, temp, result):
     if pr in (405, 748, 417, 421, 422):
         script = 'check_terminal.py' if pr in (405, 748) else 'check_commands.py'
-        output = execute([sys.executable, '-I', '-B', HERE / script, '--pr', str(pr), '--binary', binary])
-        result = json.loads(output)
+        command = [sys.executable, '-I', '-B', HERE / script, '--pr', str(pr), '--binary', binary]
+        if pr == 748 and os.name == 'nt':
+            command.extend(['--capture', Path(os.environ['RUNNER_TEMP']) / 'explore-frame.json'])
+        output = execute(command)
+        result.update(json.loads(output))
         if pr == 422 and os.name == 'nt':
             output = execute([sys.executable, '-I', '-B', HERE / 'check_inventory_interrupt.py', '--binary', binary])
             result['console_interrupt'] = json.loads(output)
@@ -85,18 +88,26 @@ def extra_checks(pr, binary, temp):
             raise RuntimeError('PowerShell missing on runner')
         output = execute([pwsh, '-NoProfile', '-NonInteractive', '-File', HERE / 'check_completion.ps1',
                           '-Binary', binary, '-TempDirectory', temp], cwd=temp)
-        result = {'powershell': json.loads(output)}
+        result['powershell'] = json.loads(output)
         if os.name != 'nt':
             # Exercise actual interactive Bash and Zsh editors from the shipping checkout.
             out = temp / 'tab-results'
             script = Path('scripts/demos/completion-values/native_check.py')
-            execute([sys.executable, '-I', '-B', script, binary, out, '--zsh', shutil.which('zsh')])
+            tabs = subprocess.run([sys.executable, '-I', '-B', script, binary, out, '--zsh', shutil.which('zsh')],
+                                  timeout=900, stdout=subprocess.DEVNULL)
             data = json.loads((out / 'report.json').read_text())
+            result['tab_mismatches'] = []
             for shell in data['shells']:
                 cases = shell['cases']
-                if not cases or not all(c['status'] == 'pass' for c in cases):
-                    raise RuntimeError('Interactive Tab cases did not all pass')
-                result[shell['shell']] = len(cases)
+                result[shell['shell']] = sum(c['status'] == 'pass' for c in cases)
+                for c in cases:
+                    if c['status'] != 'pass':
+                        mismatch = {key: c.get(key) for key in ('case', 'status', 'expected', 'observed')}
+                        mismatch['shell'] = shell['shell']
+                        result['tab_mismatches'].append(mismatch)
+                        print('Synthetic Tab mismatch:', json.dumps(mismatch), flush=True)
+            if tabs.returncode or result['tab_mismatches'] or set(s['shell'] for s in data['shells']) != {'bash', 'zsh'}:
+                raise RuntimeError('Interactive Tab cases did not all pass')
         return result
     return {}
 
@@ -139,6 +150,8 @@ def main():
             selected = list(SUITES[args.pr])
             if args.pr == 411 and os.name == 'nt':
                 selected = [suite for suite in selected if suite[0] != './internal/autocomplete']
+            if args.pr == 748 and os.environ.get('VERIFY_REVISION') == 'fix':
+                selected.append(('./internal/commandsuggest', r'^TestCommandPicker(ObservesOutputResize|UnreadableOutputSizeBlocksEnter)$', 2))
             if args.pr == 421 and os.name != 'nt':
                 selected.append((CLI, r'^TestMainAutomaticUpdateEligibilityAndConfirmation$', 1))
             for package, pattern, minimum in selected:
@@ -147,7 +160,8 @@ def main():
                 except (RuntimeError, subprocess.SubprocessError) as exc:
                     errors.append(type(exc).__name__ + ' ' + package)
             try:
-                receipt['public_checks'] = extra_checks(args.pr, binary, temp)
+                receipt['public_checks'] = {}
+                extra_checks(args.pr, binary, temp, receipt['public_checks'])
             except subprocess.CalledProcessError as exc:
                 # These local helpers run only fixed synthetic cases in the disposable runner.
                 print('Probe diagnostic:', (exc.stderr or exc.stdout or '')[-1800:], flush=True)

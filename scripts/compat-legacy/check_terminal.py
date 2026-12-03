@@ -1,6 +1,7 @@
 """Run the merged CLI against a real PTY or ConPTY with isolated, synthetic state."""
 
 import argparse
+import base64
 import ctypes
 import errno
 import json
@@ -137,6 +138,7 @@ class WindowsTerminal:
             line = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
             checked(create(args[0], line, None, None, False, 0x80400, block, None,
                            ctypes.byref(info), ctypes.byref(process)))
+            self.pid = process.pid
             self.process = process.process
             self.handle_close(process.thread)
         finally:
@@ -235,7 +237,87 @@ def environment(root):
     return env
 
 
-def explore(binary, root):
+def windows_screen(pid):
+    from ctypes import wintypes as w
+
+    dll = ctypes.WinDLL('kernel32', use_last_error=True)
+    def proc(name, result, *args):
+        call = getattr(dll, name)
+        call.restype, call.argtypes = result, args
+        return call
+
+    class Coord(ctypes.Structure):
+        _fields_ = [('x', w.SHORT), ('y', w.SHORT)]
+
+    class Rect(ctypes.Structure):
+        _fields_ = [('left', w.SHORT), ('top', w.SHORT), ('right', w.SHORT), ('bottom', w.SHORT)]
+
+    class Info(ctypes.Structure):
+        _fields_ = [('size', Coord), ('cursor', Coord), ('attrs', w.WORD), ('rect', Rect), ('max_size', Coord)]
+
+    class Cell(ctypes.Structure):
+        _fields_ = [('char', w.WORD), ('attrs', w.WORD)]
+
+    attach = proc('AttachConsole', w.BOOL, w.DWORD)
+    detach = proc('FreeConsole', w.BOOL)
+    create = proc('CreateFileW', w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE)
+    info = proc('GetConsoleScreenBufferInfo', w.BOOL, w.HANDLE, ctypes.POINTER(Info))
+    read = proc('ReadConsoleOutputW', w.BOOL, w.HANDLE, ctypes.POINTER(Cell), Coord, Coord, ctypes.POINTER(Rect))
+    close = proc('CloseHandle', w.BOOL, w.HANDLE)
+    if not attach(pid):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        screen = create('CONOUT$', 0x80000000, 3, None, 3, 0, None)
+        if screen == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            desc = Info()
+            if not info(screen, ctypes.byref(desc)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            region = desc.rect
+            cols, rows = region.right - region.left + 1, region.bottom - region.top + 1
+            if not (0 < cols <= 200 and 0 < rows <= 100):
+                raise ValueError('unexpected native viewport dimensions')
+            cells = (Cell * (cols * rows))()
+            if not read(screen, cells, Coord(cols, rows), Coord(0, 0), ctypes.byref(region)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return {'columns': cols, 'rows': rows, 'text': [
+                ''.join(chr(cells[i * cols + j].char) for j in range(cols)) for i in range(rows)
+            ], 'attributes': [[cells[i * cols + j].attrs for j in range(cols)] for i in range(rows)]}
+        finally:
+            close(screen)
+    finally:
+        detach()
+
+
+def capture_frame(path, frames, stage, session, size):
+    if path is None:
+        return
+    # Let the final repaint enter the transcript before taking the snapshot.
+    deadline = time.monotonic() + .2
+    while time.monotonic() < deadline:
+        try:
+            part = session.queue.get(timeout=.03)
+            if isinstance(part, Exception):
+                raise part
+            session.data.extend(part)
+        except queue.Empty:
+            pass
+    frame = {'stage': stage, 'size': size, 'vt_bytes': base64.b64encode(session.data).decode('ascii')}
+    if os.name == 'nt':
+        worker = subprocess.run([sys.executable, '-IB', str(Path(__file__).resolve()), '--read-native-frame',
+                                 str(session.terminal.pid)], creationflags=subprocess.DETACHED_PROCESS,
+                                capture_output=True, text=True, timeout=6)
+        if worker.returncode == 0:
+            frame['native'] = json.loads(worker.stdout)
+        else:
+            frame['native_error'] = (worker.stderr.splitlines() or ['no diagnostic'])[-1]
+    frames.append(frame)
+    path.write_text(json.dumps({'system': platform.system(), 'frames': frames}) + '\n', encoding='utf-8')
+
+
+def explore(binary, root, capture=None):
+    frames = []
     s = Session([binary, 'explore', '--full-screen'], environment(root))
     try:
         s.wait('Ctrl+G compact')
@@ -243,9 +325,13 @@ def explore(binary, root):
         s.wait('tokenizer count')
         s.wait('Ctrl+G expand', s.key(b'\x07'))
         s.wait('Ctrl+G compact', s.key(b'\x07'))
+        capture_frame(capture, frames, 'before-resize', s, [120, 32])
         pos = len(s.data)
         s.terminal.resize(30, 8)
-        s.wait('Resize to at least', pos)
+        try:
+            s.wait('Resize to at least', pos)
+        finally:
+            capture_frame(capture, frames, 'after-resize-before-enter', s, [30, 8])
         s.key(b'\r')
         assert s.terminal.poll() is None, 'Enter submitted at tiny size'
         pos = len(s.data)
@@ -306,10 +392,15 @@ def limits(binary, root):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--read-native-frame':
+        print(json.dumps(windows_screen(int(sys.argv[2]))))
+        sys.exit(0)
     parser = argparse.ArgumentParser()
+    parser.add_argument('--capture', type=Path)
     parser.add_argument('--pr', required=True, choices=['405', '748'])
     parser.add_argument('--binary', required=True)
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='compat-tty-') as home:
-        result = (limits if options.pr == '405' else explore)(str(Path(options.binary).resolve(strict=True)), Path(home))
+        binary = str(Path(options.binary).resolve(strict=True))
+        result = limits(binary, Path(home)) if options.pr == '405' else explore(binary, Path(home), options.capture)
     print(json.dumps({'pr': int(options.pr), 'system': platform.system(), 'result': result}))
