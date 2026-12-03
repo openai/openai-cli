@@ -107,11 +107,11 @@
     },
     "generated/commands/adminorganizationprojectapikey.go": {
       "mode": "100644",
-      "sha256": "2935792e9609bcc2b09032a104051a480741b0b3a39dd68395b649ffa415b277"
+      "sha256": "f0f319ff161a93e25d1e85f3d8f5c2a9c3b51d3dbbd2de82d8c83186af5ac9c7"
     },
     "generated/commands/adminorganizationprojectapikey_test.go": {
       "mode": "100644",
-      "sha256": "5627ed368fbd7121228afe3e1e08f2f675dfe3bf5dfd3ef72978c8163b2c8a32"
+      "sha256": "8a652d6d4a6f143a03ae829d6980e12765e9a0811bab08095c4029fabd460fcb"
     },
     "generated/commands/adminorganizationprojectcertificate.go": {
       "mode": "100644",
@@ -195,19 +195,19 @@
     },
     "generated/commands/adminorganizationprojectserviceaccount.go": {
       "mode": "100644",
-      "sha256": "cd22b29f6f4e7a59d7b6c9c012556e21e0d6d658909d615a1765d3092fe87edf"
+      "sha256": "59c3b66e4d9199defde6fb79a13e263350740a46e5c50a7b87142634d4a12e2a"
     },
     "generated/commands/adminorganizationprojectserviceaccount_test.go": {
       "mode": "100644",
-      "sha256": "ca16f35e3a7b2a62191530a4b5fc727b1d3b941d8a09867e3a10f09ce369da50"
+      "sha256": "75a9ba81eb29f9332c39d9c07d9dab0f9288447974cee0d6485eb2932202545e"
     },
     "generated/commands/adminorganizationprojectserviceaccountapikey.go": {
       "mode": "100644",
-      "sha256": "5280055ca2f3765635fbf6e09eb9da81321c341f546f73ea90a674194ff0ace4"
+      "sha256": "0a2739c3c13b4711e3d907aa67e8061f940e858e1e397724415ae2f78fa68de7"
     },
     "generated/commands/adminorganizationprojectserviceaccountapikey_test.go": {
       "mode": "100644",
-      "sha256": "2094e2e67b482ddad86c3d99704b762ad350c42e4fd83ff0f5ee57a20d8ce724"
+      "sha256": "67d611f5c64b0483613551b5b090b5d6a456d5f13aa1455cc73d356f1d384d77"
     },
     "generated/commands/adminorganizationprojectspendalert.go": {
       "mode": "100644",

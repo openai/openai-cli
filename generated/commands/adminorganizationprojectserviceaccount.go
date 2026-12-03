@@ -14,7 +14,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-var adminOrganizationProjectsServiceAccountsCreate = cli.Command{
+var adminOrganizationProjectsServiceAccountsCreate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "create",
 	Usage:   "Creates a new service account in the project. By default, this also returns an\nunredacted API key for the service account.",
 	Suggest: true,
@@ -40,10 +40,33 @@ var adminOrganizationProjectsServiceAccountsCreate = cli.Command{
 			Usage:    "Number of seconds until the initial API key expires. If omitted or null, the key does not expire unless the effective organization or project policy requires an expiration. When a policy sets a maximum lifetime, this value must be provided and must not exceed that limit. A non-null value cannot be used when `create_service_account_only` is true.",
 			BodyPath: "expires_in_seconds",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "spend-limit",
+			Usage:    "The monthly hard spend limit to set on the API key.",
+			BodyPath: "spend_limit",
+		},
 	},
 	Action:          handleAdminOrganizationProjectsServiceAccountsCreate,
 	HideHelpCommand: true,
-}
+}, map[string][]requestflag.HasOuterFlag{
+	"spend-limit": {
+		&requestflag.InnerFlag[string]{
+			Name:       "spend-limit.currency",
+			Usage:      "The currency for the threshold amount. Currently, only `USD` is supported.",
+			InnerField: "currency",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "spend-limit.interval",
+			Usage:      "The time interval for evaluating spend against the threshold. Currently, only `month` is supported.",
+			InnerField: "interval",
+		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "spend-limit.threshold-amount",
+			Usage:      "The monthly hard spend limit amount, in USD cents.",
+			InnerField: "threshold_amount",
+		},
+	},
+})
 
 var adminOrganizationProjectsServiceAccountsRetrieve = cli.Command{
 	Name:    "retrieve",
