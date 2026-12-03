@@ -72,14 +72,14 @@ def extra_checks(pr, binary, temp, result):
         if pr != 748 or os.name != 'nt':
             raise RuntimeError('Expected the native Windows picker job')
         output = Path(os.environ['RUNNER_TEMP']) / 'windows-cancel.json'
-        require_resize = 'yes' if os.environ['VERIFY_REVISION'] == 'fix' else 'no'
+        require_resize = 'no' if os.environ['VERIFY_REVISION'] == 'main' else 'yes'
         probe = subprocess.run([sys.executable, '-I', '-B', HERE / 'check_windows_cancel.py', '--binary', binary,
                                 '--output', output, '--expect-resize', require_resize], timeout=360)
         if output.exists():
             result['keyboard'] = json.loads(output.read_text(encoding='utf-8'))
         if probe.returncode:
             raise RuntimeError('Native keyboard check incomplete')
-        return
+        # Also rerun the original resize scenario and the supported shell contract on the final fix.
     if pr in (405, 748, 417, 421, 422):
         script = 'check_terminal.py' if pr in (405, 748) else 'check_commands.py'
         command = [sys.executable, '-I', '-B', HERE / script, '--pr', str(pr), '--binary', binary]
@@ -176,8 +176,10 @@ def main():
                 selected = [suite for suite in selected if suite[0] != './internal/autocomplete']
             if args.pr == 411 and os.environ.get('VERIFY_REVISION') == 'zsh-fix':
                 selected.append(('./internal/autocomplete', r'^TestZshFileReferencesWithoutRegexModule$', 1))
-            if args.pr == 748 and os.environ.get('VERIFY_REVISION') == 'fix':
+            if args.pr == 748 and os.environ.get('VERIFY_REVISION') in ('fix', 'windows-fix'):
                 selected.append(('./internal/commandsuggest', r'^TestCommandPicker(ObservesOutputResize|UnreadableOutputSizeBlocksEnter)$', 2))
+            if args.pr == 748 and os.environ.get('VERIFY_REVISION') == 'windows-fix':
+                selected.append((CLI, r'^TestMainDispatchExploreWindowsCancel$', 1))
             if args.pr == 421 and os.name != 'nt':
                 selected.append((CLI, r'^TestMainAutomaticUpdateEligibilityAndConfirmation$', 1))
             for package, pattern, minimum in selected:

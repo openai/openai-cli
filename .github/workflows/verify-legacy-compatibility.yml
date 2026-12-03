@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            revision: zsh-fix
+          - os: windows-2025
+            revision: windows-fix
             feature:
-              number: 411
-              sha: d2c80d6c954fb09b8e7dcf748300b3abb742d4f6
+              number: 748
+              sha: 0390e90d3301efab3b70c3c71dae88a8b518b1dd
     steps:
       - name: Check out the verification scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -70,6 +70,7 @@ jobs:
         shell: pwsh
         env:
           GOTOOLCHAIN: local
+          VERIFY_WINDOWS_CANCEL: "1"
           VERIFY_REVISION: ${{ matrix.revision }}
           EXPECTED_GOARCH: ${{ matrix.os == 'windows-11-arm' && 'arm64' || 'amd64' }}
         run: |
@@ -80,6 +81,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compat-${{ matrix.feature.number }}-${{ matrix.os }}-${{ matrix.revision }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/compat-result.json
+          path: |
+            ${{ runner.temp }}/compat-result.json
+            ${{ runner.temp }}/windows-cancel.json
+            ${{ runner.temp }}/explore-frame.json
           if-no-files-found: error
           retention-days: 7

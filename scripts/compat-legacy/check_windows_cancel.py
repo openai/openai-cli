@@ -140,12 +140,23 @@ def scenario(binary,home,kind,resize):
         if kind=='native-escape':
             rec['escape']=run_worker(pid,'escape')
         elif kind=='pipe-escape':s.key(b'\x1b')
+        elif kind=='select':s.key(b'\r')
         else:s.key(b'\x03')
         rec['immediate_exit']=wait_exit(s,3)
         drain(s)
         delta=bytes(s.data[start:])
         rec['cancel_output']={'left_alternate_screen':b'\x1b[?1049l' in delta,'cursor_visible':b'\x1b[?25h' in delta,
                               'text':terminal.ansi.sub(b'',delta).decode('utf-8','replace')[-400:]}
+        if kind == 'select':
+            end = time.monotonic() + 2
+            rec['selected_command'] = False
+            while time.monotonic() < end:
+                drain(s)
+                _, left_picker, suffix = bytes(s.data[start:]).partition(b'\x1b[?1049l')
+                if left_picker and b'tokenizer count' in terminal.ansi.sub(b'', suffix):
+                    rec['selected_command'] = True
+                    break
+                time.sleep(.05)
         if rec['immediate_exit'] is None:
             rec['stalled_screen']=screen(pid)
             rec['stalled_input']=run_worker(pid,'mode')
@@ -173,13 +184,15 @@ def main():
     a=parser.parse_args()
     if os.name!='nt':parser.error('native Windows only')
     records=[]
-    for kind,resize in [('native-escape',False),('pipe-escape',False),('ctrl-c',False),('native-escape',True),('pipe-escape',True)]:
+    for kind,resize in [('native-escape',False),('pipe-escape',False),('ctrl-c',False),('native-escape',True),('pipe-escape',True),('select',False)]:
         with tempfile.TemporaryDirectory(prefix='picker-cancel-') as d:
             r=scenario(a.binary.resolve(strict=True),Path(d),kind,resize)
         records.append(r)
         a.output.write_text(json.dumps(records,indent=2)+'\n',encoding='utf-8')
         print(kind,resize,'exit',r.get('immediate_exit'),'after-enter',r.get('after_enter_exit'),'error',r.get('error'))
-    passed=all(not r.get('error') and r.get('query_restored') and r.get('immediate_exit')==130 for r in records)
+    passed=all(not r.get('error') and r.get('query_restored') and
+               (r.get('immediate_exit') == 0 and r.get('selected_command') if r['kind'] == 'select'
+                else r.get('immediate_exit') == 130) for r in records)
     if a.expect_resize=='yes':
         passed=passed and all(r.get('tiny_guidance') and r.get('tiny_enter_ignored') for r in records if r['resize'])
     return 0 if passed else 1
