@@ -382,6 +382,11 @@ func describePaginationFlags(command *cli.Command) {
 
 func configureHelpGroups(root *cli.Command) {
 	batchCommands := root.Command("batches")
+	if videos := root.Command("videos"); videos != nil {
+		if list := videos.Command("list"); list != nil {
+			list.Usage = "List project videos (legacy endpoint). " + legacyVideosRetirementNotice
+		}
+	}
 	if models := root.Command("models"); models != nil {
 		if list := models.Command("list"); list != nil {
 			setCompleteHelpContent(list, clihelp.Content{
