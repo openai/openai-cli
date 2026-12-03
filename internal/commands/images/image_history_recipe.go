@@ -37,7 +37,10 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 			call = "create_variation"
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "import json\nfrom contextlib import ExitStack\nfrom openai import OpenAI\n\nrequest = json.loads(%s)\n", strconv.QuoteToASCII(string(body)))
+		b.WriteString("import json\nimport os\nfrom contextlib import ExitStack\nfrom openai import OpenAI\n\n")
+		b.WriteString("base_url = os.getenv('OPENAI_BASE_URL')\n")
+		b.WriteString("client = OpenAI(base_url=base_url.split('?', 1)[0].split('#', 1)[0]) if base_url else OpenAI()\n")
+		fmt.Fprintf(&b, "request = json.loads(%s)\n", strconv.QuoteToASCII(string(body)))
 		if edit {
 			b.WriteString("with ExitStack() as files:\n    sources = [files.enter_context(open(p, 'rb')) for p in request['image']]\n")
 			if method == "createVariation" {
@@ -47,7 +50,7 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 			}
 			b.WriteString("    for field in ('mask', 'markup'):\n        if field in request:\n            request[field] = files.enter_context(open(request[field], 'rb'))\n    ")
 		}
-		fmt.Fprintf(&b, "result = OpenAI().images.%s(**request)\n", call)
+		fmt.Fprintf(&b, "result = client.images.%s(**request)\n", call)
 		_, err = io.WriteString(out, b.String())
 	case "node":
 		var b strings.Builder
@@ -55,7 +58,9 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 		if edit {
 			b.WriteString("import { createReadStream } from 'node:fs';\n")
 		}
-		fmt.Fprintf(&b, "\nconst request = %s;\n", readable.Text(string(body)))
+		b.WriteString("\nconst baseURL = process.env.OPENAI_BASE_URL;\n")
+		b.WriteString("const client = baseURL ? new OpenAI({ baseURL: baseURL.split(/[?#]/, 1)[0] }) : new OpenAI();\n")
+		fmt.Fprintf(&b, "const request = %s;\n", readable.Text(string(body)))
 		if edit {
 			if method == "createVariation" {
 				b.WriteString("request.image = createReadStream(request.image[0]);\n")
@@ -64,11 +69,11 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 			}
 			b.WriteString("for (const field of ['mask', 'markup']) {\n  if (request[field]) request[field] = createReadStream(request[field]);\n}\n")
 		}
-		fmt.Fprintf(&b, "const result = await new OpenAI().images.%s(request);\n", method)
+		fmt.Fprintf(&b, "const result = await client.images.%s(request);\n", method)
 		_, err = io.WriteString(out, b.String())
 	case "curl":
 		words := []string{
-			"curl", "--fail-with-body", "-X", "POST", `"${OPENAI_BASE_URL:-https://api.openai.com/v1}/images/` + route + `"`,
+			"curl", "--globoff", "--fail-with-body", "-X", "POST", `"${base_url%/}/images/` + route + `"`,
 			"-H", `"Authorization: Bearer ${OPENAI_API_KEY}"`,
 			"-H", `"${OPENAI_PROJECT_ID:+OpenAI-Project: $OPENAI_PROJECT_ID}"`,
 			"-H", `"${OPENAI_ORG_ID:+OpenAI-Organization: $OPENAI_ORG_ID}"`,
@@ -114,7 +119,13 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 			}
 			words = append(words, field.flag, quoteHistoryCurlArgument(field.value))
 		}
-		_, err = fmt.Fprintln(out, strings.Join(words, " "))
+		// A relative endpoint replaces the base query and fragment. The subshell
+		// keeps the temporary variable local and returns curl's exit status.
+		const setup = `(
+  base_url=${OPENAI_BASE_URL:-https://api.openai.com/v1}
+  base_url=${base_url%%[?#]*}
+  `
+		_, err = fmt.Fprintln(out, setup+strings.Join(words, " ")+"\n)")
 	default:
 		return errors.New("choose json, curl, python or node")
 	}
