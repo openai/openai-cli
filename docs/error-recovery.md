@@ -6,6 +6,11 @@ For a missing API key, the CLI prints the setup command for the executable you l
 The setup guide shows how to set `OPENAI_API_KEY`. Admin commands use `OPENAI_ADMIN_KEY`.
 For a rejected or mismatched project, `openai --help --project` shows the project option and its environment variable.
 For a permission error, `openai help permissions` explains how to check the endpoint, credential, and role.
+An invite to a missing or archived project points to the invite's project input.
+Missing file, batch, vector store, and admin project lookups show a command for listing those resources.
+When the source launcher prints a Go recovery command, run it from the CLI repository root.
+When you supply an executable path, the API recovery command keeps that path.
+Custom endpoints can return OAuth-style errors. Use `--format-error json` to inspect their structured fields.
 For an unsupported HTTP operation, `openai --help --base-url` shows how to select the API endpoint.
 For an unavailable model, `openai help models list` shows how to list accessible model IDs.
 Use the original connection and project settings when you run that list.

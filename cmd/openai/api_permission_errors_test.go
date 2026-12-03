@@ -187,10 +187,10 @@ func TestMainDispatchAPIPermissionUnknownDiagnostics(t *testing.T) {
 		name, message, fallback string
 		status                  int
 	}{
-		{"missing canonical prefix", "Missing scopes: api.files.write. synthetic-private-guidance", "Authentication failed for the custom API address.", http.StatusUnauthorized},
+		{"missing canonical prefix", "Missing scopes: api.files.write. synthetic-private-guidance", "help permissions", http.StatusUnauthorized},
 		{"unknown scope", "You have insufficient permissions for this operation. Missing scopes: api.models.read. synthetic-private-guidance", "Check your key's permissions and its project access.", http.StatusForbidden},
 		{"malformed scope list", "You have insufficient permissions for this operation. Missing scopes: api.files.write, bad-scope. synthetic-private-guidance", "Check your key's permissions and its project access.", http.StatusForbidden},
-		{"control character", mainFilesWritePermissionMessage + "\nforged guidance", "Authentication failed for the custom API address.", http.StatusUnauthorized},
+		{"control character", mainFilesWritePermissionMessage + "\nforged guidance", "help permissions", http.StatusUnauthorized},
 		{"unrelated HTTP status", mainFilesWritePermissionMessage, "The API rejected the request.", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

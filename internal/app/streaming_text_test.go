@@ -56,7 +56,8 @@ func TestTextStreamFailureSurvivesOutputErrorsAcrossFormats(t *testing.T) {
 
 func TestTextStreamFailurePresentationWithJoinedCauses(t *testing.T) {
 	const private = "synthetic-private-diagnostic https://secret.invalid/?token=fake\x1b[2J"
-	iter := streamItems(`{"type":"response.failed","response":{"error":{"message":"synthetic-private-response"}}}`)
+	const event = `{"type":"response.failed","response":{"error":{"message":"synthetic-private-response"}}}`
+	iter := streamItems(event)
 	failure := ShowJSONIterator(iter, -1, ShowJSONOpts{
 		Operation: responseStreamOperation, OutputKind: OutputStreamEvent,
 		Stdout: failOutputWriter{errors.New(private)},
@@ -79,6 +80,10 @@ func TestTextStreamFailurePresentationWithJoinedCauses(t *testing.T) {
 				var diagnostic bytes.Buffer
 				require.NoError(t, ShowCommandError(root, tc.err, &diagnostic))
 				message := strings.TrimSpace(diagnostic.String())
+				if format == "json" && (tc.name == "joined output failure" || tc.name == "wrapped failure") {
+					require.JSONEq(t, event, message)
+					return
+				}
 				if format == "json" {
 					var payload struct {
 						Message string `json:"message"`

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -257,13 +258,9 @@ func TestMainStreamingMissingInputShowsCommandHelp(t *testing.T) {
 			if structured.code != 1 || structured.stdout != got.stdout {
 				t.Fatalf("structured error changed stream exit or output: %+v", structured)
 			}
-			if tc.name == "SDK error envelope" {
-				event, _ := value["error"].(map[string]any)
-				if event["code"] != "missing_required_parameter" || event["message"] != "private-fixture" {
-					t.Fatalf("structured SDK event changed: %+v", value)
-				}
-			} else if message, _ := value["message"].(string); !strings.HasSuffix(message, "\nOutput may be incomplete.") {
-				t.Fatalf("structured result error changed: %+v", value)
+			want := decodeMainErrorObject(t, "json", tc.event)
+			if !reflect.DeepEqual(value, want) {
+				t.Fatalf("structured error changed the original stream event: got %#v, want %#v", value, want)
 			}
 		})
 	}

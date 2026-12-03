@@ -27,7 +27,7 @@ func TestMainReadableErrorsStayOnStderr(t *testing.T) {
 		{"API error", "application/json", `{"error":{"message":"synthetic private response detail","code":"model_not_found","param":"model"}}`, "HTTP 404:", http.StatusNotFound},
 		{"gateway text", "text/plain", "synthetic private response detail", "HTTP 502:", http.StatusBadGateway},
 		{"malformed JSON", "application/json", `{"error":{"message":"synthetic private response detail"`, "HTTP 502:", http.StatusBadGateway},
-		{"unexpected shape", "application/json", `{"error":"synthetic private response detail"}`, "Could not decode JSON", http.StatusBadGateway},
+		{"unexpected shape", "application/json", `{"error":"synthetic private response detail"}`, "HTTP 502:", http.StatusBadGateway},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result := runMainAPIErrorResponse(t, test.status, test.contentType, test.body)

@@ -25,11 +25,20 @@ func apiRecoveryStep(root *cli.Command, surface apiErrorSurface, output []io.Wri
 	if surface == workspaceError {
 		return ""
 	}
-	native, _ := clihelp.ShellInvocations(root, clihelp.DisplayInvocation(root), terminal.ParentShell(context.Background()))
+	prefix := label + ": "
+	return "\n" + apiRecoveryInstruction(root, output, topic, prefix, prefix)
+}
+
+func apiRecoveryInstruction(command *cli.Command, output []io.Writer, topic, prefix, manualPrefix string) string {
+	native := clihelp.RecoveryInvocation(command.Root(), terminal.ParentShell(context.Background()))
 	if native == "" {
-		return "\n" + label + ": use the same executable with " + topic + "."
+		return manualPrefix + "use the same executable with " + topic + "."
 	}
-	return "\n" + label + ": " + clihelp.SuggestedCommand(root, output, native+" "+topic)
+	step := prefix + clihelp.SuggestedCommandPath(command, output, native+" "+topic)
+	if native == "go run ./cmd/openai" {
+		step += "\nRun this command from the CLI repository root."
+	}
+	return step
 }
 
 // Human guidance names configuration sources, never their values. The existing
@@ -58,12 +67,7 @@ func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *
 	credential, override := apiAuthenticationCredentialSource(root, flag, variable, label)
 	emptyFlag := root.IsSet(flag) && root.Count(flag) > 0 && root.String(flag) == ""
 	setupGuidance := func(prefix string) string {
-		topic := keySetupTopic(admin)
-		native, _ := clihelp.ShellInvocations(root, clihelp.DisplayInvocation(root), terminal.ParentShell(context.Background()))
-		if native == "" {
-			return "For key setup, use the same executable with " + topic + "."
-		}
-		return prefix + clihelp.SuggestedCommand(root, output, native+" "+topic)
+		return apiRecoveryInstruction(root, output, keySetupTopic(admin), prefix, "For key setup, ")
 	}
 	if custom {
 		message := "Authentication failed for the custom API address.\n" + credential
