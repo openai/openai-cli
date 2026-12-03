@@ -141,10 +141,41 @@ func TestCommandPickerObservesOutputResize(t *testing.T) {
 	m.Update(size)
 	require.Contains(t, m.View().Content, "openai models list")
 	require.Equal(t, "models", string(m.query))
-	require.Nil(t, m.changedWindowSize())
 	m.Update(enter)
 	require.Equal(t, "openai models list", m.result)
 	require.True(t, m.done)
+}
+
+func TestCommandPickerUnreadableOutputSizeBlocksEnter(t *testing.T) {
+	for _, setup := range []bool{false, true} {
+		for _, size := range []struct {
+			name          string
+			width, height int
+			err           error
+		}{
+			{"read error", 120, 32, io.ErrClosedPipe},
+			{"zero height", 120, 0, nil},
+		} {
+			t.Run(fmt.Sprintf("%s/setup=%t", size.name, setup), func(t *testing.T) {
+				m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
+				m.width, m.height = 120, 32
+				m.setupPrompt, m.confirmSetup = "Update a synthetic profile", setup
+				m.readWindowSize = func() (int, int, error) { return size.width, size.height, size.err }
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+				require.False(t, m.done)
+				require.False(t, m.enableInsertion)
+				require.Empty(t, m.result)
+
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				require.False(t, m.confirmSetup)
+				if setup { // The first Escape returns from setup to the picker.
+					m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				}
+				require.True(t, m.done)
+				require.Empty(t, m.result)
+			})
+		}
+	}
 }
 
 func TestCommandPickerFullScreenSetupKeepsState(t *testing.T) {

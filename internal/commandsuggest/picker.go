@@ -69,16 +69,20 @@ func (m *commandPicker) Init() tea.Cmd {
 	return tea.Batch(background, resize)
 }
 
-// Send the native message through Bubble Tea so its renderer also resizes.
-func (m *commandPicker) changedWindowSize() tea.Cmd {
+// Check whether the displayed dimensions still match the output terminal.
+// Send changes through Bubble Tea so its renderer also resizes.
+func (m *commandPicker) checkWindowSize() (resize tea.Cmd, ready bool) {
 	if m.readWindowSize == nil {
-		return nil
+		return nil, true
 	}
 	width, height, err := m.readWindowSize()
-	if err != nil || width <= 0 || height <= 0 || width == m.width && height == m.height {
-		return nil
+	if err != nil || width <= 0 || height <= 0 {
+		return nil, false
 	}
-	return func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} }
+	if width == m.width && height == m.height {
+		return nil, true
+	}
+	return func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} }, false
 }
 
 func (m *commandPicker) filter() {
@@ -92,7 +96,8 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := message.(type) {
 	case pollPickerSize:
-		return m, tea.Batch(m.changedWindowSize(), nextPickerSize())
+		resize, _ := m.checkWindowSize()
+		return m, tea.Batch(resize, nextPickerSize())
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
@@ -103,7 +108,7 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		if msg.String() == "enter" {
 			// Wait for the new frame before accepting a selection or setup confirmation.
-			if resize := m.changedWindowSize(); resize != nil {
+			if resize, ready := m.checkWindowSize(); !ready {
 				return m, resize
 			}
 		}
