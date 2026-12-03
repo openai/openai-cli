@@ -1,6 +1,8 @@
 package requestflag
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -138,6 +140,34 @@ func isRequestOperand(flag cli.Flag) bool {
 		return f.GetBodyPath() != "" || f.GetQueryPath() != "" || f.GetHeaderPath() != "" || f.GetPathParam() != "" || f.IsBodyRoot()
 	}
 	return false
+}
+
+// AcceptsNestedReferences reports whether this operand parses a JSON container
+// before the request expands references inside its string values.
+func (f *Flag[T]) AcceptsNestedReferences(document []byte) bool {
+	if f.FileInput || !isRequestOperand(f) || !f.legacyInput && f.InputPolicy.preservesText() {
+		return false
+	}
+	typ := reflect.TypeFor[T]()
+	if typ.Kind() == reflect.Slice {
+		// Each occurrence supplies one element of a repeated flag.
+		typ = typ.Elem()
+	}
+	return typ.Kind() == reflect.Interface || typ.Kind() == reflect.Map && document[0] == '{'
+}
+
+func (f *InnerFlag[T]) AcceptsNestedReferences(document []byte) bool {
+	if !f.legacyInput && f.InputPolicy.preservesText() {
+		return false
+	}
+	typ := reflect.TypeFor[T]()
+	if typ.Kind() == reflect.Slice {
+		// InnerFlag parses the entire slice. Its elements must accept this JSON.
+		decoder := json.NewDecoder(bytes.NewReader(document))
+		decoder.UseNumber()
+		return decoder.Decode(reflect.New(typ).Interface()) == nil
+	}
+	return typ.Kind() == reflect.Interface || typ.Kind() == reflect.Map && document[0] == '{'
 }
 
 func (p InputPolicy) preservesText() bool {

@@ -33,7 +33,8 @@ func TestShellCompletionProtocolHelper(t *testing.T) {
 			{Name: "models", Commands: []*cli.Command{
 				{Name: "list", Flags: []cli.Flag{&cli.IntFlag{Name: "max-items"}}},
 			}},
-			{Name: "responses", Commands: []*cli.Command{{Name: "create", Usage: "Create a response\nfrom text\tinput."}}},
+			{Name: "responses", Commands: []*cli.Command{{Name: "create", Usage: "Create a response\nfrom text\tinput.",
+				Flags: []cli.Flag{&requestflag.Flag[map[string]any]{Name: "metadata", BodyPath: "metadata"}}}}},
 			{Name: "__complete", Hidden: true, SkipFlagParsing: true, Action: ExecuteShellCompletion},
 		},
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},

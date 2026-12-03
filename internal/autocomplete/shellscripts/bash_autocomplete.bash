@@ -74,6 +74,7 @@ ____APPNAME___bash_autocomplete() {
     else
       source="${COMP_LINE:0:COMP_POINT}"
     fi
+    local cursor_tail="${COMP_LINE#"$source"}" json_quote=""
     # Readline splits '=', ':', and '@' into words. Preserve source gaps when joining
     # those words. Walk backwards so earlier commands cannot interfere.
     for ((word_index = COMP_CWORD; word_index >= 0; word_index--)); do
@@ -149,6 +150,7 @@ ____APPNAME___bash_autocomplete() {
       if [[ $argument -lt ${#completion_args[@]} ]]; then
         completion_args[argument]="$value"
         if [[ $argument -eq $last_argument ]]; then
+          json_quote="$quote"
           [[ $callback_start -eq ${#token} ]] && file_word_start=${#value}
           if [[ $file_word_start -ge 0 ]]; then file_current_word="${value:file_word_start}"; fi
         fi
@@ -178,8 +180,44 @@ ____APPNAME___bash_autocomplete() {
       completion_directory=""
       static_values=0
     fi
-    completions=$(COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX="$value_prefix" OPENAI_CLI_COMPLETION_BASH_CWD="$completion_directory" "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
+    completions=$(OPENAI_CLI_COMPLETION_JSON_CWD="$completion_directory" COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX="$value_prefix" OPENAI_CLI_COMPLETION_BASH_CWD="$completion_directory" "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
     exit_code=$?
+
+    if [[ "$exit_code" -eq 13 ]]; then
+      # Readline must leave this unfinished JSON operand open for further editing.
+      COMPREPLY=()
+      local readline_quotes_filenames=0
+      if ! compopt -o nospace +o filenames 2>/dev/null; then
+        # Bash 3.2 quotes the decoded prefix and closing suffix itself.
+        readline_quotes_filenames=1
+        if [[ -n "$cursor_tail" && -n "$json_quote" ]]; then return 0; fi
+        if [[ "$json_quote" == '"' && $file_word_start -ge 0 ]]; then
+          callback_raw="$file_current_word"
+        fi
+      fi
+      local closing="" suffix
+      while IFS= read -r file; do
+        case "$file" in
+          '!'*) closing="${file#!}" ;;
+          '='*)
+            suffix="${file#=}"
+            if [[ -z "$json_quote" && -n "$suffix" ]]; then builtin printf -v suffix '%q' "$suffix"; fi
+            COMPREPLY+=("$callback_raw$suffix")
+            ;;
+        esac
+      done <<<"$completions"
+      # Readline closes a sole match at end of line, even with nospace.
+      # Tab inserts the shared path. The second choice finishes the operand.
+      if [[ ${#COMPREPLY[@]} -eq 1 && -z "$cursor_tail" && -n "$closing" ]]; then
+        if [[ -z "$json_quote" ]]; then
+          builtin printf -v closing '%q' "$closing"
+        elif [[ "$json_quote" == '"' && $readline_quotes_filenames == 0 ]]; then
+          closing="${closing//\"/\\\"}"
+        fi
+        COMPREPLY+=("${COMPREPLY[0]}$closing")
+      fi
+      return 0
+    fi
 
     local assignment="$completions" file_part
     # File references use the same literal paths and replacement span as file flags.

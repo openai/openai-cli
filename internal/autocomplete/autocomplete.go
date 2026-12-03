@@ -173,10 +173,11 @@ func NewValueCompletions(names []string) []ShellCompletion {
 type ShellCompletionBehavior int
 
 const (
-	ShellCompletionBehaviorDefault     ShellCompletionBehavior = iota
-	ShellCompletionBehaviorFile                                = 10
-	ShellCompletionBehaviorNoComplete                          = 11
-	ShellCompletionBehaviorFileOrStdin                         = 12
+	ShellCompletionBehaviorDefault       ShellCompletionBehavior = iota
+	ShellCompletionBehaviorFile                                  = 10
+	ShellCompletionBehaviorNoComplete                            = 11
+	ShellCompletionBehaviorFileOrStdin                           = 12
+	ShellCompletionBehaviorJSONReference                         = 13
 )
 
 type CompletionResult struct {
@@ -190,6 +191,7 @@ type CompletionResult struct {
 	// Static flag values use adapter capabilities for quoting and descriptions.
 	staticValues    bool
 	offersStdinPath bool
+	jsonFlag        cli.Flag
 }
 
 func isFlag(arg string) bool {
@@ -416,6 +418,12 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 				continue
 			}
 			child := findChild(cmd, arg)
+			// Zsh retains quotes on preceding words. The documented setup
+			// command is traversable when typed, but stays out of discovery.
+			if cmd == root && !helpTopics && (arg == "@completion" ||
+				completionStyle == CompletionStyleZsh && (arg == "'@completion'" || arg == `"@completion"`)) {
+				child = root.Command("@completion")
+			}
 			if helpTopics && cmd == root {
 				if guide := findChild(help, arg); guide != nil {
 					child = guide
@@ -565,7 +573,7 @@ func flagValueCompletion(root, selected *cli.Command, flag cli.Flag, prefix, ass
 	if file, ok := flag.(*cli.StringFlag); ok && file.TakesFile {
 		return CompletionResult{Behavior: ShellCompletionBehaviorFile, offersStdinPath: file == request.RequestFileFlag(selected)}
 	}
-	return CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
+	return CompletionResult{Behavior: ShellCompletionBehaviorNoComplete, jsonFlag: flag}
 }
 
 // Zsh and Fish retain current-word quotes. Bash and PowerShell already decode
@@ -630,6 +638,29 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	result := GetCompletions(completionStyle, root, args)
+	// A refreshed adapter supplies its own directory and the decoded word at the cursor.
+	if directory := os.Getenv("OPENAI_CLI_COMPLETION_JSON_CWD"); directory != "" && len(args) > 0 {
+		if operand, ok := jsonReferenceOperand(args[len(args)-1]); ok &&
+			result.Behavior != ShellCompletionBehaviorFile && result.Behavior != ShellCompletionBehaviorFileOrStdin {
+			reference := jsonReferencePath(operand, strings.TrimSuffix(args[len(args)-1], operand))
+			if flag, ok := result.jsonFlag.(interface{ AcceptsNestedReferences([]byte) bool }); ok && reference != nil && flag.AcceptsNestedReferences(reference.document) {
+				records := reference.records(directory, completionStyle)
+				if len(records) > 0 {
+					// Shells that automatically end a sole match can offer a complete operand.
+					if _, err := fmt.Fprintln(cmd.Writer, "!"+string(reference.document[len(operand):])); err != nil {
+						return err
+					}
+				}
+				for _, record := range records {
+					// A nonempty record also represents an exact filename match.
+					if _, err := fmt.Fprintln(cmd.Writer, record); err != nil {
+						return err
+					}
+				}
+			}
+			return cli.Exit("", ShellCompletionBehaviorJSONReference)
+		}
+	}
 	// Adapters advertise this only for their backend call. Older binaries ignore
 	// the marker; older loaded adapters keep their existing completion behavior.
 	if result.requiresFileValueSupport && os.Getenv("OPENAI_CLI_COMPLETION_FILE_VALUES") != "1" {

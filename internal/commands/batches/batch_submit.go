@@ -43,6 +43,7 @@ func SubmissionErrorValue(err error, value gjson.Result) gjson.Result {
 func (w workflow) newBatchSubmitCommand(create *cli.Command) *cli.Command {
 	command := localcommands.CloneResourceCommand(create)
 	command.Name = "submit"
+	command.Metadata["completion-positional-file"] = "file"
 	command.Aliases = nil
 	command.Usage = "Upload a local JSONL file and create one batch"
 	command.Description = "Uploads an existing JSONL request file and creates one batch. Prepare the request file first; this command does not write requests. Supply FILE or --file. When omitted, endpoint is inferred from the request URLs and completion-window defaults to 24h. Add --wait to follow completion, with --output-dir to save results. Request fields retain the same flags and JSON/YAML input as create. Explicit values override defaults. Use create --input-file-id for an existing file. Mutations never retry automatically."

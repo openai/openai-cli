@@ -16,14 +16,33 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
   # The backend completes its final argument. Exclude the current AST element
   # and later arguments, then append PowerShell's normalized current word once.
   $completionArgs = @()
+  $jsonRight = ''
+  $currentElement = $null
   foreach ($element in $commandAst.CommandElements) {
     if ($element.Extent.EndOffset -ge $cursorPosition) {
+      if ($element.Extent.StartOffset -le $cursorPosition) { $currentElement = $element }
       break
     }
     if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
       $completionArgs += $element.Value
     } else {
       $completionArgs += $element.Extent.Text
+    }
+  }
+  if ($currentElement -and $wordContent -match '[[{].*@') {
+    $offset = $cursorPosition - $currentElement.Extent.StartOffset
+    $raw = $currentElement.Extent.Text
+    if ($offset -lt $raw.Length -and $raw[$offset] -eq '"') {
+      # Parse only the left part as a shell argument, without evaluating it.
+      $tokens = $null
+      $errors = $null
+      $leftAst = [System.Management.Automation.Language.Parser]::ParseInput(
+        'openai ' + $raw.Substring(0, $offset), [ref]$tokens, [ref]$errors)
+      $left = $leftAst.EndBlock.Statements[0].PipelineElements[0].CommandElements[-1].Value
+      if ($left -and $wordContent.StartsWith($left, [System.StringComparison]::Ordinal)) {
+        $jsonRight = $wordContent.Substring($left.Length)
+        $wordContent = $left
+      }
     }
   }
   # Legacy native argument passing drops empty strings, including a new value after a space.
@@ -33,12 +52,14 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
     $completionArgs += $wordContent
   }
 
+  $previousJsonCwd = $env:OPENAI_CLI_COMPLETION_JSON_CWD
   $previousStyle = $env:COMPLETION_STYLE
   $previousFileValues = $env:OPENAI_CLI_COMPLETION_FILE_VALUES
   $previousStdinPath = $env:OPENAI_CLI_COMPLETION_STDIN_PATH
   $previousPreserveWords = $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS
   $previousDescriptions = $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS
   try {
+    $env:OPENAI_CLI_COMPLETION_JSON_CWD = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
     $env:COMPLETION_STYLE = 'pwsh'
     $env:OPENAI_CLI_COMPLETION_FILE_VALUES = '1'
     $env:OPENAI_CLI_COMPLETION_STDIN_PATH = '1'
@@ -47,11 +68,36 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
     $output = __APPNAME__ __complete @completionArgs 2>$null
     $exitCode = $LASTEXITCODE
   } finally {
+    $env:OPENAI_CLI_COMPLETION_JSON_CWD = $previousJsonCwd
     $env:COMPLETION_STYLE = $previousStyle
     $env:OPENAI_CLI_COMPLETION_FILE_VALUES = $previousFileValues
     $env:OPENAI_CLI_COMPLETION_STDIN_PATH = $previousStdinPath
     $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS = $previousPreserveWords
     $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS = $previousDescriptions
+  }
+
+  if ($exitCode -eq 13) {
+    if (!$output) {
+      # An empty native result falls through to wildcard completion.
+      $keep = if ($currentElement) { $currentElement.Extent.Text } else { $wordToComplete }
+      [System.Management.Automation.CompletionResult]::new($keep, $keep, 'ParameterValue', $keep)
+      return
+    }
+    foreach ($record in $output) {
+      if ($record.StartsWith('=')) {
+        $value = $wordContent + $record.Substring(1) + $jsonRight
+      } elseif ($record.StartsWith('~')) {
+        # Use the real filename spelling, including on case-sensitive volumes.
+        $value = (ConvertFrom-Json -InputObject $record.Substring(1)) + $jsonRight
+      } else {
+        continue
+      }
+      $literal = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($value)
+      # Keep the operand open so the user can finish this JSON value.
+      $completed = if ($jsonRight) { "'$literal'" } else { "'$literal" }
+      [System.Management.Automation.CompletionResult]::new($completed, $value, 'ParameterValue', $value)
+    }
+    return
   }
 
   # Check for custom file completion patterns

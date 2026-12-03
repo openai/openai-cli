@@ -65,8 +65,30 @@ function ____APPNAME___fish_autocomplete
     set -l cmd $tokens[1]
     set -l args $tokens[2..-1]
 
-    set -l completions (env COMPLETION_STYLE=fish OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 $cmd __complete -- $args "$current" 2>/dev/null)
+    set -l backend_current "$current"
+    if string match -qr '[[{].*@' -- "$current"
+        # Fish can pass a complete quoted token even when the cursor is inside it.
+        # Keep a finished JSON argument intact in that case.
+        set backend_current (string unescape -- "$current" | string collect)
+    end
+    set -l completions (env OPENAI_CLI_COMPLETION_JSON_CWD="$PWD" COMPLETION_STYLE=fish OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 $cmd __complete -- $args "$backend_current" 2>/dev/null)
     set -l exit_code $status
+
+    if test $exit_code -eq 13
+        if test (count $completions) -lt 2
+            return
+        end
+        set -l closing (string sub -s 2 -- "$completions[1]")
+        for record in $completions[2..-1]
+            printf '%s%s\n' "$backend_current" (string sub -s 2 -- "$record")
+        end
+        # Fish closes a unique file and inserts a space. Tab inserts the common
+        # path when the menu also offers to finish the entire JSON operand.
+        if test (count $completions) -eq 2; and not string match -q '*/' -- "$completions[2]"
+            printf '%s%s%s\tFinish the JSON argument\n' "$backend_current" (string sub -s 2 -- "$completions[2]") "$closing"
+        end
+        return
+    end
 
     # Check for custom file completion patterns
     # Patterns can appear anywhere in the word (e.g., inside quotes: 'my file is @file://path')
