@@ -323,7 +323,9 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 		message = "The requested resource is unavailable.\nCheck the resource or model ID and your key's access to it."
 		command := commandErrorContext(root, failure)
 		resource := localcommands.ResourceName(command)
-		if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
+		if resource == "videos" && command.Name == "list" {
+			message = readableVideosListNotFound(apierr)
+		} else if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
 			path := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
 			help := apiRecoveryInstruction(command, output, "help --all "+path, "To see the lookup options, run ", "For lookup options, ")
 			message = "The API could not retrieve the stored Response.\n" +
@@ -415,6 +417,24 @@ func readableMissingModel(command *cli.Command) string {
 		return "That model is unavailable or your project cannot access it. Check --model and project access."
 	}
 	return "That model is unavailable or your project cannot access it. Check the model and project access."
+}
+
+const legacyVideosRetirementNotice = "The legacy Videos API was retired on September 24, 2026.\nhttps://developers.openai.com/api/docs/deprecations"
+
+func readableVideosListNotFound(apierr *openai.Error) string {
+	request := apierr.Request
+	// A redirect can move the request away from the documented OpenAI endpoint.
+	if apierr.Response != nil && apierr.Response.Request != nil {
+		request = apierr.Response.Request
+	}
+	if request != nil && request.Method == http.MethodGet && request.URL != nil {
+		u := request.URL
+		if u.Scheme == "https" && u.User == nil && u.EscapedPath() == "/v1/videos" &&
+			(strings.EqualFold(u.Host, "api.openai.com") || strings.EqualFold(u.Host, "api.openai.com:443")) {
+			return "Could not list videos.\n" + legacyVideosRetirementNotice
+		}
+	}
+	return "Could not list videos at the configured endpoint."
 }
 
 func apiRetryGuidance(apierr *openai.Error) string {

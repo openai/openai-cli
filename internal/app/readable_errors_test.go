@@ -100,6 +100,38 @@ func TestReadableAPIErrorSummaryDoesNotEchoResponseDetails(t *testing.T) {
 	}
 }
 
+func TestReadableVideosListNotFoundEndpoint(t *testing.T) {
+	const official = "https://api.openai.com/v1/videos"
+	for _, tc := range []struct {
+		name, target, redirect string
+		retired                bool
+	}{
+		{"default", official, "", true},
+		{"page", "https://API.OPENAI.COM:443/v1/videos?after=video_fixture", "", true},
+		{"custom host", "https://example.com/v1/videos", "", false},
+		{"custom port", "https://api.openai.com:8443/v1/videos", "", false},
+		{"other version", "https://api.openai.com/v2/videos", "", false},
+		{"redirected", official, "https://api.openai.com/proxy/failure", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, tc.target, nil)
+			require.NoError(t, err)
+			apierr := &openai.Error{StatusCode: http.StatusNotFound, Request: req}
+			if tc.redirect != "" {
+				final, err := http.NewRequest(http.MethodGet, tc.redirect, nil)
+				require.NoError(t, err)
+				apierr.Response = &http.Response{Request: final}
+			}
+			got := readableVideosListNotFound(apierr)
+			if tc.retired {
+				require.Contains(t, got, legacyVideosRetirementNotice)
+			} else {
+				require.Equal(t, "Could not list videos at the configured endpoint.", got)
+			}
+		})
+	}
+}
+
 func TestReadableAPIErrorDetailsHandleUnknownOrMissingStatus(t *testing.T) {
 	for _, tc := range []struct {
 		status int
