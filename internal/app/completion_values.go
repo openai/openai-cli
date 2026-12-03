@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/autocomplete"
+	"github.com/openai/openai-cli/internal/commands/audio"
 	"github.com/openai/openai-cli/internal/commands/usage"
 	"github.com/openai/openai-cli/internal/modeldefaults"
+	"github.com/openai/openai-cli/internal/tokenizer"
 	"github.com/openai/openai-go/v3"
 	"github.com/urfave/cli/v3"
 )
@@ -40,9 +42,9 @@ func configureCompletionValues(root *cli.Command) {
 		bind(report, "export", []string{"csv"})
 		bind(report, "activity", usage.ReportActivities())
 	}
-	bindCreateModel := func(resource string, models ...string) {
+	bindCreate := func(resource, flag string, choices ...string) {
 		if command := root.Command(resource); command != nil {
-			bind(command.Command("create"), "model", models)
+			bind(command.Command("create"), flag, choices)
 		}
 	}
 	// Offer a short list of documented choices for each operation. The SDK
@@ -53,12 +55,25 @@ func configureCompletionValues(root *cli.Command) {
 		openai.ChatModelGPT6_2Astra,
 		openai.ChatModelGPT6_2Sol,
 	}
-	bindCreateModel("responses", textModels...)
-	bindCreateModel("chat:completions", textModels...)
-	bindCreateModel("embeddings", openai.EmbeddingModelTextEmbedding3Large, openai.EmbeddingModelTextEmbedding3Small)
-	bindCreateModel("moderations", openai.ModerationModelOmniModerationLatest)
-	bindCreateModel("audio:transcriptions", openai.AudioModelGPTTranscribe)
-	bindCreateModel("audio:speech", modeldefaults.Speech, openai.SpeechModelGPT4oMiniTTS)
+	bindCreate("responses", "model", textModels...)
+	bindCreate("chat:completions", "model", textModels...)
+	bindCreate("embeddings", "model", openai.EmbeddingModelTextEmbedding3Large, openai.EmbeddingModelTextEmbedding3Small)
+	bindCreate("moderations", "model", openai.ModerationModelOmniModerationLatest)
+	bindCreate("audio:transcriptions", "model", openai.AudioModelGPTTranscribe)
+	bindCreate("audio:speech", "model", modeldefaults.Speech, openai.SpeechModelGPT4oMiniTTS)
+	bindCreate("embeddings", "encoding-format",
+		string(openai.EmbeddingNewParamsEncodingFormatFloat), string(openai.EmbeddingNewParamsEncodingFormatBase64))
+	bindCreate("audio:speech", "response-format", audio.SpeechFormats()...)
+	bindCreate("audio:speech", "stream-format",
+		string(openai.AudioSpeechNewParamsStreamFormatSSE), string(openai.AudioSpeechNewParamsStreamFormatAudio))
+	bindCreate("audio:transcriptions", "response-format",
+		string(openai.AudioResponseFormatJSON), string(openai.AudioResponseFormatText),
+		string(openai.AudioResponseFormatSRT), string(openai.AudioResponseFormatVerboseJSON),
+		string(openai.AudioResponseFormatVTT), string(openai.AudioResponseFormatDiarizedJSON))
+	bindCreate("audio:translations", "response-format",
+		string(openai.AudioTranslationNewParamsResponseFormatJSON), string(openai.AudioTranslationNewParamsResponseFormatText),
+		string(openai.AudioTranslationNewParamsResponseFormatSRT), string(openai.AudioTranslationNewParamsResponseFormatVerboseJSON),
+		string(openai.AudioTranslationNewParamsResponseFormatVTT))
 	// Local command format contracts are narrower than API output formats.
 	formats := func(command *cli.Command, choices ...string) {
 		if command == nil {
@@ -81,10 +96,13 @@ func configureCompletionValues(root *cli.Command) {
 		bind(report, "group-by", []string{"project"})
 		bind(report, "export", []string{"csv"})
 	}
-	if tokenizer := root.Command("tokenizer"); tokenizer != nil {
-		formats(tokenizer, "auto", "text")
+	if group := root.Command("tokenizer"); group != nil {
+		formats(group, "auto", "text")
 		for _, name := range []string{"count", "inspect", "encodings", "licenses"} {
-			formats(tokenizer.Command(name), "auto", "text", "json")
+			formats(group.Command(name), "auto", "text", "json")
+		}
+		for _, name := range []string{"count", "inspect"} {
+			bind(group.Command(name), "encoding", tokenizer.SupportedEncodings())
 		}
 	}
 	if images := root.Command("images"); images != nil {
@@ -98,6 +116,7 @@ func configureCompletionValues(root *cli.Command) {
 		}
 	}
 	if files := root.Command("files"); files != nil {
+		bind(files.Command("list"), "order", []string{string(openai.FileListParamsOrderAsc), string(openai.FileListParamsOrderDesc)})
 		// The upload contract uses FilePurpose, not FileObjectPurpose. Output
 		// purposes belong only in list filters, never upload suggestions.
 		// https://developers.openai.com/api/reference/resources/files/methods/create

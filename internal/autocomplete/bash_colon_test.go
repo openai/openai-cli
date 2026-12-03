@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -23,6 +24,9 @@ func TestBashColonCompletionHelper(t *testing.T) {
 		Name: "openai", SkipFlagParsing: true,
 		Flags: []cli.Flag{&cli.StringFlag{Name: "header"}, &cli.StringFlag{Name: "file", TakesFile: true}},
 		Commands: []*cli.Command{
+			{Name: "responses", Commands: []*cli.Command{
+				{Name: "create", Flags: []cli.Flag{&requestflag.Flag[map[string]any]{Name: "metadata", BodyPath: "metadata"}}},
+			}},
 			{Name: "chat", Commands: []*cli.Command{{Name: "completions"}}},
 			{Name: "chat:completions", Hidden: true, Metadata: map[string]any{"command-compatibility-alias": true},
 				Commands: []*cli.Command{{Name: "create", Flags: []cli.Flag{&cli.StringFlag{Name: "model"}}}}},
@@ -144,6 +148,12 @@ func TestBashColonCompletionReadline(t *testing.T) {
 		{name: "file protocol reference", typed: "openai --header @file://assets/fix", want: []string{"--header", "@file://assets/fixture name.json"}},
 		{name: "assigned data reference", typed: "openai --header=@data://assets/fix", want: []string{"--header=@data://assets/fixture name.json"}},
 		{name: "at inside reference filename", typed: "openai --header @file://assets/team@fi", want: []string{"--header", "@file://assets/team@file.json"}},
+		{name: "JSON filename punctuation", setup: "set -o history\nset -o histexpand",
+			typed: `openai responses create --metadata "{\"note\":\"@assets/meet`, after: `\"}"`,
+			want: []string{"responses", "create", "--metadata", `{"note":"@assets/meeting\u0021 notes.txt"}`}, wantBackendStatus: "13\n"},
+		{name: "JSON finish menu", setup: `bind '"\C-i": menu-complete'`,
+			typed: `openai responses create --metadata "{\"note\":\"@assets/fix`, after: "\t --format json",
+			want: []string{"responses", "create", "--metadata", `{"note":"@assets/fixture name.json"}`, "--format", "json"}, wantBackendStatus: "13\n"},
 		{name: "literal at inside file flag", typed: "openai --file assets/team@fi", want: []string{"--file", "assets/team@file.json"}, wantBackendStatus: "10\n"},
 		{name: "escaped reference stays literal", typed: `openai --header '\@assets/fix'`, want: []string{"--header", `\@assets/fix`}},
 		{name: "reference without at or colon breaks", typed: "openai --header @file://assets/fix", setup: "COMP_WORDBREAKS=${COMP_WORDBREAKS//[@:]/}", want: []string{"--header", "@file://assets/fixture name.json"}},
@@ -181,7 +191,7 @@ func TestBashColonCompletionReadline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			directory := t.TempDir()
-			for _, name := range []string{"assets/fixture name.json", "assets/team@file.json", "quote's recording.wav", "dir's/quote's recording.wav", `say"hello.txt`, "glob[dir]/file[1].txt", "literal*.txt", "literal-other.txt", "case-File.txt", "map_under.txt", ".hidden.txt", "ignore'keep.txt", "ignore'drop.bak", "$(touch sentinel).txt"} {
+			for _, name := range []string{"assets/fixture name.json", "assets/team@file.json", "assets/meeting! notes.txt", "quote's recording.wav", "dir's/quote's recording.wav", `say"hello.txt`, "glob[dir]/file[1].txt", "literal*.txt", "literal-other.txt", "case-File.txt", "map_under.txt", ".hidden.txt", "ignore'keep.txt", "ignore'drop.bak", "$(touch sentinel).txt"} {
 				path := filepath.Join(directory, name)
 				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
 				require.NoError(t, os.WriteFile(path, nil, 0600))

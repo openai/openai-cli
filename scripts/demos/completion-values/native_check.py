@@ -101,6 +101,10 @@ CASES = [
     ("at-file", "openai responses create --input @fixture", ["openai responses create --input @fixture.txt "]),
     ("at-file-protocol", "openai responses create --input @file://fixture",
      ["openai responses create --input @file://fixture.txt "]),
+    ("json-reference-continue", """openai responses create --metadata '{"a":"@first.txt","b":"@fix""",
+     ["""openai responses create --metadata '{"a":"@first.txt","b":"@fixture.txt"}'"""]),
+    ("json-reference-existing-close", """openai responses create --metadata '{"a":"@first.txt","b":"@fix"}'""",
+     ["""openai responses create --metadata '{"a":"@first.txt","b":"@fixture.txt"}'"""]),
     ("directory-format-separated", "openai --format y", ["openai --format yaml "]),
     ("directory-format-assigned", "openai --format=y", ["openai --format=yaml "]),
     ("format-quoted-directory-whole-assignment-single-closed", "openai '--format=y'",
@@ -159,7 +163,8 @@ SHELL_EXPECTATIONS = {
 
 # Continue typing after Tab to detect a cursor left inside a closing quote.
 # The new --help word must remain a separate argument in the captured buffer.
-CONTINUATIONS = {}
+CONTINUATIONS = {"json-reference-continue": '"}\''}
+CURSOR_BACK = {"json-reference-existing-close": 3}
 for case_name, case_line, case_expected in list(CASES):
     if case_name.endswith("-closed"):
         continuation_name = case_name + "-continue"
@@ -440,12 +445,12 @@ class ShellSession:
                 raise TimeoutError(f"shell event timed out; child status={self.status}")
             self.pump()
 
-    def capture(self, line, capture_path, index, continuation=""):
+    def capture(self, line, capture_path, index, continuation="", cursor_back=0):
         # Bash 3.2 accepts only a prefixed comment. Other widgets clear BUFFER.
         # Restrict the comment capture contract to these single-line fixtures.
         if "\n" in line + continuation or "\r" in line + continuation:
             raise ValueError("Native capture requires a single-line fixture.")
-        self.send(line.encode("utf-8") + b"\t" + continuation.encode("utf-8") + CAPTURE_KEY)
+        self.send(line.encode("utf-8") + b"\x02" * cursor_back + b"\t" + continuation.encode("utf-8") + CAPTURE_KEY)
 
         def complete():
             return capture_path.exists() and capture_path.read_bytes().count(b"\0") > index
@@ -663,12 +668,14 @@ def check_shell(binary, shell, executable, output):
                 report["capture_mode"] = capture_mode.read_text(encoding="utf-8").strip()
                 for index, (name, line, expected) in enumerate(CASES):
                     expected = expected_for_shell(name, expected, shell)
+                    if name == "json-reference-existing-close" and shell == "bash" and report["version"].startswith("3."):
+                        expected = [line]
                     argument_offset = argument_log.stat().st_size
                     marker_offset = marker_log.stat().st_size
                     observed_backend = None
                     with backend_directory(root, name, backend_control, backend_actual) as target:
                         with fixture_directories(work, CASE_DIRECTORIES.get(name, ())):
-                            observed = session.capture(line, capture, index, CONTINUATIONS.get(name, ""))
+                            observed = session.capture(line, capture, index, CONTINUATIONS.get(name, ""), CURSOR_BACK.get(name, 0))
                             calls = backend_arguments(argument_log.read_bytes()[argument_offset:])
                             markers = backend_markers(marker_log.read_bytes()[marker_offset:])
                             if target is not None:

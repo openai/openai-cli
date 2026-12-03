@@ -452,7 +452,7 @@ func TestFishCompletionScriptDiscardsDiagnostics(t *testing.T) {
 		return
 	}
 
-	assert.Contains(t, completionScript, `"$current" 2>/dev/null)`)
+	assert.Regexp(t, `(?m)\$cmd __complete -- \$args "\$[a-zA-Z_][a-zA-Z_0-9]*" 2>/dev/null\)$`, completionScript)
 	assert.NotContains(t, completionScript, "/tmp/fish-debug.log")
 	assert.Contains(t, completionScript, "complete -c openai -f -a '(__openai_fish_autocomplete)'")
 }
