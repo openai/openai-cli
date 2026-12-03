@@ -114,7 +114,8 @@ def extra_checks(pr, binary, temp, result):
                 'shipping': (83, '581ca7dae618488f1153f072706c9b23120f5d44462950a3b07653f24f216746'),
                 'main': (85, 'b06d52e0421e6f0b8e5f2e2528c4c232f5216013f16e5cc7450c9619ffdb4c39'),
             }
-            expected_count, expected_digest = case_contracts[os.environ['VERIFY_REVISION']]
+            revision = os.environ['VERIFY_REVISION']
+            expected_count, expected_digest = case_contracts['main' if revision == 'zsh-fix' else revision]
             valid_ids = True
             for shell in data['shells']:
                 cases = shell['cases']
@@ -173,6 +174,8 @@ def main():
             selected = list(SUITES[args.pr])
             if args.pr == 411 and os.name == 'nt':
                 selected = [suite for suite in selected if suite[0] != './internal/autocomplete']
+            if args.pr == 411 and os.environ.get('VERIFY_REVISION') == 'zsh-fix':
+                selected.append(('./internal/autocomplete', r'^TestZshFileReferencesWithoutRegexModule$', 1))
             if args.pr == 748 and os.environ.get('VERIFY_REVISION') == 'fix':
                 selected.append(('./internal/commandsuggest', r'^TestCommandPicker(ObservesOutputResize|UnreadableOutputSizeBlocksEnter)$', 2))
             if args.pr == 421 and os.name != 'nt':
