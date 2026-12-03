@@ -146,16 +146,9 @@ func (m *imagePicker) applyAttachmentEditor(session *attachmentSession) {
 }
 
 func (m *imagePicker) noteEditInputs(count int) {
-	switchedToPNG := m.settings.format == "svg"
-	if switchedToPNG {
-		m.settings.setStudioFormat("png")
-	}
-	switch {
-	case m.settings.unsupportedMarkup():
+	if m.settings.unsupportedMarkup() {
 		m.setNote(studioMarkupModelNote, imageWarning)
-	case switchedToPNG:
-		m.setNote("Edit inputs ready. File type changed to PNG for editing.", imageSecondary)
-	default:
-		m.setNote(fmt.Sprintf("%d edit input(s) ready. Review your prompt before submitting.", count), imageSuccess)
+		return
 	}
+	m.setNote(fmt.Sprintf("%d edit input(s) ready. Review your prompt before submitting.", count), imageSuccess)
 }

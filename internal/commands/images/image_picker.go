@@ -604,10 +604,7 @@ func (m *imagePicker) choices(field string) []imagePickerRow {
 	case "format":
 		values = []string{"png", "jpeg", "webp"}
 		if studio26(m.settings.model) {
-			if m.settings.editSources == "" {
-				values = append(values, "svg")
-			}
-			values = append(values, "gif")
+			values = append(values, "svg", "gif")
 		}
 	case "count":
 		limit := 10

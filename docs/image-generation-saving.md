@@ -133,6 +133,7 @@ To create a variation, use `images edit` with a GPT Image model and a prompt:
 
 ```sh
 openai images edit --image photo.png --prompt "Make the sky purple"
+openai images edit --image photo.png --prompt "Trace the outline" --output-format svg --name outline
 openai images edit --image first.png --image second.png --mask mask.png --prompt "Add a purple sky"
 openai images edit --image photo.png --prompt "Make the sky purple" --name result --count 2
 openai images edit --image photo.png --prompt "Make the sky purple" --stream true
@@ -144,6 +145,10 @@ Edits use the same saving folder, filename overrides, collision protection
 and explicit-format opt-outs as generation. Source images
 and masks are uploaded without being rewritten; saved results are new files.
 Editing names come from the prompt.
+
+Eligible projects can save one SVG from PNG, JPEG, or WebP input with a supported model.
+Use a local image or an existing image reference. Omit streaming, partial images, and output compression.
+If your project has SVG model selection enabled, set `--svg.model` to your author model ID.
 
 Local-file edits use multipart uploads. The CLI omits the moderation setting for multipart edits.
 The [JSON edit API](https://developers.openai.com/api/reference/resources/images/methods/edit) accepts `moderation`.

@@ -1,6 +1,7 @@
 package images
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"path/filepath"
@@ -8,6 +9,54 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestImageHistoryRestoresMultipartSVGAuthor(t *testing.T) {
+	source := historyTestImage(t)
+	paths, err := json.Marshal([]string{source.Path})
+	require.NoError(t, err)
+	capture := imageHistoryCapture{entry: imageHistoryEntry{Operation: "edit", Files: []imageHistoryFile{source}, Request: map[string]json.RawMessage{"image": paths}}}
+	capture.multipartSettings(map[string]any{
+		"model": "gpt-image-2.6-sunburst", "output_format": "svg",
+		"svg": map[string]any{"model": "fixture-author", "reasoning": map[string]any{"effort": "low"}},
+	})
+	require.False(t, capture.entry.IncompleteRecipe)
+	m := pickerForTest(t)
+	require.NoError(t, m.restoreHistoryDraft(capture.entry))
+	require.JSONEq(t, `{"model":"fixture-author","reasoning":{"effort":"low"}}`, pickerArg(t, m.settings.args(), "--svg"))
+	var out bytes.Buffer
+	require.NoError(t, writeHistoryRecipe(&out, capture.entry, "curl"))
+	require.Contains(t, out.String(), "--form-string 'svg[model]=fixture-author'")
+	require.Contains(t, out.String(), "--form-string 'svg[reasoning][effort]=low'")
+
+	private := bytes.NewBufferString("private")
+	capture.multipartSettings(map[string]any{"svg": map[string]any{"model": private, "secret": "sensitive"}})
+	require.True(t, capture.entry.IncompleteRecipe)
+	require.JSONEq(t, `{}`, string(capture.entry.Request["svg"]))
+	require.Equal(t, "private", private.String())
+}
+
+func TestImageHistoryCurlPreservesNullAndOmittedSVGEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		reasoning map[string]any
+	}{
+		{"null", map[string]any{"effort": nil}},
+		{"omitted", map[string]any{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capture := imageHistoryCapture{entry: imageHistoryEntry{Operation: "edit", Request: map[string]json.RawMessage{}}}
+			capture.multipartSettings(map[string]any{"svg": map[string]any{"model": "fixture-author", "reasoning": tc.reasoning}})
+			require.False(t, capture.entry.IncompleteRecipe)
+			var out bytes.Buffer
+			require.NoError(t, writeHistoryRecipe(&out, capture.entry, "curl"))
+			if _, present := tc.reasoning["effort"]; present {
+				require.Contains(t, out.String(), "--form-string 'svg[reasoning][effort]='")
+			} else {
+				require.NotContains(t, out.String(), "svg[reasoning][effort]")
+			}
+		})
+	}
+}
 
 func TestImageHistoryRestoresOriginalEditOrKeepsPreviousDraft(t *testing.T) {
 	m := pickerForTest(t)
