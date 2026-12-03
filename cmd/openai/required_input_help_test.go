@@ -101,7 +101,7 @@ func TestMainHandwrittenRequiredInputShowsCommandHelp(t *testing.T) {
 		{"suggestion status without detectable shell", "Choose Bash 4.3+", []string{"@completion"}, []string{"--suggestions-status"}, 2},
 		{"suggestions prerequisite", "--suggestions-double-tab requires --suggestions", []string{"@completion"}, []string{"zsh", "--suggestions-double-tab"}, 1},
 		{"click adapter shell", "Specify zsh for --suggestions-click.", []string{"@completion"}, []string{"--suggestions", "--suggestions-click"}, 1},
-		{"API key update fields", "provide at least one of --scope or --expires-in-seconds",
+		{"API key update fields", "provide at least one of --scope or --expires-in-seconds (scopes or expires_in_seconds in JSON/YAML input), or use --spend-limit (spend_limit in JSON/YAML input)",
 			[]string{"admin", "organization", "projects", "api-keys", "update"}, []string{"proj_fixture", "key_fixture"}, 1},
 		{"provider-specific key fields", "Required external-key fields not set: --external-id, --kms-arn, --role-arn",
 			[]string{"admin", "organization", "external-keys", "create"}, []string{"--type", "aws", "--name", "fixture", "--purpose", "encryption"}, 1},

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/mocktest"
+	"github.com/openai/openai-cli/internal/requestflag"
 )
 
 func TestAdminOrganizationProjectsAPIKeysRetrieve(t *testing.T) {
@@ -32,6 +33,27 @@ func TestAdminOrganizationProjectsAPIKeysUpdate(t *testing.T) {
 			"--api-key-id", "api_key_id",
 			"--expires-in-seconds", "1",
 			"--scope", "api.all.read",
+			"--spend-limit", "{currency: USD, interval: month, threshold_amount: 1}",
+		)
+	})
+
+	t.Run("inner flags", func(t *testing.T) {
+		// Check that inner flags have been set up correctly
+		requestflag.CheckInnerFlags(adminOrganizationProjectsAPIKeysUpdate)
+
+		// Alternative argument passing style using inner flags
+		mocktest.TestRunMockTestWithFlags(
+			t,
+			"--api-key", "string",
+			"--admin-api-key", "string",
+			"admin:organization:projects:api-keys", "update",
+			"--project-id", "project_id",
+			"--api-key-id", "api_key_id",
+			"--expires-in-seconds", "1",
+			"--scope", "api.all.read",
+			"--spend-limit.currency", "USD",
+			"--spend-limit.interval", "month",
+			"--spend-limit.threshold-amount", "1",
 		)
 	})
 
@@ -40,7 +62,11 @@ func TestAdminOrganizationProjectsAPIKeysUpdate(t *testing.T) {
 		pipeData := []byte("" +
 			"expires_in_seconds: 1\n" +
 			"scopes:\n" +
-			"  - api.all.read\n")
+			"  - api.all.read\n" +
+			"spend_limit:\n" +
+			"  currency: USD\n" +
+			"  interval: month\n" +
+			"  threshold_amount: 1\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--api-key", "string",
