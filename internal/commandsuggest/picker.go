@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -31,6 +33,7 @@ type commandPicker struct {
 	cursor          int
 	selected        int
 	width, height   int
+	readWindowSize  func() (int, int, error)
 	result          string
 	done            bool
 	title           string
@@ -49,11 +52,37 @@ func newCommandPicker(candidates []Candidate, title string, integration bool) *c
 	return m
 }
 
+type pollPickerSize struct{}
+
+func nextPickerSize() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return pollPickerSize{} })
+}
+
 func (m *commandPicker) Init() tea.Cmd {
+	var background, resize tea.Cmd
 	if m.color {
-		return tea.RequestBackgroundColor
+		background = tea.RequestBackgroundColor
 	}
-	return nil
+	if m.readWindowSize != nil {
+		resize = nextPickerSize()
+	}
+	return tea.Batch(background, resize)
+}
+
+// Check whether the displayed dimensions still match the output terminal.
+// Send changes through Bubble Tea so its renderer also resizes.
+func (m *commandPicker) checkWindowSize() (resize tea.Cmd, ready bool) {
+	if m.readWindowSize == nil {
+		return nil, true
+	}
+	width, height, err := m.readWindowSize()
+	if err != nil || width <= 0 || height <= 0 {
+		return nil, false
+	}
+	if width == m.width && height == m.height {
+		return nil, true
+	}
+	return func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} }, false
 }
 
 func (m *commandPicker) filter() {
@@ -66,6 +95,9 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch msg := message.(type) {
+	case pollPickerSize:
+		resize, _ := m.checkWindowSize()
+		return m, tea.Batch(resize, nextPickerSize())
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
@@ -74,6 +106,12 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.backgroundKnown = true
 		return m, nil
 	case tea.KeyPressMsg:
+		if msg.String() == "enter" {
+			// Wait for the new frame before accepting a selection or setup confirmation.
+			if resize, ready := m.checkWindowSize(); !ready {
+				return m, resize
+			}
+		}
 		if msg.Keystroke() == "ctrl+g" {
 			if !msg.IsRepeat {
 				m.fullScreen = !m.fullScreen
@@ -517,6 +555,10 @@ func Pick(ctx context.Context, input, output *os.File, candidates []Candidate, t
 		return Selection{}, errors.New("could not read terminal size")
 	}
 	m := newCommandPicker(candidates, title, integration)
+	if runtime.GOOS == "windows" {
+		// The separate console input handle does not receive Bubble Tea resize messages.
+		m.readWindowSize = func() (int, int, error) { return term.GetSize(output.Fd()) }
+	}
 	m.width, m.height = width, height
 	m.setupPrompt = setupPrompt
 	m.fullScreen = fullScreen

@@ -107,6 +107,77 @@ func TestCommandPickerFullScreenLayoutAndResize(t *testing.T) {
 	}
 }
 
+func TestCommandPickerObservesOutputResize(t *testing.T) {
+	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
+	m.fullScreen = true
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
+	m.Update(tea.PasteMsg{Content: "models"})
+	width, height := 30, 8
+	m.readWindowSize = func() (int, int, error) { return width, height, nil }
+
+	// A resize can arrive before the next poll. Enter must not accept the old frame.
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	_, cmd := m.Update(enter)
+	require.False(t, m.done)
+	require.NotNil(t, cmd)
+	size := cmd()
+	require.Equal(t, tea.WindowSizeMsg{Width: 30, Height: 8}, size)
+	m.Update(size)
+	require.Contains(t, m.View().Content, "Resize to at least")
+	m.Update(enter)
+	require.False(t, m.done)
+
+	// No keyboard input is needed to redraw when the window grows again.
+	width, height = 100, 28
+	firstPoll := m.Init()
+	require.NotNil(t, firstPoll)
+	_, cmd = m.Update(firstPoll())
+	require.NotNil(t, cmd)
+	batch, ok := cmd().(tea.BatchMsg)
+	require.True(t, ok)
+	require.Len(t, batch, 2)
+	size = batch[0]()
+	require.Equal(t, tea.WindowSizeMsg{Width: 100, Height: 28}, size)
+	m.Update(size)
+	require.Contains(t, m.View().Content, "openai models list")
+	require.Equal(t, "models", string(m.query))
+	m.Update(enter)
+	require.Equal(t, "openai models list", m.result)
+	require.True(t, m.done)
+}
+
+func TestCommandPickerUnreadableOutputSizeBlocksEnter(t *testing.T) {
+	for _, setup := range []bool{false, true} {
+		for _, size := range []struct {
+			name          string
+			width, height int
+			err           error
+		}{
+			{"read error", 120, 32, io.ErrClosedPipe},
+			{"zero height", 120, 0, nil},
+		} {
+			t.Run(fmt.Sprintf("%s/setup=%t", size.name, setup), func(t *testing.T) {
+				m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
+				m.width, m.height = 120, 32
+				m.setupPrompt, m.confirmSetup = "Update a synthetic profile", setup
+				m.readWindowSize = func() (int, int, error) { return size.width, size.height, size.err }
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+				require.False(t, m.done)
+				require.False(t, m.enableInsertion)
+				require.Empty(t, m.result)
+
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				require.False(t, m.confirmSetup)
+				if setup { // The first Escape returns from setup to the picker.
+					m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				}
+				require.True(t, m.done)
+				require.Empty(t, m.result)
+			})
+		}
+	}
+}
+
 func TestCommandPickerFullScreenSetupKeepsState(t *testing.T) {
 	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
 	m.setupPrompt, m.fullScreen = "Update /tmp/synthetic/.zshrc", true
