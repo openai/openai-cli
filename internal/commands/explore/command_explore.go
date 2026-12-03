@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -216,11 +217,17 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 	} else {
 		candidates = exploreCandidates(root, native, bash, shell)
 	}
-	input, err := terminal.OpenInputFromOutput(os.Stderr)
-	if err != nil {
-		return exploreFailure("Could not open the terminal for command search.", 2, err)
+	// Bubble Tea needs the actual Windows stdin handle for cancelable console reads.
+	// Standalone Explore has already verified that stdin belongs to a terminal.
+	input := os.Stdin
+	if runtime.GOOS != "windows" || integration {
+		var err error
+		input, err = terminal.OpenInputFromOutput(os.Stderr)
+		if err != nil {
+			return exploreFailure("Could not open the terminal for command search.", 2, err)
+		}
+		defer input.Close()
 	}
-	defer input.Close()
 	fillsPrompt := integration && (command.String("shell") != "bash" || command.Bool("suggestions"))
 	var setup exploreInsertionSetup
 	if !integration {
