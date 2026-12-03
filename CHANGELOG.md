@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.60.0](https://github.com/openai/openai-cli/compare/v1.59.0...v1.60.0) (2026-12-03)
+
+
+### Features
+
+* **api:** support monthly spend limits on project API keys ([#881](https://github.com/openai/openai-cli/issues/881)) ([a6a1492](https://github.com/openai/openai-cli/commit/a6a149234e357ad11651b7cced153b337f64f0f6))
+* **images:** edit images by URL or file ID and annotate local images in Studio ([69a6ea5](https://github.com/openai/openai-cli/commit/69a6ea5fa1e88d259196378b75c89c79e8581637))
+* **images:** restore saved image settings, compare results, and export recipes from local history ([2f55d84](https://github.com/openai/openai-cli/commit/2f55d843288b842cf75e769ef558c05b7d6bb8ee))
+
+
+### Bug Fixes
+
+* **ci:** refresh reviewed realtime translation guidance ([#883](https://github.com/openai/openai-cli/issues/883)) ([2e95079](https://github.com/openai/openai-cli/commit/2e95079c252513e68a1f9f357cfb5bfe496afc7f))
+* **images:** save SVG output from image edits ([#885](https://github.com/openai/openai-cli/issues/885)) ([a07963a](https://github.com/openai/openai-cli/commit/a07963adc8f4cdc415369b1f04a8e9760aca6dc9))
+* open the highlighted explorer row with Enter ([#856](https://github.com/openai/openai-cli/issues/856)) ([238e822](https://github.com/openai/openai-cli/commit/238e8222d499e3d2bcb0085bac8640ea8b68ea02))
+
 ## [1.59.0](https://github.com/openai/openai-cli/compare/v1.58.5...v1.59.0) (2026-12-02)
 
 
