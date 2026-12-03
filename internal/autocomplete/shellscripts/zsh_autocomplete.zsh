@@ -59,13 +59,12 @@ ____APPNAME___zsh_autocomplete() {
     # Extract everything after the last @
     local after_last_at="${cur##*@}"
 
-    if [[ $after_last_at =~ ^(file://|data://) ]]; then
-      compset -P "*$MATCH"
-      _files
-    else
-      compset -P '*@'
-      _files
-    fi
+    case "$after_last_at" in
+      file://*) compset -P '*@file://' ;;
+      data://*) compset -P '*@data://' ;;
+      *) compset -P '*@' ;;
+    esac
+    _files
     return
   fi
 
