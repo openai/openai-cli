@@ -6,10 +6,89 @@ import (
 
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/tidwall/gjson"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestExplorerOpenHighlightedRecord(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: tea.KeyRight}} {
+		t.Run(key.String(), func(t *testing.T) {
+			view, err := newTableView("", gjson.Parse(`[{"id":"first"},{"id":"second"}]`), false)
+			require.NoError(t, err)
+			viewer := &JSONViewer{stack: []JSONView{view}, help: help.New()}
+			viewer.Update(tea.WindowSizeMsg{Width: 48, Height: 18})
+			viewer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+
+			_, cmd := viewer.Update(key)
+			require.Nil(t, cmd)
+			require.Equal(t, "[1]", viewer.current().GetPath())
+			require.Equal(t, "second", viewer.current().GetData().Get("id").Str)
+
+			viewer.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+			require.Same(t, view, viewer.current())
+			require.Equal(t, 1, view.table.Cursor())
+			screen := ansi.Strip(viewer.View().Content)
+			require.Contains(t, screen, "Enter/→ open")
+			require.Contains(t, screen, "q quit")
+
+			quit := explorerKey(viewer, "q")
+			require.NotNil(t, quit)
+			require.IsType(t, tea.QuitMsg{}, quit())
+		})
+	}
+}
+
+func TestExplorerOpenWithoutChild(t *testing.T) {
+	for _, input := range []string{`[]`, `[42]`} {
+		t.Run(input, func(t *testing.T) {
+			view, err := newTableView("", gjson.Parse(input), false)
+			require.NoError(t, err)
+			viewer := &JSONViewer{stack: []JSONView{view}, help: help.New()}
+			require.NotContains(t, ansi.Strip(viewer.View().Content), "Enter/→ open")
+			for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: tea.KeyRight}} {
+				_, cmd := viewer.Update(key)
+				require.Nil(t, cmd)
+				require.Same(t, view, viewer.current())
+			}
+		})
+	}
+}
+
+func TestExplorerFooterFollowsSelection(t *testing.T) {
+	view, err := newTableView("", gjson.Parse(`[{"name":"first"},{"name":"second","nested":{"id":1}}]`), false)
+	require.NoError(t, err)
+	viewer := &JSONViewer{stack: []JSONView{view}, help: help.New()}
+	viewer.Update(tea.WindowSizeMsg{Width: 48, Height: 18})
+	footer := func() string {
+		screen := ansi.Strip(viewer.View().Content)
+		return screen[strings.LastIndex(screen, "\n")+1:]
+	}
+
+	require.Equal(t, "Enter/→ open • q quit • ? keys", footer())
+	viewer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	viewer.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, "← back • q quit • ? keys", footer())
+	viewer.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Equal(t, "Enter/→ open • ← back • q quit • ? keys", footer())
+	viewer.Update(tea.WindowSizeMsg{Width: 24, Height: 18})
+	require.Equal(t, "q quit • ? keys", footer())
+	viewer.Update(tea.WindowSizeMsg{Width: 48, Height: 18})
+
+	explorerKey(viewer, "?")
+	screen := ansi.Strip(viewer.View().Content)
+	require.Contains(t, screen, "print and exit")
+	require.Contains(t, screen, "toggle raw JSON")
+	viewer.Update(tea.WindowSizeMsg{Width: 22, Height: 18})
+	screen = ansi.Strip(viewer.View().Content)
+	require.Contains(t, screen, "Enter/→/l")
+	require.Contains(t, screen, "?/Esc")
+	viewer.Update(tea.WindowSizeMsg{Width: 48, Height: 18})
+	viewer.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Equal(t, "Enter/→ open • ← back • q quit • ? keys", footer())
+	require.Equal(t, `{"id":1}`, viewer.getSelectedContent())
+}
 
 func TestNavigateForward_EmptyRowData(t *testing.T) {
 	t.Parallel()

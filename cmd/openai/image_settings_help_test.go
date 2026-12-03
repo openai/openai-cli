@@ -25,6 +25,7 @@ func TestMainImageSettingsHelpScope(t *testing.T) {
 			short := runMainDispatchWithEnv(t, "bash", env, "openai", "images", operation, "--help")
 			require.Zero(t, short.code, short.stderr)
 			require.Empty(t, short.stderr)
+			require.Equal(t, 1, strings.Count(short.stdout, "$ openai images "), "compact help leads with one example")
 			if operation == "create-variation" {
 				require.NotContains(t, short.stdout, "\nCOMMON FLAGS\n")
 				require.Contains(t, short.stdout, "\nFULL REFERENCE\n")
@@ -55,7 +56,6 @@ func TestMainImageSettingsHelpScope(t *testing.T) {
 			require.NotEmpty(t, description, "preserve the detailed command guidance")
 			name := helpSection(full.stdout, "NAME", "SYNOPSIS")
 			require.LessOrEqual(t, len(strings.Fields(name)), 30, "keep NAME concise; preserve detail in DESCRIPTION")
-			require.Equal(t, 1, strings.Count(full.stdout, "--prompt \""), "lead with one useful example")
 			text := strings.Join(strings.Fields(full.stdout), " ")
 			require.Contains(t, full.stdout, "--name=NAME")
 			require.Contains(t, full.stdout, "--output-dir=DIRECTORY")

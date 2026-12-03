@@ -150,7 +150,7 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 					cli.HelpPrinter(command.Root().Writer, setupHelp, command)
 					return nil
 				},
-			}, pipingGuide()},
+			}, pipingGuide(), permissionsGuide()},
 		})
 		requestSetup := root.Before
 		root.Before = func(ctx context.Context, command *cli.Command) (context.Context, error) {

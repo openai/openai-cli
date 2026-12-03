@@ -16,11 +16,12 @@ import (
 type Candidate struct {
 	Command     string
 	Description string
-	// Only installed command routes have a path. Examples and shell history carry display text alone.
-	path        string
-	taskPhrases []TaskPhrase
-	help        *CatalogHelp
-	definition  *cli.Command // Only installed routes contribute help and public option names.
+	// Only installed routes contribute a command path and flags to search.
+	path         string
+	taskPhrases  []TaskPhrase
+	help         *CatalogHelp
+	definition   *cli.Command
+	exampleOwner *cli.Command
 	// Catalog entries keep the command body separate from shell-specific executable quoting.
 	commandText string
 	browseKey   string
@@ -29,6 +30,30 @@ type Candidate struct {
 // Example keeps the exact shell invocation for selection and its arguments for discovery.
 func Example(invocation, command, description string) Candidate {
 	return Candidate{Command: invocation + " " + command, Description: description, commandText: command}
+}
+
+// HelpCommand returns a declared command, without evaluating a shell invocation.
+// Examples can point to another route, such as a group's example for a child.
+// An example starting with shell syntax or global flags belongs to its author's help page.
+func (c Candidate) HelpCommand(root *cli.Command) *cli.Command {
+	if c.definition != nil {
+		return c.definition
+	}
+	if c.exampleOwner == nil {
+		return nil // Shell-provided suggestions only support insertion.
+	}
+	target := root
+	for word := range strings.FieldsSeq(c.commandText) {
+		child := target.Command(word)
+		if child == nil || child.Hidden {
+			break
+		}
+		target = child
+	}
+	if target == root {
+		return c.exampleOwner
+	}
+	return target
 }
 
 // TaskPhrase describes a search for an installed command. Keep the default
@@ -85,6 +110,7 @@ func Catalog(root *cli.Command, invocation string, taskPhrases map[string][]Task
 	var walk func(*cli.Command, string)
 	walk = func(command *cli.Command, path string) {
 		for _, candidate := range examples(command, path) {
+			candidate.exampleOwner = command
 			add(candidate, path)
 		}
 		for _, child := range children(command) {

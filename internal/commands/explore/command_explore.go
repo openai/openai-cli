@@ -43,7 +43,7 @@ func Register(root *cli.Command) {
 		Metadata:    map[string]any{localcommands.LocalUtilityMetadata: true, "help-command-section": "Local tools"},
 		Usage:       "Search local CLI commands and examples without running them.",
 		ArgsUsage:   "[SEARCH_TERMS...]",
-		Description: "Pass search terms to print matching commands and examples, ranked by relevance. Search works offline and in pipes.\n\nWithout search terms, browse commands alphabetically. Type to search. Arrow keys choose a command. Enter selects it. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
+		Description: "Pass search terms to print matching commands and examples, ranked by relevance. Search works offline and in pipes.\n\nWithout search terms, browse commands alphabetically. Type to search. Arrow keys choose a command. Without shell integration, Enter shows its help. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: "full-screen", Usage: "Start interactive search expanded to fill the terminal."},
 			&cli.BoolFlag{Name: "suggestions", Hidden: true},
@@ -221,12 +221,17 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 		return exploreFailure("Could not open the terminal for command search.", 2, err)
 	}
 	defer input.Close()
-	fillsPrompt := integration && (command.String("shell") != "bash" || command.Bool("suggestions"))
+	enterAction := commandsuggest.ShowHelp
 	var setup exploreInsertionSetup
-	if !integration {
+	switch {
+	case !integration:
 		setup = insertionSetupForPicker(ctx, terminal.ParentShell(ctx))
+	case command.String("shell") == "bash" && !command.Bool("suggestions"):
+		enterAction = commandsuggest.StageCommand
+	default:
+		enterAction = commandsuggest.FillPrompt
 	}
-	selected, err := commandsuggest.Pick(ctx, input, os.Stderr, candidates, title, fillsPrompt, setup.prompt, command.Bool("full-screen"))
+	selected, err := commandsuggest.Pick(ctx, input, os.Stderr, candidates, title, enterAction, setup.prompt, command.Bool("full-screen"))
 	if errors.Is(err, commandsuggest.ErrCanceled) || errors.Is(err, tea.ErrInterrupted) || errors.Is(err, context.Canceled) {
 		return exploreFailure("Command selection canceled.", 130, err)
 	}
@@ -240,16 +245,14 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 	if selected.EnableInsertion {
 		return applyCommandInsertionSetup(ctx, output, format, setup.shell, "install", setup.targets)
 	}
-	if _, err := fmt.Fprintln(output, selected.Command); err != nil {
-		return exploreFailure("Could not write the selected command.", 1, err)
+	if integration {
+		if _, err := fmt.Fprintln(output, selected.Command); err != nil {
+			return exploreFailure("Could not write the selected command.", 1, err)
+		}
+		return nil
 	}
-	if setup.prompt != "" {
-		_, err = io.WriteString(os.Stderr, "To fill the prompt next time, open Explore and press F2 to set up insertion.\n")
-	} else if !integration {
-		_, err = fmt.Fprintln(os.Stderr, clihelp.CompletionSetupGuidance(ctx, root))
-	}
-	if err != nil {
-		return exploreFailure("Could not display command insertion guidance.", 1, err)
+	if err := clihelp.WriteCommandHelp(ctx, selected.HelpCommand(root), output); err != nil {
+		return exploreFailure("Could not display help for the selected command.", 1, err)
 	}
 	return nil
 }

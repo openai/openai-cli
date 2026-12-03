@@ -38,7 +38,7 @@ func TestMainCompletionSetupHelp(t *testing.T) {
 		first = got.stdout
 	}
 	topic := completionTestTopic()
-	for _, text := range []string{"openai explore", "Select a command and press Enter.", "copy it to your prompt", "openai help --all " + topic} {
+	for _, text := range []string{"openai explore", "Select a command and press Enter.", "Enter shows help for the selected command", "openai help --all " + topic} {
 		if !strings.Contains(first, text) {
 			t.Errorf("missing %q in %s", text, first)
 		}

@@ -21,14 +21,20 @@ func TestMainHelpCompleteImageExamples(t *testing.T) {
 	}{
 		{"generate", "generate", `openai images generate --prompt "A tiny cat" --name cat`, []string{"--prompt", "A tiny cat", "--name", "cat"}},
 		{"edit", "edit", `openai images edit --image "photo.png" --prompt "Make the sky purple" --name purple-sky`, []string{"--image", "photo.png", "--prompt", "Make the sky purple", "--name", "purple-sky"}},
+		{"edit", "edit", `openai images edit --reference file-demo --prompt "Make the sky purple"`, []string{"--reference", "file-demo", "--prompt", "Make the sky purple"}},
 		{"create-variation", "edit", `openai images edit --image "photo.png" --prompt "Create a variation of this image" --name variation`, []string{"--image", "photo.png", "--prompt", "Create a variation of this image", "--name", "variation"}},
 	} {
 		t.Run(tc.example, func(t *testing.T) {
-			help := runMainDispatch(t, "bash", "openai", "images", tc.helpTopic, "--help")
-			if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, tc.example) {
-				t.Fatalf("incomplete short help: %+v", help)
+			argsHelp := []string{"openai", "images", tc.helpTopic, "--help"}
+			if tc.args[0] == "--reference" {
+				// Compact help leads with the local image. Full help also shows uploaded images.
+				argsHelp = []string{"openai", "help", "--all", "images", tc.helpTopic}
 			}
-			if tc.helpTopic == "edit" && (!strings.Contains(help.stdout, "--image=PATH") || !strings.Contains(help.stdout, "preserve your source image")) {
+			help := runMainDispatch(t, "bash", argsHelp...)
+			if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, tc.example) {
+				t.Fatalf("incomplete help example: %+v", help)
+			}
+			if tc.helpTopic == "edit" && tc.args[0] == "--image" && (!strings.Contains(help.stdout, "--image=PATH") || !strings.Contains(help.stdout, "preserve your source image")) {
 				t.Fatalf("edit help must identify the input path and preserve the source: %s", help.stdout)
 			}
 			if tc.helpTopic == "create-variation" {
@@ -65,6 +71,16 @@ func TestMainHelpCompleteImageExamples(t *testing.T) {
 						t.Errorf("example prompt changed: %v, %v", body, err)
 					}
 					count = int(body["n"].(float64))
+				} else if tc.args[0] == "--reference" {
+					var body struct {
+						Images []struct {
+							FileID string `json:"file_id"`
+						}
+						Prompt string
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Images) != 1 || body.Images[0].FileID != "file-demo" || body.Prompt != "Make the sky purple" {
+						t.Errorf("unexpected reference edit request: %+v, %v", body, err)
+					}
 				} else {
 					got := readImageUpload(t, r)
 					if len(got.files) != 1 {
@@ -119,8 +135,20 @@ func TestMainHelpImagePagesAreComplete(t *testing.T) {
 			}
 			_, examples, _ := strings.Cut(got.stdout, "EXAMPLES\n")
 			examples, _, _ = strings.Cut(examples, "\nFLAGS")
-			if strings.Count(examples, "openai images "+exampleOperation+" ") != 1 {
-				t.Errorf("expected one complete example: %s", got.stdout)
+			wantExamples := 1
+			if operation == "edit" {
+				wantExamples = 2
+				for _, line := range []string{
+					`openai images edit --image "photo.png" --prompt "Make the sky purple" --name purple-sky`,
+					`openai images edit --reference file-demo --prompt "Make the sky purple"`,
+				} {
+					if !strings.Contains(examples, line) {
+						t.Errorf("missing complete edit example %q: %s", line, examples)
+					}
+				}
+			}
+			if strings.Count(examples, "openai images "+exampleOperation+" ") != wantExamples {
+				t.Errorf("expected %d complete examples: %s", wantExamples, examples)
 			}
 			if strings.Contains(got.stdout, "Full help:") || strings.Contains(got.stdout, "help --all") {
 				t.Errorf("complete help advertises a second help mode: %s", got.stdout)

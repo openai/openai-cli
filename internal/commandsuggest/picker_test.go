@@ -15,22 +15,22 @@ import (
 
 func TestCommandPickerSearchSelectAndCancel(t *testing.T) {
 	candidates := []Candidate{{Command: "openai models list", Description: "List models"}, {Command: "openai help setup", Description: "Configure credentials"}}
-	m := newCommandPicker(candidates, "Recent commands", true)
+	m := newCommandPicker(candidates, "Recent commands", FillPrompt)
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.Update(tea.PasteMsg{Content: "credentials"})
 	require.Equal(t, []int{1}, m.matches)
 	require.Empty(t, m.result)
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.NotNil(t, cmd)
-	require.Equal(t, "openai help setup", m.result)
+	require.Equal(t, "openai help setup", m.result.Command)
 	require.True(t, m.done)
 	for _, msg := range []tea.Msg{tea.KeyPressMsg{Code: tea.KeyEnter}, tea.PasteMsg{Content: "bad"}, tea.KeyPressMsg{Code: tea.KeyDown}} {
 		m.Update(msg)
-		require.Equal(t, "openai help setup", m.result)
+		require.Equal(t, "openai help setup", m.result.Command)
 	}
 	require.Equal(t, "\n\n", m.View().Content, "retain cursor rows until renderer shutdown completes")
 	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEscape}, {Code: 'c', Mod: tea.ModCtrl}} {
-		m := newCommandPicker(candidates, "Recent commands", true)
+		m := newCommandPicker(candidates, "Recent commands", FillPrompt)
 		_, cmd := m.Update(key)
 		require.NotNil(t, cmd)
 		require.Empty(t, m.result)
@@ -39,7 +39,7 @@ func TestCommandPickerSearchSelectAndCancel(t *testing.T) {
 }
 
 func TestCommandPickerFullScreenPreservesSearchAndSelection(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai models list"}, {Command: "openai models retrieve"}}, "Explore commands", true)
+	m := newCommandPicker([]Candidate{{Command: "openai models list"}, {Command: "openai models retrieve"}}, "Explore commands", FillPrompt)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
 	m.Update(tea.PasteMsg{Content: "models"})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -71,7 +71,7 @@ func TestCommandPickerFullScreenLayoutAndResize(t *testing.T) {
 		for _, size := range [][2]int{{40, 12}, {59, 13}, {60, 16}, {80, 24}, {160, 48}} {
 			for _, query := range []string{"", "missing"} {
 				t.Run(fmt.Sprintf("%dx%d/setup=%t/%s", size[0], size[1], setup != "", query), func(t *testing.T) {
-					m := newCommandPicker(candidates, "Explore commands", false)
+					m := newCommandPicker(candidates, "Explore commands", ShowHelp)
 					m.setupPrompt, m.fullScreen = setup, true
 					m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 					m.Update(tea.PasteMsg{Content: query})
@@ -108,7 +108,7 @@ func TestCommandPickerFullScreenLayoutAndResize(t *testing.T) {
 }
 
 func TestCommandPickerFullScreenSetupKeepsState(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
+	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", ShowHelp)
 	m.setupPrompt, m.fullScreen = "Update /tmp/synthetic/.zshrc", true
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.Update(tea.PasteMsg{Content: "models"})
@@ -136,7 +136,7 @@ func TestCommandPickerHighlightsSearchWithoutChangingSelectedCommand(t *testing.
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, color := range []bool{false, true} {
-				m := newCommandPicker([]Candidate{{Command: tc.command, Description: tc.description}, {Command: tc.command + " --format json", Description: tc.description}}, "Commands", true)
+				m := newCommandPicker([]Candidate{{Command: tc.command, Description: tc.description}, {Command: tc.command + " --format json", Description: tc.description}}, "Commands", FillPrompt)
 				m.color, m.backgroundKnown = color, true
 				m.Update(tea.WindowSizeMsg{Width: 94, Height: 15})
 				m.Update(tea.PasteMsg{Content: tc.query})
@@ -158,7 +158,7 @@ func TestCommandPickerHighlightsSearchWithoutChangingSelectedCommand(t *testing.
 				}
 				require.Empty(t, m.result)
 				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-				require.Equal(t, tc.command, m.result)
+				require.Equal(t, tc.command, m.result.Command)
 			}
 		})
 	}
@@ -170,7 +170,7 @@ func TestCommandPickerClippedMatchesEndBeforeFooter(t *testing.T) {
 		{Command: "openai future --name '" + word + "'"},
 		{Command: "openai future", Description: word},
 	} {
-		m := newCommandPicker([]Candidate{candidate}, "Commands", true)
+		m := newCommandPicker([]Candidate{candidate}, "Commands", FillPrompt)
 		m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 		m.Update(tea.PasteMsg{Content: word})
 		view := m.View().Content
@@ -182,14 +182,14 @@ func TestCommandPickerClippedMatchesEndBeforeFooter(t *testing.T) {
 			require.LessOrEqual(t, ansi.StringWidth(line), 39)
 		}
 		m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-		require.Equal(t, candidate.Command, m.result)
+		require.Equal(t, candidate.Command, m.result.Command)
 	}
 }
 
 func TestCommandPickerFramePreservesWrappedHighlights(t *testing.T) {
 	word := strings.Repeat("界", 80)
 	for _, color := range []bool{false, true} {
-		m := newCommandPicker([]Candidate{{Command: "openai future", Description: word}}, "Commands", true)
+		m := newCommandPicker([]Candidate{{Command: "openai future", Description: word}}, "Commands", FillPrompt)
 		m.color, m.backgroundKnown = color, true
 		m.Update(tea.WindowSizeMsg{Width: 60, Height: 24})
 		m.Update(tea.PasteMsg{Content: word})
@@ -210,7 +210,7 @@ func TestCommandPickerFramePreservesWrappedHighlights(t *testing.T) {
 }
 
 func TestCommandPickerNoMatchesAndSmallWindowCannotSelect(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
+	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", ShowHelp)
 	m.Update(tea.WindowSizeMsg{Width: 39, Height: 11})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.False(t, m.done)
@@ -233,7 +233,7 @@ func TestCommandPickerSectionDividers(t *testing.T) {
 		{"monochrome", false, true, true, "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", false)
+			m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Explore commands", ShowHelp)
 			m.width, m.height = 80, 24
 			m.color, m.backgroundKnown, m.dark = tc.color, tc.known, tc.dark
 			const ruleWidth = 72 // 80 columns minus the framed picker's margins and padding.
@@ -254,7 +254,7 @@ func TestCommandPickerSectionDividers(t *testing.T) {
 }
 
 func TestCommandPickerEditingNavigationAndRenderBounds(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai models list", Description: "List models"}, {Command: "openai help setup", Description: "Setup"}, {Command: "openai files list", Description: "Files"}}, "Explore commands", true)
+	m := newCommandPicker([]Candidate{{Command: "openai models list", Description: "List models"}, {Command: "openai help setup", Description: "Setup"}, {Command: "openai files list", Description: "Files"}}, "Explore commands", FillPrompt)
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	require.Equal(t, 1, m.selected)
@@ -275,7 +275,7 @@ func TestCommandPickerEditingNavigationAndRenderBounds(t *testing.T) {
 }
 
 func TestPickerSetupRequiresVisibleConfirmationAndKeepsSelection(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai transcribe"}}, "Explore commands", false)
+	m := newCommandPicker([]Candidate{{Command: "openai transcribe"}}, "Explore commands", ShowHelp)
 	m.setupPrompt = "Add the shell hook to:\n~/.zshrc"
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 	require.Contains(t, ansi.Strip(m.View().Content), "› openai transcribe")
@@ -299,11 +299,11 @@ func TestPickerSetupRequiresVisibleConfirmationAndKeepsSelection(t *testing.T) {
 }
 
 func TestPickerRejectsNonTerminalAndCanceledContext(t *testing.T) {
-	_, err := Pick(context.Background(), nil, nil, []Candidate{{Command: "openai models list"}}, "Commands", true, "", false)
+	_, err := Pick(context.Background(), nil, nil, []Candidate{{Command: "openai models list"}}, "Commands", FillPrompt, "", false)
 	require.Error(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err = Pick(ctx, nil, nil, nil, "Commands", true, "", true)
+	_, err = Pick(ctx, nil, nil, nil, "Commands", FillPrompt, "", true)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -326,7 +326,7 @@ func TestCommandPickerOutputFailureCancelsAndPreservesError(t *testing.T) {
 }
 
 func TestCommandPickerQueryEditingAndWideCursor(t *testing.T) {
-	m := newCommandPicker(nil, "Commands", true)
+	m := newCommandPicker(nil, "Commands", FillPrompt)
 	m.Update(tea.PasteMsg{Content: "models list"})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyHome})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyDelete})
@@ -349,7 +349,7 @@ func TestCommandPickerQueryEditingAndWideCursor(t *testing.T) {
 }
 
 func TestCommandPickerRejectedPastePreservesSelection(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai models list"}, {Command: "openai files list"}}, "Commands", true)
+	m := newCommandPicker([]Candidate{{Command: "openai models list"}, {Command: "openai files list"}}, "Commands", FillPrompt)
 	m.Update(tea.PasteMsg{Content: "list"})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	before := string(m.query)
@@ -379,10 +379,10 @@ func TestCommandPickerResponsiveRenderBounds(t *testing.T) {
 	}
 	for _, width := range []int{40, 59, 60, 80, 120} {
 		for _, height := range []int{12, 13, 15, 16, 24} {
-			for _, integration := range []bool{false, true} {
+			for _, action := range []EnterAction{ShowHelp, FillPrompt, StageCommand} {
 				for _, scenario := range scenarios {
-					t.Run(fmt.Sprintf("%dx%d/integration=%t/%s", width, height, integration, scenario.name), func(t *testing.T) {
-						m := newCommandPicker(scenario.candidates, "Explore commands", integration)
+					t.Run(fmt.Sprintf("%dx%d/action=%s/%s", width, height, action, scenario.name), func(t *testing.T) {
+						m := newCommandPicker(scenario.candidates, "Explore commands", action)
 						m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 						if scenario.query != "" {
 							m.Update(tea.PasteMsg{Content: scenario.query})
@@ -424,16 +424,12 @@ func TestCommandPickerResponsiveRenderBounds(t *testing.T) {
 						if scenario.empty {
 							require.Contains(t, plain, "No matching commands")
 							require.NotContains(t, plain, "Enter fills prompt")
-							require.NotContains(t, plain, "Enter selects")
+							require.NotContains(t, plain, "Enter "+string(action))
 							require.NotContains(t, plain, "› ")
 						} else {
 							require.Contains(t, plain, "› ")
 							require.Contains(t, plain, "↑↓ choose")
-							action := "Enter selects"
-							if integration {
-								action = "Enter fills prompt"
-							}
-							require.Contains(t, plain, action)
+							require.Contains(t, plain, "Enter "+string(action))
 						}
 					})
 				}
@@ -443,7 +439,7 @@ func TestCommandPickerResponsiveRenderBounds(t *testing.T) {
 }
 
 func TestCommandPickerQueryCursorTracksVisibleWideCells(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Commands", true)
+	m := newCommandPicker([]Candidate{{Command: "openai models list"}}, "Commands", FillPrompt)
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 	m.Update(tea.PasteMsg{Content: "界e\u0301🦊"})
 	view := m.View()

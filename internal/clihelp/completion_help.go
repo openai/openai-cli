@@ -92,10 +92,9 @@ func completionHelp(command *cli.Command, invocation string, width, navigationWi
 		}
 	case "bash":
 		note("With Bash 4.3+ shell setup, press Ctrl+X, then Tab to insert your selection.")
-	default:
-		note("If Explore prints the command, copy it to your prompt.")
 	}
-	note("Edit the command, then press Enter to run it.")
+	note("With shell insertion, edit the command, then press Enter to run it.")
+	note("Without shell insertion, Enter shows help for the selected command.")
 	out.WriteByte('\n')
 	out.WriteString(style.entry(options, "Show setup options.", commandsuggest.Record(command, options), style.note, navigationWidth, column))
 	return out.String()

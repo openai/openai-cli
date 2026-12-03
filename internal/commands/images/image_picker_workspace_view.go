@@ -147,10 +147,7 @@ func (m *imagePicker) workspaceView(view tea.View, prompt string, strong, muted,
 // scrollable preview; command printing always retains the original bytes.
 func (m *imagePicker) workspaceCommandLines(width int, text, muted, accent lipgloss.Style) []string {
 	if m.focus != "command" {
-		command := cliterminal.FormatCommand(m.settings.args(), m.shell)
-		if command == "" {
-			command = imagePickerUnsupportedShell
-		}
+		command := m.commandText()
 		const label, gap = "Command", "   "
 		available := max(1, width-ansi.StringWidth(label+gap))
 		return []string{text.Render(label) + gap + muted.Render(ansi.Truncate(command, available, "…"))}
@@ -171,7 +168,7 @@ func (m *imagePicker) workspaceCommandLines(width int, text, muted, accent lipgl
 // Show contextual shortcuts and retain their row count during a request.
 func (m *imagePicker) workspaceFooter(width int, key, muted lipgloss.Style) []string {
 	primary := [][2]string{{"Ctrl+C", "Exit"}}
-	secondary := [][2]string{{"Ctrl+G", "Generate"}}
+	secondary := [][2]string{{"Ctrl+G", m.settings.actionLabel()}}
 	imageControls := [][2]string{{"Esc", "Prompt"}, {"↑↓", "Scroll"}, {"Enter", "Expand"}, {"O", "Open"}}
 	draftRows := 0
 	switch m.focus {

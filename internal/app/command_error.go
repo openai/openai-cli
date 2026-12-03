@@ -173,6 +173,13 @@ func missingOptionsMessage(command *cli.Command, names []string) string {
 		if flag == "" {
 			return ""
 		}
+		// The multipart schema declares image as required. A JSON edit can
+		// instead satisfy the same requirement with the reference flag.
+		if name == "image" {
+			if images := command.Root().Command("images"); images != nil && images.Command("edit") == command {
+				flag += " or --reference"
+			}
+		}
 		flags = append(flags, flag)
 	}
 	return "Missing required options: " + strings.Join(flags, ", ") + "."

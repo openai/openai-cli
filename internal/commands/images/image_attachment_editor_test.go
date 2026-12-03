@@ -1,0 +1,95 @@
+package images
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestImageAttachmentEditorPreservesInputsAndRollsBackFailures(t *testing.T) {
+	const origin = "http://studio.localhost:1555"
+	var raster bytes.Buffer
+	require.NoError(t, png.Encode(&raster, image.NewNRGBA(image.Rect(0, 0, 5, 3))))
+	old := filepath.Join(t.TempDir(), "original.png")
+	require.NoError(t, os.WriteFile(old, raster.Bytes(), 0600))
+	editor := &attachmentEditor{
+		origin: origin, token: "test-only", folder: t.TempDir(), finish: make(chan *editAttachments, 1),
+		initial: editAttachments{sources: []string{old}},
+	}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	require.NoError(t, writer.WriteField("keep", "0"))
+	for _, name := range []string{"source", "markup"} {
+		part, err := writer.CreateFormFile(name, "../../input.png")
+		require.NoError(t, err)
+		_, err = part.Write(raster.Bytes())
+		require.NoError(t, err)
+	}
+	require.NoError(t, writer.Close())
+
+	call := func(path, originHeader, token string, data []byte) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, origin+path, bytes.NewReader(data))
+		req.Header.Set("Origin", originHeader)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		res := httptest.NewRecorder()
+		editor.ServeHTTP(res, req)
+		return res
+	}
+	require.Equal(t, http.StatusForbidden, call("/save", origin, "another session", body.Bytes()).Code)
+	require.Equal(t, http.StatusForbidden, call("/save", "http://other.localhost", editor.token, body.Bytes()).Code)
+	require.Equal(t, http.StatusBadRequest, call("/save", origin, editor.token, body.Bytes()[:body.Len()-12]).Code)
+	entries, err := os.ReadDir(editor.folder)
+	require.NoError(t, err)
+	require.Empty(t, entries, "failed writes must remove the entire staging directory")
+	require.Equal(t, http.StatusNoContent, call("/save", origin, editor.token, body.Bytes()).Code)
+	saved := <-editor.finish
+	require.Equal(t, []string{old}, saved.sources[:1])
+	require.Len(t, saved.sources, 2)
+	require.NotEqual(t, saved.sources[1], saved.markup)
+	for _, path := range []string{old, saved.sources[1], saved.markup} {
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, raster.Bytes(), got)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		if runtime.GOOS != "windows" {
+			require.Zero(t, info.Mode().Perm()&0077)
+		}
+	}
+	require.Equal(t, http.StatusConflict, call("/cancel", origin, editor.token, nil).Code)
+}
+
+func TestImageAttachmentPreviewAndCancelAreSessionBound(t *testing.T) {
+	const origin = "http://studio.localhost:1555"
+	editor := &attachmentEditor{origin: origin, token: "test-only", folder: t.TempDir(), finish: make(chan *editAttachments, 1)}
+	for _, test := range []struct {
+		method, host, path, token string
+		code                      int
+	}{
+		{"GET", "localhost:1555", "/", "", http.StatusForbidden},
+		{"GET", "studio.localhost:1555", "/inputs", "", http.StatusForbidden},
+		{"GET", "studio.localhost:1555", "/input/99", "test-only", http.StatusNotFound},
+		{"GET", "studio.localhost:1555", "/inputs", "test-only", http.StatusOK},
+		{"POST", "studio.localhost:1555", "/cancel", "test-only", http.StatusNoContent},
+	} {
+		req := httptest.NewRequest(test.method, origin+test.path, nil)
+		req.Host = test.host
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Authorization", "Bearer "+test.token)
+		out := httptest.NewRecorder()
+		editor.ServeHTTP(out, req)
+		require.Equal(t, test.code, out.Code)
+	}
+	require.Nil(t, <-editor.finish)
+}
