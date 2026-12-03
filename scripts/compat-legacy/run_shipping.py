@@ -97,8 +97,19 @@ def extra_checks(pr, binary, temp, result):
                                   timeout=900, stdout=subprocess.DEVNULL)
             data = json.loads((out / 'report.json').read_text())
             result['tab_mismatches'] = []
+            result['tab_case_ids'] = {}
+            case_contracts = {
+                'shipping': (83, '581ca7dae618488f1153f072706c9b23120f5d44462950a3b07653f24f216746'),
+                'main': (85, 'b06d52e0421e6f0b8e5f2e2528c4c232f5216013f16e5cc7450c9619ffdb4c39'),
+            }
+            expected_count, expected_digest = case_contracts[os.environ['VERIFY_REVISION']]
+            valid_ids = True
             for shell in data['shells']:
                 cases = shell['cases']
+                ids = sorted(c['case'] for c in cases)
+                result['tab_case_ids'][shell['shell']] = ids
+                case_digest = hashlib.sha256('\n'.join(ids).encode()).hexdigest()
+                valid_ids = valid_ids and len(set(ids)) == len(ids) == expected_count and case_digest == expected_digest
                 result[shell['shell']] = sum(c['status'] == 'pass' for c in cases)
                 for c in cases:
                     if c['status'] != 'pass':
@@ -106,7 +117,7 @@ def extra_checks(pr, binary, temp, result):
                         mismatch['shell'] = shell['shell']
                         result['tab_mismatches'].append(mismatch)
                         print('Synthetic Tab mismatch:', json.dumps(mismatch), flush=True)
-            if tabs.returncode or result['tab_mismatches'] or set(s['shell'] for s in data['shells']) != {'bash', 'zsh'}:
+            if not valid_ids or tabs.returncode or result['tab_mismatches'] or set(s['shell'] for s in data['shells']) != {'bash', 'zsh'}:
                 raise RuntimeError('Interactive Tab cases did not all pass')
         return result
     return {}
