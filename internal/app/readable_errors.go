@@ -246,78 +246,7 @@ func readableAPIErrorMessage(root *cli.Command, failure error, apierr *openai.Er
 
 func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
 	requestID := clioutput.APIRequestID(apierr)
-	var message string
-	switch apierr.StatusCode {
-	case http.StatusUnauthorized:
-		message = readableAPIAuthenticationMessage(root, failure, apierr, surface, output...)
-	case http.StatusForbidden:
-		message = "The API denied access to this resource.\nCheck your key's permissions and its project access."
-		var contextual *commandError
-		if errors.As(failure, &contextual) && isCostReportCommand(contextual.command) {
-			message = "The API denied access to organization costs.\nCheck that your admin credential can read costs for the selected organization."
-		}
-		if permission := readableAPIAccessPermissionMessage(root, failure, apierr); permission != "" {
-			message = permission
-		}
-	case http.StatusNotFound:
-		message = "The requested resource is unavailable.\nCheck the resource or model ID and your key's access to it."
-		command := commandErrorContext(root, failure)
-		resource := localcommands.ResourceName(command)
-		if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
-			path := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
-			help := clihelp.DisplayInvocation(root) + " help --all " + path
-			message = "The API could not retrieve the stored Response.\n" +
-				"Check the Response ID from the create result. Use the same project and API address.\n" +
-				"To see the lookup options, run " + clihelp.SuggestedCommandPath(command, output, help)
-		} else if guidance := readableSpendNotFoundMessage(root, failure); guidance != "" {
-			message = guidance
-		}
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
-		var contextual *commandError
-		var command *cli.Command
-		if errors.As(failure, &contextual) {
-			command = contextual.command
-		}
-		if surface == shellErrorWithHelp {
-			message = readableAPIArgumentSummary(apierr, command)
-		} else {
-			message = readableAPIArgumentMessage(apierr, command, output...)
-		}
-	case http.StatusTooManyRequests:
-		switch {
-		case apierr.Code == "organization_spend_limit_exceeded":
-			message = readableOrganizationSpendLimitMessage(root)
-		case apierr.Code == "organization_usage_limit_exceeded":
-			message = "Organization usage limit reached.\nCheck your organization's billing and usage limits."
-		case quotaLimitError(apierr.Code, apierr.Type):
-			message = "API usage or billing limit reached.\nCheck your project's billing and limits."
-		default:
-			message = "The API is limiting requests.\nWait before trying again."
-		}
-	case http.StatusConflict:
-		message = "The resource changed or is not ready.\nCheck its current status."
-	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		message = "The request timed out.\n" + apiRetryGuidance(apierr)
-	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
-		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(apierr)
-	case http.StatusNotImplemented:
-		message = "This API endpoint does not implement this operation.\nCheck the API address and the operations it supports."
-	default:
-		detail := "this error"
-		if requestID != "" {
-			detail = "the request ID below"
-		} else if apierr.StatusCode > 0 {
-			detail = "the HTTP status below"
-		}
-		message = "The API could not complete the request.\nContact the API provider with " + detail + "."
-	}
-	if guidance := readableAPIPermissionMessage(failure, apierr); guidance != "" {
-		if strings.Contains(message, "Missing permission: api.webhooks.") {
-			message += "\n" + guidance
-		} else {
-			message = guidance
-		}
-	}
+	message := readableAPIStatusMessage(root, failure, apierr, surface, requestID, output...)
 	// Workflow messages contain fixed local stage/outcome guidance. Preserve
 	// the underlying API error for structured formats and error identity.
 	var workflow *webhooks.WorkflowError
@@ -344,6 +273,101 @@ func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.
 		return message
 	}
 	return message + "\nAPI error details: --format-error json."
+}
+
+func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, requestID string, output ...io.Writer) string {
+	if apierr.StatusCode == http.StatusBadRequest || apierr.StatusCode == http.StatusUnauthorized {
+		var project string
+		switch apierr.Code {
+		case "mismatched_project":
+			project = "The selected project does not match this credential.\nCheck the OpenAI-Project header, --project, or OPENAI_PROJECT_ID."
+		case "invalid_project":
+			project = "The API could not use the requested project.\nCheck the project ID, its organization, and this credential's access."
+		case "not_authorized_invalid_project":
+			project = "This credential cannot access the requested project.\nCheck the project's status and select a project this credential can access."
+		}
+		if project != "" {
+			return project + apiRecoveryStep(root, surface, output, "Project settings", "--help --project")
+		}
+	}
+	var message string
+	switch apierr.StatusCode {
+	case http.StatusUnauthorized:
+		message = readableAPIAuthenticationMessage(root, failure, apierr, surface, output...)
+	case http.StatusForbidden:
+		message = readablePermissionRecovery(root, failure, apierr, surface, output...)
+	case http.StatusNotFound:
+		message = "The requested resource is unavailable.\nCheck the resource or model ID and your key's access to it."
+		command := commandErrorContext(root, failure)
+		resource := localcommands.ResourceName(command)
+		if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
+			path := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
+			help := clihelp.DisplayInvocation(root) + " help --all " + path
+			message = "The API could not retrieve the stored Response.\n" +
+				"Check the Response ID from the create result. Use the same project and API address.\n" +
+				"To see the lookup options, run " + clihelp.SuggestedCommandPath(command, output, help)
+		} else if apierr.Code == "model_not_found" {
+			message = readableMissingModel(command) + modelListRecoveryStep(root, surface, output)
+		} else if resource == "models" && command.Name == "retrieve" {
+			message += modelListRecoveryStep(root, surface, output)
+		} else if guidance := readableSpendNotFoundMessage(root, failure); guidance != "" {
+			message = guidance
+		}
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		var contextual *commandError
+		var command *cli.Command
+		if errors.As(failure, &contextual) {
+			command = contextual.command
+		}
+		if apierr.Code == "model_not_found" {
+			message = readableMissingModel(command) + modelListRecoveryStep(root, surface, output)
+		} else if surface == shellErrorWithHelp {
+			message = readableAPIArgumentSummary(apierr, command)
+		} else {
+			message = readableAPIArgumentMessage(apierr, command, output...)
+		}
+	case http.StatusTooManyRequests:
+		switch {
+		case apierr.Code == "organization_spend_limit_exceeded":
+			message = readableOrganizationSpendLimitMessage(root)
+		case apierr.Code == "organization_usage_limit_exceeded":
+			message = "Organization usage limit reached.\nCheck your organization's billing and usage limits."
+		case quotaLimitError(apierr.Code, apierr.Type):
+			message = "API usage or billing limit reached.\nCheck your project's billing and limits."
+		default:
+			message = "The API is limiting requests.\nWait before trying again."
+		}
+	case http.StatusConflict:
+		message = "The resource changed or is not ready.\nCheck its current status."
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
+		message = "The request timed out.\n" + apiRetryGuidance(apierr)
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
+		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(apierr)
+	case http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		message = "This API endpoint does not support this operation.\nCheck the API address and the operations it supports." +
+			apiRecoveryStep(root, surface, output, "Endpoint settings", "--help --base-url")
+	default:
+		detail := "this error"
+		if requestID != "" {
+			detail = "the request ID below"
+		} else if apierr.StatusCode > 0 {
+			detail = "the HTTP status below"
+		}
+		message = "The API could not complete the request.\nContact the API provider with " + detail + "."
+	}
+	return message
+}
+
+func modelListRecoveryStep(root *cli.Command, surface apiErrorSurface, output []io.Writer) string {
+	return "\nList accessible models with the same connection and project settings." +
+		apiRecoveryStep(root, surface, output, "Model list options", "help models list")
+}
+
+func readableMissingModel(command *cli.Command) string {
+	if declaredErrorFlag(command, "model") != "" {
+		return "That model is unavailable or your project cannot access it. Check --model and project access."
+	}
+	return "That model is unavailable or your project cannot access it. Check the model and project access."
 }
 
 func apiRetryGuidance(apierr *openai.Error) string {
@@ -424,10 +448,7 @@ func readableAPIArgumentSummary(apierr *openai.Error, command *cli.Command) stri
 	case "context_length_exceeded":
 		message = "The request is too long for this model. Shorten the input or conversation, or choose a model with a larger context window."
 	case "model_not_found":
-		message = "That model is unavailable or your project cannot access it. Check the model and project access."
-		if declaredErrorFlag(command, "model") != "" {
-			message = "That model is unavailable or your project cannot access it. Check --model and project access."
-		}
+		message = readableMissingModel(command)
 	case "content_policy_violation":
 		message = "The API declined this request under its content policy. Review the input before trying again."
 	case "invalid_type":

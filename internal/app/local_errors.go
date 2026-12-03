@@ -253,6 +253,7 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 		"cannot read from stdin: stdin is already being used for the request body",
 		"cannot read from stdin: stdin was already consumed by piped YAML/JSON input",
 		"Setup help takes no additional arguments.",
+		"Permission help takes no additional arguments.",
 		"Use either a positional upload path or --file, not both.",
 		"The upload path must not be empty.",
 		"--suggestions-double-tab requires --suggestions",

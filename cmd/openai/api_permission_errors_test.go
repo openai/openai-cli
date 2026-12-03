@@ -44,7 +44,7 @@ func assertMainPermissionGuidance(t *testing.T, output string, upload bool) {
 		"The API reports missing permission: api.files.write.",
 		"https://platform.openai.com/api-keys",
 		"Files Write", "Batch Write", "project owner",
-		"Correct access before retrying the failed operation.",
+		"Correct access before retrying the failed operation.", "help permissions",
 	} {
 		if !strings.Contains(output, fragment) {
 			t.Errorf("permission recovery omitted %q: %q", fragment, output)
