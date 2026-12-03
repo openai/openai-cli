@@ -29,7 +29,11 @@ func apiRecoveryStep(root *cli.Command, surface apiErrorSurface, output []io.Wri
 	if native == "" {
 		return "\n" + label + ": use the same executable with " + topic + "."
 	}
-	return "\n" + label + ": " + clihelp.SuggestedCommand(root, output, native+" "+topic)
+	step := "\n" + label + ": " + clihelp.SuggestedCommand(root, output, native+" "+topic)
+	if native == "go run ./cmd/openai" {
+		step += "\nRun this command from the CLI repository root."
+	}
+	return step
 }
 
 // Human guidance names configuration sources, never their values. The existing
