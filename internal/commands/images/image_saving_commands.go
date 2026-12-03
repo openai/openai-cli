@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,6 +41,7 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 		}
 		registerImageSavingFlags(command)
 		if name == "edit" {
+			registerImageEditSVGFlags(command)
 			command.UsageText = "openai images edit [--image=PATH | --reference=SOURCE]... [--prompt=TEXT] [FLAGS]"
 			command.Flags = append(command.Flags, &editReferenceFlag{&requestflag.Flag[[]map[string]any]{
 				Name: "reference", BodyPath: "images", InputPolicy: requestflag.InputPolicyTyped,
@@ -63,6 +65,29 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 	}
 }
 
+// Supply SVG author settings for older generated edit commands.
+func registerImageEditSVGFlags(command *cli.Command) {
+	for _, flag := range command.Flags {
+		if slices.Contains(flag.Names(), "svg") {
+			return
+		}
+	}
+	svg := &requestflag.Flag[map[string]any]{
+		Name: "svg", BodyPath: "svg", InputPolicy: requestflag.InputPolicyTyped,
+		Usage: "Set the SVG author model and reasoning for projects with SVG model selection enabled.",
+	}
+	command.Flags = append(command.Flags, svg,
+		&requestflag.InnerFlag[string]{
+			Name: "svg.model", InnerField: "model", OuterFlag: svg, InputPolicy: requestflag.InputPolicyText,
+			Usage: "Choose the SVG author model when your project has SVG model selection enabled.",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name: "svg.reasoning", InnerField: "reasoning", OuterFlag: svg, InputPolicy: requestflag.InputPolicyTyped,
+			Usage: "Set reasoning options for the SVG author model.",
+		},
+	)
+}
+
 func registerImageSavingFlags(command *cli.Command) {
 	command.Flags = append(command.Flags,
 		&cli.StringFlag{Name: "output-dir", Usage: "Save images in an existing `DIRECTORY`", DefaultText: "~/Downloads/gpt-images/"},
@@ -71,6 +96,10 @@ func registerImageSavingFlags(command *cli.Command) {
 	)
 	for _, flag := range command.Flags {
 		switch flag := flag.(type) {
+		case *requestflag.Flag[map[string]any]:
+			if flag.Name == "svg" {
+				flag.Usage = strings.Replace(flag.Usage, " SVG edits are not supported.", "", 1)
+			}
 		case *requestflag.Flag[*int64]:
 			if flag.Name == "n" {
 				flag.Aliases = append(flag.Aliases, "count")

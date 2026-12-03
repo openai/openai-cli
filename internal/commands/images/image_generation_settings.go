@@ -52,7 +52,7 @@ func imageIntegerInRange(value gjson.Result, minimum, maximum float64) bool {
 
 // The public Images API has format-specific request contracts. Other providers
 // can implement different formats and combinations at their own endpoints.
-func validateOpenAIImageFormat(operation string, body gjson.Result) error {
+func validateOpenAIImageFormat(body gjson.Result) error {
 	format := body.Get("output_format").String()
 	present := func(field string) bool { return body.Get(field).Type != gjson.Null }
 	if present("markup") && present("mask") {
@@ -90,9 +90,6 @@ func validateOpenAIImageFormat(operation string, body gjson.Result) error {
 			return errors.New("--frame-duration-ms must be a whole number of at least 20")
 		}
 		return nil
-	}
-	if operation == "edit" {
-		return errors.New("SVG output is available on images generate only")
 	}
 	if present("n") && body.Get("n").Int() != 1 {
 		return errors.New("SVG output supports exactly one image")
