@@ -41,13 +41,35 @@ ____APPNAME___zsh_autocomplete() {
       # Assigned shell quotes remain in words[CURRENT].
       if [[ "$raw" == *"$right'" ]]; then right+="'"; else return 1; fi
     fi
+    # Zsh reports the opening quote of a word even when it closes before the
+    # filename. Ask the lexer which delimiter ends the word at insertion.
+    # The inert JSON escape loses its backslash unquoted, survives ordinary
+    # quotes, and becomes x in $'...'. Only accept an exact prefix round trip.
+    # (z) splits shell text and (Q) removes quotes without evaluation.
+    local head="${raw%"$right"}" close probe decoded quoting=''
+    local -a parsed
+    for close in '' "'" '"'; do
+      probe="$QIPREFIX$head"'\u0078'"$close x"
+      parsed=("${(@z)probe}")
+      (( ${#parsed} == 2 )) && [[ "$parsed[2]" == x ]] || continue
+      decoded="${(Q)parsed[1]}"
+      case "$decoded" in
+        "${logical}u0078") [[ -z "$close" ]] && quoting=unquoted ;;
+        "${logical}"'\u0078') [[ -n "$close" ]] && quoting=quoted ;;
+        "${logical}x") [[ "$close" == "'" ]] && quoting=dollar_quoted ;;
+      esac
+      [[ -n "$quoting" ]] && break
+    done
+    [[ -n "$quoting" ]] || return 1
     for record in "${(@f)temp}"; do
       [[ "$record" == '='* ]] || continue
       suffix="${record#=}"
-      if [[ -z "$QIPREFIX" && "$cur" != -*=\'* && "$cur" != -*=\"* && -n "$suffix" ]]; then
+      if [[ "$quoting" == unquoted && -n "$suffix" ]]; then
         suffix="${(q)suffix}"
+      elif [[ "$quoting" == dollar_quoted ]]; then
+        suffix="${suffix//\\/\\\\}"
       fi
-      opts+=("${raw%"$right"}$suffix$right")
+      opts+=("$head$suffix$right")
     done
     compadd -Q -U -S '' -- "${opts[@]}"
     return
