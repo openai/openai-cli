@@ -17,6 +17,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
+	"github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
 	filecommands "github.com/openai/openai-cli/internal/commands/files"
@@ -52,6 +53,8 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, admin.IsCredentialWrite(cmd))...)
 		opts = append(opts, option.WithMiddleware(confirmDestructiveRequest(cmd)))
 	} else if admin.IsCredentialWrite(cmd) {
+		opts = append(opts, requestconfig.CredentialWriteOptions(cmd)...)
+	} else if cmd.Name == "create" && commands.ResourceName(cmd) == "admin:organization:projects" {
 		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
 	}
 	return append(opts, agentsRequestOptions(cmd)...)

@@ -90,7 +90,9 @@ func (r *projectSetupRun) project() error {
 	if in.ProjectID != "" {
 		project, err = r.org.Projects.Get(r.ctx, in.ProjectID, option.WithResponseInto(&resp))
 	} else {
-		project, err = r.org.Projects.New(r.ctx, openai.AdminOrganizationProjectNewParams{Name: in.Name, Residency: openai.ProjectResidency(in.Residency)}, option.WithResponseInto(&resp))
+		params := openai.AdminOrganizationProjectNewParams{Name: in.Name, Residency: openai.ProjectResidency(in.Residency)}
+		// Setup disables SDK retries and redirects. Also prevent retries by its HTTP transport.
+		project, err = r.org.Projects.New(r.ctx, params, option.WithResponseInto(&resp), option.WithMiddleware(requestconfig.WithoutBodyReplay))
 	}
 	failure := "Could not confirm the target project. Check the project list before retrying. " + projectSetupRecovery(r.cmd, "projects list")
 	if err != nil || !projectSetupHTTPSuccess(resp) {

@@ -14,10 +14,15 @@ import (
 )
 
 // SingleAttemptOptions keeps the SDK and the HTTP transport from replaying
-// credential writes after a lost response. A recognized idempotency header
+// writes after a lost response. A recognized idempotency header
 // can make net/http replay a write on a reused connection even with no SDK retry.
 func SingleAttemptOptions(command *cli.Command) []option.RequestOption {
-	return append(singleAttemptOptions(command, false), option.WithMiddleware(markCredentialWriteResponseRead))
+	return singleAttemptOptions(command, false)
+}
+
+// CredentialWriteOptions also preserves the status of incomplete credential responses.
+func CredentialWriteOptions(command *cli.Command) []option.RequestOption {
+	return append(SingleAttemptOptions(command), option.WithMiddleware(markCredentialWriteResponseRead))
 }
 
 // ConfirmedMutationOptions restricts a terminal approval to one request at the reviewed target.
@@ -97,8 +102,12 @@ func (transport nonReplayableTransport) RoundTrip(request *http.Request) (*http.
 	if transport.confirmed && request.Method == http.MethodPost && (request.Body == nil || request.Body == http.NoBody) {
 		return postOnSingleConnection(transport.Transport, request)
 	}
-	// Keep GetBody on the original request for the client's redirect policy.
-	// The transport itself must not rewind a credential body after a failure.
+	// Leave GetBody on the original request for the HTTP client's redirect policy.
+	return WithoutBodyReplay(request, transport.Transport.RoundTrip)
+}
+
+// WithoutBodyReplay prevents net/http from rewinding a write's body after a failed attempt.
+func WithoutBodyReplay(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 	attempt := *request
 	attempt.GetBody = nil
 	// HTTP/2 can replay bodyless requests without a rewind function.
@@ -106,7 +115,7 @@ func (transport nonReplayableTransport) RoundTrip(request *http.Request) (*http.
 	if attempt.Method == http.MethodDelete && (attempt.Body == nil || attempt.Body == http.NoBody) {
 		attempt.Body = io.NopCloser(strings.NewReader(""))
 	}
-	return transport.Transport.RoundTrip(&attempt)
+	return next(&attempt)
 }
 
 // A single ClientConn has no transport retry loop. Keeping the POST body as-is
