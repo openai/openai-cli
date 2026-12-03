@@ -24,13 +24,18 @@ Correct the executable name to `openai`; keep the remaining arguments unchanged.
 Optional shell integration is described below.
 
 ```text
+$ openai auth login
+This CLI uses an API key. Open the setup guide with
+  openai help setup
+
 $ openai model list
-Unknown command. Run this help command to check the spelling.
+Unknown command. Try 'models list' with your original options and arguments.
+Open help
   openai help models list
-Edit your original command and run it again with the same options and arguments.
 
 $ openai help modles list
-Unknown help topic. Run this help command to check the spelling.
+Unknown help topic.
+Open help
   openai help models list
 
 $ openai models list --max-itmes 2
@@ -47,10 +52,19 @@ Options and examples: openai files list --help
 
 $ openai files upload missing.txt --purpose user_data
 Could not open the file for --file. Check the path and permissions.
+Command help
+  openai help files upload
 
 $ openai uploads parts create --upload-id upload_demo --data missing.bin
 Could not open the file for --data. Check the path and permissions.
+Command help
+  openai help uploads parts create
 ```
+
+In a terminal, blue marks the suggested spelling and the command to run next.
+If the CLI cannot find a close match, it shows how to list commands in the current group.
+Other terminal errors point to the command’s help when they have no specific command suggestion or inline help.
+`NO_COLOR` disables the blue highlighting. Redirected diagnostics and structured errors stay plain.
 
 A help suggestion can retain declared subcommands after the corrected command.
 To run the operation, correct only its spelling in your original command.

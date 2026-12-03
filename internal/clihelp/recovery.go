@@ -1,11 +1,13 @@
 package clihelp
 
 import (
+	"context"
 	"io"
 	"slices"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
 
@@ -41,6 +43,20 @@ func RecoveryAt(command *cli.Command, name string, remaining []string, helpReque
 	if command == nil {
 		return message + " Run openai help to see commands."
 	}
+	var presenter *SuggestedText
+	if len(output) > 0 {
+		presenter, _ = output[0].(*SuggestedText)
+	}
+	interactive := presenter != nil && welcomeTerminal(presenter.destination)
+	if command == command.Root() && (strings.EqualFold(name, "auth") || strings.EqualFold(name, "login")) {
+		if help := command.Command("help"); help != nil && help.Command("setup") != nil {
+			guide := recoveryHelpCommand(help.Command("setup"), "setup")
+			if guide == "" {
+				return "This CLI uses an API key. Use the same executable with help setup for instructions."
+			}
+			return "This CLI uses an API key. Open the setup guide with\n  " + SuggestedCommandPath(help.Command("setup"), output, guide)
+		}
+	}
 	if command.Suggest {
 		candidates := VisibleCommands(command)
 		for _, child := range command.Commands {
@@ -68,6 +84,13 @@ func RecoveryAt(command *cli.Command, name string, remaining []string, helpReque
 				target = next
 			}
 			executable := DisplayInvocation(command.Root())
+			if interactive {
+				topic := strings.Join(path, " ")
+				if !helpRequested && ShellSafeCommandPath(target) {
+					message += " Try " + SuggestedSpelling(output, "'"+topic+"'") + " with your original options and arguments."
+				}
+				return terminalRecoveryHelp(target, message, topic, "Open help", output)
+			}
 			invocation := executable + " help"
 			if len(path) > 0 {
 				invocation += " " + strings.Join(path, " ")
@@ -83,11 +106,37 @@ func RecoveryAt(command *cli.Command, name string, remaining []string, helpReque
 			return message
 		}
 	}
+	if interactive {
+		return terminalRecoveryHelp(command, message, strings.Join(command.Path()[1:], " "), "See available commands", output)
+	}
 	invocation := DisplayInvocation(command.Root()) + " help"
 	if path := command.Path(); len(path) > 1 {
 		invocation += " " + strings.Join(path[1:], " ")
 	}
 	return message + " Run " + SuggestedCommandPath(command, output, invocation) + " to see commands."
+}
+
+func terminalRecoveryHelp(command *cli.Command, message, topic, label string, output []io.Writer) string {
+	run := recoveryHelpCommand(command, topic)
+	if run == "" {
+		return message + " Use the same executable with --help."
+	}
+	if strings.HasPrefix(run, "go run ./cmd/openai ") {
+		label += " from the CLI repository root"
+	}
+	return message + "\n" + label + "\n  " + SuggestedCommandPath(command, output, run)
+}
+
+func recoveryHelpCommand(command *cli.Command, topic string) string {
+	if !ShellSafeCommandPath(command) {
+		return ""
+	}
+	shell := terminal.ParentShell(context.Background())
+	native := RecoveryInvocation(command.Root(), shell)
+	if native == "" {
+		return ""
+	}
+	return strings.TrimSpace(native + " help " + shellHelpTopic(topic, shell))
 }
 
 func recoveryCommandVisible(command *cli.Command) bool {

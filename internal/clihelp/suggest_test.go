@@ -74,6 +74,21 @@ func TestSuggestCommandEmptyCommands(t *testing.T) {
 	}
 }
 
+func TestSuggestCommandAvoidsUnrelatedAndAmbiguousMatches(t *testing.T) {
+	for _, tc := range []struct {
+		input, first, second string
+	}{
+		{"auth", "batches", "audio"},
+		{"dir", "discard", "directory"},
+		{"bat", "cat", "rat"},
+	} {
+		commands := []*cli.Command{{Name: tc.first}, {Name: tc.second}}
+		if suggestion := SuggestCommand(commands, tc.input); suggestion != "" {
+			t.Errorf("unexpected suggestion for %q: %s", tc.input, suggestion)
+		}
+	}
+}
+
 func TestWithinOneEdit(t *testing.T) {
 	tests := []struct {
 		a, b string

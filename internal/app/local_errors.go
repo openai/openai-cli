@@ -85,9 +85,9 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	credentialWriteResponseFailed := human && errors.As(failure, &credentialWriteResponseFailure)
 	responseRecovery := ""
 	if human && errors.As(failure, &spendResponseFailure) {
-		responseRecovery = readableSpendMutationFailure(root, command)
+		responseRecovery = readableSpendMutationFailure(root, command, output...)
 	} else if human && errors.As(failure, &spendPresentationFailure) {
-		responseRecovery = readableSpendMutationRecovery(root, command, true)
+		responseRecovery = readableSpendMutationRecovery(root, command, true, output...)
 	}
 	switch {
 	case errors.As(failure, &limitsFailure):
@@ -180,7 +180,7 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	case errors.As(failure, &helpTopicFailure):
 		return clihelp.RecoveryAt(helpTopicFailure.Parent, helpTopicFailure.Topic, helpTopicFailure.Remaining, true, output...)
 	case errors.As(failure, &adminCredentialsFailure):
-		return adminCredentialsFailure.Error()
+		return adminCredentialsFailure.ReadableMessage(root, output...)
 	case errors.As(failure, &inputFailure), errors.As(failure, &pathError):
 		if inputFailure != nil {
 			return inputFileErrorMessage(root, failure)
@@ -208,7 +208,7 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		if admin.IsCredentialWrite(command) && (!errors.As(failure, &connectionError) || connectionError.Op != "dial") {
 			return credentialWriteRecovery
 		}
-		if message := readableSpendMutationFailure(root, command); message != "" {
+		if message := readableSpendMutationFailure(root, command, output...); message != "" {
 			return message
 		}
 	}
@@ -379,7 +379,7 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 			message = "The " + flag + " option is not available for this command."
 		}
 		if suggestion := suggestParserFlag(command, name); suggestion != "" {
-			message += " Try " + suggestion + " instead."
+			message += " Try " + clihelp.SuggestedSpelling(output, suggestion) + " instead."
 		}
 		return parserErrorGuidance(command, message, output...)
 	case strings.HasPrefix(message, "No help topic for '"):

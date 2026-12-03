@@ -190,6 +190,9 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 				autoHelp = true
 			}
 		}
+		if !interrupted && !autoHelp {
+			message = presenter.WithHelp(message, command)
+		}
 		if autoHelp {
 			if err := presenter.WriteText(message + "\n\n"); err != nil {
 				return err
@@ -337,7 +340,7 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 			message += modelListRecoveryStep(root, surface, output)
 		} else if guidance := missingResourceLookup(root, command, surface, output); guidance != "" {
 			message = guidance
-		} else if guidance := readableSpendNotFoundMessage(root, failure); guidance != "" {
+		} else if guidance := readableSpendNotFoundMessage(root, failure, output...); guidance != "" {
 			message = guidance
 		}
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
@@ -356,7 +359,7 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 	case http.StatusTooManyRequests:
 		switch {
 		case apierr.Code == "organization_spend_limit_exceeded":
-			message = readableOrganizationSpendLimitMessage(root)
+			message = readableOrganizationSpendLimitMessage(root, output...)
 		case apierr.Code == "organization_usage_limit_exceeded":
 			message = "Organization usage limit reached.\nCheck your organization's billing and usage limits."
 		case quotaLimitError(apierr.Code, apierr.Type):

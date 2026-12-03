@@ -1,6 +1,7 @@
 package clihelp
 
 import (
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -19,17 +20,20 @@ func commandHelpStyle(command *cli.Command) helpStyle {
 	if output == nil {
 		output = os.Stdout
 	}
-	profile := colorprofile.NoTTY
 	format := root.String("format")
-	if (format == "" || strings.EqualFold(format, "auto") || strings.EqualFold(format, "text")) &&
-		welcomeTerminal(output) && welcomeEnvironment(os.Getenv, runtime.GOOS) &&
-		os.Getenv("NO_COLOR") == "" && os.Getenv("FORCE_COLOR") != "0" && os.Getenv("CLICOLOR") != "0" {
-		profile = colorprofile.Env(os.Environ())
-		if runtime.GOOS == "windows" && os.Getenv("TERM") == "" && os.Getenv("WT_SESSION") == "" {
-			profile = colorprofile.NoTTY
-		}
+	if format != "" && !strings.EqualFold(format, "auto") && !strings.EqualFold(format, "text") {
+		return newHelpStyle(colorprofile.NoTTY)
 	}
-	return newHelpStyle(profile)
+	return newHelpStyle(helpOutputProfile(output))
+}
+
+func helpOutputProfile(output io.Writer) colorprofile.Profile {
+	if !welcomeTerminal(output) || !welcomeEnvironment(os.Getenv, runtime.GOOS) ||
+		os.Getenv("NO_COLOR") != "" || os.Getenv("FORCE_COLOR") == "0" || os.Getenv("CLICOLOR") == "0" ||
+		runtime.GOOS == "windows" && os.Getenv("TERM") == "" && os.Getenv("WT_SESSION") == "" {
+		return colorprofile.NoTTY
+	}
+	return colorprofile.Env(os.Environ())
 }
 
 // Match the welcome screen: emphasize the title by weight, sections by color,

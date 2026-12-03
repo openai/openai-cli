@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 
-	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -126,24 +125,24 @@ func validateSpendMutationResponse(value gjson.Result, opts ShowJSONOpts) error 
 
 // A status alone cannot establish configuration at an arbitrary API address.
 // Recovery uses declared command metadata, never request URLs or response prose.
-func readableSpendNotFoundMessage(root *cli.Command, failure error) string {
+func readableSpendNotFoundMessage(root *cli.Command, failure error, output ...io.Writer) string {
 	command := commandErrorContext(root, failure)
-	invocation := clihelp.DisplayInvocation(root)
+	help := func(topic string) string { return spendHelpCommand(root, topic, output) }
 	message := ""
 	switch localcommands.ResourceName(command) {
 	case "admin:organization:spend-limit":
 		if command.Name == "retrieve" || command.Name == "delete" {
 			message = "The organization spend limit was not returned.\n" +
 				"Check the API address and organization. The limit may not be configured.\n" +
-				"Limit options: " + invocation + " help admin organization spend-limit update"
+				"Limit options: " + help("admin organization spend-limit update")
 		}
 	case "admin:organization:projects:spend-limit":
 		if command.Name == "retrieve" || command.Name == "delete" {
 			message = "The project or its spend limit could not be found.\n" +
 				"Check the project ID and access first.\n" +
-				"Project lookup: " + invocation + " help admin organization projects retrieve\n" +
+				"Project lookup: " + help("admin organization projects retrieve") + "\n" +
 				"If the project exists, the limit may not be configured.\n" +
-				"Limit options: " + invocation + " help admin organization projects spend-limit update"
+				"Limit options: " + help("admin organization projects spend-limit update")
 		}
 	case "admin:organization:spend-alerts", "admin:organization:projects:spend-alerts":
 		if command.Name == "retrieve" || command.Name == "update" || command.Name == "delete" {
@@ -153,7 +152,7 @@ func readableSpendNotFoundMessage(root *cli.Command, failure error) string {
 				path = "admin organization projects spend-alerts list"
 				message = "The project spend alert could not be found at this API address.\nCheck the project ID, access, and current project alerts."
 			}
-			message += "\nList options: " + invocation + " help " + path
+			message += "\nList options: " + help(path)
 		}
 	}
 	if message != "" {
@@ -162,21 +161,24 @@ func readableSpendNotFoundMessage(root *cli.Command, failure error) string {
 	return message
 }
 
-func readableOrganizationSpendLimitMessage(root *cli.Command) string {
-	invocation := clihelp.DisplayInvocation(root)
+func spendHelpCommand(root *cli.Command, topic string, output []io.Writer) string {
+	return apiRecoveryInstruction(root, output, "help "+topic, "", "")
+}
+
+func readableOrganizationSpendLimitMessage(root *cli.Command, output ...io.Writer) string {
 	return "The API reports an organization spend limit was reached.\n" +
 		"Ask an organization owner to inspect that limit.\n" +
 		"An admin API key is required for the OpenAI limit lookup.\n" +
-		"Limit lookup: " + invocation + " help admin organization spend-limit retrieve\n" +
-		"Admin key setup: " + invocation + " help setup admin\n" +
+		"Limit lookup: " + spendHelpCommand(root, "admin organization spend-limit retrieve", output) + "\n" +
+		"Admin key setup: " + spendHelpCommand(root, "setup admin", output) + "\n" +
 		spendRecoveryContext
 }
 
-func readableSpendMutationFailure(root, command *cli.Command) string {
-	return readableSpendMutationRecovery(root, command, false)
+func readableSpendMutationFailure(root, command *cli.Command, output ...io.Writer) string {
+	return readableSpendMutationRecovery(root, command, false, output...)
 }
 
-func readableSpendMutationRecovery(root, command *cli.Command, presentationFailed bool) string {
+func readableSpendMutationRecovery(root, command *cli.Command, presentationFailed bool, output ...io.Writer) string {
 	path := ""
 	change := "spend change"
 	switch localcommands.ResourceName(command) {
@@ -216,6 +218,6 @@ func readableSpendMutationRecovery(root, command *cli.Command, presentationFaile
 	}
 	return message +
 		"Check its current state before repeating the command.\n" +
-		"Read options: " + clihelp.DisplayInvocation(root) + " help " + path + "\n" +
+		"Read options: " + spendHelpCommand(root, path, output) + "\n" +
 		spendRecoveryContext
 }

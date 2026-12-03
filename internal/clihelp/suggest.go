@@ -102,10 +102,8 @@ func jaroWinkler(a, b string) float64 {
 // suggestionThreshold is the minimum jaro-winkler similarity required before we
 // will print a spelling suggestion. Below this, the closest match is too
 // dissimilar to be a useful guess, so we stay silent rather than mislead.
-// 0.7 matches the boostThreshold used by jaroWinkler above — the prefix boost
-// only kicks in past that, so it's a natural "plausibly the same word" cutoff.
-// Names within one edit of the input are exempt; see SuggestCommand.
-const suggestionThreshold = 0.7
+// Multi-edit guesses need a strong match. Short names must be within one edit.
+const suggestionThreshold = 0.85
 
 // WithinOneEdit uses the same bounded matcher as command search.
 func WithinOneEdit(a, b string) bool { return commandsuggest.WithinOneEdit(a, b) }
@@ -135,22 +133,29 @@ func suggestCommandTarget(commands []*cli.Command, provided string) *cli.Command
 	if provided == "" {
 		return nil
 	}
-	// An exact 7/10 jaro score computes as 0.7000000000000001, so allow for
-	// float error before counting the threshold as passed.
 	distance := suggestionThreshold + 1e-9
 	var target *cli.Command
+	ambiguous := false
 	for _, command := range commands {
 		for _, name := range command.Names() {
 			name = strings.ToLower(name)
 			newDistance := jaroWinkler(name, provided)
 			if WithinOneEdit(name, provided) {
 				newDistance++ // outranks every name further away
+			} else if min(len(name), len(provided)) <= 3 {
+				continue
 			}
 			if newDistance > distance {
 				distance = newDistance
 				target = command
+				ambiguous = false
+			} else if newDistance == distance && target != command {
+				ambiguous = true
 			}
 		}
+	}
+	if ambiguous {
+		return nil
 	}
 	return target
 }
