@@ -97,7 +97,7 @@ bind -x '"\\C-]": capture_buffer'
             time.sleep(.05)
         assert (home/'submitted').read_text().splitlines() == ['tokenizer count'], 'manual submission control failed'
         s.key(b'exit\r')
-        assert s.exit((0,)) == 0
+        s.exit((0,))
         return {'modes': ['compact', 'expanded'], 'cancel_left_empty_buffer': True, 'selection_required_shortcut': True,
                 'captured_buffer': 'openai tokenizer count', 'executions_before_enter': 0, 'manual_control_executions': 1}
     finally:

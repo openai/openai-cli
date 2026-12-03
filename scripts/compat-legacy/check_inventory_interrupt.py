@@ -36,6 +36,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
             expected["after"] = [FIRST]
         if (request.path != PATH or self.headers.get("Authorization") != "Bearer " + ADMIN
                 or query != expected or self.server.requests >= 2):
+            self.server.invalid.set()
             self.send_error(400, "Unexpected synthetic request")
             return
         self.server.requests += 1
@@ -76,6 +77,7 @@ def exercise(binary, home, signaler):
         url = "http://127.0.0.1:" + str(server.server_port)
         server.waiting = threading.Event()
         server.disconnected = threading.Event()
+        server.invalid = threading.Event()
         server.requests = 0
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -93,6 +95,7 @@ def exercise(binary, home, signaler):
                     require(FIRST.encode("ascii") in stdout, "interrupt lost first row")
                     require(server.disconnected.wait(5), "second HTTP request stayed open")
                     require(server.requests == 2, "unexpected request count")
+                    require(not server.invalid.is_set(), "additional invalid inventory request")
                     return {"cli_exit": child.returncode, "get_requests": server.requests,
                             "preserved_first_row": True, "second_request_disconnected": True}
                 finally:
