@@ -43,11 +43,11 @@ func TestExploreSearchesPublicHelpAndOptions(t *testing.T) {
 	} {
 		require.Empty(t, index.search(query), query)
 	}
-	picker := newCommandPicker(catalog, "Explore", false)
+	picker := newCommandPicker(catalog, "Explore", ShowHelp)
 	picker.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	picker.Update(tea.PasteMsg{Content: "voice editor"})
 	picker.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	require.Equal(t, invocation+" narrate", picker.result)
+	require.Equal(t, invocation+" narrate", picker.result.Command)
 }
 
 func TestHelpSearchKeepsAmbiguousSpellingsAndLiteralRoutesDistinct(t *testing.T) {
