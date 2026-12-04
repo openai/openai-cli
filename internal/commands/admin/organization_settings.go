@@ -33,7 +33,7 @@ func registerOrganizationSetting(root *cli.Command, request organizationSettings
 		return
 	}
 	root.Commands = append(root.Commands, &cli.Command{
-		Name: name, Usage: "Manage " + label, Category: "API RESOURCE", HideHelpCommand: true,
+		Name: name, Usage: "Manage " + label, Category: "API RESOURCE", Suggest: true, HideHelpCommand: true,
 		Commands: []*cli.Command{
 			{
 				Name: "retrieve", Usage: "Retrieve " + label, HideHelpCommand: true,
