@@ -183,7 +183,7 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return adminCredentialsFailure.ReadableMessage(root, output...)
 	case errors.As(failure, &inputFailure), errors.As(failure, &pathError):
 		if inputFailure != nil {
-			return inputFileErrorMessage(root, failure)
+			return inputFileErrorMessage(root, failure, clihelp.TerminalErrorOutput(output))
 		}
 		switch {
 		case errors.Is(pathError, os.ErrNotExist):
@@ -221,7 +221,11 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	}
 	// The usage buffer is deliberately not a fallback: it repeats raw values.
 	if len(output) != 0 {
-		return parserErrorGuidance(command, "The CLI could not identify why this command failed.", output...) +
+		const unknown = "The CLI could not identify why this command failed."
+		if clihelp.TerminalErrorOutput(output) {
+			return unknown + " " + clihelp.OptionHelp(command, output) + " If the problem continues, report the command name and CLI version at https://github.com/openai/openai-cli/issues."
+		}
+		return parserErrorGuidance(command, unknown, output...) +
 			"\nIf the problem continues, report the command name and CLI version at https://github.com/openai/openai-cli/issues."
 	}
 	// Structured output keeps its existing fallback payload.
@@ -335,9 +339,9 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 				}
 				message := "Invalid value for " + flag + "."
 				if expected := parserFlagExpectedType(command, name); expected != "" {
-					message += " Expected " + expected + "."
+					return parserErrorGuidance(command, message+" Expected "+expected+".", output...)
 				}
-				return parserErrorGuidance(command, message, output...)
+				return parserErrorFallback(command, message, output...)
 			}
 		}
 	}
@@ -364,7 +368,7 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 	}
 	switch {
 	case strings.HasPrefix(message, "Unexpected extra arguments: "):
-		return parserErrorGuidance(command, "Unexpected extra arguments.", output...)
+		return parserErrorFallback(command, "Unexpected extra arguments.", output...)
 	case strings.HasPrefix(message, "no shell provided for completion command. available shells are "):
 		return "Choose a shell for completion: " + clihelp.SuggestedCommand(command, output, "openai @completion bash") + " (or fish, pwsh, zsh)."
 	case strings.HasPrefix(message, "unknown shell ") && strings.Contains(message, ", available shells are "):
@@ -375,13 +379,16 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 	case strings.HasPrefix(message, "flag provided but not defined: -"):
 		name := strings.TrimPrefix(message, "flag provided but not defined: -")
 		message := "An option is not recognized."
+		if clihelp.TerminalErrorOutput(output) {
+			message = "Unknown option."
+		}
 		if flag := unavailableParserFlag(command, name); flag != "" {
 			message = "The " + flag + " option is not available for this command."
 		}
 		if suggestion := suggestParserFlag(command, name); suggestion != "" {
-			message += " Try " + clihelp.SuggestedSpelling(output, suggestion) + " instead."
+			return parserErrorGuidance(command, message+" Try "+suggestion+" instead.", output...)
 		}
-		return parserErrorGuidance(command, message, output...)
+		return parserErrorFallback(command, message, output...)
 	case strings.HasPrefix(message, "No help topic for '"):
 		return clihelp.RecoveryMessage(command, output...)
 	case strings.HasPrefix(message, "Unknown help topic "):
@@ -397,7 +404,18 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 	return ""
 }
 
+// A specific correction is sufficient in a terminal. Redirected diagnostics retain their help reference.
 func parserErrorGuidance(command *cli.Command, message string, output ...io.Writer) string {
+	if clihelp.TerminalErrorOutput(output) {
+		return message
+	}
+	return parserErrorFallback(command, message, output...)
+}
+
+func parserErrorFallback(command *cli.Command, message string, output ...io.Writer) string {
+	if clihelp.TerminalErrorOutput(output) {
+		return message + " " + clihelp.OptionHelp(command, output)
+	}
 	invocation := "openai"
 	if command != nil {
 		invocation = clihelp.DisplayInvocation(command.Root())
@@ -405,7 +423,8 @@ func parserErrorGuidance(command *cli.Command, message string, output ...io.Writ
 			invocation += " " + strings.Join(path[1:], " ")
 		}
 	}
-	return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, invocation+" --help")
+	run := clihelp.SuggestedCommandPath(command, output, invocation+" --help")
+	return message + "\nOptions and examples: " + run
 }
 
 // These flags match the parser's current scope, including inherited flags and

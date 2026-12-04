@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,40 +38,35 @@ func TestMainTerminalErrorRecovery(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, tc := range []struct {
-		name       string
-		args       []string
-		code       int
-		next       string
-		correction string
+		name    string
+		args    []string
+		code    int
+		guide   string
+		message string
 	}{
-		{"typo", []string{"modles", "list"}, 3, "openai help models list", "'models list'"},
-		{"unknown child", []string{"files", "zzzzz"}, 3, "openai help files", ""},
-		{"help typo", []string{"help", "modles"}, 3, "openai help models", ""},
-		{"option typo", []string{"models", "list", "--max-itmes", "2"}, 1, "openai models list --help", "--max-items"},
-		{"file error", []string{"files", "upload", "synthetic-private-missing", "--purpose", "user_data"}, 1, "openai help files upload", ""},
+		{"typo", []string{"model", "list"}, 3, "", "Unknown command. Try 'models list'."},
+		{"unknown child", []string{"models", "xyz"}, 3, "", "Unknown command. Run 'openai help models' to see available commands."},
+		{"help typo", []string{"help", "modles"}, 3, "", "Unknown help topic. Try 'openai help models'."},
+		{"option typo", []string{"models", "list", "--max-itmes", "2"}, 1, "", "Unknown option. Try --max-items instead."},
+		{"unknown option", []string{"models", "list", "--synthetic-private-flag"}, 1, "", "Unknown option. Run 'openai help models list' to see available options."},
+		{"invalid integer", []string{"models", "list", "--max-items", "synthetic-private-value"}, 1, "", "Invalid value for --max-items. Expected an integer, such as 1."},
+		{"file error", []string{"files", "upload", "synthetic-private-missing", "--purpose", "user_data"}, 1, "", "File not found. Check the path for --file."},
 		{"permission error", []string{"models", "list"}, 1, "openai help permissions", ""},
 		{"spend limit", []string{"models", "retrieve", "--model", "test"}, 1, "openai help admin organization spend-limit retrieve", ""},
-		{"existing setup guide", []string{"auth", "login"}, 3, "openai help setup", ""},
+		{"existing setup guide", []string{"auth", "login"}, 3, "", "This CLI uses an API key. Run 'openai help setup' for setup instructions."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := map[string]string{"COLORFGBG": "15;0", "COLORTERM": "truecolor", "NO_COLOR": "", "FORCE_COLOR": ""}
-			for _, plain := range []bool{false, true} {
-				if plain {
-					env["NO_COLOR"] = "1"
-				}
+			for _, noColor := range []string{"", "1"} {
+				env := map[string]string{"COLORFGBG": "15;0", "COLORTERM": "truecolor", "NO_COLOR": noColor, "FORCE_COLOR": ""}
 				got := runFilesReceiptPTY(t, python, bash, t.TempDir(), server.URL, append([]string{"openai"}, tc.args...), env)
 				require.Equal(t, tc.code, got.code)
 				require.Empty(t, got.stdout)
 				require.NotContains(t, got.stderr, "synthetic-private")
-				require.Equal(t, 1, strings.Count(ansi.Strip(got.stderr), tc.next))
-				if plain {
-					require.Equal(t, ansi.Strip(got.stderr), got.stderr)
-					continue
-				}
-				const blue = "\x1b[38;2;138;168;255m"
-				require.Contains(t, got.stderr, blue+tc.next)
-				if tc.correction != "" {
-					require.Contains(t, got.stderr, blue+tc.correction)
+				require.NotContains(t, got.stderr, "\x1b")
+				if tc.guide != "" {
+					require.Equal(t, 1, strings.Count(got.stderr, tc.guide))
+				} else {
+					require.Equal(t, tc.message+"\n", got.stderr)
 				}
 			}
 		})

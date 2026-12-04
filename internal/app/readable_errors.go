@@ -190,9 +190,6 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 				autoHelp = true
 			}
 		}
-		if !interrupted && !autoHelp {
-			message = presenter.WithHelp(message, command)
-		}
 		if autoHelp {
 			if err := presenter.WriteText(message + "\n\n"); err != nil {
 				return err

@@ -102,7 +102,8 @@ func jaroWinkler(a, b string) float64 {
 // suggestionThreshold is the minimum jaro-winkler similarity required before we
 // will print a spelling suggestion. Below this, the closest match is too
 // dissimilar to be a useful guess, so we stay silent rather than mislead.
-// Multi-edit guesses need a strong match. Short names must be within one edit.
+// Multi-edit guesses need a strong match. Short names require one edit or the
+// familiar ls abbreviation for list.
 const suggestionThreshold = 0.85
 
 // WithinOneEdit uses the same bounded matcher as command search.
@@ -142,6 +143,8 @@ func suggestCommandTarget(commands []*cli.Command, provided string) *cli.Command
 			newDistance := jaroWinkler(name, provided)
 			if WithinOneEdit(name, provided) {
 				newDistance++ // outranks every name further away
+			} else if provided == "ls" && name == "list" {
+				newDistance = 1 // Recognize the same abbreviation as command search.
 			} else if min(len(name), len(provided)) <= 3 {
 				continue
 			}

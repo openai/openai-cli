@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func inputFileErrorMessage(command *cli.Command, failure error) string {
+func inputFileErrorMessage(command *cli.Command, failure error, terminal bool) string {
 	var messages []string
 	var contextual *commandError
 	if errors.As(failure, &contextual) && contextual.command != nil {
@@ -26,6 +27,10 @@ func inputFileErrorMessage(command *cli.Command, failure error) string {
 			return
 		}
 		if input, ok := err.(*requestconfig.InputFileError); ok {
+			if terminal && input.Operation == "open" && errors.Is(input, fs.ErrNotExist) {
+				add("File not found. Check the path for " + input.Option + ".")
+				return
+			}
 			add("Could not " + input.Operation + " the file for " + input.Option + ". Check the path and permissions.")
 			return
 		}

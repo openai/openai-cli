@@ -2,11 +2,8 @@ package clihelp
 
 import (
 	"io"
-	"os"
-	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/urfave/cli/v3"
@@ -34,16 +31,6 @@ func SuggestedCommandPath(command *cli.Command, outputs []io.Writer, text string
 	return SuggestedCommand(command, outputs, text)
 }
 
-// SuggestedSpelling emphasizes a correction without offering it for shell insertion.
-func SuggestedSpelling(outputs []io.Writer, text string) string {
-	if len(outputs) != 0 {
-		if p, ok := outputs[0].(*SuggestedText); ok {
-			p.correction = text
-		}
-	}
-	return text
-}
-
 // Escape the complete readable result before adding trusted insertion links.
 // The writer carries only explicitly declared commands, never discovered prose.
 type SuggestedText struct {
@@ -51,7 +38,6 @@ type SuggestedText struct {
 	command     *cli.Command
 	destination io.Writer
 	commands    []string
-	correction  string // Declared spelling shown inline, never a shell insertion.
 }
 
 // NewSuggestedText prepares readable output containing explicitly declared suggestions.
@@ -64,47 +50,21 @@ func NewSuggestedTextTo(out, destination io.Writer, command *cli.Command) *Sugge
 	return &SuggestedText{Writer: out, destination: destination, command: command}
 }
 
-// WithHelp adds a local command reference when a terminal error has no specific command to run.
-func (p *SuggestedText) WithHelp(message string, command *cli.Command) string {
-	if !welcomeTerminal(p.destination) || command == nil || message == "" {
-		return message
+// TerminalErrorOutput reports whether this diagnostic goes to a user's terminal.
+func TerminalErrorOutput(outputs []io.Writer) bool {
+	if len(outputs) == 0 {
+		return false
 	}
-	// Some error handlers replace an earlier diagnostic after formatting it.
-	if slices.ContainsFunc(p.commands, func(run string) bool { return strings.Contains(message, run) }) {
-		return message
-	}
-	path := command.Path()[1:]
-	if len(path) > 0 && path[0] == "help" {
-		path = path[1:]
-	}
-	run := recoveryHelpCommand(command, strings.Join(path, " "))
-	if run == "" {
-		return message
-	}
-	p.commands = append(p.commands, run)
-	if strings.HasSuffix(message, "\n  "+run) {
-		return message
-	}
-	return message + "\nCommand help\n  " + run
+	p, ok := outputs[0].(*SuggestedText)
+	return ok && welcomeTerminal(p.destination)
 }
 
 // WriteText escapes text before rendering trusted insertion links.
 func (p *SuggestedText) WriteText(text string) error {
 	text = readable.Text(text)
-	if len(p.commands) > 0 || p.correction != "" {
-		style := newHelpStyle(helpOutputProfile(p.destination))
-		action := style.section
-		if backgroundFromHint(os.Getenv("COLORFGBG")) == unknownBackground {
-			action = lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
-		}
-		spans := append(p.commands, p.correction)
-		text = commandsuggest.RenderText(text, spans, func(span string) string {
-			if span != p.correction {
-				span = commandsuggest.RecordTo(p.command, p.destination, span)
-			}
-			return style.render(action, span)
-		})
-	}
+	text = commandsuggest.RenderText(text, p.commands, func(command string) string {
+		return commandsuggest.RecordTo(p.command, p.destination, command)
+	})
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
