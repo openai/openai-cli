@@ -19,8 +19,12 @@ func runOrganizationSettingsRequest(ctx context.Context, command *cli.Command, m
 	// Clear that input so the SDK selects the Admin API key and still respects
 	// caller-supplied Authorization headers and the ordinary transport options.
 	client := openai.NewClient(append(GetDefaultRequestOptions(command), option.WithAPIKey(""))...)
+	var requestBody any
+	if body != nil {
+		requestBody = body
+	}
 	var response []byte
-	if err := client.Execute(ctx, method, path, body, &response, opts...); err != nil {
+	if err := client.Execute(ctx, method, path, requestBody, &response, opts...); err != nil {
 		return err
 	}
 	root := command.Root()

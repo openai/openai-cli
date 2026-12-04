@@ -55,6 +55,8 @@ func TestOrganizationSettingsCommands(t *testing.T) {
 					if !reflect.DeepEqual(got, want) {
 						t.Errorf("request body = %v, want %v", got, want)
 					}
+				} else if got, err := io.ReadAll(r.Body); err != nil || len(got) != 0 {
+					t.Errorf("retrieve body = %q, read error = %v, want empty body", got, err)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = io.WriteString(w, `{"object":"organization","id":"org_synthetic"}`)
