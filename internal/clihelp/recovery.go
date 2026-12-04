@@ -120,7 +120,11 @@ func OptionHelp(command *cli.Command, output []io.Writer) string {
 	if command == nil {
 		return "Use the same executable with --help."
 	}
-	return inlineHelp(command, strings.Join(command.Path()[1:], " "), "Run ", " to see available options.", output)
+	path := command.Path()[1:]
+	if len(path) > 0 && path[0] == "help" {
+		path = path[1:]
+	}
+	return inlineHelp(command, strings.Join(path, " "), "Run ", " to see available options.", output)
 }
 
 func inlineHelp(command *cli.Command, topic, prefix, suffix string, output []io.Writer) string {

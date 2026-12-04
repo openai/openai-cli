@@ -37,6 +37,22 @@ func TestMainTerminalErrorRecovery(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	for _, topic := range [][]string{{}, {"setup"}} {
+		args := append([]string{"openai", "help"}, topic...)
+		t.Run("copy options help/"+strings.Join(args, " "), func(t *testing.T) {
+			got := runFilesReceiptPTY(t, python, bash, t.TempDir(), server.URL, append(args, "--xyz"))
+			require.Equal(t, 1, got.code)
+			require.Empty(t, got.stdout)
+			run, found := strings.CutPrefix(got.stderr, "Unknown option. Run '")
+			require.True(t, found)
+			run, found = strings.CutSuffix(run, "' to see available options.\n")
+			require.True(t, found)
+			require.Equal(t, strings.Join(args, " "), run)
+			help := runMainDispatch(t, "bash", strings.Fields(run)...)
+			require.Equal(t, 0, help.code)
+			require.NotEmpty(t, help.stdout)
+		})
+	}
 	for _, tc := range []struct {
 		name    string
 		args    []string
