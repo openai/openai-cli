@@ -554,12 +554,17 @@ func fullReferenceCommand(command *cli.Command, invocation, path string) string 
 	if native == "" || !ShellSafeCommandPath(command) {
 		return ""
 	}
+	return strings.TrimSpace(native + " help --all " + shellHelpTopic(path, shell))
+}
+
+func shellHelpTopic(path, shell string) string {
 	if path == "@completion" {
-		path = completionTopic(shell)
-	} else if path == "@manpages" {
-		path = `"@manpages"`
+		return completionTopic(shell)
 	}
-	return strings.TrimSpace(native + " help --all " + path)
+	if path == "@manpages" {
+		return `"@manpages"`
+	}
+	return path
 }
 
 func legacyHelpNotice(command *cli.Command) string {
