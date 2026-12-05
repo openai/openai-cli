@@ -70,6 +70,9 @@ func flagOptionsWithStdin(
 		PreflightMultipart:  func(body map[string]any) error { return audio.PreflightVoiceBody(cmd, body) },
 		ValidateCredentials: func() error { return admin.CheckCredentials(cmd) },
 		PrepareResolvedInputs: func(contents requestflag.RequestContents) error {
+			if err := admin.PrepareOrgProjectCreate(cmd, contents.Body); err != nil {
+				return err
+			}
 			if err := prepareResponsesCreateInputs(cmd, contents.Body); err != nil {
 				return err
 			}

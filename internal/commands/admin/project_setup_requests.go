@@ -50,6 +50,7 @@ type projectSetupRun struct {
 	input           projectSetupInput
 	result          projectSetupResult
 	inviteAttempted bool
+	accessRecovery  string
 }
 
 func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, in projectSetupInput) (projectSetupResult, error) {
@@ -117,6 +118,9 @@ func (r *projectSetupRun) project() error {
 }
 
 func (r *projectSetupRun) failure(resp *http.Response, msg string) error {
+	if r.accessRecovery != "" {
+		return projectSetupFailure(r.ctx, resp, msg+" "+r.accessRecovery)
+	}
 	if r.inviteAttempted {
 		msg += " Omit --send-first-invite when resuming."
 	}
@@ -143,7 +147,7 @@ func (r *projectSetupRun) currentMember() (bool, error) {
 	checked, err := r.org.Projects.Users.Get(r.ctx, r.result.ProjectID, userID, option.WithResponseInto(&resp))
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
 		if r.input.SendFirstInvite {
-			return false, r.failure(nil, "This teammate already belongs to the organization. Omit both invitation flags to add project access.")
+			return false, r.failure(nil, "This teammate already belongs to the organization. Use projects setup with --project-id and --email to add existing members.")
 		}
 		return false, nil
 	}

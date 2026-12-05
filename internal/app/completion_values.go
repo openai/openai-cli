@@ -30,6 +30,19 @@ func configureCompletionValues(root *cli.Command) {
 	bind := func(command *cli.Command, name string, choices []string) {
 		bindChoices(command, name, autocomplete.NewValueCompletions(choices))
 	}
+	bindPath := func(path, flag string, choices []string) {
+		command := root
+		for _, name := range strings.Fields(path) {
+			command = command.Command(name)
+			if command == nil {
+				return
+			}
+		}
+		bind(command, flag, choices)
+	}
+	bindPath("admin org projects create", "geography", []string{"eu"})
+	bindPath("org members invite", "role", []string{"member", "owner"})
+	bindPath("org groups grant", "role", []string{"member", "owner"})
 	bind(root, "format", OutputFormats)
 	bind(root, "format-error", OutputFormats)
 	// Bind the original API flags. Nested routes and task shortcuts share them.
