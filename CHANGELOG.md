@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.61.0](https://github.com/openai/openai-cli/compare/v1.60.0...v1.61.0) (2026-12-05)
+
+
+### Features
+
+* **admin:** manage organization profiles and settings ([#891](https://github.com/openai/openai-cli/issues/891)) ([009478a](https://github.com/openai/openai-cli/commit/009478ac46321c109ddb9237bcf5b4c8682daf7f))
+
+
+### Bug Fixes
+
+* preserve streaming error details and correct API recovery commands ([03a7bbc](https://github.com/openai/openai-cli/commit/03a7bbcd6e619123774b663aa99ebbf4246b1a39))
+
 ## [1.60.0](https://github.com/openai/openai-cli/compare/v1.59.0...v1.60.0) (2026-12-03)
 
 
