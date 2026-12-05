@@ -13,7 +13,7 @@ Use an organization Admin key with permission for the actions you select.
 | Grant a group access | `openai projects setup --group-id` | The exact group and project role assignment. |
 | Inspect project keys | `openai admin projects api-keys list` | Keys visible to the Admin API. Missing usage or owner metadata stays unknown. |
 | Report usage | `openai admin usage report` | Activity measures by project or another supported grouping. |
-| Report costs | `openai costs report` | Billed amounts by project and currency. |
+| Report costs | `openai costs report` | Billed amounts by project or line item, with separate totals for each currency. |
 | Audit organization keys | `openai admin audit` | Keys the API identifies as having inactive owners. The report identifies incomplete checks. |
 
 An administrator cannot accept another person's invitation through these commands.
@@ -74,7 +74,7 @@ openai costs report --since 30d --group-by project
 
 Use `--format json` for structured data or `--export csv` for a spreadsheet.
 For a repeatable comparison, use the same explicit `--from` and exclusive `--to` dates for both reports.
-Usage measures have different units. Cost totals are grouped by project and currency.
+Usage measures have different units. Costs default to project totals. Use `openai costs report --since 30d --group-by line-item` for billing line items.
 See [usage reports](usage-reports.md) and [cost reports](cost-reports.md) for fields and supported groupings.
 
 ## Audit organization keys

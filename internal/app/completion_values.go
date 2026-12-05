@@ -93,7 +93,7 @@ func configureCompletionValues(root *cli.Command) {
 	if costs := root.Command("costs"); costs != nil {
 		report := costs.Command("report")
 		formats(report, "auto", "text", "json")
-		bind(report, "group-by", []string{"project"})
+		bind(report, "group-by", []string{"project", "line-item"})
 		bind(report, "export", []string{"csv"})
 	}
 	if group := root.Command("tokenizer"); group != nil {

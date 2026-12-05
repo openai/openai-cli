@@ -144,6 +144,105 @@ func TestMainCostReportPaginationAndExactJSON(t *testing.T) {
 		{"project_id":"proj_b","currency":"usd","amount":"0.3"}]}`, got.stdout)
 }
 
+func TestMainCostReportLineItems(t *testing.T) {
+	const label = "=Tokens, output"
+	entry := func(project, item, amount, currency string) string {
+		return fmt.Sprintf(`{"object":"organization.costs.result","project_id":%q,%s"amount":{"value":%s,"currency":%q}}`, project, item, amount, currency)
+	}
+	first := strings.Join([]string{
+		entry("proj_a", `"line_item":null,`, "1.25", "usd"),
+		entry("proj_a", `"line_item":"",`, "-0.25", "usd"),
+		entry("proj_a", `"line_item":"=Tokens, output",`, "9007199254740993.001", "usd"),
+	}, ",")
+	last := strings.Join([]string{
+		entry("proj_b", "", "-0.25", "usd"),
+		entry("proj_b", `"line_item":"=Tokens, output",`, "0.009", "usd"),
+		entry("proj_b", `"line_item":"=Tokens, output",`, "0.5", "eur"),
+	}, ",")
+	server, requests := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		assert.Equal(t, []string{"line_item"}, query["group_by[]"])
+		assert.Equal(t, []string{"proj_a", "proj_b"}, query["project_ids[]"])
+		switch query.Get("page") {
+		case "":
+			_, _ = io.WriteString(w, costReportPage(first, "more records", true))
+		case "more records":
+			_, _ = io.WriteString(w, costReportPage(last, "", false))
+		default:
+			t.Errorf("unexpected cursor: %q", query.Get("page"))
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	run := func(flags ...string) string {
+		t.Helper()
+		args := costReportArgs("--group-by", "line-item", "--project-id", "proj_a", "--project-id", "proj_b")
+		result := runMainDispatchWithEnv(t, "bash", costReportEnv(server), append(args, flags...)...)
+		require.Zero(t, result.code, "%+v", result)
+		require.Empty(t, result.stderr)
+		return result.stdout
+	}
+	asJSON := run("--format", "json")
+	require.JSONEq(t, `{"from":"2026-10-01","to":"2026-10-08","timezone":"UTC","start_time":1790812800,"end_time":1791417600,"group_by":"line-item","rows":[
+		{"line_item":null,"currency":"usd","amount":"1"},
+		{"line_item":"","currency":"usd","amount":"-0.25"},
+		{"line_item":"=Tokens, output","currency":"eur","amount":"0.5"},
+		{"line_item":"=Tokens, output","currency":"usd","amount":"9007199254740993.01"}]}`, asJSON)
+	rows, err := csv.NewReader(strings.NewReader(run("--export", "csv"))).ReadAll()
+	require.NoError(t, err)
+	require.Equal(t, [][]string{
+		{"line_item", "currency", "amount"}, {"", "usd", "1"}, {"", "usd", "-0.25"},
+		{"'" + label, "eur", "0.5"}, {"'" + label, "usd", "9007199254740993.01"},
+	}, rows)
+	table := run("--format", "text")
+	for _, text := range []string{"LINE ITEM", "(unattributed)", "(empty line item)", label, "9007199254740993.01"} {
+		require.Contains(t, table, text)
+	}
+	require.EqualValues(t, 6, requests.Load())
+}
+
+func TestMainCostReportValidatesSelectedGrouping(t *testing.T) {
+	for _, test := range []struct {
+		name, group, fields string
+		wantError           bool
+	}{
+		{"duplicate line item", "line-item", `"line_item":"A","LINE_\u0049TEM":"B"`, true},
+		{"invalid line item", "line-item", `"line_item":42`, true},
+		{"unused line item", "project", `"project_id":"proj_a","line_item":42,"LINE_ITEM":{}`, false},
+		{"unused project", "line-item", `"line_item":"A","project_id":[],"PROJECT_ID":42`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, requests := costReportServer(t, func(w http.ResponseWriter, _ *http.Request) {
+				entry := `{"object":"organization.costs.result",` + test.fields + `,"amount":{"value":12,"currency":"usd"}}`
+				_, _ = io.WriteString(w, costReportPage(entry, "", false))
+			})
+			got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), costReportArgs("--group-by", test.group, "--format", "json")...)
+			require.EqualValues(t, 1, requests.Load())
+			if test.wantError {
+				require.Equal(t, 1, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "invalid report data")
+			} else {
+				require.Zero(t, got.code, "%+v", got)
+				require.Empty(t, got.stderr)
+				require.Equal(t, "12", gjson.Get(got.stdout, "rows.0.amount").Str)
+			}
+		})
+	}
+}
+
+func TestMainCostReportLineItemRecoveryGrouping(t *testing.T) {
+	server, requests := costReportServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		entries := `{"object":"organization.costs.result","line_item":"A","amount":{"value":1,"currency":"usd"}},
+			{"object":"organization.costs.result","line_item":"A","amount":{"value":1e1048577,"currency":"usd"}}`
+		_, _ = io.WriteString(w, costReportPage(entries, "", false))
+	})
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), costReportArgs("--group-by", "line-item")...)
+	require.Equal(t, 1, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "--group-by line_item --format raw")
+	require.EqualValues(t, 1, requests.Load())
+}
+
 func TestMainCostReportLargeUnknownFieldPreservesReport(t *testing.T) {
 	// Keep this large compatibility probe sequential to bound peak memory.
 	server, requests := costReportServer(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -340,7 +439,7 @@ func TestMainCostReportHelpNeedsNoRequest(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=http://127.0.0.1:1"}, args...)
 			require.Zero(t, got.code, "%+v", got)
 			require.Empty(t, got.stderr)
-			for _, value := range []string{"costs report", "--from", "--to", "--timezone", "--project-id", "--export"} {
+			for _, value := range []string{"costs report", "--from", "--to", "--timezone", "--project-id", "--export", "--group-by", "line-item"} {
 				require.Contains(t, got.stdout, value)
 			}
 		})

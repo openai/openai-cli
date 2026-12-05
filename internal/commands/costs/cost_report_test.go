@@ -32,8 +32,8 @@ func TestCostReportRegistration(t *testing.T) {
 func TestCostReportWriterFailures(t *testing.T) {
 	for _, format := range []string{"text", "json", "csv"} {
 		t.Run(format, func(t *testing.T) {
-			err := writeCostReport(t.Context(), costReportFailWriter{}, format, projectCostReport{
-				Rows: []transform.ProjectCostRow{{Currency: "usd", Amount: "0.3"}},
+			err := writeCostReport(t.Context(), costReportFailWriter{}, format, costReport{
+				Rows: []transform.CostRow{{Currency: "usd", Amount: "0.3"}},
 			})
 			require.ErrorIs(t, err, io.ErrClosedPipe)
 		})
@@ -49,7 +49,7 @@ func TestCostReportWriterCancellation(t *testing.T) {
 	cancel()
 	for _, format := range []string{"text", "json", "csv"} {
 		var out bytes.Buffer
-		err := writeCostReport(ctx, &out, format, projectCostReport{})
+		err := writeCostReport(ctx, &out, format, costReport{})
 		require.True(t, errors.Is(err, context.Canceled))
 		require.Empty(t, out.String())
 	}

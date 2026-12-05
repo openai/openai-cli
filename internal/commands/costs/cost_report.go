@@ -1,4 +1,4 @@
-// Package costs reports organization spending by project.
+// Package costs reports organization spending by project or line item.
 package costs
 
 import (
@@ -39,9 +39,9 @@ type Options struct {
 // Register adds the costs report command to the application.
 func Register(root *cli.Command, options Options) {
 	root.Commands = append(root.Commands, &cli.Command{
-		Name: "costs", Usage: "Report organization costs by project.", HideHelpCommand: true,
+		Name: "costs", Usage: "Report organization costs by project or line item.", HideHelpCommand: true,
 		Commands: []*cli.Command{{
-			Name: "report", Usage: "Total project costs over a date range.", HideHelpCommand: true,
+			Name: "report", Usage: "Total organization costs over a date range.", HideHelpCommand: true,
 			DisableSliceFlagSeparator: true,
 			Metadata: map[string]any{
 				admin.CredentialsRequiredMetadata: true,
@@ -54,6 +54,7 @@ func Register(root *cli.Command, options Options) {
 					Examples: []clihelp.Example{
 						{Description: "Report the last 30 complete UTC days:", Command: "costs report --since 30d"},
 						{Description: "Report one week of project costs:", Command: "costs report --from 2026-10-01 --to 2026-10-08"},
+						{Description: "Show which line items contributed to spend:", Command: "costs report --since 30d --group-by line-item"},
 					},
 				},
 			},
@@ -62,7 +63,7 @@ func Register(root *cli.Command, options Options) {
 				&cli.StringFlag{Name: "to", Usage: "Exclusive end date, YYYY-MM-DD (requires --from)", OnlyOnce: true},
 				&cli.StringFlag{Name: "since", Usage: "Last N complete UTC days, for example 30d", OnlyOnce: true},
 				&cli.StringFlag{Name: "timezone", Usage: "Timezone for both dates. Both local midnights must coincide with midnight UTC.", Value: "UTC", OnlyOnce: true},
-				&cli.StringFlag{Name: "group-by", Usage: "Report grouping: project", Value: "project", OnlyOnce: true},
+				&cli.StringFlag{Name: "group-by", Usage: "Group costs by project or line-item", Value: "project", OnlyOnce: true},
 				&cli.StringSliceFlag{Name: "project-id", Usage: "Include only this exact project ID; repeat for multiple projects"},
 				&cli.StringFlag{Name: "export", Usage: "Write CSV to stdout: csv; use without --format", OnlyOnce: true},
 			},
@@ -71,10 +72,10 @@ func Register(root *cli.Command, options Options) {
 	})
 }
 
-type projectCostReport struct {
+type costReport struct {
 	costReportRange
-	GroupBy string                     `json:"group_by"`
-	Rows    []transform.ProjectCostRow `json:"rows"`
+	GroupBy transform.CostGrouping `json:"group_by"`
+	Rows    []transform.CostRow    `json:"rows"`
 }
 
 func handleCostReport(parent context.Context, command *cli.Command, policies Options) (err error) {
@@ -98,8 +99,9 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 		}
 		format = "csv"
 	}
-	if command.String("group-by") != "project" {
-		return &localcommands.LocalError{Message: "cost reports support --group-by project"}
+	group := transform.CostGrouping(command.String("group-by"))
+	if group != transform.CostByProject && group != transform.CostByLineItem {
+		return &localcommands.LocalError{Message: "cost reports support --group-by project or line-item"}
 	}
 	for _, project := range command.StringSlice("project-id") {
 		if project == "" {
@@ -149,9 +151,9 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	params := openai.AdminOrganizationUsageCostsParams{
 		StartTime: period.StartTime, EndTime: openai.Int(period.EndTime), Limit: openai.Int(180),
 		BucketWidth: openai.AdminOrganizationUsageCostsParamsBucketWidth1d,
-		GroupBy:     []string{"project_id"}, ProjectIDs: command.StringSlice("project-id"),
+		GroupBy:     []string{group.APIField()}, ProjectIDs: command.StringSlice("project-id"),
 	}
-	accumulator := transform.NewProjectCostAccumulator(period.StartTime, period.EndTime)
+	accumulator := transform.NewCostAccumulator(group, period.StartTime, period.EndTime)
 	seen := map[string]bool{}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -169,9 +171,9 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 				return &localcommands.LocalError{
 					Message: fmt.Sprintf("Exact aggregation needs too many additional decimal digits. No report was written.\n"+
 						"Inspect raw Costs options:\n%s admin organization usage costs --help\n"+
-						"For raw records, use --start-time %d --end-time %d --group-by project_id --format raw.\n"+
+						"For raw records, use --start-time %d --end-time %d --group-by %s --format raw.\n"+
 						"Reapply the same project filters and request settings. Each request returns one page; "+
-						"pass next_page as --page while has_more is true.", clihelp.DisplayInvocation(root), period.StartTime, period.EndTime),
+						"pass next_page as --page while has_more is true.", clihelp.DisplayInvocation(root), period.StartTime, period.EndTime, group.APIField()),
 					Cause: err,
 				}
 			}
@@ -199,7 +201,7 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	report := projectCostReport{costReportRange: period, GroupBy: "project", Rows: rows}
+	report := costReport{costReportRange: period, GroupBy: group, Rows: rows}
 	if err := writeCostReport(parent, root.Writer, format, report); err != nil {
 		return &localcommands.LocalError{Message: "Could not write the cost report. Output may be incomplete; check the output file or pipe.", Cause: err}
 	}
@@ -218,7 +220,7 @@ type costReportInterrupt struct{ error }
 func (e *costReportInterrupt) Unwrap() error { return e.error }
 func (e *costReportInterrupt) ExitCode() int { return 130 }
 
-func writeCostReport(ctx context.Context, destination io.Writer, format string, report projectCostReport) error {
+func writeCostReport(ctx context.Context, destination io.Writer, format string, report costReport) error {
 	out := output.Writer{Context: ctx, Sink: destination}
 	switch format {
 	case "json":
@@ -226,24 +228,24 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 	case "csv":
 		terminalCSV := terminal.IsWriterTerminal(destination)
 		csvOut := csv.NewWriter(out)
-		if err := csvOut.Write([]string{"project_id", "currency", "amount"}); err != nil {
+		if err := csvOut.Write([]string{report.GroupBy.APIField(), "currency", "amount"}); err != nil {
 			return err
 		}
 		for _, row := range report.Rows {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			project := ""
-			if row.ProjectID != nil {
-				project = *row.ProjectID
+			label := ""
+			if row.Label != nil {
+				label = *row.Label
 			}
-			project = costReportCSVText(project)
+			label = costReportCSVText(label)
 			currency := costReportCSVText(row.Currency)
 			if terminalCSV {
-				project = costReportCell(project)
+				label = costReportCell(label)
 				currency = costReportCell(currency)
 			}
-			if err := csvOut.Write([]string{project, currency, row.Amount}); err != nil {
+			if err := csvOut.Write([]string{label, currency, row.Amount}); err != nil {
 				return err
 			}
 		}
@@ -258,21 +260,25 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 			return err
 		}
 		table := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		if _, err := fmt.Fprintln(table, "PROJECT\tCURRENCY\tAMOUNT"); err != nil {
+		column, empty := "PROJECT", "(empty project ID)"
+		if report.GroupBy == transform.CostByLineItem {
+			column, empty = "LINE ITEM", "(empty line item)"
+		}
+		if _, err := fmt.Fprintf(table, "%s\tCURRENCY\tAMOUNT\n", column); err != nil {
 			return err
 		}
 		for _, row := range report.Rows {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			project := "(unattributed)"
-			if row.ProjectID != nil {
-				project = *row.ProjectID
-				if project == "" {
-					project = "(empty project ID)"
+			label := "(unattributed)"
+			if row.Label != nil {
+				label = *row.Label
+				if label == "" {
+					label = empty
 				}
 			}
-			if _, err := fmt.Fprintf(table, "%s\t%s\t%s\n", costReportCell(project), costReportCell(row.Currency), row.Amount); err != nil {
+			if _, err := fmt.Fprintf(table, "%s\t%s\t%s\n", costReportCell(label), costReportCell(row.Currency), row.Amount); err != nil {
 				return err
 			}
 		}
