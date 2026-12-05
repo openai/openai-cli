@@ -69,6 +69,7 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 		})
 	}
 	if err != nil {
+		err = sanitizeAdminKeyCreateError(app, err)
 		exitCode := 1
 
 		// Preserve custom exit codes through command-context wrappers.

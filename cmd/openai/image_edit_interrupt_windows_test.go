@@ -24,8 +24,13 @@ func imageEditInterruptCommand(t *testing.T, ctx context.Context, binary, home s
 
 func windowsInterruptCommand(t *testing.T, ctx context.Context, binary, home string, env []string, expectedExit uint32, args ...string) (*exec.Cmd, func() error, func(error, []byte, time.Duration) error) {
 	t.Helper()
+	return windowsInterruptCommandForTest(t, ctx, binary, home, env, expectedExit, "TestMainDispatchProcess", args...)
+}
+
+func windowsInterruptCommandForTest(t *testing.T, ctx context.Context, binary, home string, env []string, expectedExit uint32, test string, args ...string) (*exec.Cmd, func() error, func(error, []byte, time.Duration) error) {
+	t.Helper()
 	command := append([]string{"-test.run=^TestShellFileWindowsConsoleHelper$", "--",
-		binary, "-test.run=^TestMainDispatchProcess$", "--"}, args...)
+		binary, "-test.run=^" + test + "$", "--"}, args...)
 	child := exec.CommandContext(ctx, binary, command...)
 	child.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
 	for _, name := range []string{"PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT"} {

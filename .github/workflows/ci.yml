@@ -909,6 +909,12 @@ jobs:
         run: go test -p 2 ./internal/app ./internal/output -run '^(TestWindowsDownload|TestManagedDownload|TestDownload|TestAutomaticDownload|TestBinaryResponsePreserves|TestWriteBinaryResponse|TestReportSaveReceipt|TestSaveReceiptContext|TestResponseSaveReceipt)' -count=1 -v
         env:
           GOMAXPROCS: '2'
+      - name: Check native Admin key creation and private output
+        if: matrix.powershell == 'current'
+        shell: pwsh
+        env:
+          GOMAXPROCS: '2'
+        run: go test -p 2 ./cmd/openai ./internal/commands/admin -run '^(TestMainAdminKeyCreate|TestMainCredentialWrite|TestMainKeyInventoryCreate|TestAdminKeySecretFile)' -count=1 -timeout=3m -v
       - name: Check native Windows Batch stdin and private staging
         if: matrix.powershell == 'current'
         run: |

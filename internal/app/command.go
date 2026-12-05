@@ -72,8 +72,7 @@ func ConfigureCommand(root *cli.Command) {
 			PrepareRequest:        prepareAdminRead,
 		}))
 	}
-	registerAdminSetup(root)
-	admin.ConfigureCredentials(root)
+	registerAdminWorkflows(root)
 	admin.ConfigureProjectLifecycle(root)
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
