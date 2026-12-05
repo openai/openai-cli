@@ -267,7 +267,7 @@
     },
     "generated/commands/adminorganizationusage.go": {
       "mode": "100644",
-      "sha256": "9a2ff7160fef591da2213bd67bb5a92c606f00fed56de4b49c1f25ee9646ca3f"
+      "sha256": "67576610f468072aa1360bb8eb6c9d85bd927655bf52302aa7abc897f7e63153"
     },
     "generated/commands/adminorganizationusage_test.go": {
       "mode": "100644",
