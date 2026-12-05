@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 	"github.com/stretchr/testify/require"
 )
 
@@ -89,7 +90,7 @@ func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...stri
 	// Keep exercising its API request without printing the generated secret.
 	for index, argument := range args {
 		if argument == "admin:organization:admin-api-keys" && index+1 < len(args) && args[index+1] == "create" {
-			args = append(args, "--secret-output", filepath.Join(t.TempDir(), "admin-key.json"))
+			args = append(args, "--secret-output", filepath.Join(fileperms.PrivateTempDir(t), "admin-key.json"))
 			break
 		}
 	}

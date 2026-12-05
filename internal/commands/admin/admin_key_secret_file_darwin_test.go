@@ -6,11 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 	"github.com/stretchr/testify/require"
 )
 
 func TestAdminKeySecretFileRejectsInheritedDarwinACL(t *testing.T) {
-	dir := t.TempDir()
+	dir := fileperms.PrivateTempDir(t)
 	testOutput, err := exec.Command("/bin/chmod", "+a", "everyone allow read,file_inherit", dir).CombinedOutput()
 	require.NoError(t, err, "%s", testOutput)
 

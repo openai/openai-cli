@@ -17,6 +17,7 @@ import (
 
 	"github.com/openai/openai-cli/generated/commands"
 	"github.com/openai/openai-cli/internal/app"
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 )
 
 func TestMainCredentialWriteDoesNotRetry(t *testing.T) {
@@ -137,7 +138,7 @@ func TestMainCredentialWriteKeepsConnectionGuidance(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "undelivered.json")
+	path := filepath.Join(fileperms.PrivateTempDir(t), "undelivered.json")
 	result := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_ADMIN_KEY=synthetic-admin"},
 		"openai", "--base-url", "http://"+address+"/v1", "--format-error", "json",
 		"admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", path)

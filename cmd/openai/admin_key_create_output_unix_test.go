@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 	"golang.org/x/sys/unix"
 )
 
@@ -40,7 +41,7 @@ func TestMainAdminKeyCreateRejectsTerminalStdout(t *testing.T) {
 }
 
 func TestMainAdminKeyCreateReportsReplacedFileAfterDispatch(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "secret.json")
+	path := filepath.Join(fileperms.PrivateTempDir(t), "secret.json")
 	moved := path + ".moved"
 	const replacement = "unrelated replacement"
 	var requests atomic.Int32
@@ -166,7 +167,7 @@ func TestMainAdminKeyCreateSignalWithBlockedTerminalReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
-	path := filepath.Join(t.TempDir(), "key.json")
+	path := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	child := exec.CommandContext(ctx, python, "-c", adminKeyBlockedReceiptPTY, path, binary,

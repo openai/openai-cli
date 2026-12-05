@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,7 +23,7 @@ func TestMainAdminKeyCreateCancelsStalledStdin(t *testing.T) {
 	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(signal.String(), func(t *testing.T) {
 			server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
-			destination := filepath.Join(t.TempDir(), "key.json")
+			destination := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 			result := runBatchesPipeInput(t, server, `{"name":"synthetic-admin-key"`, false, signal,
 				"--format-error", "json", "--admin-api-key", "synthetic-admin",
 				"admin", "admin-api-keys", "create", "--secret-output", destination)
@@ -49,7 +50,7 @@ func TestMainAdminKeyCreateCancelsTerminalStdin(t *testing.T) {
 	for _, signal := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(signal.String(), func(t *testing.T) {
 			server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
-			destination := filepath.Join(t.TempDir(), "key.json")
+			destination := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
 			child := exec.CommandContext(ctx, python, "-I", "-B", "-c", adminKeyTerminalStdinPTY,
@@ -115,7 +116,7 @@ finally:
 
 func TestMainAdminKeyCreateCancelsNamedFIFO(t *testing.T) {
 	server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
-	directory := t.TempDir()
+	directory := fileperms.PrivateTempDir(t)
 	source := filepath.Join(directory, "name.fifo")
 	destination := filepath.Join(directory, "key.json")
 	if err := unix.Mkfifo(source, 0o600); err != nil {

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 )
 
 const fixtureAdminCreatePath = "/organization/admin_api_keys"
@@ -80,7 +82,7 @@ func TestMainAdminKeyCreateRejectsIncompatibleOutput(t *testing.T) {
 
 func TestMainAdminKeyCreateDeliversToPrivateFile(t *testing.T) {
 	server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
-	path := filepath.Join(t.TempDir(), "secret response.json")
+	path := filepath.Join(fileperms.PrivateTempDir(t), "secret response.json")
 	args := []string{"openai", "--format", "json", "--format-error", "json", "admin", "admin-api-keys", "create", "--name", "Synthetic key name", "--secret-output", path}
 	result := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
 	if result.code != 0 || result.stderr != "" || strings.Contains(result.stdout, fixtureAdminCreateSecret) || strings.Contains(result.stdout, "Synthetic key name") {
@@ -234,7 +236,7 @@ func TestMainAdminKeyCreateRedactsReflectedCredentialsFromReceipt(t *testing.T) 
 		io.WriteString(w, response)
 	}))
 	t.Cleanup(server.Close)
-	path := filepath.Join(t.TempDir(), "secret.json")
+	path := filepath.Join(fileperms.PrivateTempDir(t), "secret.json")
 	result := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server),
 		"openai", "--format", "json", "admin", "admin-api-keys", "create", "--name", "Synthetic key name", "--secret-output", path)
 	if result.code != 0 || result.stderr != "" || strings.Contains(result.stdout, existingCredential) || strings.Contains(result.stdout, fixtureAdminCreateSecret) {

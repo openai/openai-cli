@@ -8,11 +8,12 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 	"github.com/stretchr/testify/require"
 )
 
 func TestAdminKeySecretFileDelivery(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "key.json")
+	path := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 	dest, err := reserveAdminKeySecretFile(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, dest.finish(false)) })
@@ -30,7 +31,7 @@ func TestAdminKeySecretFileDelivery(t *testing.T) {
 }
 
 func TestAdminKeySecretFileExistingTarget(t *testing.T) {
-	dir := t.TempDir()
+	dir := fileperms.PrivateTempDir(t)
 	path := filepath.Join(dir, "existing")
 	data := []byte("existing data")
 	require.NoError(t, os.WriteFile(path, data, 0o600))
@@ -94,7 +95,7 @@ func TestAdminKeySecretFileRejectsUnprotectedParent(t *testing.T) {
 }
 
 func TestAdminKeySecretFileReplacement(t *testing.T) {
-	dir := t.TempDir()
+	dir := fileperms.PrivateTempDir(t)
 	path := filepath.Join(dir, "key.json")
 	dest, err := reserveAdminKeySecretFile(path)
 	require.NoError(t, err)
@@ -117,7 +118,7 @@ func TestAdminKeySecretFileReplacement(t *testing.T) {
 
 func TestAdminKeySecretFileReservationCleanup(t *testing.T) {
 	t.Run("before dispatch", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "key.json")
+		path := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 		dest, err := reserveAdminKeySecretFile(path)
 		require.NoError(t, err)
 		require.NoError(t, dest.finish(true))
@@ -125,7 +126,7 @@ func TestAdminKeySecretFileReservationCleanup(t *testing.T) {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 	t.Run("after dispatch", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "key.json")
+		path := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 		dest, err := reserveAdminKeySecretFile(path)
 		require.NoError(t, err)
 		require.NoError(t, dest.finish(false))
