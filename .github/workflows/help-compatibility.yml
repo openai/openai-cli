@@ -2024,7 +2024,7 @@ jobs:
       - name: Build and bind the Linux compatibility executables
         id: build
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 10
         env:
           WSL_SOURCE_ARTIFACT_ID: ${{ needs.source.outputs.artifact-id }}
         run: python -I -B .github/scripts/wsl_payloads.py build (Join-Path $env:RUNNER_TEMP 'wsl-payloads')
