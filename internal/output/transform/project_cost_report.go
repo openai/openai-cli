@@ -12,37 +12,68 @@ import (
 	"strings"
 )
 
-// ProjectCostRow contains an exact total for one project and currency.
-// A nil project identifies unattributed costs. Currency spelling is preserved.
-// Amount uses compact exponent notation when plain output requires excessive zeros.
-type ProjectCostRow struct {
-	ProjectID *string `json:"project_id"`
-	Currency  string  `json:"currency"`
-	Amount    string  `json:"amount"`
+// CostGrouping names the grouping requested by the report.
+type CostGrouping string
+
+const (
+	CostByProject  CostGrouping = "project"
+	CostByLineItem CostGrouping = "line-item"
+)
+
+// APIField returns the wire name shared by the Costs request and report rows.
+func (group CostGrouping) APIField() string {
+	if group == CostByLineItem {
+		return "line_item"
+	}
+	return "project_id"
 }
 
-type projectCostKey struct {
-	project  string
+// CostRow contains an exact total for one group and currency.
+// A nil label identifies unattributed costs in either grouping.
+type CostRow struct {
+	Label    *string
+	Currency string
+	Amount   string
+	grouping CostGrouping
+}
+
+func (row CostRow) MarshalJSON() ([]byte, error) {
+	if row.grouping == CostByLineItem {
+		return json.Marshal(struct {
+			LineItem *string `json:"line_item"`
+			Currency string  `json:"currency"`
+			Amount   string  `json:"amount"`
+		}{row.Label, row.Currency, row.Amount})
+	}
+	return json.Marshal(struct {
+		ProjectID *string `json:"project_id"`
+		Currency  string  `json:"currency"`
+		Amount    string  `json:"amount"`
+	}{row.Label, row.Currency, row.Amount})
+}
+
+type costKey struct {
+	label    string
 	assigned bool
 	currency string
 }
 
-// ProjectCostAccumulator sums raw Costs responses without floating-point conversion.
+// CostAccumulator sums raw Costs responses without floating-point conversion.
 // Discard the accumulator after an error. Rows also preserves that failure.
-// Unknown fields do not contribute to this deliberately narrow projection.
-type ProjectCostAccumulator struct {
-	window reportWindow
-	totals map[projectCostKey]costDecimal
-	err    error
+type CostAccumulator struct {
+	grouping CostGrouping
+	window   reportWindow
+	totals   map[costKey]costDecimal
+	err      error
 }
 
-func NewProjectCostAccumulator(start, end int64) *ProjectCostAccumulator {
-	return &ProjectCostAccumulator{window: reportWindow{start, end}, totals: make(map[projectCostKey]costDecimal)}
+func NewCostAccumulator(grouping CostGrouping, start, end int64) *CostAccumulator {
+	return &CostAccumulator{grouping: grouping, window: reportWindow{start, end}, totals: make(map[costKey]costDecimal)}
 }
 
 // AddPage validates a complete page and returns its pagination fields.
 // The caller follows cursors and rejects missing or repeated continuation cursors.
-func (a *ProjectCostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, next string, err error) {
+func (a *CostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, next string, err error) {
 	defer func() {
 		if err != nil {
 			a.err = err
@@ -63,7 +94,7 @@ func (a *ProjectCostAccumulator) AddPage(ctx context.Context, raw []byte) (more 
 		return false, "", errors.New("costs page requires data and has_more")
 	}
 	if a.totals == nil {
-		a.totals = make(map[projectCostKey]costDecimal)
+		a.totals = make(map[costKey]costDecimal)
 	}
 	for bucketIndex, rawBucket := range page.Data {
 		var bucket struct {
@@ -81,7 +112,7 @@ func (a *ProjectCostAccumulator) AddPage(ctx context.Context, raw []byte) (more 
 			return false, "", fmt.Errorf("costs bucket %d requires results", bucketIndex)
 		}
 		for resultIndex, rawResult := range bucket.Results {
-			key, amount, resultErr := projectCostResult(ctx, rawResult)
+			key, amount, resultErr := costResult(ctx, rawResult, a.grouping)
 			if resultErr != nil {
 				return false, "", fmt.Errorf("invalid cost in bucket %d, result %d: %w", bucketIndex, resultIndex, resultErr)
 			}
@@ -103,14 +134,15 @@ func (a *ProjectCostAccumulator) AddPage(ctx context.Context, raw []byte) (more 
 	return *page.HasMore, next, nil
 }
 
-func projectCostResult(ctx context.Context, raw []byte) (projectCostKey, costDecimal, error) {
+func costResult(ctx context.Context, raw []byte, grouping CostGrouping) (costKey, costDecimal, error) {
 	var result struct {
 		Object    json.RawMessage `json:"object"`
-		ProjectID *string         `json:"project_id"`
+		ProjectID json.RawMessage `json:"project_id"`
+		LineItem  json.RawMessage `json:"line_item"`
 		Amount    json.RawMessage `json:"amount"`
 	}
-	var key projectCostKey
-	if err := decodeCostObject(ctx, raw, &result, "object", "project_id", "amount"); err != nil {
+	var key costKey
+	if err := decodeCostObject(ctx, raw, &result, "object", grouping.APIField(), "amount"); err != nil {
 		return key, costDecimal{}, err
 	}
 	if len(result.Object) == 0 {
@@ -147,41 +179,47 @@ func projectCostResult(ctx context.Context, raw []byte) (projectCostKey, costDec
 		return key, costDecimal{}, err
 	}
 	key.currency = money.Currency
-	if result.ProjectID != nil {
-		key.assigned, key.project = true, *result.ProjectID
+	label := result.ProjectID
+	if grouping == CostByLineItem {
+		label = result.LineItem
+	}
+	if len(label) > 0 && !bytes.Equal(label, []byte("null")) {
+		if err := decodeCostJSON(ctx, label, &key.label); err != nil {
+			return key, costDecimal{}, err
+		}
+		key.assigned = true
 	}
 	return key, amount, nil
 }
 
-// Rows returns null projects first, followed by project ID and currency order.
+// Rows returns unattributed rows first, then sorts by label and currency.
 // Empty reports contain no rows and do not infer a currency.
-func (a *ProjectCostAccumulator) Rows(ctx context.Context) ([]ProjectCostRow, error) {
+func (a *CostAccumulator) Rows(ctx context.Context) ([]CostRow, error) {
 	if a.err != nil {
 		return nil, a.err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	rows := make([]ProjectCostRow, 0, len(a.totals))
+	rows := make([]CostRow, 0, len(a.totals))
 	for key, value := range a.totals {
 		amount, err := value.format(ctx)
 		if err != nil {
 			return nil, err
 		}
-		row := ProjectCostRow{Currency: key.currency, Amount: amount}
+		row := CostRow{grouping: a.grouping, Currency: key.currency, Amount: amount}
 		if key.assigned {
-			project := key.project
-			row.ProjectID = &project
+			row.Label = &key.label
 		}
 		rows = append(rows, row)
 	}
-	if err := sortProjectCostRows(ctx, rows); err != nil {
+	if err := sortCostRows(ctx, rows); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
-func sortProjectCostRows(ctx context.Context, rows []ProjectCostRow) (err error) {
+func sortCostRows(ctx context.Context, rows []CostRow) (err error) {
 	// The standard sorter cannot return comparator errors. Recover only this call's
 	// cancellation sentinel, following the imagefont cancellation wrapper pattern.
 	stop := &struct{ err error }{}
@@ -199,12 +237,12 @@ func sortProjectCostRows(ctx context.Context, rows []ProjectCostRow) (err error)
 			panic(stop)
 		}
 		left, right := rows[i], rows[j]
-		if left.ProjectID == nil || right.ProjectID == nil {
-			if (left.ProjectID == nil) != (right.ProjectID == nil) {
-				return left.ProjectID == nil
+		if left.Label == nil || right.Label == nil {
+			if (left.Label == nil) != (right.Label == nil) {
+				return left.Label == nil
 			}
-		} else if *left.ProjectID != *right.ProjectID {
-			return *left.ProjectID < *right.ProjectID
+		} else if *left.Label != *right.Label {
+			return *left.Label < *right.Label
 		}
 		return left.Currency < right.Currency
 	})

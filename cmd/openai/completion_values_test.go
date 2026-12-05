@@ -38,7 +38,7 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 			{"codex formats", []string{"codex", "--format", ""}, []string{"auto", "text", "json"}},
 			{"cost report formats", []string{"costs", "report", "--format", ""}, []string{"auto", "text", "json"}},
 			{"cost report error formats", []string{"costs", "report", "--format-error=j"}, []string{"json", "jsonl"}},
-			{"cost report grouping", []string{"costs", "report", "--group-by", ""}, []string{"project"}},
+			{"cost report grouping", []string{"costs", "report", "--group-by", ""}, []string{"project", "line-item"}},
 			{"cost report export", []string{"costs", "report", "--export", ""}, []string{"csv"}},
 			{"project setup formats", []string{"projects", "setup", "--format", ""}, []string{"auto", "text", "json", "jsonl", "pretty", "raw", "yaml"}},
 			{"admin setup formats", []string{"admin", "projects", "setup", "--format", "j"}, []string{"json", "jsonl"}},

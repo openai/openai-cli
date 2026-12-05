@@ -97,3 +97,32 @@ func TestMainCostReportCSVTerminalControlsKeepRedirectedBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestMainCostReportLineItemCSVTerminal(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("Python 3 is required for Unix cost-report PTY checks")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("Bash is required for Unix cost-report PTY checks")
+	}
+	server, _ := costReportServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, costReportPage(`{"object":"organization.costs.result","line_item":"=Input,\nusage","amount":{"value":0.125,"currency":"usd"}}`, "", false))
+	})
+	args := costReportArgs("--group-by", "line-item", "--export", "csv")
+	tty := runFilesReceiptPTY(t, python, bash, t.TempDir(), server.URL, args, map[string]string{
+		"OPENAI_ADMIN_KEY": "synthetic-cost-report-admin", "TERM": "xterm-256color",
+	})
+	require.Zero(t, tty.code, "%+v", tty)
+	require.Empty(t, tty.stderr)
+	rows, err := csv.NewReader(strings.NewReader(tty.stdout)).ReadAll()
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"line_item", "currency", "amount"}, {`'=Input,\nusage`, "usd", "0.125"}}, rows)
+	pipe := runMainDispatchWithEnv(t, "bash", costReportEnv(server), args...)
+	require.Zero(t, pipe.code, "%+v", pipe)
+	require.Empty(t, pipe.stderr)
+	rows, err = csv.NewReader(strings.NewReader(pipe.stdout)).ReadAll()
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"line_item", "currency", "amount"}, {"'=Input,\nusage", "usd", "0.125"}}, rows)
+}
