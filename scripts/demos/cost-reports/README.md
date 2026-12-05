@@ -1,5 +1,35 @@
 # Project cost report demo
 
+## Report by line item
+
+Start the local fixture in Bash. It serves two pages and uses a synthetic Admin key.
+
+```sh
+fixture_dir=$(mktemp -d)
+python3 scripts/demos/cost-reports/server.py "$fixture_dir/address" \
+  "$fixture_dir/requests.jsonl" "$fixture_dir/fixture.json" line-item &
+fixture_pid=$!
+while [ ! -s "$fixture_dir/address" ] && kill -0 "$fixture_pid" 2>/dev/null; do sleep 0.1; done
+```
+
+Run the same report with each build. Version 1.61.0 rejects the grouping.
+The new CLI totals USD 12.34 for input tokens and USD 4.56 for output tokens.
+
+```sh
+OPENAI_ADMIN_KEY=synthetic-cost-report-demo-admin \
+  openai --base-url "$(cat "$fixture_dir/address")/after" costs report \
+  --from 2026-10-01 --to 2026-10-08 --group-by line-item
+```
+
+Stop the fixture when finished.
+
+```sh
+kill "$fixture_pid"
+wait "$fixture_pid"
+```
+
+## Report by project
+
 Run the same command before and after this change. The baseline exits with an unknown command or option.
 The candidate totals two synthetic pages for October 1 through October 7 UTC:
 
