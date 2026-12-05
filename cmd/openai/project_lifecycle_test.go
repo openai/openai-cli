@@ -100,6 +100,87 @@ func TestMainProjectLifecycleRoutes(t *testing.T) {
 	}
 }
 
+// A server can finish creating a project before the client sees a response.
+func TestMainProjectCreateDoesNotRetry(t *testing.T) {
+	for _, tc := range []struct {
+		route []string
+		drop  bool
+	}{
+		{[]string{"admin", "projects"}, true},
+		{[]string{"projects"}, false},
+		{[]string{"admin", "organization", "projects"}, true},
+		{[]string{"admin:organization:projects"}, false},
+	} {
+		t.Run(strings.Join(tc.route, "/"), func(t *testing.T) {
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				attempts.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != "/organization/projects" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+				if r.Header.Get("Idempotency-Key") != "synthetic-key" {
+					t.Error("missing caller's idempotency header")
+				}
+				if tc.drop {
+					panic(http.ErrAbortHandler)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = io.WriteString(w, `{"error":{"message":"temporarily unavailable","code":"unavailable"}}`)
+			}))
+			t.Cleanup(server.Close)
+			args := append(tc.route, "create", "--name", "Demo", "--header", "Idempotency-Key: synthetic-key", "--format-error", "json")
+			got := runProjectLifecycle(t, server, nil, args...)
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.True(t, json.Valid([]byte(got.stderr)), "%s", got.stderr)
+			require.EqualValues(t, 1, attempts.Load())
+		})
+	}
+}
+
+func TestMainProjectCreateAtRedirect(t *testing.T) {
+	for _, outcome := range []string{"success", "lost response"} {
+		t.Run(outcome, func(t *testing.T) {
+			var redirects, creates atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost {
+					t.Errorf("unexpected method %s", r.Method)
+				}
+				switch r.URL.Path {
+				case "/organization/projects":
+					redirects.Add(1)
+					http.Redirect(w, r, "/target", http.StatusTemporaryRedirect)
+				case "/target":
+					creates.Add(1)
+					var body map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["name"] != "Demo" {
+						t.Errorf("redirected create body = %v, err = %v", body, err)
+					}
+					if outcome == "lost response" {
+						panic(http.ErrAbortHandler)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, projectLifecycleActive)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			t.Cleanup(server.Close)
+			got := runProjectLifecycle(t, server, nil, "projects", "create", "--name", "Demo")
+			if outcome == "success" {
+				require.Zero(t, got.code, "%+v", got)
+				require.Contains(t, got.stdout, "proj_returned")
+			} else {
+				require.NotZero(t, got.code)
+				require.Empty(t, got.stdout)
+			}
+			require.EqualValues(t, 1, redirects.Load())
+			require.EqualValues(t, 1, creates.Load())
+		})
+	}
+}
+
 func TestMainProjectLifecycleRequestInputs(t *testing.T) {
 	for _, tc := range []struct {
 		name, input string

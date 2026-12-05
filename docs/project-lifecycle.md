@@ -78,6 +78,10 @@ Create a project with a name:
 openai admin projects create --name "Example application"
 ```
 
+The CLI does not automatically retry project creation after a failed request.
+The API can create a project even if the response never arrives.
+Run `openai projects list --max-items -1` before trying again. If you identify the new project, resume setup with its ID.
+
 Use the returned project ID to inspect its current state:
 
 ```sh
