@@ -50,6 +50,10 @@ func testConfiguredListCommands(t *testing.T, direct bool) {
 				}
 				count++
 				t.Run(strings.Join(args[1:], " "), func(t *testing.T) {
+					if slices.Equal(args, []string{"openai", "org", "keys", "list"}) {
+						// This route requires one of two selectors. Use the ID so the fixture only receives the key list request.
+						args = append(args, "--project-id", "parent_synthetic")
+					}
 					for _, flag := range requestflag.GetMissingRequiredFlags(command, nil) {
 						args = append(args, "--"+flag.Names()[0], "parent_synthetic")
 					}
