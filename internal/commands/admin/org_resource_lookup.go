@@ -19,6 +19,13 @@ type orgLookupPage[T any] struct {
 	next string
 }
 
+// Ineligible rows still identify the resource. An archived project can reappear
+// later in a list that also contained its active record.
+type orgLookupIdentity struct {
+	id, name string
+	eligible bool
+}
+
 var errIncompleteOrgLookup = &SetupError{message: "The API returned an incomplete resource list. Check the list before retrying."}
 
 func orgPage[T any](rows []T, more bool, next string) (orgLookupPage[T], error) {
@@ -39,14 +46,15 @@ func orgNextPage[T any](page *pagination.NextCursorPage[T]) (orgLookupPage[T], e
 }
 
 func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, target string,
-	list func(string) (orgLookupPage[T], error), identity func(T) (id, name string, err error),
+	list func(string) (orgLookupPage[T], error), identity func(T) (orgLookupIdentity, error),
 ) (string, error) {
 	if !projectSetupField(target) || containsAdminCredential(cmd, target) {
 		return "", &SetupError{message: fmt.Sprintf("Supply a %s name or ID.", resource), code: 3}
 	}
 	var after, match, exactID string
 	var ambiguous bool
-	seen := make(map[string]bool)
+	seenCursors := make(map[string]bool)
+	seenRows := make(map[string]orgLookupIdentity)
 	for {
 		if ctx.Err() != nil {
 			return "", projectSetupFailure(ctx, nil, "Resource lookup stopped.")
@@ -56,11 +64,16 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 			return "", err
 		}
 		for _, row := range page.rows {
-			id, name, err := identity(row)
+			entry, err := identity(row)
 			if err != nil {
 				return "", err
 			}
-			if id != target && name != target {
+			if previous, ok := seenRows[entry.id]; ok && previous != entry {
+				return "", &SetupError{message: "The resource list changed during lookup. Review the current list and try again."}
+			}
+			seenRows[entry.id] = entry
+			id := entry.id
+			if !entry.eligible || (id != target && entry.name != target) {
 				continue
 			}
 			if !projectSetupID(cmd, id) || !auditResourceID(id) {
@@ -78,10 +91,10 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 		if page.next == "" {
 			break
 		}
-		if seen[page.next] {
+		if seenCursors[page.next] {
 			return "", errIncompleteOrgLookup
 		}
-		seen[page.next] = true
+		seenCursors[page.next] = true
 		after = page.next
 	}
 	if exactID != "" {
@@ -111,14 +124,14 @@ func resolveOrgProject(ctx context.Context, cmd *cli.Command, org openai.AdminOr
 			return orgLookupPage[openai.Project]{}, errIncompleteOrgLookup
 		}
 		return orgPage(page.Data, page.HasMore, page.LastID)
-	}, func(p openai.Project) (string, string, error) {
+	}, func(p openai.Project) (orgLookupIdentity, error) {
 		if p.Status == "archived" || p.JSON.ArchivedAt.Valid() {
-			return "", "", nil
+			return orgLookupIdentity{id: p.ID}, nil
 		}
 		if _, valid := auditProjectRecord(p); !valid || p.ID == "" || !p.JSON.Name.Valid() {
-			return "", "", errIncompleteOrgLookup
+			return orgLookupIdentity{}, errIncompleteOrgLookup
 		}
-		return p.ID, p.Name, nil
+		return orgLookupIdentity{id: p.ID, name: p.Name, eligible: true}, nil
 	})
 }
 
@@ -134,11 +147,11 @@ func resolveOrgGroup(ctx context.Context, cmd *cli.Command, org openai.AdminOrga
 			return orgLookupPage[openai.Group]{}, projectSetupFailure(ctx, resp, "Could not list groups. Check group read access.")
 		}
 		return orgNextPage(page)
-	}, func(g openai.Group) (string, string, error) {
+	}, func(g openai.Group) (orgLookupIdentity, error) {
 		if !g.JSON.ID.Valid() || g.ID == "" || !g.JSON.Name.Valid() {
-			return "", "", errIncompleteOrgLookup
+			return orgLookupIdentity{}, errIncompleteOrgLookup
 		}
-		return g.ID, g.Name, nil
+		return orgLookupIdentity{id: g.ID, name: g.Name, eligible: true}, nil
 	})
 }
 
@@ -157,23 +170,23 @@ func resolveOrgProjectRole(ctx context.Context, cmd *cli.Command, org openai.Adm
 			return orgLookupPage[openai.Role]{}, projectSetupFailure(ctx, resp, "Could not list project roles. Check project role read access.")
 		}
 		return orgNextPage(page)
-	}, func(role openai.Role) (string, string, error) {
+	}, func(role openai.Role) (orgLookupIdentity, error) {
 		if !role.JSON.ID.Valid() || role.ID == "" || !role.JSON.Name.Valid() || !role.JSON.ResourceType.Valid() {
-			return "", "", errIncompleteOrgLookup
+			return orgLookupIdentity{}, errIncompleteOrgLookup
 		}
 		if role.ResourceType != "api.project" {
-			return "", "", nil
+			return orgLookupIdentity{id: role.ID}, nil
 		}
 		if _, scope, scoped := strings.Cut(role.ID, "__api-project__"); scoped && scope != projectID {
-			return "", "", nil
+			return orgLookupIdentity{id: role.ID}, nil
 		}
 		if target == "member" || target == "owner" {
 			base := "role-api-project-" + target
 			if !role.PredefinedRole || (role.ID != base && role.ID != base+"__api-project__"+projectID) {
-				return "", "", nil
+				return orgLookupIdentity{id: role.ID}, nil
 			}
-			return role.ID, target, nil
+			return orgLookupIdentity{id: role.ID, name: target, eligible: true}, nil
 		}
-		return role.ID, role.Name, nil
+		return orgLookupIdentity{id: role.ID, name: role.Name, eligible: true}, nil
 	})
 }

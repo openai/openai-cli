@@ -78,6 +78,33 @@ func TestMainOrgInvitesAndVerifiesOnce(t *testing.T) {
 	}
 }
 
+func TestMainOrgFreshInviteConfirmsOnlyRequestedProject(t *testing.T) {
+	extraProject := strings.Replace(setupInvite, `"projects":[`, `"projects":[{"id":"proj_other","role":"owner"},`, 1)
+	for _, tc := range []struct {
+		name, created, retrieved string
+	}{
+		{"unexpected project in create", extraProject, ""},
+		{"unexpected project in readback", setupInvite, extraProject},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := []projectSetupStep{
+				{"GET", "/organization/projects", "", 200, orgCommandProjects},
+				{"GET", "/organization/invites", "", 200, orgCommandEmpty},
+				{"GET", "/organization/users", "", 200, orgCommandEmpty},
+				{"POST", "/organization/invites", `{"email":"alex@example.test","role":"reader","projects":[{"id":"proj_created","role":"member"}]}`, 200, tc.created},
+			}
+			if tc.retrieved != "" {
+				steps = append(steps, projectSetupStep{"GET", "/organization/invites/invite_1", "", 200, tc.retrieved})
+			}
+			server := projectSetupServer(t, steps, "Bearer "+setupAdminKey)
+			got := runOrgCommand(t, server, "org", "members", "invite", "alex@example.test", "--project", "production")
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, "exactly one project")
+		})
+	}
+}
+
 func TestMainOrgGrantsOnlyRequestedProjectRole(t *testing.T) {
 	const roleID = "role-api-project-member__api-project__proj_created"
 	const role = `{"id":"` + roleID + `","name":"Project Member","resource_type":"api.project","predefined_role":true}`

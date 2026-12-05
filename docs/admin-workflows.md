@@ -20,6 +20,7 @@ openai org audit
 ```
 
 `--geography eu` requests `EU_STORAGE_PROCESSING`. The API checks organization eligibility.
+Confirm the returned project ID and residency with `openai admin projects retrieve --project-id PROJECT_ID`.
 If creation loses its response, list projects before issuing another create command.
 The access commands match project and group names exactly. Use an ID when multiple names match.
 An invitation grants the organization reader role and the requested project role after acceptance.
