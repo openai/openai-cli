@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/charmbracelet/x/term"
 	"golang.org/x/sys/unix"
 )
 
@@ -14,6 +15,10 @@ import (
 // Pipe input needs an exclusive consumer: another descriptor or process could
 // otherwise drain a blocking pipe between its readiness event and read.
 func ReadFile(ctx context.Context, file *os.File, data []byte) (int, error) {
+	return readFile(ctx, file, data, false)
+}
+
+func readFile(ctx context.Context, file *os.File, data []byte, allowTerminal bool) (int, error) {
 	if ctx.Done() == nil || len(data) == 0 {
 		return file.Read(data)
 	}
@@ -21,7 +26,8 @@ func ReadFile(ctx context.Context, file *os.File, data []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if info.Mode()&(os.ModeNamedPipe|os.ModeSocket) == 0 {
+	if info.Mode()&(os.ModeNamedPipe|os.ModeSocket) == 0 &&
+		(!allowTerminal || !canPollTerminal(file, info.Mode())) {
 		return file.Read(data)
 	}
 	connection, err := file.SyscallConn()
@@ -75,6 +81,33 @@ func ReadFile(ctx context.Context, file *os.File, data []byte) (int, error) {
 	}
 }
 
+// BorrowedFileReadCancelable reports whether the borrowed reader can poll the
+// descriptor before a blocking read without changing its mode.
+func BorrowedFileReadCancelable(file *os.File) bool {
+	info, err := file.Stat()
+	return err == nil && (info.Mode()&(os.ModeNamedPipe|os.ModeSocket) != 0 || canPollTerminal(file, info.Mode()))
+}
+
+func canPollTerminal(file *os.File, mode os.FileMode) bool {
+	if mode&os.ModeCharDevice == 0 {
+		return false
+	}
+	connection, err := file.SyscallConn()
+	if err != nil {
+		return false
+	}
+	var readyRead bool
+	err = connection.Control(func(fd uintptr) {
+		mode, err := term.GetState(fd)
+		if err == nil {
+			// Canonical readiness means a line or EOF. Raw polling needs a
+			// one-byte minimum so a ready read cannot wait for further data.
+			readyRead = mode.Lflag&unix.ICANON != 0 || (mode.Cc[unix.VMIN] == 1 && mode.Cc[unix.VTIME] == 0)
+		}
+	})
+	return err == nil && readyRead
+}
+
 func readBorrowedFile(ctx context.Context, file *os.File, data []byte) (int, error) {
-	return ReadFile(ctx, file, data)
+	return readFile(ctx, file, data, true)
 }

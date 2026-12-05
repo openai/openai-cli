@@ -1,4 +1,4 @@
-package app
+package admin
 
 import (
 	"bytes"
@@ -12,11 +12,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/commands"
-	"github.com/openai/openai-cli/internal/commands/admin"
-	cliinput "github.com/openai/openai-cli/internal/input"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v3"
@@ -26,7 +23,8 @@ import (
 
 const adminKeyCreateOperation = "admin.admin-api-keys.create"
 
-func configureAdminKeyCreate(root *cli.Command) {
+// RegisterAdminKeyCreate adds explicit secret delivery before compatibility routes are cloned.
+func RegisterAdminKeyCreate(root *cli.Command, policy Options) {
 	group := root.Command("admin:organization:admin-api-keys")
 	if group == nil {
 		return
@@ -36,46 +34,35 @@ func configureAdminKeyCreate(root *cli.Command) {
 			Name:  "secret-output",
 			Usage: "Save to a new private file or to redirected stdout with explicit JSON or JSONL. Required.",
 		})
-		create.Action = runAdminKeyCreate
+		create.Action = func(ctx context.Context, cmd *cli.Command) error {
+			return runAdminKeyCreate(ctx, cmd, policy)
+		}
 	}
 }
 
-func isAdminKeyCreate(command *cli.Command) bool {
+// IsAdminKeyCreate identifies the key creation operation across compatibility aliases.
+func IsAdminKeyCreate(command *cli.Command) bool {
 	return command != nil && command.Name == "create" && commands.ResourceName(command) == "admin:organization:admin-api-keys"
 }
 
-func runAdminKeyCreate(ctx context.Context, command *cli.Command) (failure error) {
+func runAdminKeyCreate(ctx context.Context, command *cli.Command, policy Options) (failure error) {
 	root := command.Root()
 	stdout := root.Writer
 	if stdout == nil {
 		stdout = os.Stdout
 	}
-	path, format, err := adminKeyOutputSelection(command, stdout)
+	path, format, err := adminKeyOutputSelection(command, stdout, policy)
+	if err != nil {
+		return err
+	}
+
+	options, err := prepareAdminKeyRequest(ctx, command, policy)
 	if err != nil {
 		return err
 	}
 
 	ctx, stop := clioutput.DownloadSignalContext(ctx)
 	defer stop()
-	if ctx.Err() != nil {
-		return canceledAdminKeyCreate(ctx, "not_sent")
-	}
-	stdin := cliinput.NewBorrowedFileReader(ctx, os.Stdin)
-	options, err := flagOptionsWithStdin(command, apiquery.NestedQueryFormatBrackets,
-		apiquery.ArrayQueryFormatBrackets, ApplicationJSON, false, stdin)
-	if ctx.Err() != nil {
-		return canceledAdminKeyCreate(ctx, "not_sent")
-	}
-	if err != nil {
-		var missingCredentials *admin.CredentialsError
-		if errors.As(err, &missingCredentials) {
-			return adminKeyError("credential_unavailable", "not_sent", "An Admin API key is required.",
-				"Set OPENAI_ADMIN_KEY to an existing Admin API key.", 1)
-		}
-		return adminKeyError("request_input_invalid", "not_sent", "Could not prepare the Admin key request.",
-			"Check the request input with openai admin admin-api-keys create --help.", 3)
-	}
-
 	writeOutput, closeOutput, err := prepareAdminKeyWriter(ctx, stdout)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -112,7 +99,7 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command) (failure error
 				operationFailure.Message += " The CLI could not clean up the reserved file."
 			}
 		}()
-		if admin.ContainsCredential(command, file.path) {
+		if containsAdminCredential(command, file.path) {
 			return adminKeyError("invalid_arguments", "not_sent", "The destination path contains a configured credential.",
 				"Choose a private file path that does not contain credential values.", 3)
 		}
@@ -136,7 +123,7 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command) (failure error
 			attempted, outgoing = true, request
 			return next(request)
 		}))
-	client := openai.NewClient(GetDefaultRequestOptions(command)...)
+	client := openai.NewClient(policy.DefaultRequestOptions(command)...)
 	_, err = client.Admin.Organization.AdminAPIKeys.New(ctx, openai.AdminOrganizationAdminAPIKeyNewParams{}, options...)
 	if reservationFailure {
 		return adminKeyError("output_unavailable", "not_sent", "The private file changed before the request.",
@@ -201,20 +188,19 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command) (failure error
 	return nil
 }
 
-func adminKeyOutputSelection(command *cli.Command, stdout io.Writer) (path, format string, err error) {
+func adminKeyOutputSelection(command *cli.Command, stdout io.Writer, policy Options) (path, format string, err error) {
 	root := command.Root()
 	path = command.String("secret-output")
 	if path == "" || command.Count("secret-output") != 1 {
 		return "", "", adminKeyError("invalid_arguments", "not_sent", "Set --secret-output once to save the new Admin key.",
 			"Use a new private file, or select stdout with an explicit JSON or JSONL format.", 3)
 	}
-	if path != "stdout" && admin.ContainsCredential(command, path) {
+	if path != "stdout" && containsAdminCredential(command, path) {
 		return "", "", adminKeyError("invalid_arguments", "not_sent", "The destination path contains a configured credential.",
 			"Choose a private file path that does not contain credential values.", 3)
 	}
 	if command.Args().Present() || root.Bool("raw-output") || root.String("transform") != "" || root.String("transform-error") != "" ||
-		root.Bool("debug") || root.Bool(debugBodyFlag) || root.Bool(debugSSEFlag) || root.Bool(debugEventTimingFlag) ||
-		root.IsSet(debugMaxBytesFlag) || root.IsSet(debugMaxEventsFlag) {
+		policy.DebugRequested(root) {
 		return "", "", adminKeyError("invalid_arguments", "not_sent", "Admin key creation cannot use extra arguments, transforms, raw output, or debug options.",
 			"Remove those arguments and try again.", 3)
 	}
@@ -223,7 +209,7 @@ func adminKeyOutputSelection(command *cli.Command, stdout io.Writer) (path, form
 		return "", "", adminKeyError("unsupported_format", "not_sent", "Admin key creation supports text, JSON, and JSONL receipts and errors.",
 			"Choose a supported format.", 3)
 	}
-	if path == "stdout" && (!root.IsSet("format") || (format != "json" && format != "jsonl") || isTerminal(stdout) || clihelp.IsTerminalFile(stdout)) {
+	if path == "stdout" && (!root.IsSet("format") || (format != "json" && format != "jsonl") || policy.IsTerminal(stdout) || clihelp.IsTerminalFile(stdout)) {
 		return "", "", adminKeyError("unsupported_format", "not_sent", "Secret stdout requires redirection and an explicit JSON or JSONL format.",
 			"Redirect stdout or choose a new private file.", 3)
 	}
@@ -321,7 +307,7 @@ func failedAdminKeyRequest(ctx context.Context, err error, attempted bool, statu
 }
 
 func safeAdminKeyIdentifier(command *cli.Command, id, prefix, secret string) bool {
-	if !strings.HasPrefix(id, prefix) || len(id) <= len(prefix) || len(id) > 256 || strings.Contains(id, secret) || admin.ContainsCredential(command, id) {
+	if !strings.HasPrefix(id, prefix) || len(id) <= len(prefix) || len(id) > 256 || strings.Contains(id, secret) || containsAdminCredential(command, id) {
 		return false
 	}
 	for _, char := range id[len(prefix):] {

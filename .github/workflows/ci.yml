@@ -914,7 +914,7 @@ jobs:
         shell: pwsh
         env:
           GOMAXPROCS: '2'
-        run: go test -p 2 ./cmd/openai ./internal/app -run '^(TestMainAdminKeyCreate|TestMainCredentialWrite|TestMainKeyInventoryCreate|TestAdminKeySecretFile)' -count=1 -timeout=3m -v
+        run: go test -p 2 ./cmd/openai ./internal/commands/admin -run '^(TestMainAdminKeyCreate|TestMainCredentialWrite|TestMainKeyInventoryCreate|TestAdminKeySecretFile)' -count=1 -timeout=3m -v
       - name: Check native Windows Batch stdin and private staging
         if: matrix.powershell == 'current'
         run: |

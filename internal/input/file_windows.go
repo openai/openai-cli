@@ -15,6 +15,13 @@ func ReadFile(_ context.Context, file *os.File, data []byte) (int, error) {
 	return file.Read(data)
 }
 
+// BorrowedFileReadCancelable reports whether the borrowed reader can wait for
+// data without blocking on a native console read.
+func BorrowedFileReadCancelable(file *os.File) bool {
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeNamedPipe != 0
+}
+
 func readBorrowedFile(ctx context.Context, file *os.File, data []byte) (int, error) {
 	info, err := file.Stat()
 	if err != nil {

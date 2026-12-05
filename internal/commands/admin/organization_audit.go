@@ -60,7 +60,7 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 				return &localcommands.LocalError{Message: "Admin audit supports --format text or json without --transform or --raw-output."}
 			}
 			validID := func(id string) bool {
-				return auditResourceID(id) && !ContainsCredential(command, id)
+				return auditResourceID(id) && !containsAdminCredential(command, id)
 			}
 			target := command.String("project-id")
 			if command.IsSet("project-id") && !validID(target) {

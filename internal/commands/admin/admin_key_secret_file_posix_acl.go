@@ -1,6 +1,6 @@
 //go:build linux
 
-package app
+package admin
 
 import "os"
 

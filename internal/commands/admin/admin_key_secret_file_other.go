@@ -1,6 +1,6 @@
 //go:build !darwin && !linux && !windows
 
-package app
+package admin
 
 import "os"
 

@@ -9,8 +9,7 @@ import (
 
 // Reject credentials accidentally pasted into a prompt or reflected as IDs by a
 // custom endpoint. Never interpolate the matching value into an error.
-// ContainsCredential detects known request credentials reflected in an output field.
-func ContainsCredential(cmd *cli.Command, value string) bool {
+func containsAdminCredential(cmd *cli.Command, value string) bool {
 	matches := func(secret string) bool {
 		// Short custom credentials can also be ordinary substrings of an ID or
 		// email. Mask exact matches; look for longer credentials inside values.

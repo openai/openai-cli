@@ -1,4 +1,4 @@
-package app
+package admin
 
 import (
 	"bytes"
@@ -135,7 +135,15 @@ func writeAdminKeyReceipt(write func([]byte) error, format string, result adminK
 	return write(fmt.Appendf(nil, "%s to %q.\n", info, *result.Destination.Path))
 }
 
-// The command's error channel never formats raw causes or evaluates transforms.
+// ShowAdminKeyCreateError renders only the safe Admin key creation diagnostic.
+func ShowAdminKeyCreateError(root *cli.Command, failure error, out io.Writer) (bool, error) {
+	var operationFailure *adminKeyCreateError
+	if !errors.As(failure, &operationFailure) {
+		return false, nil
+	}
+	return true, showAdminKeyCreateError(root, operationFailure, out)
+}
+
 func showAdminKeyCreateError(root *cli.Command, failure *adminKeyCreateError, out io.Writer) error {
 	if failure.Code != "operation_canceled" && failure.Code != "operation_timed_out" {
 		return renderAdminKeyCreateError(root, failure, out)
@@ -172,18 +180,12 @@ func renderAdminKeyCreateError(root *cli.Command, failure *adminKeyCreateError, 
 	return err
 }
 
-func sanitizeAdminKeyCreateError(root *cli.Command, failure error) error {
+// SanitizeAdminKeyCreateError converts untyped errors for this operation to a fixed diagnostic.
+func SanitizeAdminKeyCreateError(failure error) error {
 	var safe *adminKeyCreateError
 	if errors.As(failure, &safe) {
 		return failure
 	}
-	command := commandErrorContext(root, failure)
-	if command == root {
-		command, _, _ = parsedOutputCommand(root)
-	}
-	if isAdminKeyCreate(command) {
-		return adminKeyError("invalid_arguments", "not_sent", "Invalid Admin key creation options.",
-			"Check openai admin admin-api-keys create --help.", 3)
-	}
-	return failure
+	return adminKeyError("invalid_arguments", "not_sent", "Invalid Admin key creation options.",
+		"Check openai admin admin-api-keys create --help.", 3)
 }

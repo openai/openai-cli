@@ -1,11 +1,15 @@
 package app
 
 import (
+	"io"
+
+	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/commands/admin"
+	"github.com/openai/openai-go/v3/option"
 	"github.com/urfave/cli/v3"
 )
 
-func registerAdminSetup(root *cli.Command) {
+func registerAdminWorkflows(root *cli.Command) {
 	policy := admin.Options{
 		DefaultRequestOptions: GetDefaultRequestOptions,
 		TextOutput: func(root *cli.Command) bool {
@@ -13,7 +17,28 @@ func registerAdminSetup(root *cli.Command) {
 		},
 		IsTerminal:         isTerminal,
 		DiagnosticsAllowed: commandAllowsOutputDiagnostics,
+		PrepareKeyCreate: func(cmd *cli.Command, stdin io.Reader) ([]option.RequestOption, error) {
+			return flagOptionsWithStdin(cmd, apiquery.NestedQueryFormatBrackets,
+				apiquery.ArrayQueryFormatBrackets, ApplicationJSON, false, stdin)
+		},
+		DebugRequested: func(root *cli.Command) bool {
+			return root.Bool("debug") || root.Bool(debugBodyFlag) || root.Bool(debugSSEFlag) || root.Bool(debugEventTimingFlag) ||
+				root.IsSet(debugMaxBytesFlag) || root.IsSet(debugMaxEventsFlag)
+		},
 	}
 	admin.RegisterSetup(root, policy)
 	admin.RegisterProjectSetup(root, policy)
+	admin.ConfigureCredentials(root)
+	admin.RegisterAdminKeyCreate(root, policy)
+}
+
+func sanitizeAdminKeyCreateError(root *cli.Command, failure error) error {
+	command := commandErrorContext(root, failure)
+	if command == root {
+		command, _, _ = parsedOutputCommand(root)
+	}
+	if admin.IsAdminKeyCreate(command) {
+		return admin.SanitizeAdminKeyCreateError(failure)
+	}
+	return failure
 }

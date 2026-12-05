@@ -26,11 +26,11 @@ func TestProjectSetupCredentialReflection(t *testing.T) {
 		Flags: []cli.Flag{request.NewRequestHeaderFlag()},
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			for _, value := range []string{"proj_opaque-api-value", "user_opaque-bearer-secret", "proj_synthetic-session-token", "a", "sk-" + strings.Repeat("a", 48)} {
-				require.True(t, ContainsCredential(cmd, value))
+				require.True(t, containsAdminCredential(cmd, value))
 				require.False(t, projectSetupID(cmd, value))
 			}
 			for _, value := range []string{"sk-workshop", "task-force", "risk-review", "sk-workshop-project-with-a-long-readable-title", "alex@desk-team.com", "proj_alex"} {
-				require.False(t, ContainsCredential(cmd, value))
+				require.False(t, containsAdminCredential(cmd, value))
 			}
 			for _, value := range []string{"..", "%2e%2e", "proj/bad", "bad\nID", "bad$ID"} {
 				require.False(t, projectSetupID(cmd, value))

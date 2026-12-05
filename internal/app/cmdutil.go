@@ -55,7 +55,7 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	if isDestructiveCommand(cmd) && interactiveDestruction(cmd) {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, admin.IsCredentialWrite(cmd))...)
 		opts = append(opts, option.WithMiddleware(confirmDestructiveRequest(cmd)))
-	} else if isAdminKeyCreate(cmd) {
+	} else if admin.IsAdminKeyCreate(cmd) {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, true)...)
 	} else if admin.IsCredentialWrite(cmd) {
 		opts = append(opts, requestconfig.CredentialWriteOptions(cmd)...)

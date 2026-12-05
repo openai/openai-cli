@@ -14,6 +14,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
@@ -94,9 +95,8 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 	if failure == nil {
 		return nil
 	}
-	var secretFailure *adminKeyCreateError
-	if errors.As(failure, &secretFailure) {
-		return showAdminKeyCreateError(root, secretFailure, out)
+	if handled, err := admin.ShowAdminKeyCreateError(root, failure, out); handled {
+		return err
 	}
 	var exit cli.ExitCoder
 	if errors.As(failure, &exit) && exit.Error() == "" {

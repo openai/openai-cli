@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openai/openai-cli/internal/commands/admin"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/urfave/cli/v3"
@@ -204,7 +205,7 @@ func configureOutputPolicy(root *cli.Command) {
 
 func finishOutputPolicy(ctx context.Context, command *cli.Command, label string, protocol bool, err error, elapsed time.Duration) error {
 	root := command.Root()
-	if isAdminKeyCreate(command) || protocol && !command.Bool("install-picker") && !command.Bool("uninstall-picker") ||
+	if admin.IsAdminKeyCreate(command) || protocol && !command.Bool("install-picker") && !command.Bool("uninstall-picker") ||
 		!root.Bool("verbose") || !outputDiagnosticsAllowed(ctx) {
 		return err
 	}

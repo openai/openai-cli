@@ -511,18 +511,27 @@ func DownloadSignalContext(parent context.Context) (context.Context, func()) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		var received os.Signal
 		select {
-		case received := <-signals:
+		case received = <-signals:
 			// Restore ordinary signal handling while cancellation cleans up.
 			signal.Stop(signals)
-			code := 130
-			if received == syscall.SIGTERM {
-				code = 143
-			}
-			cancel(&DownloadSignalError{exitCode: code})
 		case <-ctx.Done():
+			return
 		case <-stop:
+			// Stop has flushed signal delivery before closing stop. Preserve
+			// a queued interrupt when the operation and signal finish together.
+			select {
+			case received = <-signals:
+			default:
+				return
+			}
 		}
+		code := 130
+		if received == syscall.SIGTERM {
+			code = 143
+		}
+		cancel(&DownloadSignalError{exitCode: code})
 	}()
 	return ctx, func() {
 		signal.Stop(signals)
