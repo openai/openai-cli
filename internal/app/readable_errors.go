@@ -94,6 +94,10 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 	if failure == nil {
 		return nil
 	}
+	var secretFailure *adminKeyCreateError
+	if errors.As(failure, &secretFailure) {
+		return showAdminKeyCreateError(root, secretFailure, out)
+	}
 	var exit cli.ExitCoder
 	if errors.As(failure, &exit) && exit.Error() == "" {
 		// Completion uses empty ExitCoder messages for its protocol statuses.

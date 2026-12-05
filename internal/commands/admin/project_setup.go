@@ -219,7 +219,7 @@ func (in projectSetupInput) validate(cmd *cli.Command) error {
 		}
 	}
 	for _, value := range []string{in.Name, in.Email, in.Residency} {
-		if containsAdminCredential(cmd, value) {
+		if ContainsCredential(cmd, value) {
 			return invalid("A project setup value contains a credential.")
 		}
 	}

@@ -85,6 +85,14 @@ func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This generated example predates the CLI's explicit secret delivery flag.
+	// Keep exercising its API request without printing the generated secret.
+	for index, argument := range args {
+		if argument == "admin:organization:admin-api-keys" && index+1 < len(args) && args[index+1] == "create" {
+			args = append(args, "--secret-output", filepath.Join(t.TempDir(), "admin-key.json"))
+			break
+		}
+	}
 	args = append([]string{"--base-url", mockServerURL.String()}, args...)
 	t.Logf("Testing command: openai %s", strings.Join(args, " "))
 	cmd := exec.CommandContext(t.Context(), binary, args...)

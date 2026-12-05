@@ -432,10 +432,6 @@ func TestMainKeyInventoryCreateResponsesKeepOneTimeSecrets(t *testing.T) {
 		args                             []string
 	}{
 		{
-			name: "admin key", path: "/organization/admin_api_keys", response: `{"id":"key_created","object":"organization.admin_api_key","name":"Synthetic create","value":"synthetic-one-time-secret","expires_at":null}`, secretPath: "value",
-			args: []string{"admin", "admin-api-keys", "create", "--name", "Synthetic create"},
-		},
-		{
 			name: "service account", path: "/organization/projects/proj_inventory/service_accounts", response: `{"id":"sa_created","object":"organization.project.service_account","name":"Synthetic create","api_key":{"id":"key_created","value":"synthetic-one-time-secret","expires_at":null}}`, secretPath: "api_key.value",
 			args: []string{"projects", "service-accounts", "create", "--project-id", "proj_inventory", "--name", "Synthetic create"},
 		},

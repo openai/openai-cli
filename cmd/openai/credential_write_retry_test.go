@@ -3,13 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,12 +24,14 @@ func TestMainCredentialWriteDoesNotRetry(t *testing.T) {
 		name, method, path string
 		args               []string
 		redirect           bool
+		adminKeyCreate     bool
 	}{
 		{
-			name:   "admin key",
-			method: http.MethodPost,
-			path:   "/v1/organization/admin_api_keys",
-			args:   []string{"admin", "admin-api-keys", "create", "--name", "Synthetic"},
+			name:           "admin key",
+			method:         http.MethodPost,
+			path:           "/v1/organization/admin_api_keys",
+			args:           []string{"admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", "stdout", "--format", "json"},
+			adminKeyCreate: true,
 		},
 		{
 			name:   "service account with initial key",
@@ -105,12 +107,18 @@ func TestMainCredentialWriteDoesNotRetry(t *testing.T) {
 				connection.Close()
 			}))
 			defer server.Close()
-			args := []string{"openai", "--base-url", server.URL + "/v1", "--format-error", "text"}
+			errorFormat := "text"
+			if tc.adminKeyCreate {
+				errorFormat = "json"
+			}
+			args := []string{"openai", "--base-url", server.URL + "/v1", "--format-error", errorFormat}
 			if tc.redirect {
 				args = append(args, "-H", "Idempotency-Key: synthetic-request")
 			}
 			result := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_ADMIN_KEY=synthetic-admin"}, append(args, tc.args...)...)
-			if result.code != 1 || result.stdout != "" || !strings.Contains(result.stderr, "Check the key or service-account inventory") {
+			if tc.adminKeyCreate {
+				assertAdminKeyCreateFailure(t, result, 1, "operation_outcome_unknown", "unknown", 0)
+			} else if result.code != 1 || result.stdout != "" || !strings.Contains(result.stderr, "Check the key or service-account inventory") {
 				t.Errorf("expected unconfirmed write and safe read guidance, got %+v", result)
 			}
 			if writes.Load() != 1 || tc.redirect && redirects.Load() != 1 {
@@ -129,12 +137,16 @@ func TestMainCredentialWriteKeepsConnectionGuidance(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(t.TempDir(), "undelivered.json")
 	result := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_ADMIN_KEY=synthetic-admin"},
-		"openai", "--base-url", "http://"+address+"/v1", "--format-error", "text",
-		"admin", "admin-api-keys", "create", "--name", "Synthetic")
-	if result.code != 1 || result.stdout != "" || !strings.Contains(result.stderr, "Check your connection, proxy, and --base-url setting.") ||
-		strings.Contains(result.stderr, "The API may have applied the credential write.") {
-		t.Errorf("expected connection guidance, got %+v", result)
+		"openai", "--base-url", "http://"+address+"/v1", "--format-error", "json",
+		"admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", path)
+	assertAdminKeyCreateFailure(t, result, 1, "api_error", "not_sent", 0)
+	if !strings.Contains(result.stderr, "Check your connection, proxy, and --base-url setting.") {
+		t.Fatal("connection failure did not provide connection guidance")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("undispatched creation kept the file reservation: %v", err)
 	}
 }
 
@@ -179,13 +191,13 @@ func TestMainCredentialWriteHTTP2ResetProcess(t *testing.T) {
 	server.EnableHTTP2 = true
 	server.StartTLS()
 	http.DefaultTransport = server.Client().Transport
-	format := "text"
-	if mode == "json" {
-		format = "json"
+	format := "json"
+	if mode == "text" {
+		format = "text"
 	}
 	code := app.Run(ctx, []string{
 		"openai", "--base-url", server.URL + "/v1", "--format-error", format,
-		"admin", "admin-api-keys", "create", "--name", "Synthetic",
+		"admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", "stdout", "--format", "json",
 	}, commands.Command)
 	cancel()
 	server.Close()
@@ -203,7 +215,6 @@ func TestMainCredentialWriteHTTP2Reset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const guidance = "Check the key or service-account inventory"
 	for _, mode := range []string{"text", "json", "cancel", "unauthorized"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -225,24 +236,15 @@ func TestMainCredentialWriteHTTP2Reset(t *testing.T) {
 			}
 			switch mode {
 			case "text":
-				if !strings.Contains(stderr.String(), guidance) {
+				if !strings.Contains(stderr.String(), "openai admin admin-api-keys list") {
 					t.Errorf("missing inventory guidance: %q", stderr.String())
 				}
 			case "json":
-				var payload map[string]string
-				if json.Unmarshal(stderr.Bytes(), &payload) != nil || len(payload) != 1 ||
-					payload["message"] != "The command could not be completed. Check your arguments with --help." {
-					t.Errorf("structured error changed: %q", stderr.String())
-				}
+				assertAdminKeyCreateFailure(t, mainDispatchResult{exit.ExitCode(), stdout.String(), stderr.String()}, 1, "operation_outcome_unknown", "unknown", -1)
 			case "cancel":
-				if !strings.Contains(stderr.String(), "Request canceled.") || strings.Contains(stderr.String(), guidance) {
-					t.Errorf("cancellation guidance changed: %q", stderr.String())
-				}
+				assertAdminKeyCreateFailure(t, mainDispatchResult{exit.ExitCode(), stdout.String(), stderr.String()}, 1, "operation_canceled", "unknown", -1)
 			case "unauthorized":
-				if !strings.Contains(stderr.String(), "The API rejected the credential write (HTTP 401).") ||
-					strings.Contains(stderr.String(), guidance) {
-					t.Errorf("missing authentication guidance: %q", stderr.String())
-				}
+				assertAdminKeyCreateFailure(t, mainDispatchResult{exit.ExitCode(), stdout.String(), stderr.String()}, 1, "api_error", "rejected", http.StatusUnauthorized)
 			}
 		})
 	}
@@ -265,11 +267,10 @@ func TestMainCredentialWriteErrorAndReadRetry(t *testing.T) {
 	defer server.Close()
 	env := []string{"OPENAI_ADMIN_KEY=synthetic-admin"}
 	args := []string{"openai", "--base-url", server.URL + "/v1", "--format", "json", "admin", "admin-api-keys"}
-	result := runMainDispatchWithEnv(t, "bash", env, append(append([]string(nil), args...), "create", "--name", "Synthetic")...)
-	var apiError map[string]any
-	if result.code != 1 || result.stdout != "" || json.Unmarshal([]byte(result.stderr), &apiError) != nil ||
-		apiError["code"] != "synthetic_failure" || writes.Load() != 1 {
-		t.Fatalf("service failure should keep the structured error and one attempt, got %+v (%d writes)", result, writes.Load())
+	result := runMainDispatchWithEnv(t, "bash", env, append(append([]string(nil), args...), "create", "--name", "Synthetic", "--secret-output", "stdout", "--format-error", "json")...)
+	assertAdminKeyCreateFailure(t, result, 1, "operation_outcome_unknown", "unknown", http.StatusServiceUnavailable)
+	if writes.Load() != 1 || strings.Contains(result.stderr, "Synthetic unavailable") || strings.Contains(result.stderr, "synthetic_failure") {
+		t.Fatal("service failure must use one attempt and omit provider error text")
 	}
 	read := runMainDispatchWithEnv(t, "bash", env, append(args, "list")...)
 	if read.code != 0 || read.stderr != "" || reads.Load() != 2 {

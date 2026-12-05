@@ -74,6 +74,7 @@ func ConfigureCommand(root *cli.Command) {
 	}
 	registerAdminSetup(root)
 	admin.ConfigureCredentials(root)
+	configureAdminKeyCreate(root)
 	admin.ConfigureProjectLifecycle(root)
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)

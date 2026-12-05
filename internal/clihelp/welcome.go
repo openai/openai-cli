@@ -29,7 +29,7 @@ func welcomeScreen(root *cli.Command) bool {
 	if output == nil {
 		output = os.Stdout
 	}
-	return welcomeTerminal(input) && welcomeTerminal(output) && welcomeTerminal(os.Stderr) && welcomeEnvironment(os.Getenv, runtime.GOOS)
+	return welcomeTerminal(input) && welcomeTerminal(output) && IsTerminalFile(os.Stderr) && welcomeEnvironment(os.Getenv, runtime.GOOS)
 }
 
 // The header adds no input, terminal queries, subprocesses, or state.
@@ -61,6 +61,11 @@ func welcomeUnicode(getenv func(string) string) bool {
 }
 
 func welcomeTerminal(value any) bool {
+	return IsTerminalFile(value)
+}
+
+// IsTerminalFile recognizes native terminals and MSYS/Cygwin terminal pipes.
+func IsTerminalFile(value any) bool {
 	file, ok := value.(interface{ Fd() uintptr })
 	return ok && (term.IsTerminal(file.Fd()) || welcomePseudoTerminal(file.Fd()))
 }

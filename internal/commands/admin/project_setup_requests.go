@@ -104,13 +104,13 @@ func (r *projectSetupRun) project() error {
 	}
 	r.result.ProjectID = project.ID
 	// Only report validated server data. A name may be null on retrieve.
-	if project.Name != "" && projectSetupField(project.Name) && !containsAdminCredential(r.cmd, project.Name) {
+	if project.Name != "" && projectSetupField(project.Name) && !ContainsCredential(r.cmd, project.Name) {
 		r.result.Name = project.Name
 	}
 	if in.Residency != "" && string(project.Residency) != in.Residency {
 		return r.failure(nil, "The server did not confirm the requested residency. No access changes were made.")
 	}
-	if project.Residency != "" && projectSetupField(string(project.Residency)) && !containsAdminCredential(r.cmd, string(project.Residency)) {
+	if project.Residency != "" && projectSetupField(string(project.Residency)) && !ContainsCredential(r.cmd, string(project.Residency)) {
 		r.result.Residency = string(project.Residency)
 	}
 	return nil
@@ -200,7 +200,7 @@ func projectSetupHTTPSuccess(resp *http.Response) bool {
 func projectSetupID(cmd *cli.Command, id string) bool {
 	// The server supplies the ID used in the next path and in recovery text.
 	// Reject path delimiters, shell syntax, controls and reflected credentials.
-	if id == "" || containsAdminCredential(cmd, id) {
+	if id == "" || ContainsCredential(cmd, id) {
 		return false
 	}
 	for _, c := range id {

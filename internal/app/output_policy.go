@@ -204,7 +204,7 @@ func configureOutputPolicy(root *cli.Command) {
 
 func finishOutputPolicy(ctx context.Context, command *cli.Command, label string, protocol bool, err error, elapsed time.Duration) error {
 	root := command.Root()
-	if protocol && !command.Bool("install-picker") && !command.Bool("uninstall-picker") ||
+	if isAdminKeyCreate(command) || protocol && !command.Bool("install-picker") && !command.Bool("uninstall-picker") ||
 		!root.Bool("verbose") || !outputDiagnosticsAllowed(ctx) {
 		return err
 	}

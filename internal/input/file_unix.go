@@ -74,3 +74,7 @@ func ReadFile(ctx context.Context, file *os.File, data []byte) (int, error) {
 		return n, nil
 	}
 }
+
+func readBorrowedFile(ctx context.Context, file *os.File, data []byte) (int, error) {
+	return ReadFile(ctx, file, data)
+}
