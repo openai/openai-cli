@@ -9,7 +9,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func registerAdminWorkflows(root *cli.Command) {
+func registerAdminWorkflows(root *cli.Command) admin.Options {
 	policy := admin.Options{
 		DefaultRequestOptions: GetDefaultRequestOptions,
 		TextOutput: func(root *cli.Command) bool {
@@ -30,6 +30,7 @@ func registerAdminWorkflows(root *cli.Command) {
 	admin.RegisterProjectSetup(root, policy)
 	admin.ConfigureCredentials(root)
 	admin.RegisterAdminKeyCreate(root, policy)
+	return policy
 }
 
 func sanitizeAdminKeyCreateError(root *cli.Command, failure error) error {
