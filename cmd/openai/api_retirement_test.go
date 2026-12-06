@@ -13,7 +13,7 @@ import (
 
 func TestMainRetiredAPIsNeverSendRequests(t *testing.T) {
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.WriteHeader(500) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { requests.Add(1); w.WriteHeader(http.StatusBadRequest) }))
 	defer server.Close()
 	for _, args := range [][]string{
 		{"videos", "list"}, {"videos", "create", "--prompt", "synthetic-private"},
@@ -21,13 +21,14 @@ func TestMainRetiredAPIsNeverSendRequests(t *testing.T) {
 		{"beta", "threads", "create"}, {"beta:threads:runs", "list"},
 		{"beta", "threads", "messages", "list"}, {"beta:threads:runs:steps", "list"},
 		{"evals", "list"}, {"evals:runs", "create"},
-		{"responses", "create", "--prompt.id", "synthetic-private"},
-		{"beta:responses", "create", "--prompt", "synthetic-private"},
-		{"beta", "responses", "create", "--prompt.version", "synthetic-private"},
-		{"realtime", "calls", "accept", "--prompt.variables", "synthetic-private"},
-		{"realtime:calls", "accept", "--prompt", "synthetic-private"},
+		{"responses", "create", "--model", "model_synthetic", "--input", "hello", "--prompt.id", "synthetic-private"},
+		{"beta:responses", "create", "--model", "model_synthetic", "--input", "hello", "--prompt", `{"id":"synthetic-private"}`},
+		{"beta", "responses", "create", "--model", "model_synthetic", "--input", "hello", "--prompt.version", "synthetic-private"},
+		{"realtime", "calls", "accept", "--call-id", "call_synthetic", "--model", "model_synthetic", "--prompt.variables", `{"topic":"synthetic-private"}`},
+		{"realtime:calls", "accept", "--call-id", "call_synthetic", "--model", "model_synthetic", "--prompt", `{"id":"synthetic-private"}`},
 	} {
 		t.Run(strings.Join(args[:2], "/"), func(t *testing.T) {
+			requests.Store(0)
 			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=synthetic-key"}, append([]string{"openai"}, args...)...)
 			require.NotZero(t, got.code)
 			require.Empty(t, got.stdout)
