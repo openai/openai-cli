@@ -1200,7 +1200,7 @@ jobs:
           fi
 
   test-linux:
-    timeout-minutes: 20
+    timeout-minutes: 30
     name: Linux tests
     needs: source
     permissions: {}
@@ -1235,9 +1235,9 @@ jobs:
           OPENAI_CLI_REQUIRE_NATIVE_SHELLS: bash
 
       - name: Run tests
-        # Large-payload and subprocess suites share this runner. Avoid running
-        # packages concurrently; retain every test, payload and deadline.
-        run: ./scripts/test -p 1 -skip '^TestShellSuggestionsBash'
+        # Keep large-payload tests serial. Go applies the timeout to a whole
+        # package, including all executable tests in cmd/openai.
+        run: ./scripts/test -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'
         env:
           SKIP_WINDOWS_TEST_COMPILE: '1'
 

@@ -1120,6 +1120,9 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		}
 	}
 	linux := jobs["test-linux"]
+	if linux.Timeout != 30 {
+		t.Fatalf("Linux test job timeout = %d minutes, want 30", linux.Timeout)
+	}
 	_, validator := requireStep(t, linux, "Check error audit validator")
 	bashIndex, bash := requireStep(t, linux, "Check native Bash executable suggestions")
 	launcherIndex, launcher := requireStep(t, linux, "Check test launcher failure handling")
@@ -1140,7 +1143,7 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		t.Fatal("required native shells must be scoped to the dedicated Bash step")
 	}
 	_, suiteCPUOverride := tests.Env["GOMAXPROCS"]
-	if linux.If != "" || linux.ContinueOnError || tests.If != "" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != "./scripts/test -p 1 -skip '^TestShellSuggestionsBash'" {
+	if linux.If != "" || linux.ContinueOnError || tests.If != "" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != "./scripts/test -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'" {
 		t.Fatalf("Linux tests must exclude only the dedicated Bash roots and preserve Windows compile separation: %+v", tests)
 	}
 	windows := jobs["test-windows-compile"]
