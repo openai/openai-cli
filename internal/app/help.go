@@ -382,6 +382,7 @@ func describePaginationFlags(command *cli.Command) {
 
 func configureHelpGroups(root *cli.Command) {
 	batchCommands := root.Command("batches")
+	responses := root.Command("responses")
 	if videos := root.Command("videos"); videos != nil {
 		if list := videos.Command("list"); list != nil {
 			list.Usage = "List project videos (legacy endpoint). " + legacyVideosRetirementNotice
@@ -501,6 +502,16 @@ func configureHelpGroups(root *cli.Command) {
 		}
 		command.Metadata["help-flag-groups"] = sections
 		commandLabels := append([]clihelp.FlagLabel(nil), labels...)
+		if responses != nil && (command == responses.Command("create") || command == responses.Command("compact")) {
+			for _, flag := range command.Flags {
+				if options, ok := flag.(*requestflag.Flag[map[string]any]); ok && options.Name == "image" {
+					commandLabels = append(commandLabels, clihelp.FlagLabel{Owner: command, Names: []string{"image"}, Label: "JSON"})
+					options.HideDefault = true
+					options.Usage = `Pass --image '{"context_compression":"enabled"}' or set --image.context-compression to auto, enabled, or disabled.`
+					break
+				}
+			}
+		}
 		if batchCommands != nil && (command == batchCommands.Command("create") || command == batchCommands.Command("submit")) {
 			commandLabels = append(commandLabels, clihelp.FlagLabel{
 				Owner: command, Names: []string{"metadata", "output-expires-after"}, Label: "JSON",

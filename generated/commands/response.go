@@ -46,6 +46,11 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "The conversation that this response belongs to. Items from this conversation are prepended to `input_items` for this response request.\nInput items and output items from this response are automatically added to this conversation after this response completes.\n",
 			BodyPath: "conversation",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "image",
+			Usage:    "Request level image options.",
+			BodyPath: "image",
+		},
 		&requestflag.Flag[any]{
 			Name:     "include",
 			Usage:    "Specify additional output data to include in the model response. Currently supported values are:\n- `web_search_call.action.sources`: Include the sources of the web search tool call.\n- `code_interpreter_call.outputs`: Includes the outputs of python code execution in code interpreter tool call items.\n- `computer_call_output.output.image_url`: Include image urls from the computer call output.\n- `file_search_call.results`: Include the search results of the file search tool call.\n- `message.input_image.image_url`: Include image urls from the input message.\n- `message.output_text.logprobs`: Include logprobs with assistant messages.\n- `reasoning.encrypted_content`: Includes an encrypted version of reasoning tokens in reasoning item outputs. This enables reasoning items to be used in multi-turn conversations when using the Responses API statelessly (like when the `store` parameter is set to `false`, or when an organization is enrolled in the zero data retention program).",
@@ -233,6 +238,13 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			OuterIsArrayOfObjects: true,
 		},
 	},
+	"image": {
+		&requestflag.InnerFlag[string]{
+			Name:       "image.context-compression",
+			Usage:      "Controls image context optimization. Defaults to `auto`, which uses the model, transport, and input to select a policy. Use `enabled` to require compression support or `disabled` to turn it off.",
+			InnerField: "context_compression",
+		},
+	},
 	"moderation": {
 		&requestflag.InnerFlag[string]{
 			Name:       "moderation.model",
@@ -412,6 +424,11 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 			Required: true,
 			BodyPath: "model",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "image",
+			Usage:    "Request level image options.",
+			BodyPath: "image",
+		},
 		&requestflag.Flag[any]{
 			Name:     "input",
 			Usage:    "Text, image, or file inputs to the model, used to generate a response",
@@ -451,6 +468,13 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 	Action:          handleResponsesCompact,
 	HideHelpCommand: true,
 }, map[string][]requestflag.HasOuterFlag{
+	"image": {
+		&requestflag.InnerFlag[string]{
+			Name:       "image.context-compression",
+			Usage:      "Controls image context optimization. Defaults to `auto`, which uses the model, transport, and input to select a policy. Use `enabled` to require compression support or `disabled` to turn it off.",
+			InnerField: "context_compression",
+		},
+	},
 	"prompt-cache-options": {
 		&requestflag.InnerFlag[string]{
 			Name:       "prompt-cache-options.mode",
