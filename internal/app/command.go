@@ -36,6 +36,7 @@ func ConfigureCommand(root *cli.Command) {
 		return
 	}
 	root.Metadata[configuredCommandMetadata] = true
+	localcommands.RemoveRetiredAPIs(root)
 	admin.RegisterOrganizationSettings(root, runOrganizationSettingsRequest)
 	requestflag.ConfigureUnannotatedCommands(root, legacyTextUnionFields)
 	root.Flags = append(root.Flags, debugCaptureFlags()...)

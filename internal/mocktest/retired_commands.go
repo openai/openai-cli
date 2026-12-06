@@ -20,8 +20,24 @@ import (
 func testRetiredCommand(t *testing.T, input []byte, args []string) bool {
 	t.Helper()
 	retired := false
+	recentRetirement := false
 	helpTopic := ""
 	for index, argument := range args {
+		if argument == "videos" || argument == "beta:assistants" || argument == "beta:threads" || strings.HasPrefix(argument, "beta:threads:") || argument == "evals" || strings.HasPrefix(argument, "evals:") {
+			retired, recentRetirement = true, true
+			break
+		}
+		if argument == "responses" || argument == "beta:responses" || argument == "realtime:calls" {
+			for _, flag := range args[index+1:] {
+				name, _, _ := strings.Cut(flag, "=")
+				if name == "--prompt" || strings.HasPrefix(name, "--prompt.") {
+					retired, recentRetirement = true, true
+				}
+			}
+			if retired {
+				break
+			}
+		}
 		if strings.HasPrefix(argument, "fine-tuning:") ||
 			(argument == "models" && index+1 < len(args) && args[index+1] == "delete") {
 			retired = true
@@ -61,6 +77,13 @@ func testRetiredCommand(t *testing.T, input []byte, args []string) bool {
 	require.NoError(t, ctx.Err())
 	require.Empty(t, stdout.String())
 	message := stderr.String()
+	if recentRetirement {
+		require.Contains(t, []int{1, 3}, exit.ExitCode())
+		require.NotEmpty(t, message)
+		require.NotContains(t, message, "HTTP ")
+		require.Zero(t, requests.Load(), "retired command sent an API request")
+		return true
+	}
 	if strings.HasPrefix(message, "Unknown command.") {
 		require.Equal(t, 3, exit.ExitCode())
 		require.Equal(t, "Unknown command. Run openai help"+helpTopic+" to see commands.\n", message)

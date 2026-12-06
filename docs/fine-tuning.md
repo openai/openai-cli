@@ -8,7 +8,7 @@ File uploads and file filters reject `fine-tune` and `fine-tune-results` purpose
 The shared `vision` purpose remains available for image inputs.
 Webhook creation, subscription updates, and tests reject `fine_tuning.*` events.
 Guided choices, help, completions, and command suggestions omit these features.
-The `store` option remains available for stored Chat Completions and evals.
+The `store` option remains available for stored Chat Completions.
 
 This CLI change does not change API access or model availability.
 The [official fine-tuning notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning)
