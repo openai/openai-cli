@@ -22,6 +22,7 @@ func TestResponsesCreate(t *testing.T) {
 			"--background-options", "{completion_window: soonest, continuation_id: continuation_id}",
 			"--context-management", "[{type: type, compact_threshold: 1000}]",
 			"--conversation", "string",
+			"--image", "{context_compression: auto}",
 			"--include", "[file_search_call.results]",
 			"--input", "string",
 			"--instructions", "instructions",
@@ -71,6 +72,7 @@ func TestResponsesCreate(t *testing.T) {
 			"--context-management.type", "type",
 			"--context-management.compact-threshold", "1000",
 			"--conversation", "string",
+			"--image.context-compression", "auto",
 			"--include", "[file_search_call.results]",
 			"--input", "string",
 			"--instructions", "instructions",
@@ -126,6 +128,8 @@ func TestResponsesCreate(t *testing.T) {
 			"  - type: type\n" +
 			"    compact_threshold: 1000\n" +
 			"conversation: string\n" +
+			"image:\n" +
+			"  context_compression: auto\n" +
 			"include:\n" +
 			"  - file_search_call.results\n" +
 			"input: string\n" +
@@ -250,6 +254,7 @@ func TestResponsesCompact(t *testing.T) {
 			"--admin-api-key", "string",
 			"responses", "compact",
 			"--model", "gpt-6-astra",
+			"--image", "{context_compression: auto}",
 			"--input", "string",
 			"--instructions", "instructions",
 			"--previous-response-id", "resp_123",
@@ -271,6 +276,7 @@ func TestResponsesCompact(t *testing.T) {
 			"--admin-api-key", "string",
 			"responses", "compact",
 			"--model", "gpt-6-astra",
+			"--image.context-compression", "auto",
 			"--input", "string",
 			"--instructions", "instructions",
 			"--previous-response-id", "resp_123",
@@ -286,6 +292,8 @@ func TestResponsesCompact(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"model: gpt-6-astra\n" +
+			"image:\n" +
+			"  context_compression: auto\n" +
 			"input: string\n" +
 			"instructions: instructions\n" +
 			"previous_response_id: resp_123\n" +

@@ -623,11 +623,11 @@
     },
     "generated/commands/response.go": {
       "mode": "100644",
-      "sha256": "9340e280e8c8118c6fd20a972ca751628afebdfaeffb65a50fab5f1b15e8a4c0"
+      "sha256": "be2db27ba0174531b7180842e38545c5b20e992f6cde2bb064d3792f72c5434b"
     },
     "generated/commands/response_test.go": {
       "mode": "100644",
-      "sha256": "1e94f1595b048c82d7778561984efc99875e11a147126639d97a711adb4aaf75"
+      "sha256": "494cefeab0cc3d5b4a2b2993776c8fbc5b8c9b95eb38facb5d3075d0b38c9844"
     },
     "generated/commands/safetyalert.go": {
       "mode": "100644",
