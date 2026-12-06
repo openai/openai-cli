@@ -101,11 +101,6 @@ var betaResponsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "The unique ID of the previous response to the model. Use this to\ncreate multi-turn conversations. Learn more about\n[conversation state](https://developers.openai.com/api/docs/guides/conversation-state). Cannot be used in conjunction with `conversation`.\n",
 			BodyPath: "previous_response_id",
 		},
-		&requestflag.Flag[map[string]any]{
-			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
-			BodyPath: "prompt",
-		},
 		&requestflag.Flag[*string]{
 			Name:     "prompt-cache-key",
 			Usage:    "Used by OpenAI to cache responses for similar requests to optimize your cache hit rates. Replaces the `user` field. [Learn more](https://developers.openai.com/api/docs/guides/prompt-caching).\n",
@@ -264,23 +259,6 @@ var betaResponsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "multi-agent.max-concurrent-subagents",
 			Usage:      "`max_concurrent_subagents` sets the maximum number of subagents that can be active simultaneously across the entire agent tree. It includes all descendants—children, grandchildren, and deeper subagents—but excludes the root agent.\nThe API does not impose a fixed upper bound on this setting. The default is `3`, which is recommended for most workloads. Multi-agent runs also have no fixed limit on tree depth or the total number of subagents created during a run.",
 			InnerField: "max_concurrent_subagents",
-		},
-	},
-	"prompt": {
-		&requestflag.InnerFlag[string]{
-			Name:       "prompt.id",
-			Usage:      "The unique identifier of the prompt template to use.",
-			InnerField: "id",
-		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "prompt.variables",
-			Usage:      "Optional map of values to substitute in for variables in your\nprompt. The substitution values can either be strings, or other\nResponse input types like images or files.\n",
-			InnerField: "variables",
-		},
-		&requestflag.InnerFlag[*string]{
-			Name:       "prompt.version",
-			Usage:      "Optional version of the prompt template.",
-			InnerField: "version",
 		},
 	},
 	"prompt-cache-options": {

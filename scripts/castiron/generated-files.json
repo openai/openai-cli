@@ -337,14 +337,6 @@
       "mode": "100644",
       "sha256": "f89b8cfbc3d1ce711576d70cba1dec8f62277da6e28c03b894e9d4bf2641d391"
     },
-    "generated/commands/betaassistant.go": {
-      "mode": "100644",
-      "sha256": "a71bf7b40cba801f77f8b2e6498bf4a5eeb56c5d74a71d0869b853618a39722a"
-    },
-    "generated/commands/betaassistant_test.go": {
-      "mode": "100644",
-      "sha256": "1d43175cebd85b213ef332a2132ce96f08054f4c24e30d17fe44a8581ff20f1d"
-    },
     "generated/commands/betachatkitsession.go": {
       "mode": "100644",
       "sha256": "ff23460fc45a0b046dc29f1257baf5ee353e1c5ed9d0aca3c4e99bc0ff520301"
@@ -363,11 +355,11 @@
     },
     "generated/commands/betaresponse.go": {
       "mode": "100644",
-      "sha256": "fa34d0cdff703f493fe399f9cc05467f45799a4f5c79467fb84ce7b6644461d5"
+      "sha256": "91d2f78fe1e4e685caa2ce1de5c4bb769ec325715e351bf5af03789bc3afb4a3"
     },
     "generated/commands/betaresponse_test.go": {
       "mode": "100644",
-      "sha256": "906efc0ceffccb007f58d1f789e133a218a1ace409f14c90def56baa5c816657"
+      "sha256": "891f8cc1dcc31bcdc35165ec93b3c7bebc6b661bba377ae2645aeef3facb8730"
     },
     "generated/commands/betaresponseinputitem.go": {
       "mode": "100644",
@@ -385,45 +377,13 @@
       "mode": "100644",
       "sha256": "962f762107a573cb075e506530dac65d3217d56ecb41fa03866d264b900efa4b"
     },
-    "generated/commands/betathread.go": {
-      "mode": "100644",
-      "sha256": "2cf409ce8700980704f03e85a36a5a1f1bf51e50071d62fa3597d6a36c8a5df1"
-    },
-    "generated/commands/betathread_test.go": {
-      "mode": "100644",
-      "sha256": "f25edc92487f35a2ecf6f24f49798f04473296d9d2a79e93d231ca263daa93a6"
-    },
-    "generated/commands/betathreadmessage.go": {
-      "mode": "100644",
-      "sha256": "940b20d373e8f3bdf8bb00d928b674ba83214f8aba6fceb096261eb8c26b5338"
-    },
-    "generated/commands/betathreadmessage_test.go": {
-      "mode": "100644",
-      "sha256": "4a490416c2ab3ed0150c90a2440204ee9f08a0e38a8d51e04bf3304e27d5c6f1"
-    },
-    "generated/commands/betathreadrun.go": {
-      "mode": "100644",
-      "sha256": "361286e8fc8d5860d6efb421ed911a443643ff8eb43c6865a684bf862e8c6f19"
-    },
-    "generated/commands/betathreadrun_test.go": {
-      "mode": "100644",
-      "sha256": "dc034f1949bc071e83197e43e186a398b29d734b3d5623f4d2aa1c8c6c43d99e"
-    },
-    "generated/commands/betathreadrunstep.go": {
-      "mode": "100644",
-      "sha256": "b663e6d66d36a2380d208ac6e7539adf8d59f5647eb833e885dde258e04cbbf2"
-    },
-    "generated/commands/betathreadrunstep_test.go": {
-      "mode": "100644",
-      "sha256": "a5854322a954af9038121ad31870ad6535094e4f245154a66e8cfee6789126d2"
-    },
     "generated/commands/call.go": {
       "mode": "100644",
-      "sha256": "8f7a02a4aac73882c4305798d72d563db8d2d01c2601252ac70a1b39baf01283"
+      "sha256": "d65ad60899de5d61ac22123bda449b48db1407548e3858468f8e13db34c8bea9"
     },
     "generated/commands/call_test.go": {
       "mode": "100644",
-      "sha256": "06a72dd39aaf6ab6ae6f0a19e86925ed8abb189518d4f500a73b26d16741c61a"
+      "sha256": "63b430a29317cbc7bd91b902af8775cfc5ac8e11220e4e2e9897964765a7cff9"
     },
     "generated/commands/chatcompletion.go": {
       "mode": "100644",
@@ -447,11 +407,11 @@
     },
     "generated/commands/clientsecret_test.go": {
       "mode": "100644",
-      "sha256": "85f11266846146441b4618d21b4b53cc52e8f1886ca27e8e5f76e4bb9cf1d186"
+      "sha256": "b644d0b72c9fcde4d1ef6cfb851927d45f70543c042791181f55746dbff9eb8c"
     },
     "generated/commands/cmd.go": {
       "mode": "100644",
-      "sha256": "2901bc0f3ea0dab4e722d35418416b43d50967c0d03b15790af35ebac35dd1cb"
+      "sha256": "2e039dad9d49c223443388f740c9dd20877e75084c60070527fa99f8589de11d"
     },
     "generated/commands/completion.go": {
       "mode": "100644",
@@ -623,11 +583,11 @@
     },
     "generated/commands/response.go": {
       "mode": "100644",
-      "sha256": "be2db27ba0174531b7180842e38545c5b20e992f6cde2bb064d3792f72c5434b"
+      "sha256": "7e1fdf82eca6a2bed419813e125dfa249b20cf550d0ecd6cf5e84f2f1e800763"
     },
     "generated/commands/response_test.go": {
       "mode": "100644",
-      "sha256": "494cefeab0cc3d5b4a2b2993776c8fbc5b8c9b95eb38facb5d3075d0b38c9844"
+      "sha256": "7d8f954599b603f185da82353f146acefb1f0293df71688b23d4c39703a018f7"
     },
     "generated/commands/safetyalert.go": {
       "mode": "100644",
@@ -724,14 +684,6 @@
     "generated/commands/vectorstorefilebatch_test.go": {
       "mode": "100644",
       "sha256": "cb760153216153838eb6a2c53c177cadc462100a1b4ddb8069c57b334330e6f2"
-    },
-    "generated/commands/video.go": {
-      "mode": "100644",
-      "sha256": "17116f5743b0ed11740fa170f0ff403307e39c16ee9cfb61a7a255342d7bc9ff"
-    },
-    "generated/commands/video_test.go": {
-      "mode": "100644",
-      "sha256": "6a246bba97bacc4b4d16513f1db2ccb49fe857c0196ae3c5398e01fa1dc5ae9f"
     },
     "generated/commands/webhook.go": {
       "mode": "100644",

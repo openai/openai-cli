@@ -153,7 +153,7 @@
       "admin_organization_projects",
       "admin_organization_projects_service-accounts",
       "audio",
-      "beta_threads_runs",
+      "beta_responses",
       "chat",
       "chat_completions",
       "containers_files",

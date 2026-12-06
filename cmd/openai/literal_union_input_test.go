@@ -12,21 +12,21 @@ func TestMainRealtimeMaxOutputTokensPreservesNumber(t *testing.T) {
 }
 
 func TestMainUnionNestedInputPreservesTypedCollections(t *testing.T) {
-	server, requests := globalFlagsServer(t, `{"id":"run_test","object":"thread.run","status":"queued"}`)
+	server, requests := globalFlagsServer(t, `{"id":"chatcmpl_test","object":"chat.completion","choices":[]}`)
 	for _, tc := range []struct {
 		name    string
 		args    []string
 		success bool
 		want    any
 	}{
-		{"array then nested", []string{"--additional-message", "[]", "--additional-message.role", "user"}, true, []any{map[string]any{"role": "user"}}},
-		{"nested then parent object", []string{"--additional-message.role", "user", "--additional-message", `{"role":"assistant"}`}, true, []any{map[string]any{"role": "user"}, map[string]any{"role": "assistant"}}},
-		{"unavailable companion before nested", []string{"--additional-message-structured", "[]", "--additional-message.role", "user"}, false, nil},
-		{"unavailable companion after nested", []string{"--additional-message.role", "user", "--additional-message-structured", "[]"}, false, nil},
+		{"invalid array operand", []string{"--function", "[]", "--function.name", "function"}, false, nil},
+		{"parent object replaces nested value", []string{"--function.name", "function", "--function", `{"name":"file_search"}`}, true, []any{map[string]any{"name": "file_search"}}},
+		{"unavailable companion before nested", []string{"--function-structured", "[]", "--function.name", "function"}, false, nil},
+		{"unavailable companion after nested", []string{"--function.name", "function", "--function-structured", "[]"}, false, nil},
 	} {
 		for _, mode := range []string{"literal", "legacy"} {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
-				base := []string{"beta", "threads", "runs", "create", "--thread-id", "thread_test", "--assistant-id", "asst_test"}
+				base := []string{"chat:completions", "create", "--model", "model_test", "--message", `{ "role": "user", "content": "hello" }`}
 				got := runShellFileCommand(t, server, nil, []string{"OPENAI_CLI_INPUT_MODE=" + mode}, append(base, tc.args...)...)
 				if !tc.success {
 					if got.code == 0 {
@@ -38,7 +38,7 @@ func TestMainUnionNestedInputPreservesTypedCollections(t *testing.T) {
 				if got.code != 0 || got.stderr != "" {
 					t.Fatalf("command: %+v", got)
 				}
-				inputPolicyValue(t, inputPolicyBody(t, requests), "additional_messages", tc.want)
+				inputPolicyValue(t, inputPolicyBody(t, requests), "functions", tc.want)
 			})
 		}
 	}

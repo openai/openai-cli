@@ -41,10 +41,6 @@ func TestMainResourceSummariesRetainActionFields(t *testing.T) {
 			[]string{"vector-stores:files", "retrieve", "--vector-store-id", "vs_synthetic", "--file-id", "file_synthetic"}, []string{"ID: file_synthetic", "Vector store ID: vs_synthetic", "Status: failed", "Usage bytes: 0", "Code: synthetic_error", "Message: Synthetic failure", "Enabled: false"}},
 		{"vector file batch", "/vector_stores/vs_synthetic/file_batches/vsfb_synthetic", `{"id":"vsfb_synthetic","object":"vector_store.files_batch","created_at":17,"vector_store_id":"vs_synthetic","status":"completed","file_counts":{"completed":2,"failed":0}}`,
 			[]string{"vector-stores:file-batches", "retrieve", "--vector-store-id", "vs_synthetic", "--batch-id", "vsfb_synthetic"}, []string{"ID: vsfb_synthetic", "Vector store ID: vs_synthetic", "Status: completed", "Completed: 2", "Failed: 0"}},
-		{"assistant", "/assistants/asst_synthetic", `{"id":"asst_synthetic","object":"assistant","created_at":17,"name":"Synthetic assistant","model":"model_synthetic","description":"Synthetic description","instructions":"hidden instructions","tools":[]}`,
-			[]string{"beta:assistants", "retrieve", "asst_synthetic"}, []string{"ID: asst_synthetic", "Name: Synthetic assistant", "Model: model_synthetic", "Description: Synthetic description"}},
-		{"thread run", "/threads/thread_synthetic/runs/run_synthetic", `{"id":"run_synthetic","object":"thread.run","created_at":17,"status":"requires_action","thread_id":"thread_synthetic","assistant_id":"asst_synthetic","model":"model_synthetic","required_action":{"type":"submit_tool_outputs","submit_tool_outputs":{"tool_calls":[{"id":"call_synthetic","type":"function","function":{"name":"synthetic_function","arguments":"{}"}}]}},"last_error":null,"usage":{"total_tokens":12},"expires_at":31}`,
-			[]string{"beta:threads:runs", "retrieve", "--thread-id", "thread_synthetic", "--run-id", "run_synthetic"}, []string{"ID: run_synthetic", "Status: requires_action", "Thread ID: thread_synthetic", "Assistant ID: asst_synthetic", "Type: submit_tool_outputs", "ID: call_synthetic", "Name: synthetic_function", "Arguments: {}", "Total tokens: 12", "Expires at: " + readable.LocalTimestamp(time.Unix(31, 0))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -436,22 +432,22 @@ func TestMainResourceSummaryLeavesOtherOperationsUnchanged(t *testing.T) {
 	}
 }
 
-func TestMainResourceSummaryPreservesLargeActionArguments(t *testing.T) {
+func TestMainResourceSummaryPreservesLargeNestedContent(t *testing.T) {
 	// The size is a regression probe for arbitrary buffering limits, not a new
 	// maximum. Keep this case sequential with other large response tests.
-	argument := strings.Repeat("x", 18<<20) + "synthetic-large-argument-end"
-	body := `{"id":"run_synthetic","object":"thread.run","created_at":17,"status":"requires_action","thread_id":"thread_synthetic","assistant_id":"asst_synthetic","model":"model_synthetic","required_action":{"type":"submit_tool_outputs","submit_tool_outputs":{"tool_calls":[{"id":"call_synthetic","type":"function","function":{"name":"synthetic_function","arguments":"` + argument + `"}}]}}}`
+	message := strings.Repeat("x", 18<<20) + "synthetic-large-message-end"
+	body := `{"id":"file_synthetic","object":"vector_store.file","created_at":17,"vector_store_id":"vs_synthetic","status":"failed","usage_bytes":0,"last_error":{"code":"synthetic_error","message":"` + message + `"}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/threads/thread_synthetic/runs/run_synthetic" {
+		if r.Method != http.MethodGet || r.URL.Path != "/vector_stores/vs_synthetic/files/file_synthetic" {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, body)
 	}))
 	defer server.Close()
-	got := runReadableCommand(t, server, "beta:threads:runs", "retrieve", "--thread-id", "thread_synthetic", "--run-id", "run_synthetic")
-	if got.code != 0 || got.stderr != resourceSummaryHint+"\n" || strings.Count(got.stdout, argument) != 1 || strings.Contains(got.stdout, resourceSummaryHint) || strings.Contains(got.stdout, "Created at:") {
-		t.Fatalf("large action summary failed: exit=%d stdout bytes=%d stderr=%q", got.code, len(got.stdout), got.stderr)
+	got := runReadableCommand(t, server, "vector-stores:files", "retrieve", "--vector-store-id", "vs_synthetic", "--file-id", "file_synthetic")
+	if got.code != 0 || got.stderr != resourceSummaryHint+"\n" || strings.Count(got.stdout, "Message: "+message) != 1 || strings.Contains(got.stdout, resourceSummaryHint) || strings.Contains(got.stdout, "Created at:") {
+		t.Fatalf("large nested summary failed: exit=%d stdout bytes=%d stderr=%q", got.code, len(got.stdout), got.stderr)
 	}
 }
 

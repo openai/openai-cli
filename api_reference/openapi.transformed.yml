@@ -62184,9 +62184,6 @@ components:
             x-stainless-const: true
         truncation:
           $ref: '#/components/schemas/RealtimeTruncation'
-        prompt:
-          deprecated: true
-          $ref: '#/components/schemas/Prompt'
       required:
       - type
     RealtimeSessionCreateResponse:
@@ -66259,9 +66256,6 @@ components:
           $ref: '#/components/schemas/ToolsArray'
         tool_choice:
           $ref: '#/components/schemas/ToolChoiceParam'
-        prompt:
-          deprecated: true
-          $ref: '#/components/schemas/Prompt'
     ResponseQueuedEvent:
       type: object
       title: ResponseQueuedEvent
@@ -102719,9 +102713,6 @@ components:
           $ref: '#/components/schemas/BetaToolsArray'
         tool_choice:
           $ref: '#/components/schemas/BetaToolChoiceParam'
-        prompt:
-          deprecated: true
-          $ref: '#/components/schemas/BetaPrompt'
     BetaPrompt:
       anyOf:
       - type: object

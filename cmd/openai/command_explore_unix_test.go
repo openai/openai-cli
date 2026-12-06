@@ -28,9 +28,9 @@ func TestMainExploreStandaloneSelection(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	for _, tc := range []struct{ name, query, key, want string }{
-		{"list", "videos list", "enter", "openai videos list [FLAGS]"},
+		{"list", "skills list", "enter", "openai skills list [FLAGS]"},
 		{"required input", "files delete", "enter", "Required request inputs: --file-id"},
-		{"cancel", "videos list", "escape", "Command selection canceled."},
+		{"cancel", "skills list", "escape", "Command selection canceled."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

@@ -27,13 +27,6 @@ func TestGeneratedBinaryEndpointsStreamChunkedResponses(t *testing.T) {
 			path:    "/files/file_123/content",
 		},
 		{
-			name:    "videos",
-			group:   "videos",
-			command: runtimeTestCommand("videos", "download-content"),
-			args:    []string{"--video-id", "video_123"},
-			path:    "/videos/video_123/content",
-		},
-		{
 			name:    "audio speech",
 			group:   "audio:speech",
 			command: runtimeTestCommand("audio:speech", "create"),

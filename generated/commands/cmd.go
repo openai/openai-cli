@@ -403,64 +403,6 @@ func init() {
 				},
 			},
 			{
-				Name:     "beta:assistants",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&betaAssistantsCreate,
-					&betaAssistantsRetrieve,
-					&betaAssistantsUpdate,
-					&betaAssistantsList,
-					&betaAssistantsDelete,
-				},
-			},
-			{
-				Name:     "beta:threads",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&betaThreadsCreate,
-					&betaThreadsRetrieve,
-					&betaThreadsUpdate,
-					&betaThreadsDelete,
-					&betaThreadsCreateAndRun,
-				},
-			},
-			{
-				Name:     "beta:threads:runs",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&betaThreadsRunsCreate,
-					&betaThreadsRunsRetrieve,
-					&betaThreadsRunsUpdate,
-					&betaThreadsRunsList,
-					&betaThreadsRunsCancel,
-					&betaThreadsRunsSubmitToolOutputs,
-				},
-			},
-			{
-				Name:     "beta:threads:runs:steps",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&betaThreadsRunsStepsRetrieve,
-					&betaThreadsRunsStepsList,
-				},
-			},
-			{
-				Name:     "beta:threads:messages",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&betaThreadsMessagesCreate,
-					&betaThreadsMessagesRetrieve,
-					&betaThreadsMessagesUpdate,
-					&betaThreadsMessagesList,
-					&betaThreadsMessagesDelete,
-				},
-			},
-			{
 				Name:     "batches",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -1033,23 +975,6 @@ func init() {
 				Suggest:  true,
 				Commands: []*cli.Command{
 					&skillsVersionsContentRetrieve,
-				},
-			},
-			{
-				Name:     "videos",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&videosCreate,
-					&videosRetrieve,
-					&videosList,
-					&videosDelete,
-					&videosCreateCharacter,
-					&videosDownloadContent,
-					&videosEdit,
-					&videosExtend,
-					&videosGetCharacter,
-					&videosRemix,
 				},
 			},
 			{

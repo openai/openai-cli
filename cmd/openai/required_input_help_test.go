@@ -337,7 +337,6 @@ func TestMainResponsesRequiredInputPreservesRequestSources(t *testing.T) {
 		{"piped YAML", "model: pipe-model\ninput: fixture\n", "model", "pipe-model", nil},
 		{"named request file", "", "model", "file-model", []string{"--request-file", path}},
 		{"request file stdin", `{"model":"stdin-model"}`, "model", "stdin-model", []string{"--request-file", "-"}},
-		{"saved prompt without model", "", "prompt", "fixture-prompt", []string{"--prompt.id", "fixture-prompt"}},
 		{"continuation without model", "", "previous_response_id", "resp_fixture", []string{"--previous-response-id", "resp_fixture"}},
 		{"custom endpoint accepts empty request", "", "", "", nil},
 	} {
