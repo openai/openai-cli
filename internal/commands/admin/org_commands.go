@@ -126,7 +126,7 @@ func PrepareOrgProjectCreate(cmd *cli.Command, resolved any) error {
 }
 
 func orgProjectFlag() cli.Flag {
-	return &cli.StringFlag{Name: "project", Usage: "Exact active project name or ID. Values starting with proj_ select by ID.", OnlyOnce: true, Local: true}
+	return &cli.StringFlag{Name: "project", Usage: "Exact active project name or ID (proj_ always selects by ID).", OnlyOnce: true, Local: true}
 }
 
 func orgKeyList(cmd *cli.Command, policy Options) {
