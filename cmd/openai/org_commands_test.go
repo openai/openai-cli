@@ -221,14 +221,15 @@ func TestMainOrgCreateCombinesFlagsAndStdin(t *testing.T) {
 
 func TestMainOrgAccessResolutionStopsBeforeWrites(t *testing.T) {
 	for _, c := range [][]string{{"members", "invite", "alice@example.com"}, {"groups", "grant", "engineering"}, {"keys", "list"}} {
-		for _, row := range []struct{ name, data, diagnostic string }{
-			{"missing", orgCommandEmpty, "No visible project"},
-			{"ambiguous", `{"data":[` + orgCommandProject + `,{"id":"proj_two","name":"production","status":"active"}],"has_more":false}`, "Multiple projects"},
+		for _, row := range []struct{ name, target, data, diagnostic string }{
+			{"missing", "production", orgCommandEmpty, "No visible project"},
+			{"ambiguous", "production", `{"data":[` + orgCommandProject + `,{"id":"proj_two","name":"production","status":"active"}],"has_more":false}`, "Multiple projects"},
+			{"unavailable ID", "proj_previous", `{"data":[{"id":"proj_current","name":"proj_previous","status":"active"}],"has_more":false}`, "No visible project matches that ID"},
 		} {
 			t.Run(strings.Join(c[:2], "_")+"/"+row.name, func(t *testing.T) {
 				server := projectSetupServer(t, []projectSetupStep{{"GET", "/organization/projects", "", 200, row.data}}, "Bearer "+setupAdminKey)
 				args := append([]string{"org"}, c...)
-				args = append(args, "--project", "production")
+				args = append(args, "--project", row.target)
 				got := runOrgCommand(t, server, args...)
 				require.NotZero(t, got.code)
 				require.Empty(t, got.stdout)

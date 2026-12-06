@@ -23,6 +23,8 @@ func TestOrgProjectLookupChecksEveryPage(t *testing.T) {
 	}{
 		{name: "second match blocks resolution", target: "production", endPage: end, wantError: "Multiple projects", status: 200},
 		{name: "real ID takes precedence over another name", target: "proj_one", endPage: end, want: "proj_one", status: 200},
+		{name: "archived ID cannot select a name on the next page", target: "proj_archive", endPage: `{"data":[{"id":"proj_other","name":"proj_archive","status":"active"}],"has_more":false}`, wantError: "No visible project matches that ID", status: 200},
+		{name: "ID prefix is case sensitive", target: "Proj_Operations", endPage: `{"data":[{"id":"proj_other","name":"Proj_Operations","status":"active"}],"has_more":false}`, want: "proj_other", status: 200},
 		{name: "archived names do not cause ambiguity", target: "production", endPage: `{"data":[],"has_more":false}`, want: "proj_one", status: 200},
 		{name: "late request failure withholds early result", target: "production", endPage: `{"error":{"message":"private test text"}}`, wantError: "HTTP 403", status: 403},
 		{name: "renamed project", target: "production", endPage: `{"data":[{"id":"proj_one","name":"staging","status":"active"}],"has_more":false}`, wantError: "changed during lookup", status: 200},
