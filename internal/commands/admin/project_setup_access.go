@@ -129,6 +129,11 @@ func (r *projectSetupRun) matchesInvite(invite *openai.Invite) (bool, error) {
 	if invite == nil || !strings.EqualFold(invite.Email, r.input.Email) {
 		return false, nil
 	}
+	// A fresh request can grant access to exactly one project. Previously
+	// issued invitations can legitimately include other projects.
+	if r.inviteAttempted && len(invite.Projects) != 1 {
+		return false, r.failure(nil, "The new invitation did not confirm access to exactly one project. Inspect the invitation before retrying.")
+	}
 	var role string
 	var found bool
 	for _, p := range invite.Projects {
