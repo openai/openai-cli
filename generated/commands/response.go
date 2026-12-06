@@ -101,11 +101,6 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "The unique ID of the previous response to the model. Use this to\ncreate multi-turn conversations. Learn more about\n[conversation state](https://developers.openai.com/api/docs/guides/conversation-state). Cannot be used in conjunction with `conversation`.\n",
 			BodyPath: "previous_response_id",
 		},
-		&requestflag.Flag[map[string]any]{
-			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
-			BodyPath: "prompt",
-		},
 		&requestflag.Flag[*string]{
 			Name:     "prompt-cache-key",
 			Usage:    "Used by OpenAI to cache responses for similar requests to optimize your cache hit rates. Replaces the `user` field. [Learn more](https://developers.openai.com/api/docs/guides/prompt-caching).\n",
@@ -255,23 +250,6 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "moderation.policy",
 			Usage:      "The policy to apply to moderated response input and output.",
 			InnerField: "policy",
-		},
-	},
-	"prompt": {
-		&requestflag.InnerFlag[string]{
-			Name:       "prompt.id",
-			Usage:      "The unique identifier of the prompt template to use.",
-			InnerField: "id",
-		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "prompt.variables",
-			Usage:      "Optional map of values to substitute in for variables in your\nprompt. The substitution values can either be strings, or other\nResponse input types like images or files.\n",
-			InnerField: "variables",
-		},
-		&requestflag.InnerFlag[*string]{
-			Name:       "prompt.version",
-			Usage:      "Optional version of the prompt template.",
-			InnerField: "version",
 		},
 	},
 	"prompt-cache-options": {

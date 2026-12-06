@@ -79,7 +79,7 @@ func TestFilesCreateCLIDoesNotReplayUploads(t *testing.T) {
 	}
 }
 
-func TestVideosCreateCLIPropagatesExtensionlessDirectoryError(t *testing.T) {
+func TestImagesEditCLIPropagatesExtensionlessDirectoryError(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	require.NoError(t, os.Mkdir("artifactdir", 0o700))
@@ -92,12 +92,12 @@ func TestVideosCreateCLIPropagatesExtensionlessDirectoryError(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	err := runVideosCreateCLI(t.Context(), server.URL+"/", "@artifactdir")
+	err := runImagesEditCLI(t.Context(), server.URL+"/", []string{"artifactdir"})
 	require.ErrorContains(t, err, "is a directory")
 	require.Zero(t, requests.Load(), "an existing invalid upload must not fall back to a scalar")
 }
 
-func TestVideosCreateCLIUploadsExtensionlessFileWithoutTempDirectory(t *testing.T) {
+func TestImagesEditCLIUploadsExtensionlessFileWithoutTempDirectory(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	require.NoError(t, os.WriteFile("artifact", []byte("extensionless payload"), 0o600))
@@ -109,7 +109,7 @@ func TestVideosCreateCLIUploadsExtensionlessFileWithoutTempDirectory(t *testing.
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		file, _, err := r.FormFile("input_reference")
+		file, _, err := r.FormFile("image[]")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -126,7 +126,7 @@ func TestVideosCreateCLIUploadsExtensionlessFileWithoutTempDirectory(t *testing.
 	}))
 	t.Cleanup(server.Close)
 
-	require.NoError(t, runVideosCreateCLI(t.Context(), server.URL+"/", "@artifact"))
+	require.NoError(t, runImagesEditCLI(t.Context(), server.URL+"/", []string{"artifact"}))
 	require.Equal(t, []byte("extensionless payload"), <-received)
 }
 
@@ -136,33 +136,6 @@ func setUnavailableTempDir(t *testing.T) {
 	t.Setenv("TMPDIR", missing)
 	t.Setenv("TMP", missing)
 	t.Setenv("TEMP", missing)
-}
-
-func runVideosCreateCLI(ctx context.Context, baseURL, inputReference string) error {
-	create := runtimeTestCommand("videos", "create")
-	command := &cli.Command{
-		Name: "openai",
-		Flags: []cli.Flag{
-			&cli.BoolFlag{Name: "debug"},
-			&cli.StringFlag{Name: "base-url"},
-			&cli.StringFlag{Name: "format", Value: "json"},
-			&cli.StringFlag{Name: "transform"},
-			&cli.BoolFlag{Name: "raw-output"},
-			&cli.StringFlag{Name: "api-key"},
-		},
-		Commands: []*cli.Command{{
-			Name:     "videos",
-			Commands: []*cli.Command{&create},
-		}},
-	}
-	return command.Run(ctx, []string{
-		"openai",
-		"--api-key", "test-key",
-		"--base-url", baseURL,
-		"videos", "create",
-		"--prompt", "hello",
-		"--input-reference", inputReference,
-	})
 }
 
 func runImagesEditCLI(ctx context.Context, baseURL string, paths []string) error {

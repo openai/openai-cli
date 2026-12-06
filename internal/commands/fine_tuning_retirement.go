@@ -34,7 +34,7 @@ func removeTrainingHelp(command *cli.Command, path string) {
 				}
 			case *requestflag.Flag[*bool]:
 				if typed.Name == "store" && childPath == "chat:completions:create" {
-					typed.Usage = "Whether to store this chat completion for later retrieval and evals. Supports text and image inputs. Image inputs over 8MB will be dropped."
+					typed.Usage = "Whether to store this chat completion for later retrieval. Supports text and image inputs. Image inputs over 8MB will be dropped."
 				}
 			}
 		}

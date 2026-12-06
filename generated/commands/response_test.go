@@ -33,7 +33,6 @@ func TestResponsesCreate(t *testing.T) {
 			"--moderation", "{model: model, policy: {input: {mode: score}, output: {mode: score}}}",
 			"--parallel-tool-calls=true",
 			"--previous-response-id", "previous_response_id",
-			"--prompt", "{id: id, variables: {foo: string}, version: version}",
 			"--prompt-cache-key", "prompt-cache-key-1234",
 			"--prompt-cache-options", "{comparison_response_id: resp_123, mode: implicit, prewarm: true, ttl: 30m}",
 			"--prompt-cache-retention", "in_memory",
@@ -84,9 +83,6 @@ func TestResponsesCreate(t *testing.T) {
 			"--moderation.policy", "{input: {mode: score}, output: {mode: score}}",
 			"--parallel-tool-calls=true",
 			"--previous-response-id", "previous_response_id",
-			"--prompt.id", "id",
-			"--prompt.variables", "{foo: string}",
-			"--prompt.version", "version",
 			"--prompt-cache-key", "prompt-cache-key-1234",
 			"--prompt-cache-options.comparison-response-id", "resp_123",
 			"--prompt-cache-options.mode", "implicit",
@@ -148,11 +144,6 @@ func TestResponsesCreate(t *testing.T) {
 			"      mode: score\n" +
 			"parallel_tool_calls: true\n" +
 			"previous_response_id: previous_response_id\n" +
-			"prompt:\n" +
-			"  id: id\n" +
-			"  variables:\n" +
-			"    foo: string\n" +
-			"  version: version\n" +
 			"prompt_cache_key: prompt-cache-key-1234\n" +
 			"prompt_cache_options:\n" +
 			"  comparison_response_id: resp_123\n" +

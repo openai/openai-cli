@@ -67,7 +67,6 @@ func TestMainResponsesDefaultModel(t *testing.T) {
 		{name: "input file", options: []string{"--input", "@" + textFile}, want: map[string]any{"input": "file text", "model": model}},
 		{name: "piped YAML", stdin: "input: pipe prompt\n", want: map[string]any{"input": "pipe prompt", "model": model}},
 		{name: "structured input", stdin: `{"input":[{"role":"user","content":"fixture"}]}`, want: map[string]any{"input": []any{map[string]any{"role": "user", "content": "fixture"}}, "model": model}},
-		{name: "saved prompt", options: []string{"--input", prompt, "--prompt.id", "pmpt_fixture"}, want: map[string]any{"input": prompt, "prompt": map[string]any{"id": "pmpt_fixture"}}},
 		{name: "continuation", stdin: `{"input":"fixture","previous_response_id":"resp_fixture"}`, want: map[string]any{"input": "fixture", "previous_response_id": "resp_fixture"}},
 		{name: "conversation", stdin: `{"input":"fixture","conversation":{"id":"conv_fixture"}}`, want: map[string]any{"input": "fixture", "conversation": map[string]any{"id": "conv_fixture"}}},
 		{name: "empty input", stdin: `{"input":""}`, want: map[string]any{"input": ""}},

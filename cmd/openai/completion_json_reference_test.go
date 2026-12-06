@@ -30,7 +30,7 @@ func TestMainDispatchInlineJSONReference(t *testing.T) {
 		{"escaped at", []string{"responses", "create", "--metadata", `{"a":"\\@fixture@le`}, ""},
 		{"literal text", []string{"responses", "create", "--input", value}, ""},
 		{"structured input", []string{"responses", "create", "--input-structured", value}, ""},
-		{"array element type", []string{"beta:threads", "create-and-run", "--thread.messages", `["@fixture@le`}, ""},
+		{"array element type", []string{"chat:completions", "create", "--message", `["@fixture@le`}, ""},
 		{"complete operand", []string{"responses", "create", "--metadata", value + `"}`}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
