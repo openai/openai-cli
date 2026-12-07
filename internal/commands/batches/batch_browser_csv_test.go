@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -95,7 +95,7 @@ func TestBatchBrowserCSVReviewBackAndInvalidRowsMakeNoRequests(t *testing.T) {
 		w.WriteHeader(500)
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-preview-key"))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-preview-key"))
 	path := filepath.Join(t.TempDir(), "tickets.csv")
 	require.NoError(t, os.WriteFile(path, []byte("id,message\n001,Sample ticket\n"), 0600))
 	draft := newBatchBrowserDraft()
@@ -191,7 +191,7 @@ func TestBatchBrowserCSVSetupOpensReview(t *testing.T) {
 				w.WriteHeader(500)
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-preview-key"))
+			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-preview-key"))
 			var screens []string
 			menuVisits := 0
 			_, err := (workflow{}).createBatchInBrowser(t.Context(), cmd, client, nil, draft, func(_ context.Context, m *batchBrowserScreen) error {

@@ -19,7 +19,7 @@ import (
 	"github.com/openai/openai-cli/internal/readable"
 	clirequest "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )

@@ -12,8 +12,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -55,7 +55,7 @@ func TestBatchBrowserJSONLReviewsTheSelectedFileBeforeUpload(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-browser-key"))
+			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-browser-key"))
 			visits := 0
 			batch, err := (workflow{}).createBatchInBrowser(t.Context(), &cli.Command{}, client, nil, newBatchBrowserDraft(), func(_ context.Context, m *batchBrowserScreen) error {
 				switch m.title {

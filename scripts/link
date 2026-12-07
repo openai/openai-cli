@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 REPLACEMENT="${1:-"../openai-go"}"
 echo "==> Replacing Go SDK with $REPLACEMENT"
 if [[ -d "$REPLACEMENT" ]] || go list -m "$REPLACEMENT" >/dev/null; then
-    go mod edit -replace github.com/openai/openai-go/v3="$REPLACEMENT"
+    go mod edit -replace github.com/openai/openai-go/v4="$REPLACEMENT"
     go mod tidy -e
 else
     echo "Skipping Go SDK replacement (branch may not exist on Go SDK)"

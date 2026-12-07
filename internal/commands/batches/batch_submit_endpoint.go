@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/clihelp"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 )
 
 var batchSubmitEndpoints = [...]openai.BatchNewParamsEndpoint{
@@ -20,7 +20,7 @@ var batchSubmitEndpoints = [...]openai.BatchNewParamsEndpoint{
 	openai.BatchNewParamsEndpointV1Moderations,
 	openai.BatchNewParamsEndpointV1ImagesGenerations,
 	openai.BatchNewParamsEndpointV1ImagesEdits,
-	openai.BatchNewParamsEndpointV1Videos,
+	"/v1/videos", // Keep inferring the legacy endpoint for compatible servers.
 }
 
 // inferBatchSubmitEndpoint inspects the private bytes that submission uploads.

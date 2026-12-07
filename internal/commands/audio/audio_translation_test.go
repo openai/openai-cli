@@ -22,8 +22,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/audiolive"
 	"github.com/openai/openai-cli/internal/modeldefaults"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -38,7 +38,7 @@ func TestLiveTranslationSetupErrorsAreUsefulAndPrivate(t *testing.T) {
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			_, err := connectAudioTranslation(ctx, audiolive.Config{Language: "en"}, []option.RequestOption{option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithMaxRetries(0)})
+			_, err := connectAudioTranslation(ctx, audiolive.Config{Language: "en"}, []option.RequestOption{option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0)})
 			require.ErrorContains(t, err, message)
 			require.NotContains(t, err.Error(), "synthetic-private-diagnostic")
 			require.NotContains(t, err.Error(), "synthetic-test-key")
@@ -97,7 +97,7 @@ func TestTranslationReportsInterruptedSetupAfterUpgrade(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := connectAudioTranslation(ctx, audiolive.Config{Language: "en"}, []option.RequestOption{option.WithBaseURL(server.URL + "/v1/"), option.WithAPIKey("synthetic-test-key")})
+	_, err := connectAudioTranslation(ctx, audiolive.Config{Language: "en"}, []option.RequestOption{option.WithBaseURL(server.URL + "/v1/"), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-test-key")})
 	require.ErrorContains(t, err, "connection opened, but session setup did not finish")
 }
 
@@ -131,7 +131,7 @@ func TestTranslationSendsNoSettingsUntilSessionCreated(t *testing.T) {
 		}))
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		session, err := connectAudioTranslation(ctx, audiolive.Config{Language: "hi"}, []option.RequestOption{
-			option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"),
+			option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithUnsafeAllowHTTP(),
 		})
 		if session != nil {
 			session.Abort()
@@ -160,7 +160,7 @@ func TestTranslationEndpointsDoNotSendAnAdminKey(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":{"code":"invalid_api_key"}}`)
 	}))
 	defer server.Close()
-	options := []option.RequestOption{option.WithBaseURL(server.URL + "/v1/"), option.WithAdminAPIKey("synthetic-admin"), option.WithMaxRetries(0)}
+	options := []option.RequestOption{option.WithBaseURL(server.URL + "/v1/"), option.WithUnsafeAllowHTTP(), option.WithAdminAPIKey("synthetic-admin"), option.WithMaxRetries(0)}
 	_, err := connectAudioTranslation(t.Context(), audiolive.Config{Language: "en"}, options)
 	require.ErrorContains(t, err, "verify your access")
 	_, err = translateTypedText(t.Context(), "Hello", "English", "", options)
@@ -201,7 +201,7 @@ func TestTypedTranslationRequestAndResults(t *testing.T) {
 			}))
 			defer server.Close()
 			out, err := translateTypedText(t.Context(), input, "French", test.model,
-				[]option.RequestOption{option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithMaxRetries(0)})
+				[]option.RequestOption{option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0)})
 			if test.wantError {
 				require.Error(t, err)
 				require.NotContains(t, err.Error(), "private partial text")
@@ -407,7 +407,7 @@ func testTranslationRoundTrip(t *testing.T, selection audiolive.Config, translat
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	session, err := connectAudioTranslation(ctx, selection, []option.RequestOption{option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithMaxRetries(0)})
+	session, err := connectAudioTranslation(ctx, selection, []option.RequestOption{option.WithAPIKey("synthetic-test-key"), option.WithBaseURL(server.URL + "/v1/"), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0)})
 	require.NoError(t, err)
 	defer session.Abort()
 	var config map[string]any
