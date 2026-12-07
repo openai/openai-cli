@@ -129,6 +129,9 @@ func ConfigureCommand(root *cli.Command) {
 				return ctx, err
 			}
 		}
+		if images.IsHistoryCommand(command) {
+			return ctx, requestconfig.ConfigureProjectContext(ctx, command.Root())
+		}
 		if IsLocalUtilityCommand(command) {
 			return ctx, nil
 		}

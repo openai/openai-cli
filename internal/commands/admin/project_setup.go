@@ -162,6 +162,9 @@ func runProjectSetup(ctx context.Context, cmd *cli.Command, policy Options) erro
 }
 
 func projectSetupOrganization(cmd *cli.Command) (string, error) {
+	if selection, ok := requestconfig.ConfiguredProjectContext(cmd.Root()); ok {
+		return selection.Organization.Value, nil
+	}
 	const header = "OpenAI-Organization"
 	headers, err := requestconfig.Headers(cmd)
 	if err != nil {

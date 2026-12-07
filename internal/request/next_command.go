@@ -10,6 +10,12 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// HasProfileSelection identifies commands whose next invocation must preserve the selected or disabled profile.
+func HasProfileSelection(root *cli.Command) bool {
+	selection, _ := ConfiguredProjectContext(root)
+	return root.IsSet("profile") || selection.Profile != ""
+}
+
 // NextCommandOptions reproduces request selection without copying credentials into terminal output.
 func NextCommandOptions(root *cli.Command) (args []string, omit bool) {
 	if root.IsSet("header") {

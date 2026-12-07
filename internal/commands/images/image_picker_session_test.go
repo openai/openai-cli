@@ -208,3 +208,23 @@ func TestImagePickerUnsupportedShellSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestImagePickerPreservesProfileOnPrintedCommand(t *testing.T) {
+	original := []string{"--profile=", "--project=proj_one"}
+	m, err := newImagePicker(imagePickerOptions{Shell: "bash", Prompt: "Example", connection: imagePickerConnection{args: original}})
+	require.NoError(t, err)
+	preview := m.commandText()
+	require.Contains(t, preview, "--project=proj_one")
+	require.Contains(t, preview, "--profile=")
+	m.finishSubmission(m.settings, true)
+	var out bytes.Buffer
+	require.NoError(t, finishImagePickerSelection(t.Context(), &out, &out, "", &m.result))
+	require.Equal(t, preview+"\n", out.String())
+	require.NotContains(t, m.result.Args, "--profile=")
+	m.connection.private = true
+	require.NotContains(t, m.commandText(), "--project=")
+	m.finishSubmission(m.settings, true)
+	out.Reset()
+	require.Error(t, finishImagePickerSelection(t.Context(), &out, &out, "", &m.result))
+	require.Empty(t, out.String())
+}

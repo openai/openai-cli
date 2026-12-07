@@ -24,6 +24,8 @@ openai auth status
 Use `profile activate work` to return to your previous settings.
 Use `profile set staging --project proj_next` to change the ID saved under that name.
 Selecting a profile keeps your existing credentials. Platform checks access when you make a request.
+Image history uses the effective organization and project selected by the CLI.
+Exported curl and SDK recipes read their own environment when you run them.
 
 ## Override one request
 
