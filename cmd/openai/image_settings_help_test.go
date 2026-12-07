@@ -72,9 +72,7 @@ func TestMainImageSettingsHelpScope(t *testing.T) {
 				for _, want := range []string{"existing folder", "--format json", "without saving", "Saving default when model and response-format are omitted", "Explicit models retain API defaults", "Positive values enable streaming when saving", "When saving, only the final image is kept", "Use --format json for API events", "--max-items or use -1"} {
 					require.Contains(t, text, want)
 				}
-				if operation == "edit" {
-					require.NotRegexp(t, `(?m)^\s+--moderation(?:[=,\s]|$)`, full.stdout)
-				}
+				require.Regexp(t, `(?m)^\s+--moderation(?:[=,\s]|$)`, full.stdout)
 			}
 		})
 	}

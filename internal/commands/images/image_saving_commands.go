@@ -41,7 +41,7 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 		}
 		registerImageSavingFlags(command)
 		if name == "edit" {
-			registerImageEditSVGFlags(command)
+			registerImageEditFlags(command)
 			command.UsageText = "openai images edit [--image=PATH | --reference=SOURCE]... [--prompt=TEXT] [FLAGS]"
 			command.Flags = append(command.Flags, &editReferenceFlag{&requestflag.Flag[[]map[string]any]{
 				Name: "reference", BodyPath: "images", InputPolicy: requestflag.InputPolicyTyped,
@@ -65,12 +65,16 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 	}
 }
 
-// Supply SVG author settings for older generated edit commands.
-func registerImageEditSVGFlags(command *cli.Command) {
-	for _, flag := range command.Flags {
-		if slices.Contains(flag.Names(), "svg") {
-			return
-		}
+// Supply only the settings missing from older generated edit commands.
+func registerImageEditFlags(command *cli.Command) {
+	if !imageCommandHasFlag(command, "moderation") {
+		command.Flags = append(command.Flags, &requestflag.Flag[string]{
+			Name: "moderation", BodyPath: "moderation", Default: "auto", InputPolicy: requestflag.InputPolicyText,
+			Usage: "Use `auto` for standard content filtering or `low` for less restrictive filtering.",
+		})
+	}
+	if imageCommandHasFlag(command, "svg") {
+		return
 	}
 	svg := &requestflag.Flag[map[string]any]{
 		Name: "svg", BodyPath: "svg", InputPolicy: requestflag.InputPolicyTyped,
@@ -86,6 +90,12 @@ func registerImageEditSVGFlags(command *cli.Command) {
 			Usage: "Set reasoning options for the SVG author model.",
 		},
 	)
+}
+
+func imageCommandHasFlag(command *cli.Command, name string) bool {
+	return slices.ContainsFunc(command.Flags, func(flag cli.Flag) bool {
+		return slices.Contains(flag.Names(), name)
+	})
 }
 
 func registerImageSavingFlags(command *cli.Command) {
