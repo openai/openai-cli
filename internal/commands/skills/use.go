@@ -24,6 +24,12 @@ type Selection struct {
 
 const selectionKey = "skills-use-selection"
 
+// FromPicker reports whether the user confirmed a task in the terminal.
+func FromPicker(cmd *cli.Command) bool {
+	_, ok := cmd.Metadata[selectionKey].(Selection)
+	return ok
+}
+
 func Use(next cli.ActionFunc, choose func(context.Context, *cli.Command) (Selection, error)) cli.ActionFunc {
 	return func(ctx context.Context, cmd *cli.Command) error {
 		if cmd.Args().Present() {
