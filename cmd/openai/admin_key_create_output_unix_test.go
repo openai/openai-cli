@@ -181,7 +181,7 @@ func TestMainAdminKeyCreateSignalWithBlockedTerminalReceipt(t *testing.T) {
 }
 
 const adminKeyBlockedReceiptPTY = `
-import json, os, pty, signal, subprocess, sys, time, tty
+import json, os, pty, signal, subprocess, sys, termios, time, tty
 from pathlib import Path
 
 master, terminal = pty.openpty()
@@ -195,6 +195,9 @@ try:
             except BlockingIOError:
                 break
     os.set_blocking(terminal, True)
+    # Linux can drain a full slave queue into the master before the receipt.
+    # Keep output stopped until the child exits, even if space becomes available.
+    termios.tcflow(terminal, termios.TCOOFF)
     mode, path = sys.argv[1], Path(sys.argv[2])
     combined = mode == "keyless-combined"
     child = subprocess.Popen(sys.argv[3:], stdin=subprocess.DEVNULL,
@@ -232,6 +235,9 @@ try:
             child.kill()
             child.wait()
 finally:
-    os.close(terminal)
-    os.close(master)
+    try:
+        termios.tcflow(terminal, termios.TCOON)
+    finally:
+        os.close(terminal)
+        os.close(master)
 `
