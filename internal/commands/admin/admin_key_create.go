@@ -13,52 +13,36 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/clihelp"
-	"github.com/openai/openai-cli/internal/commands"
 	clioutput "github.com/openai/openai-cli/internal/output"
+	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
-const adminKeyCreateOperation = "admin.admin-api-keys.create"
-
-// RegisterAdminKeyCreate adds explicit secret delivery before compatibility routes are cloned.
-func RegisterAdminKeyCreate(root *cli.Command, policy Options) {
-	group := root.Command("admin:organization:admin-api-keys")
-	if group == nil {
-		return
-	}
-	if create := group.Command("create"); create != nil {
-		create.Flags = append(create.Flags, &cli.StringFlag{
-			Name:  "secret-output",
-			Usage: "Save to a new private file or to redirected stdout with explicit JSON or JSONL. Required.",
-		})
-		create.Action = func(ctx context.Context, cmd *cli.Command) error {
-			return runAdminKeyCreate(ctx, cmd, policy)
-		}
-	}
-}
-
-// IsAdminKeyCreate identifies the key creation operation across compatibility aliases.
-func IsAdminKeyCreate(command *cli.Command) bool {
-	return command != nil && command.Name == "create" && commands.ResourceName(command) == "admin:organization:admin-api-keys"
-}
-
-func runAdminKeyCreate(ctx context.Context, command *cli.Command, policy Options) (failure error) {
-	root := command.Root()
-	stdout := root.Writer
-	if stdout == nil {
-		stdout = os.Stdout
-	}
-	path, format, err := adminKeyOutputSelection(command, stdout, policy)
+func (creation keyCreation) run(ctx context.Context, command *cli.Command, policy Options) (failure error) {
+	stdout := keyOutputWriter(command.Root())
+	credentials := requestconfig.ConfiguredCredentials(command.Root(), os.LookupEnv)
+	path, format, err := creation.outputSelection(command, stdout, policy, credentials)
 	if err != nil {
 		return err
 	}
 
-	options, err := prepareAdminKeyRequest(ctx, command, policy)
+	keyless := false
+	options, err := creation.prepareRequest(ctx, command, policy, func(body []byte) {
+		keyless = creation.resource == serviceAccountsResource && gjson.GetBytes(body, "create_service_account_only").Type == gjson.True
+	})
 	if err != nil {
 		return err
+	}
+	if keyless && path != "" {
+		return creation.failure("invalid_arguments", "not_sent", "A keyless service account has no secret to save.",
+			"Omit --secret-output when creating a service account without a key.", 3)
+	}
+	if !keyless && path == "" {
+		return creation.missingDestination()
 	}
 
 	ctx, stop := clioutput.DownloadSignalContext(ctx)
@@ -66,22 +50,22 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command, policy Options
 	writeOutput, closeOutput, err := prepareAdminKeyWriter(ctx, stdout)
 	if err != nil {
 		if ctx.Err() != nil {
-			return canceledAdminKeyCreate(ctx, "not_sent")
+			return creation.canceled(ctx, "not_sent")
 		}
-		return adminKeyError("output_unavailable", "not_sent", "Stdout is unavailable.",
+		return creation.failure("output_unavailable", "not_sent", "Stdout is unavailable.",
 			"Redirect stdout to a writable destination.", 1)
 	}
 	defer closeOutput()
 	var file *adminKeySecretFile
 	destination := adminKeyDestination{Kind: "stdout"}
-	if path != "stdout" {
+	if !keyless && path != "stdout" {
 		file, err = reserveAdminKeySecretFile(path)
 		if err != nil {
 			message := "Could not reserve a new private file."
 			if errors.Is(err, errAdminKeySecretCleanup) {
 				message += " The CLI could not clean up the reserved file."
 			}
-			return adminKeyError("output_unavailable", "not_sent", message,
+			return creation.failure("output_unavailable", "not_sent", message,
 				"Choose an unused file name in a private directory you own.", 1)
 		}
 		destination = adminKeyDestination{Kind: "file", Path: &file.path}
@@ -99,13 +83,13 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command, policy Options
 				operationFailure.Message += " The CLI could not clean up the reserved file."
 			}
 		}()
-		if containsAdminCredential(command, file.path) {
-			return adminKeyError("invalid_arguments", "not_sent", "The destination path contains a configured credential.",
+		if containsConfiguredAdminCredential(file.path, credentials) {
+			return creation.failure("invalid_arguments", "not_sent", "The destination path contains a configured credential.",
 				"Choose a private file path that does not contain credential values.", 3)
 		}
 	}
 	if ctx.Err() != nil {
-		return canceledAdminKeyCreate(ctx, "not_sent")
+		return creation.canceled(ctx, "not_sent")
 	}
 
 	var body []byte
@@ -124,9 +108,9 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command, policy Options
 			return next(request)
 		}))
 	client := openai.NewClient(policy.DefaultRequestOptions(command)...)
-	_, err = client.Admin.Organization.AdminAPIKeys.New(ctx, openai.AdminOrganizationAdminAPIKeyNewParams{}, options...)
+	err = creation.send(ctx, command, client, options)
 	if reservationFailure {
-		return adminKeyError("output_unavailable", "not_sent", "The private file changed before the request.",
+		return creation.failure("output_unavailable", "not_sent", "The private file changed before the request.",
 			"Choose an unused file name in a private directory you own.", 1)
 	}
 	status := 0
@@ -134,92 +118,130 @@ func runAdminKeyCreate(ctx context.Context, command *cli.Command, policy Options
 		status = response.StatusCode
 	}
 	if err != nil || status < 200 || status >= 300 {
-		return failedAdminKeyRequest(ctx, err, attempted, status)
+		return creation.failedRequest(ctx, err, attempted, status)
 	}
 
-	var result struct {
+	type issuedKey struct {
 		ID    string `json:"id"`
 		Value string `json:"value"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil || strings.TrimSpace(result.Value) == "" || strings.TrimSpace(result.ID) == "" {
-		return adminKeyUnknown("invalid_response", "The API returned an incomplete Admin key response.", status)
+	var result struct {
+		issuedKey
+		Role   string     `json:"role"`
+		APIKey *issuedKey `json:"api_key"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil || strings.TrimSpace(result.ID) == "" {
+		return creation.unknown("invalid_response", "The API returned an incomplete creation response.", status)
+	}
+	if keyless {
+		// On a terminal, never render an unexpected secret from a keyless response.
+		if result.APIKey != nil || result.Value != "" {
+			return creation.unknown("invalid_response", "The API unexpectedly returned a key for a keyless service account.", status)
+		}
+		// A missing field also decodes to a nil pointer. Only an explicit null
+		// and role none confirm that the account has no initial key.
+		if result.Role != "none" || gjson.GetBytes(body, "api_key").Raw != "null" {
+			return creation.unknown("invalid_response", "The CLI could not confirm that the service account was created without a key.", status)
+		}
+		message := "Created service account"
+		if safeAdminKeyIdentifier(credentials, result.ID, "sa_", "") || safeAdminKeyIdentifier(credentials, result.ID, "user_", "") ||
+			safeAdminKeyIdentifier(credentials, result.ID, "svc_acct_", "") {
+			message += " " + result.ID
+		}
+		if err := writeOutput([]byte(message + " without an API key.\n")); err != nil {
+			return creation.failure("result_delivery_failed", "succeeded", "The CLI could not print the service account receipt.", creation.recovery, 1)
+		}
+		return nil
+	}
+	key := &result.issuedKey
+	if creation.resource == serviceAccountsResource {
+		key = result.APIKey
+	}
+	if key == nil || strings.TrimSpace(key.Value) == "" || strings.TrimSpace(key.ID) == "" {
+		return creation.unknown("invalid_response", "The API returned an incomplete key response.", status)
 	}
 	// Compact the original response to preserve all fields, including ones the SDK may not know.
 	var secret bytes.Buffer
 	if err := json.Compact(&secret, body); err != nil {
-		return adminKeyUnknown("invalid_response", "The API returned an invalid Admin key response.", status)
+		return creation.unknown("invalid_response", "The API returned an invalid key response.", status)
 	}
 	secret.WriteByte('\n')
 	resourceIDs := []adminKeyResourceID{}
-	if safeAdminKeyIdentifier(command, result.ID, "key_", result.Value) {
-		resourceIDs = append(resourceIDs, adminKeyResourceID{Kind: "admin_api_key", ID: result.ID})
+	if safeAdminKeyIdentifier(credentials, key.ID, "key_", key.Value) {
+		resourceIDs = append(resourceIDs, adminKeyResourceID{Kind: creation.keyKind, ID: key.ID})
 	}
 
 	if file == nil {
 		if err := writeOutput(secret.Bytes()); err != nil {
-			return failedAdminKeyDelivery(ctx, "secret_delivery_failed", resourceIDs, destination, status)
+			return creation.failedDelivery(ctx, "secret_delivery_failed", resourceIDs, destination, status)
 		}
 		return nil
 	}
-	pathContainsKey := strings.Contains(file.path, result.Value)
+	pathContainsKey := strings.Contains(file.path, key.Value)
 	if pathContainsKey {
 		destination.Path = nil
 	}
 	if err := file.deliver(secret.Bytes()); err != nil {
-		return failedAdminKeyDelivery(ctx, "secret_delivery_failed", resourceIDs, destination, status)
+		return creation.failedDelivery(ctx, "secret_delivery_failed", resourceIDs, destination, status)
 	}
 
 	if pathContainsKey {
-		return failedAdminKeyDelivery(ctx, "result_delivery_failed", resourceIDs, destination, status)
+		return creation.failedDelivery(ctx, "result_delivery_failed", resourceIDs, destination, status)
 	}
 
 	var requestID *string
 	id := clioutput.APIRequestID(&openai.Error{Request: outgoing, Response: response})
-	if safeAdminKeyIdentifier(command, id, "req_", result.Value) {
+	if safeAdminKeyIdentifier(credentials, id, "req_", key.Value) {
 		requestID = &id
 	}
 	receipt := adminKeyReceiptResult{
-		Kind: "secret_delivery", Operation: adminKeyCreateOperation, ResourceIDs: resourceIDs,
+		Kind: "secret_delivery", Operation: creation.operation, ResourceIDs: resourceIDs,
 		RemoteOutcome: "succeeded", DeliveryOutcome: "succeeded", Destination: destination, RequestID: requestID,
 	}
-	if err := writeAdminKeyReceipt(writeOutput, format, receipt); err != nil {
-		return failedAdminKeyDelivery(ctx, "result_delivery_failed", resourceIDs, destination, status)
+	if err := creation.writeReceipt(writeOutput, format, receipt); err != nil {
+		return creation.failedDelivery(ctx, "result_delivery_failed", resourceIDs, destination, status)
 	}
 	return nil
 }
 
-func adminKeyOutputSelection(command *cli.Command, stdout io.Writer, policy Options) (path, format string, err error) {
+func (creation keyCreation) outputSelection(command *cli.Command, stdout io.Writer, policy Options, credentials []string) (path, format string, err error) {
 	root := command.Root()
 	path = command.String("secret-output")
-	if path == "" || command.Count("secret-output") != 1 {
-		return "", "", adminKeyError("invalid_arguments", "not_sent", "Set --secret-output once to save the new Admin key.",
-			"Use a new private file, or select stdout with an explicit JSON or JSONL format.", 3)
+	// The merged request determines whether the service account needs a key.
+	mayBeKeyless := creation.resource == serviceAccountsResource && !command.IsSet("secret-output")
+	if !mayBeKeyless && (path == "" || command.Count("secret-output") != 1) {
+		return "", "", creation.missingDestination()
 	}
-	if path != "stdout" && containsAdminCredential(command, path) {
-		return "", "", adminKeyError("invalid_arguments", "not_sent", "The destination path contains a configured credential.",
+	if path != "stdout" && containsConfiguredAdminCredential(path, credentials) {
+		return "", "", creation.failure("invalid_arguments", "not_sent", "The destination path contains a configured credential.",
 			"Choose a private file path that does not contain credential values.", 3)
 	}
-	if command.Args().Present() || root.Bool("raw-output") || root.String("transform") != "" || root.String("transform-error") != "" ||
+	if !creation.bindPath(command) || root.Bool("raw-output") || root.String("transform") != "" || root.String("transform-error") != "" ||
 		policy.DebugRequested(root) {
-		return "", "", adminKeyError("invalid_arguments", "not_sent", "Admin key creation cannot use extra arguments, transforms, raw output, or debug options.",
+		return "", "", creation.failure("invalid_arguments", "not_sent", "Key creation cannot use extra arguments, transforms, raw output, or debug options.",
 			"Remove those arguments and try again.", 3)
 	}
 	format = strings.ToLower(root.String("format"))
 	if !adminKeySafeFormat(format) || !adminKeySafeFormat(strings.ToLower(root.String("format-error"))) {
-		return "", "", adminKeyError("unsupported_format", "not_sent", "Admin key creation supports text, JSON, and JSONL receipts and errors.",
+		return "", "", creation.failure("unsupported_format", "not_sent", "Key creation supports text, JSON, and JSONL receipts and errors.",
 			"Choose a supported format.", 3)
 	}
 	if path == "stdout" && (!root.IsSet("format") || (format != "json" && format != "jsonl") || policy.IsTerminal(stdout) || clihelp.IsTerminalFile(stdout)) {
-		return "", "", adminKeyError("unsupported_format", "not_sent", "Secret stdout requires redirection and an explicit JSON or JSONL format.",
+		return "", "", creation.failure("unsupported_format", "not_sent", "Secret stdout requires redirection and an explicit JSON or JSONL format.",
 			"Redirect stdout or choose a new private file.", 3)
 	}
 	if file, ok := stdout.(*os.File); ok && path == "stdout" {
 		if info, err := file.Stat(); err != nil || info.IsDir() || !terminal.IsWritableFile(file) {
-			return "", "", adminKeyError("output_unavailable", "not_sent", "Stdout is unavailable.",
+			return "", "", creation.failure("output_unavailable", "not_sent", "Stdout is unavailable.",
 				"Redirect stdout to a writable destination or choose a new private file.", 1)
 		}
 	}
 	return path, format, nil
+}
+
+func (creation keyCreation) missingDestination() error {
+	return creation.failure("invalid_arguments", "not_sent", "Set --secret-output once to save the new "+creation.label+".",
+		"Use a new private file, or select stdout with an explicit JSON or JSONL format.", 3)
 }
 
 func adminKeySafeFormat(format string) bool {
@@ -276,13 +298,17 @@ func writeAdminKeyOutput(out io.Writer, data []byte) error {
 	return write(out)
 }
 
-func failedAdminKeyRequest(ctx context.Context, err error, attempted bool, status int) *adminKeyCreateError {
+func (creation keyCreation) failedRequest(ctx context.Context, err error, attempted bool, status int) *adminKeyCreateError {
+	resource, request := creation.label, "key"
+	if creation.resource == serviceAccountsResource {
+		resource, request = "service account", "service account"
+	}
 	var network *net.OpError
 	if !attempted || status == 0 && errors.As(err, &network) && network.Op == "dial" {
 		if ctx.Err() != nil {
-			return canceledAdminKeyCreate(ctx, "not_sent")
+			return creation.canceled(ctx, "not_sent")
 		}
-		return adminKeyError("api_error", "not_sent", "Could not send the Admin key request.",
+		return creation.failure("api_error", "not_sent", "Could not send the "+request+" request.",
 			"Check your connection, proxy, and --base-url setting.", 1)
 	}
 	// The API documents 404 as a lookup failure after creation. Only classify
@@ -292,22 +318,25 @@ func failedAdminKeyRequest(ctx context.Context, err error, attempted bool, statu
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
 			next = "Check the Admin API key and its organization before trying again."
 		}
-		failure := adminKeyError("api_error", "rejected", fmt.Sprintf("The API rejected Admin key creation (HTTP %d).", status), next, 1)
+		failure := creation.failure("api_error", "rejected", fmt.Sprintf("The API rejected %s creation (HTTP %d).", resource, status), next, 1)
 		failure.HTTPStatus = &status
 		return failure
 	}
 	if ctx.Err() != nil {
-		failure := canceledAdminKeyCreate(ctx, "unknown")
+		failure := creation.canceled(ctx, "unknown")
 		if status != 0 {
 			failure.HTTPStatus = &status
 		}
 		return failure
 	}
-	return adminKeyUnknown("operation_outcome_unknown", "The CLI could not confirm whether the API created an Admin key.", status)
+	if creation.resource == serviceAccountsResource {
+		return creation.unknown("operation_outcome_unknown", "The CLI could not confirm whether the API created the service account.", status)
+	}
+	return creation.unknown("operation_outcome_unknown", "The CLI could not confirm whether the API created a key.", status)
 }
 
-func safeAdminKeyIdentifier(command *cli.Command, id, prefix, secret string) bool {
-	if !strings.HasPrefix(id, prefix) || len(id) <= len(prefix) || len(id) > 256 || strings.Contains(id, secret) || containsAdminCredential(command, id) {
+func safeAdminKeyIdentifier(credentials []string, id, prefix, secret string) bool {
+	if !strings.HasPrefix(id, prefix) || len(id) <= len(prefix) || len(id) > 256 || (secret != "" && strings.Contains(id, secret)) || containsConfiguredAdminCredential(id, credentials) {
 		return false
 	}
 	for _, char := range id[len(prefix):] {

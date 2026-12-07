@@ -122,6 +122,9 @@ The [project lifecycle guide](project-lifecycle.md) covers rename and archive.
 
 ## Inspect keys and spending
 
+Run `openai org keys rotation-plan --owner service-account` to preview a replacement without changing access.
+See [key rotation](key-rotation.md) for private file delivery and verification steps.
+
 ```sh
 openai admin projects api-keys list --project-id proj_example --owner-project-access any
 openai admin admin-api-keys list

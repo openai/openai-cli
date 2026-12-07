@@ -15,6 +15,6 @@ type Options struct {
 	DiagnosticsAllowed    func(*cli.Command) bool
 
 	// Key creation uses the same request preparation and debug flags as the generated action.
-	PrepareKeyCreate func(*cli.Command, io.Reader) ([]option.RequestOption, error)
+	PrepareKeyCreate func(*cli.Command, io.Reader, ...func([]byte)) ([]option.RequestOption, error)
 	DebugRequested   func(*cli.Command) bool
 }
