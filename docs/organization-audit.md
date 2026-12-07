@@ -108,4 +108,8 @@ openai admin admin-api-keys cleanup --organization org_example --unused-before 2
 
 The same timestamp and confirmation rules apply to Admin keys.
 `OPENAI_ORG_ID` can supply the organization ID.
-The CLI binds requests to that organization.
+The CLI checks the outgoing organization header before each request.
+An organization header can also select the organization.
+Conflicting organization selections stop cleanup before the CLI sends a request.
+Both key reviews include the organization ID when the request explicitly selects one.
+A project review without an organization ID uses the Admin credential's organization.

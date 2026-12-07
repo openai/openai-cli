@@ -162,7 +162,7 @@ func TestMainAdminKeyCleanup(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), "openai", "admin", "admin-api-keys", "cleanup", "--organization", "org_demo", "--header", "OpenAI-Organization: org_other", "--unused-before", "2020-01-01", "--key-id", "admin_a", "--apply", "--yes", "--format", "json")
+			got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), "openai", "admin", "admin-api-keys", "cleanup", "--organization", "org_demo", "--unused-before", "2020-01-01", "--key-id", "admin_a", "--apply", "--yes", "--format", "json")
 			require.Equal(t, tc.wantCode, got.code, got.stderr)
 			assert.EqualValues(t, tc.gets, gets.Load())
 			assert.EqualValues(t, tc.deletes, deletes.Load())
@@ -204,4 +204,87 @@ func TestMainAdminKeyCleanupPreviewAndScope(t *testing.T) {
 	require.NotZero(t, got.code)
 	assert.Contains(t, got.stderr, "Select the exact organization")
 	assert.EqualValues(t, 6, reads.Load())
+	conflict := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), "openai", "admin", "admin-api-keys", "cleanup", "--organization", "org_demo", "--header", "OpenAI-Organization: org_other", "--unused-before", "2020-01-01", "--key-id", "admin_old", "--apply", "--yes")
+	assert.NotZero(t, conflict.code)
+	assert.Contains(t, conflict.stderr, "conflict")
+	assert.EqualValues(t, 6, reads.Load())
+
+}
+
+func TestMainKeyCleanupRejectsRedirectEvidence(t *testing.T) {
+	for _, scope := range []string{"admin", "project"} {
+		for _, stage := range []string{"list", "first read", "last read", "delete"} {
+			t.Run(scope+"/"+stage, func(t *testing.T) {
+				var reads, writes atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, "org_demo", r.Header.Get("OpenAI-Organization"))
+					w.Header().Set("Content-Type", "application/json")
+					obj := "organization.project.api_key"
+					if scope == "admin" {
+						obj = "organization.admin_api_key"
+					}
+					metadata := strings.Replace(cleanupFixture("key_a", "200"), "organization.project.api_key", obj, 1)
+					if r.Method == "DELETE" {
+						writes.Add(1)
+						w.WriteHeader(302)
+						_, _ = fmt.Fprintf(w, `{"id":"key_a","deleted":true,"object":"%s.deleted"}`, obj)
+						return
+					}
+					count := reads.Add(1)
+					if stage == "list" || stage == "first read" || stage == "last read" && count == 2 {
+						w.WriteHeader(302)
+					}
+					if stage == "list" {
+						_, _ = fmt.Fprintf(w, `{"data":[%s],"has_more":false}`, metadata)
+					} else {
+						_, _ = io.WriteString(w, metadata)
+					}
+				}))
+				defer server.Close()
+				args := []string{"openai", "org", "keys", "cleanup", "--project-id", "proj_example"}
+				if scope == "admin" {
+					args = []string{"openai", "admin", "admin-api-keys", "cleanup"}
+				}
+				args = append(args, "--unused-before", "2020-01-01", "--organization", "org_demo", "--format", "json")
+				if stage != "list" {
+					args = append(args, "--key-id", "key_a", "--apply", "--yes")
+				}
+				got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
+				require.NotZero(t, got.code)
+				assert.NotContains(t, got.stdout, `"status":"deleted"`)
+				assert.NotContains(t, got.stdout, `"status":"candidate"`)
+				if stage == "delete" {
+					assert.EqualValues(t, 1, writes.Load())
+				} else {
+					assert.Zero(t, writes.Load())
+				}
+			})
+		}
+	}
+}
+
+func TestMainKeyCleanupUsesEffectiveOrganization(t *testing.T) {
+	for _, scope := range []string{"admin", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "org_header", r.Header.Get("OpenAI-Organization"))
+				w.Header().Set("Content-Type", "application/json")
+				key := cleanupFixture("key_a", "200")
+				if scope == "admin" {
+					key = adminCleanupFixture("key_a", "200")
+				}
+				_, _ = io.WriteString(w, key)
+			}))
+			defer server.Close()
+			args := []string{"openai", "org", "keys", "cleanup", "--project-id", "proj_a"}
+			if scope == "admin" {
+				args = []string{"openai", "admin", "admin-api-keys", "cleanup"}
+			}
+			args = append(args, "--unused-before", "2020-01-01", "--key-id", "key_a", "--format", "json")
+			env := append(keyInventoryEnv(server), "OPENAI_CUSTOM_HEADERS=OpenAI-Organization: org_header")
+			got := runMainDispatchWithEnv(t, "bash", env, args...)
+			require.Zero(t, got.code, got.stderr)
+			assert.Contains(t, got.stdout, `"organization_id":"org_header"`)
+		})
+	}
 }

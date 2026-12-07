@@ -102,7 +102,7 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 			organizationContext := "unobserved"
 			if health.enabled {
 				// Record only whether the outgoing request explicitly selected an organization.
-				options = append(options, option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+				options = append(options, option.WithMiddleware(checkAuditStatus), option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 					organizationContext = "implicit"
 					if r.Header.Get("OpenAI-Organization") != "" {
 						organizationContext = "explicit"
@@ -327,6 +327,19 @@ func auditResourceID(id string) bool {
 		}
 	}
 	return true
+}
+
+// The SDK handles 4xx and 5xx itself, but also decodes 3xx bodies as success.
+// Refuse informational or redirect bodies as evidence for an audit or deletion.
+func checkAuditStatus(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	res, err := next(r)
+	if err == nil && res != nil && (res.StatusCode < 200 || res.StatusCode >= 300 && res.StatusCode < 400) {
+		if res.Body != nil {
+			_ = res.Body.Close()
+		}
+		return nil, &openai.Error{StatusCode: res.StatusCode, Request: r, Response: res}
+	}
+	return res, err
 }
 
 func auditRequestFailure(err error) *organizationAuditGap {

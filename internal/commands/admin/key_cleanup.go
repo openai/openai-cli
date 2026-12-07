@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -94,13 +95,11 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 	project, keyID := cmd.String("project-id"), cmd.String("key-id")
 	validID := func(id string) bool { return auditResourceID(id) && !containsAdminCredential(cmd, id) }
 	plan := keyCleanupPlan{ProjectID: project, UnusedBefore: cmd.String("unused-before"), Reviewed: []keyUsageReview{}}
-	if adminKeys {
-		plan.OrganizationID = root.String("organization")
-		if !validID(plan.OrganizationID) {
-			return &SetupError{message: "Select the exact organization with --organization or OPENAI_ORG_ID.", code: 3}
-		}
-	} else if !validID(project) {
+	if !adminKeys && !validID(project) {
 		return &SetupError{message: "Provide an exact project ID.", code: 3}
+	}
+	if configured := root.String("organization"); configured != "" && !validID(configured) {
+		return &SetupError{message: "Use an exact organization ID.", code: 3}
 	}
 	if cmd.Args().Present() || cmd.IsSet("key-id") && !validID(keyID) {
 		return &SetupError{message: "Use the named flags and an exact key ID.", code: 3}
@@ -128,12 +127,29 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 			return &SetupError{message: "Preview by omitting --apply, or confirm one deletion with --apply --yes.", code: 3}
 		}
 	}
-	var overrides []option.RequestOption
-	if adminKeys {
-		// Bind the actual requests to the organization named in the plan and confirmation.
-		overrides = append(overrides, option.WithHeader("OpenAI-Organization", plan.OrganizationID))
-	}
-	org, err := orgWorkflowClient(cmd, policy, overrides...)
+	// Observe the fully configured request. Flags, headers, and profiles can select
+	// the organization. Retain that scope for confirmation and each later request.
+	var scopeErr error
+	var observed bool
+	checkScope := option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		id := req.Header.Get("OpenAI-Organization")
+		switch {
+		case id == "" && adminKeys:
+			scopeErr = &SetupError{message: "Select the exact organization with --organization or OPENAI_ORG_ID.", code: 3}
+		case id != "" && !validID(id):
+			scopeErr = &SetupError{message: "Use an exact organization ID.", code: 3}
+		case root.String("organization") != "" && root.String("organization") != id:
+			scopeErr = &SetupError{message: "Organization selections conflict. Use one organization ID for this review.", code: 3}
+		case observed && plan.OrganizationID != id:
+			scopeErr = &SetupError{message: "Organization selection changed. Start a new review.", code: 3}
+		}
+		if scopeErr != nil {
+			return nil, scopeErr
+		}
+		observed, plan.OrganizationID = true, id
+		return next(req)
+	})
+	org, err := orgWorkflowClient(cmd, policy, checkScope, option.WithMiddleware(checkAuditStatus))
 	if err != nil {
 		return err
 	}
@@ -147,6 +163,9 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 		}
 	} else {
 		review, err := plan.reviewSelectedKey(ctx, cmd, org, keyID, cutoff.Unix())
+		if scopeErr != nil {
+			return scopeErr
+		}
 		if err != nil {
 			return err
 		}
@@ -155,6 +174,9 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 			plan.Recent++
 		}
 		deleted = review.Status == "deleted"
+	}
+	if scopeErr != nil {
+		return scopeErr
 	}
 	if err := ctx.Err(); err != nil && !deleted {
 		return err
@@ -171,9 +193,9 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 	return nil
 }
 
-func (plan keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Command, org openai.AdminOrganizationService, keyID string, cutoff int64) (keyUsageReview, error) {
+func (plan *keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Command, org openai.AdminOrganizationService, keyID string, cutoff int64) (keyUsageReview, error) {
 	read := func() (keyUsageReview, error) {
-		if plan.OrganizationID != "" {
+		if plan.ProjectID == "" {
 			key, err := org.AdminAPIKeys.Get(ctx, keyID)
 			if err != nil {
 				return keyUsageReview{}, keyReadFailure(err)
@@ -221,7 +243,7 @@ func (plan keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Comma
 	}
 	opts := requestconfig.ConfirmedMutationOptions(cmd, true)
 	var confirmed bool
-	if plan.OrganizationID != "" {
+	if plan.ProjectID == "" {
 		receipt, err := org.AdminAPIKeys.Delete(ctx, keyID, opts...)
 		confirmed = err == nil && receipt != nil && receipt.ID == keyID && receipt.JSON.ID.Valid() && receipt.JSON.Deleted.Raw() == "true" && receipt.JSON.Object.Valid() && receipt.Object == "organization.admin_api_key.deleted"
 	} else {
@@ -240,10 +262,13 @@ func keyReadFailure(err error) error {
 }
 
 func (plan keyCleanupPlan) scope() string {
-	if plan.OrganizationID != "" {
+	if plan.ProjectID == "" {
 		return "organization " + plan.OrganizationID
 	}
-	return "project " + plan.ProjectID
+	if plan.OrganizationID != "" {
+		return "project " + plan.ProjectID + " in organization " + plan.OrganizationID
+	}
+	return "project " + plan.ProjectID + " (organization selected by credential)"
 }
 
 func (plan *keyCleanupPlan) listProjectKeys(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, cutoff, now int64, validID func(string) bool, opts ...option.RequestOption) {
