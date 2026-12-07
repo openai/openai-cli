@@ -430,6 +430,7 @@ exit 0
         $ordinaryFailed = $false
         try {Invoke-StandardQualification 'TestMainWindowsArchiveOrdinarySetup'} catch {
             $ordinaryFailed = $true
+            Write-Output ("Ordinary setup qualification error: {0}" -f $_.Exception.Message)
             Write-Output 'The ordinary setup qualification failed. Checking machine PATH in a separate account.'
         }
         $machineResults = New-Item -ItemType Directory -Path "$root/machine-results"

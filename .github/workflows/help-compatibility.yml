@@ -84,7 +84,7 @@ jobs:
     permissions: {}
     name: ${{ matrix.shard == 'dispatch' && 'Help dispatch' || 'Help' }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +239,7 @@ jobs:
       - name: Test native portable command contracts
         if: matrix.native-commands && runner.os != 'Windows' && matrix.shard != 'dispatch'
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 20 || 10 }}
         env:
           GOMAXPROCS: '2'
         run: |
