@@ -43,7 +43,7 @@ func listVersions(ctx context.Context, client *openai.Client, opts []option.Requ
 	for items.Next() {
 		version := items.Current()
 		if version.SkillID != id || !numbered(version.Version) || seen[version.Version] {
-			return nil, &commands.LocalError{Message: "Could not read skill versions. Check openai skills versions list and try again."}
+			return nil, &commands.LocalError{Message: "Could not read skill versions. Run openai skills versions list --help."}
 		}
 		seen[version.Version] = true
 		versions = append(versions, version)

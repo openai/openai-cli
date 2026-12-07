@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -31,6 +33,58 @@ func testUsePicker(t *testing.T) *usePicker {
 func press(m *usePicker, code rune) tea.Cmd {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: code})
 	return cmd
+}
+
+func settleReview(m *usePicker) {
+	m.writes.Add(1)
+	m.lastReviewInput = time.Time{}
+}
+
+func TestUsePickerRejectsBufferedConfirmation(t *testing.T) {
+	for _, tc := range []string{"text", "repeated right", "paste", "unpainted yes", "resize", "after yes"} {
+		t.Run(tc, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := testUsePicker(t)
+				m.Update(press(m, tea.KeyEnter)())
+				press(m, tea.KeyEnter)
+				m.Update(tea.PasteMsg{Content: "Write notes"})
+				press(m, tea.KeyEnter)
+				m.writes.Add(1)
+				switch tc {
+				case "text", "repeated right", "paste":
+					var event tea.Msg = tea.KeyPressMsg{Code: 'x', Text: "x"}
+					if tc == "repeated right" {
+						event = tea.KeyPressMsg{Code: tea.KeyRight}
+					} else if tc == "paste" {
+						event = tea.PasteMsg{Content: "pasted"}
+					}
+					// Queued input can outlast the initial redraw by many frames.
+					for range 200 {
+						time.Sleep(time.Millisecond)
+						m.Update(event)
+						m.writes.Add(1)
+					}
+					press(m, tea.KeyRight)
+					require.False(t, m.yes)
+				default:
+					time.Sleep(time.Second)
+					press(m, tea.KeyRight)
+					require.True(t, m.yes)
+					if tc == "resize" {
+						m.writes.Add(1)
+						m.Update(tea.WindowSizeMsg{Width: 20, Height: 8})
+						m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+					} else if tc == "after yes" {
+						m.writes.Add(1)
+						m.Update(tea.PasteMsg{Content: "more text"})
+					}
+				}
+				press(m, tea.KeyEnter)
+				require.True(t, m.done)
+				require.False(t, m.confirmed)
+			})
+		})
+	}
 }
 
 func TestUsePickerSelectionAndReview(t *testing.T) {
@@ -62,7 +116,7 @@ func TestUsePickerSelectionAndReview(t *testing.T) {
 	require.False(t, m.yes)
 	press(m, tea.KeyRight)
 	require.False(t, m.yes, "queued navigation before the review is drawn")
-	m.writes.Add(1)
+	settleReview(m)
 	press(m, tea.KeyRight)
 	require.True(t, m.yes)
 	press(m, tea.KeyEscape)
@@ -72,9 +126,11 @@ func TestUsePickerSelectionAndReview(t *testing.T) {
 	require.False(t, m.yes)
 	press(m, 'y')
 	require.False(t, m.yes, "buffered task text must not authorize a request")
-	m.writes.Add(1)
+	settleReview(m)
 	press(m, tea.KeyRight)
 	require.False(t, m.confirmed)
+	settleReview(m) // Yes is visible. A second Right does not redraw it.
+	press(m, tea.KeyRight)
 	press(m, tea.KeyEnter)
 	require.True(t, m.confirmed)
 	require.Equal(t, "2", m.versions[m.version].Version)

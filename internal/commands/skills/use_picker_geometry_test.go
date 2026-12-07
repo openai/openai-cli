@@ -106,7 +106,7 @@ func TestUsePickerAlignedColumns(t *testing.T) {
 	view = m.View().Content
 	require.Equal(t, column(view, "Drafts"), column(view, "Summarize"))
 	require.Equal(t, column(view, "Drafts"), column(view, "skill_example_project_42"))
-	m.writes.Add(1)
+	settleReview(m)
 	press(m, tea.KeyRight)
 	for _, word := range []string{"No", "Yes"} {
 		require.Equal(t, column(view, word), column(m.View().Content, word))

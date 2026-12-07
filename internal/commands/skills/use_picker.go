@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -98,7 +99,8 @@ type usePicker struct {
 	step                          useStep
 	yes, confirmed, done          bool
 	writes                        atomic.Uint64
-	beforeReview                  uint64
+	beforeChoice                  uint64
+	lastReviewInput               time.Time
 	err                           error
 	width, height, offset         int
 	color, trueColor, dark, known bool
@@ -164,10 +166,12 @@ func (m *usePicker) advance() tea.Cmd {
 	case enterTask:
 		if strings.TrimSpace(string(m.task.Text)) != "" {
 			m.step, m.yes, m.offset = reviewTask, false, 0
-			m.beforeReview = m.writes.Load()
+			m.beforeChoice = m.writes.Load()
+			m.lastReviewInput = time.Now()
 		}
 	case reviewTask:
-		m.done, m.confirmed = true, m.yes
+		// A queued Enter must not submit before the terminal shows Yes.
+		m.done, m.confirmed = true, m.yes && m.writes.Load() > m.beforeChoice
 		return tea.Quit
 	}
 	return nil
@@ -180,6 +184,9 @@ func (m *usePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := message.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		if m.step == reviewTask && !m.fits() {
+			m.yes = false
+		}
 	case versionsLoaded:
 		if m.step != loadVersions || msg.request != m.pending {
 			return m, nil
@@ -201,11 +208,27 @@ func (m *usePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tea.PasteMsg:
+		if m.step == reviewTask {
+			m.yes, m.lastReviewInput = false, time.Now()
+		}
 		if m.fits() && (m.step == enterTask || m.step == chooseSkill) {
 			m.edit("", msg.Content)
 		}
 	case tea.KeyPressMsg:
 		key := msg.String()
+		if m.step == reviewTask && key != "enter" {
+			// A long burst can span several renders. Require a break in input
+			// before Right, even for terminals without key-repeat metadata.
+			now := time.Now()
+			quiet := now.Sub(m.lastReviewInput) >= 50*time.Millisecond
+			m.lastReviewInput = now
+			writes := m.writes.Load()
+			if key != "right" {
+				m.yes = false
+			} else if !m.yes && !msg.IsRepeat && m.fits() && quiet && writes > m.beforeChoice {
+				m.yes, m.beforeChoice = true, writes
+			}
+		}
 		switch key {
 		case "ctrl+c":
 			m.done = true
@@ -244,14 +267,6 @@ func (m *usePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.edit(key, msg.Text)
 		case reviewTask:
 			switch key {
-			case "right":
-				// Buffered task text must not authorize a paid request. Require
-				// deliberate navigation after the terminal has updated.
-				if !msg.IsRepeat && m.writes.Load() > m.beforeReview {
-					m.yes = true
-				}
-			case "left":
-				m.yes = false
 			case "up":
 				m.offset = max(0, m.offset-1)
 			case "down":

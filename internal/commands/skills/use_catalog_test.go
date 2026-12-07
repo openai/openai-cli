@@ -47,6 +47,9 @@ func TestSkillVersionDiscovery(t *testing.T) {
 			if !tt.valid {
 				require.Error(t, err)
 				require.Empty(t, versions)
+				if tt.name == "wrong skill" || tt.name == "repeated page" {
+					require.ErrorContains(t, err, "openai skills versions list --help")
+				}
 				return
 			}
 			require.NoError(t, err)
