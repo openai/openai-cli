@@ -46,8 +46,8 @@ func TestUsePickerSelectionAndReview(t *testing.T) {
 	m.Update(press(m, tea.KeyEnter)())
 	require.Equal(t, "skill_second", m.versions[m.version].SkillID)
 	require.Equal(t, "1", m.versions[m.version].Version)
-	require.Contains(t, m.View().Content, "› v1   default")
-	require.Contains(t, m.View().Content, "v2   latest")
+	require.Contains(t, m.View().Content, "› v1  default")
+	require.Contains(t, m.View().Content, "v2  latest")
 	press(m, tea.KeyUp)
 	press(m, tea.KeyEnter)
 	press(m, tea.KeyEnter)
@@ -151,7 +151,10 @@ func TestUsePickerLayout(t *testing.T) {
 		for range 100 {
 			press(m, tea.KeyDown)
 		}
-		require.Contains(t, check(), "END")
+		// An unbroken task may wrap inside the final word. Check its actual
+		// suffix across terminal rows, including the escaped control sequence.
+		tail := strings.NewReplacer("│", "", " ", "", "\n", "").Replace(check())
+		require.Contains(t, tail, `\n\u001b[2JEND`)
 		m.Update(tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 		check()
 	}

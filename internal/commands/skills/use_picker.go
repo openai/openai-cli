@@ -35,6 +35,7 @@ func pick(ctx context.Context, in, out *os.File, catalog []openai.Skill, version
 	m.filter()
 	profile := terminal.ColorProfile(out, os.Environ(), true)
 	m.color = profile != colorprofile.NoTTY
+	m.trueColor = profile == colorprofile.TrueColor
 	m.dark, m.known = terminal.BackgroundHint(os.Getenv("COLORFGBG"))
 	writer := pickerWriter{output.TerminalWriter{
 		Writer: output.Writer{Context: context.Background(), Sink: out}, File: out,
@@ -85,22 +86,23 @@ const (
 )
 
 type usePicker struct {
-	ctx                          context.Context
-	catalog                      []openai.Skill
-	load                         func(context.Context, string) ([]openai.SkillVersion, error)
-	pending                      context.Context
-	cancel                       context.CancelFunc
-	matches                      []int
-	selected, version            int
-	versions                     []openai.SkillVersion
-	search, task                 forminput.Editor
-	step                         useStep
-	yes, confirmed, done         bool
-	writes                       atomic.Uint64
-	beforeReview                 uint64
-	err                          error
-	width, height, offset        int
-	color, dark, known, expanded bool
+	ctx                           context.Context
+	catalog                       []openai.Skill
+	load                          func(context.Context, string) ([]openai.SkillVersion, error)
+	pending                       context.Context
+	cancel                        context.CancelFunc
+	matches                       []int
+	selected, version             int
+	versions                      []openai.SkillVersion
+	search, task                  forminput.Editor
+	step                          useStep
+	yes, confirmed, done          bool
+	writes                        atomic.Uint64
+	beforeReview                  uint64
+	err                           error
+	width, height, offset         int
+	color, trueColor, dark, known bool
+	expanded                      bool
 }
 
 type versionsLoaded struct {

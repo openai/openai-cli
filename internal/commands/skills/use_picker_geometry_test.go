@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,6 +70,49 @@ func TestUsePickerDescriptionsStayWithTheirChoices(t *testing.T) {
 	}
 }
 
+func TestUsePickerInsetRule(t *testing.T) {
+	m := testUsePicker(t)
+	m.color, m.known, m.dark, m.trueColor = true, true, true, true
+	const cells = 72
+	gradient := terminal.SectionDivider(cells, true, "#343D58", "#51566B", "#A4ACC2")
+	require.Contains(t, m.View().Content, gradient)
+	m.trueColor = false
+	require.NotContains(t, m.View().Content, gradient)
+	m.known, m.trueColor = false, true
+	require.Contains(t, m.View().Content, strings.Repeat("─", cells))
+}
+
+func TestUsePickerAlignedColumns(t *testing.T) {
+	m := testUsePicker(t)
+	m.catalog[0].DefaultVersion, m.catalog[0].LatestVersion = "102", "102"
+	m.Update(press(m, tea.KeyEnter)())
+	m.versions[0].Version, m.versions[1].Version = "102", "9"
+	m.versions[0].Description, m.versions[1].Description = "Owners", "Dates"
+	m.width, m.height = 36, 13
+	view := m.View().Content
+	require.Contains(t, view, "default/latest")
+	column := func(s, word string) int {
+		t.Helper()
+		before, _, found := strings.Cut(s, word)
+		require.True(t, found, s)
+		return ansi.StringWidth(before[strings.LastIndexByte(before, '\n')+1:])
+	}
+	require.Equal(t, column(view, "Owners"), column(view, "Dates"))
+	m.width, m.height = 44, 14
+	m.catalog[0].ID = "skill_example_project_42"
+	press(m, tea.KeyEnter)
+	m.Update(tea.PasteMsg{Content: "Summarize"})
+	press(m, tea.KeyEnter)
+	view = m.View().Content
+	require.Equal(t, column(view, "Drafts"), column(view, "Summarize"))
+	require.Equal(t, column(view, "Drafts"), column(view, "skill_example_project_42"))
+	m.writes.Add(1)
+	press(m, tea.KeyRight)
+	for _, word := range []string{"No", "Yes"} {
+		require.Equal(t, column(view, word), column(m.View().Content, word))
+	}
+}
+
 func checkPickerFrame(t *testing.T, m *usePicker, edit bool) string {
 	t.Helper()
 	v := m.View()
@@ -97,7 +141,6 @@ func checkPickerFrame(t *testing.T, m *usePicker, edit bool) string {
 	}
 	if m.width >= 78 && m.height >= 20 {
 		require.NotEqual(t, -1, top, plain)
-		require.Contains(t, plain, "├", plain)
 		require.Contains(t, plain, "Ctrl+G", plain)
 	}
 	if top >= 0 {
@@ -105,11 +148,13 @@ func checkPickerFrame(t *testing.T, m *usePicker, edit bool) string {
 		width := ansi.StringWidth(lines[top])
 		require.True(t, strings.HasSuffix(lines[top], "╮") && strings.HasSuffix(lines[bottom], "╯"), plain)
 		require.Equal(t, width, ansi.StringWidth(lines[bottom]), plain)
+		require.Equal(t, 1, strings.Count(plain, "│ "+strings.Repeat("─", width-4)+" │"), plain)
 		for _, line := range lines[top+1 : bottom] {
 			require.Equal(t, width, ansi.StringWidth(line), plain)
-			require.True(t, strings.HasPrefix(line, "│") && strings.HasSuffix(line, "│") ||
-				strings.HasPrefix(line, "├") && strings.HasSuffix(line, "┤"), plain)
+			require.True(t, strings.HasPrefix(line, "│ ") && strings.HasSuffix(line, " │"), plain)
 		}
+		require.True(t, strings.HasPrefix(lines[bottom+1], "  "), plain)
+		require.LessOrEqual(t, ansi.StringWidth(lines[bottom+1]), width-2, plain)
 	}
 	if edit {
 		require.NotNil(t, v.Cursor)
