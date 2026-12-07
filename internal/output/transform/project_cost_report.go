@@ -30,25 +30,32 @@ func (group CostGrouping) APIField() string {
 // CostRow contains an exact total for one group and currency.
 // A nil label identifies unattributed costs in either grouping.
 type CostRow struct {
-	Label    *string
-	Currency string
-	Amount   string
-	grouping CostGrouping
+	Label            *string
+	Currency         string
+	Amount           string
+	ComparisonAmount string
+	Change           string
+	grouping         CostGrouping
 }
 
 func (row CostRow) MarshalJSON() ([]byte, error) {
+	type amounts struct {
+		Currency         string `json:"currency"`
+		Amount           string `json:"amount"`
+		ComparisonAmount string `json:"comparison_amount,omitempty"`
+		Change           string `json:"change,omitempty"`
+	}
+	values := amounts{row.Currency, row.Amount, row.ComparisonAmount, row.Change}
 	if row.grouping == CostByLineItem {
 		return json.Marshal(struct {
 			LineItem *string `json:"line_item"`
-			Currency string  `json:"currency"`
-			Amount   string  `json:"amount"`
-		}{row.Label, row.Currency, row.Amount})
+			amounts
+		}{row.Label, values})
 	}
 	return json.Marshal(struct {
 		ProjectID *string `json:"project_id"`
-		Currency  string  `json:"currency"`
-		Amount    string  `json:"amount"`
-	}{row.Label, row.Currency, row.Amount})
+		amounts
+	}{row.Label, values})
 }
 
 type costKey struct {
@@ -194,28 +201,83 @@ func costResult(ctx context.Context, raw []byte, grouping CostGrouping) (costKey
 // Rows returns unattributed rows first, then sorts by label and currency.
 // Empty reports contain no rows and do not infer a currency.
 func (a *CostAccumulator) Rows(ctx context.Context) ([]CostRow, error) {
+	return a.RowsComparedTo(ctx, nil)
+}
+
+// RowsComparedTo includes every group present in either period. A missing group
+// contributes zero only after the caller has read both periods successfully.
+func (a *CostAccumulator) RowsComparedTo(ctx context.Context, baseline *CostAccumulator) ([]CostRow, error) {
 	if a.err != nil {
 		return nil, a.err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if baseline != nil {
+		if baseline.err != nil {
+			return nil, baseline.err
+		}
+		if a.grouping != baseline.grouping {
+			return nil, errors.New("cannot compare different cost groupings")
+		}
+	}
 	rows := make([]CostRow, 0, len(a.totals))
-	for key, value := range a.totals {
+	appendRow := func(key costKey) error {
+		value := a.amount(key)
 		amount, err := value.format(ctx)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		row := CostRow{grouping: a.grouping, Currency: key.currency, Amount: amount}
 		if key.assigned {
 			row.Label = &key.label
 		}
+		if baseline != nil {
+			previous := baseline.amount(key)
+			row.ComparisonAmount, err = previous.format(ctx)
+			if err != nil {
+				return err
+			}
+			if previous.digits != "0" {
+				previous.negative = !previous.negative
+			}
+			change, err := value.add(ctx, previous)
+			if err != nil {
+				return err
+			}
+			row.Change, err = change.format(ctx)
+			if err != nil {
+				return err
+			}
+		}
 		rows = append(rows, row)
+		return nil
+	}
+	for key := range a.totals {
+		if err := appendRow(key); err != nil {
+			return nil, err
+		}
+	}
+	if baseline != nil {
+		for key := range baseline.totals {
+			if _, exists := a.totals[key]; !exists {
+				if err := appendRow(key); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	if err := sortCostRows(ctx, rows); err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+func (a *CostAccumulator) amount(key costKey) costDecimal {
+	if amount, ok := a.totals[key]; ok {
+		return amount
+	}
+	return costDecimal{digits: "0"}
 }
 
 func sortCostRows(ctx context.Context, rows []CostRow) (err error) {
