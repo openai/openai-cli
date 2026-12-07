@@ -84,7 +84,7 @@ jobs:
     permissions: {}
     name: ${{ matrix.shard == 'dispatch' && 'Help dispatch' || 'Help' }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
