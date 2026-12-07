@@ -150,8 +150,12 @@ Eligible projects can save one SVG from PNG, JPEG, or WebP input with a supporte
 Use a local image or an existing image reference. Omit streaming, partial images, and output compression.
 If your project has SVG model selection enabled, set `--svg.model` to your author model ID.
 
-Local-file edits use multipart uploads. The CLI omits the moderation setting for multipart edits.
-The [JSON edit API](https://developers.openai.com/api/reference/resources/images/methods/edit) accepts `moderation`.
+For GPT Image edits, `--moderation auto` uses standard content filtering.
+Use `--moderation low` for less restrictive filtering.
+Both settings work with local files and image references.
+If you omit the setting, the API applies its default (`auto`).
+
+Local files use multipart uploads. Image references use the [JSON edit API](https://developers.openai.com/api/reference/resources/images/methods/edit).
 Use a JSON request file or stdin for the complete JSON edit body, including optional mask or markup references.
 
 ```sh

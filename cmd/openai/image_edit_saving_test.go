@@ -251,6 +251,8 @@ func TestMainImageUploadOverridesAndInputForms(t *testing.T) {
 		wantFiles              map[string][][]byte
 	}{
 		{name: "explicit edit model", operation: "edit", flags: []string{"--model", "future-image-model"}, want: map[string][]string{"prompt": {"Make the sky purple"}, "model": {"future-image-model"}}},
+		{name: "edit moderation", operation: "edit", flags: []string{"--model", "gpt-image-2.6-sunburst", "--moderation", "low"}, want: map[string][]string{"prompt": {"Make the sky purple"}, "model": {"gpt-image-2.6-sunburst"}, "moderation": {"low"}}},
+		{name: "explicit moderation overrides YAML", operation: "edit", stdin: "model: gpt-image-2.6-sunburst\nmoderation: low\n", flags: []string{"--moderation", "auto"}, want: map[string][]string{"prompt": {"Make the sky purple"}, "model": {"gpt-image-2.6-sunburst"}, "moderation": {"auto"}}},
 		{name: "dall-e edit", operation: "edit", flags: []string{"--model", "dall-e-2"}, want: map[string][]string{"prompt": {"Make the sky purple"}, "model": {"dall-e-2"}, "response_format": {"b64_json"}}},
 		{name: "explicit nulls", operation: "edit", stdin: `{"model":null,"n":null,"size":null,"quality":null,"background":null,"output_format":null,"stream":null,"partial_images":null,"response_format":null}`, want: map[string][]string{"prompt": {"Make the sky purple"}, "model": {""}, "n": {""}, "size": {""}, "quality": {""}, "background": {""}, "output_format": {""}, "stream": {""}, "partial_images": {""}, "response_format": {""}}},
 		{name: "variation nulls", operation: "create-variation", stdin: `{"model":null,"response_format":null}`, want: map[string][]string{"model": {""}, "response_format": {""}}},

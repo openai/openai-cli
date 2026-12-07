@@ -35,7 +35,7 @@ func TestMainImageEditReferencesSelectJSON(t *testing.T) {
 		flags       []string
 	}{
 		{"flags", "", []string{"--reference", `{"image_url":"https://example.test/source.png?style=a%2Bb&view=1"}`, "--reference", `{"file_id":"file-example"}`, "--prompt", "Test edit"}},
-		{"short flags", "", []string{"--reference", "https://example.test/source.png?style=a%2Bb&view=1", "--reference", "file-example", "--prompt", "Test edit"}},
+		{"short flags", "", []string{"--reference", "https://example.test/source.png?style=a%2Bb&view=1", "--reference", "file-example", "--prompt", "Test edit", "--moderation", "low"}},
 		{"mixed flags", "", []string{"--reference", "https://example.test/source.png?style=a%2Bb&view=1", "--reference", `{"file_id":"file-example"}`, "--prompt", "Test edit"}},
 		{"piped YAML", "images:\n  - image_url: https://example.test/source.png?style=a%2Bb&view=1\n  - file_id: file-example\nprompt: Test edit\n", nil},
 		{"piped", `{"images":[{"image_url":"https://example.test/source.png?style=a%2Bb&view=1"},{"file_id":"file-example"}],"markup":{"file_id":"file-overlay"},"moderation":"low","prompt":"Test edit"}`, nil},
@@ -49,8 +49,12 @@ func TestMainImageEditReferencesSelectJSON(t *testing.T) {
 			require.Equal(t, "/images/edits", got.Path)
 			require.Equal(t, "application/json", got.Media)
 			require.Equal(t, []any{map[string]any{"image_url": "https://example.test/source.png?style=a%2Bb&view=1"}, map[string]any{"file_id": "file-example"}}, got.Body["images"])
-			if tt.name == "piped" {
+			if tt.name == "piped" || tt.name == "short flags" {
 				require.Equal(t, "low", got.Body["moderation"])
+			} else {
+				require.NotContains(t, got.Body, "moderation")
+			}
+			if tt.name == "piped" {
 				require.Equal(t, map[string]any{"file_id": "file-overlay"}, got.Body["markup"])
 			}
 			assertImageGenerationFiles(t, filepath.Join(home, "Downloads", "gpt-images"), result.stdout, 1, png)
