@@ -22,6 +22,14 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// RegisterAdminKeyCleanup installs the action before subgroup and task aliases clone it.
+func RegisterAdminKeyCleanup(root *cli.Command, policy Options) {
+	group := root.Command("admin:organization:admin-api-keys")
+	if group != nil && group.Command("cleanup") == nil {
+		group.Commands = append(group.Commands, keyCleanupCommand(policy, true))
+	}
+}
+
 func keyCleanupCommand(policy Options, adminKeys bool) *cli.Command {
 	scope, example := "project API keys", "org keys cleanup --project-id proj_example"
 	if adminKeys {

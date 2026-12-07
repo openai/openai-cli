@@ -25,16 +25,6 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 	if projects == nil || projects.Command("list") == nil || projects.Command("create") == nil {
 		return
 	}
-	// Each generated alias has its own command tree by this point.
-	groups := []*cli.Command{admin.Command("admin-api-keys"), root.Command("admin:organization:admin-api-keys")}
-	if canonical := admin.Command("organization"); canonical != nil {
-		groups = append(groups, canonical.Command("admin-api-keys"))
-	}
-	for _, adminKeys := range groups {
-		if adminKeys != nil && adminKeys.Command("cleanup") == nil {
-			adminKeys.Commands = append(adminKeys.Commands, keyCleanupCommand(policy, true))
-		}
-	}
 	projectCommands := orgActions(projects, "list", "create")
 	orgProjectCreate(projectCommands.Command("create"))
 	admin.Commands = append(admin.Commands, orgGroup("org", "Manage organization projects.", projectCommands))
