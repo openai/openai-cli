@@ -1,6 +1,7 @@
 # CLI configuration and input reference
 
 For installation and common tasks, see the [README](../README.md).
+See the [Admin command reference](admin-reference.md) for permissions, previews, exit codes, and Platform coverage.
 In an interactive zsh with command insertion enabled, type `openai` on a line by itself.
 If the reference exceeds the terminal height, it opens at the top.
 Scroll with the wheel, arrow keys, or Space. Press `q` to show the rest, or Escape to leave early.

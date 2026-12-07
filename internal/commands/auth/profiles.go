@@ -63,6 +63,9 @@ func RegisterProfiles(root *cli.Command) {
 	}
 	for _, command := range profile.Commands {
 		command.ArgsUsage = "NAME"
+		if command.Name != "create" && command.Name != "list" {
+			command.Metadata["completion-profile-name"] = true
+		}
 		command.Action = handleProfileCommand
 	}
 	list := profile.Command("list")
