@@ -171,6 +171,15 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	}
 	rows, err := current.RowsComparedTo(ctx, baseline)
 	if err != nil {
+		if comparison != nil && errors.Is(err, transform.ErrProjectCostExpansion) {
+			return &localcommands.LocalError{
+				Message: fmt.Sprintf("The difference requires too many additional decimal digits. No report was written.\n"+
+					"Inspect each period separately with %s costs report and the same grouping and filters.\n"+
+					"Current: --from %s --to %s\nComparison: --from %s --to %s",
+					clihelp.DisplayInvocation(root), period.From, period.To, comparison.From, comparison.To),
+				Cause: err,
+			}
+		}
 		return &localcommands.LocalError{Message: "Could not total the Costs API amounts exactly. No report was written.", Cause: err}
 	}
 	if err := ctx.Err(); err != nil {

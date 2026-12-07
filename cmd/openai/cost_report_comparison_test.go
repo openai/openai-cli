@@ -129,4 +129,5 @@ func TestMainCostReportComparisonExactExpansion(t *testing.T) {
 	require.NotZero(t, got.code)
 	require.Empty(t, got.stdout)
 	require.Contains(t, got.stderr, "No report was written.")
+	require.Contains(t, got.stderr, "--from 2026-09-24 --to 2026-10-01")
 }
