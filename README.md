@@ -106,8 +106,17 @@ Run `openai auth status` to see credential sources and the selected organization
 Use `openai profile --help` to save or switch organization and project IDs.
 See [authentication status](docs/auth-status.md) and [local profiles](docs/profiles.md).
 
-
 ## Things to try
+
+### Preview an admin workflow
+
+```sh
+openai admin --help
+openai org projects bootstrap --name Reports --monthly-spend-limit-cents 500 --dry-run
+```
+
+The preview works offline. It shows the project name and monthly limit before you create anything.
+For access, key cleanup, health checks, and spending comparisons, see [Admin workflows](docs/admin-workflows.md).
 
 ### Send a request
 

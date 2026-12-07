@@ -59,12 +59,14 @@ Use `openai profile --help` to save or switch defaults.
 | Preview a project budget | `openai projects setup --name Reports --monthly-spend-limit-cents 500 --dry-run` | Local preview. Applying uses the Projects and project spend-limit endpoints. | The preview shows the monthly limit in USD cents. |
 | Explain a user's access | `openai org access explain --project Reports --user-id user_example` | `GET /v1/organization/users/{user}/roles` and `GET /v1/projects/{project}/users/{user}/roles` | Reports role permissions and assignment sources. An unreadable scope makes the result partial. |
 | Explain a group's access | `openai org access explain --project Reports --group-id group_example` | `GET /v1/organization/groups/{group}/roles` and `GET /v1/projects/{project}/groups/{group}/roles` | Reports organization and project roles separately. |
-| Preview stale keys | `openai org keys cleanup --project-id proj_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/projects/{project}/api_keys` | Missing last-use data stays unknown. Applying requires one key ID and confirmation. |
+| Preview stale project keys | `openai org keys cleanup --project-id proj_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/projects/{project}/api_keys` | Missing last-use data stays unknown. Applying requires one key ID and confirmation. |
+| Preview stale organization Admin keys | `openai admin admin-api-keys cleanup --organization org_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/admin_api_keys` | Applying requires the same organization, one key ID, a fresh last-use check, and confirmation. |
 | Check project health | `openai org audit --project-id proj_example --health --format json` | Project key, user, group, service-account, and spend-alert reads | Reports visible assignments, project spend alerts, and checks the API could not complete. |
 | Compare spending | `openai org costs report --since 30d --compare previous --group-by line-item` | Two time windows from `GET /v1/organization/costs` | Reports exact totals and changes for each line item and currency. Use `--export csv` for spreadsheets. |
 
 For local configuration and precedence, see [profiles](profiles.md) and [authentication status](auth-status.md).
 For date windows, decimal precision, and exports, see [cost reports](cost-reports.md).
+For stale-key criteria, cleanup confirmation, and audit coverage, see [organization audit](organization-audit.md).
 
 ## Bootstrap a project with limits and permissions
 
