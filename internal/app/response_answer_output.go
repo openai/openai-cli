@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/skills"
@@ -82,7 +83,9 @@ func showOnlyResponseAnswer(value gjson.Result, opts ShowJSONOpts) error {
 	// whitespace in scripted output and let refusals keep their own diagnostic.
 	options, _ := opts.Context.Value(responseAnswerOnlyKey{}).(responseAnswerOptions)
 	if options.requireVisibleText && !slices.ContainsFunc(parts, func(p readable.StreamPart) bool {
-		return p.Refusal || strings.TrimSpace(p.Text) != ""
+		return p.Refusal || strings.IndexFunc(p.Text, func(r rune) bool {
+			return !unicode.IsSpace(r) && !unicode.In(r, unicode.Cf, unicode.Variation_Selector)
+		}) >= 0
 	}) {
 		parts = nil
 	}

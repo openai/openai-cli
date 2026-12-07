@@ -24,7 +24,7 @@ func TestSkillVersionDiscovery(t *testing.T) {
 		{"repeated page", first, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet || r.URL.Path != "/skills/skill_test/versions" {
 					t.Error("unexpected discovery request")
 					w.WriteHeader(http.StatusBadRequest)
@@ -42,7 +42,7 @@ func TestSkillVersionDiscovery(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithBaseURL(server.URL))
+			client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithBaseURL(server.URL), option.WithHTTPClient(server.Client()))
 			versions, err := listVersions(t.Context(), &client, nil, "skill_test", "1")
 			if !tt.valid {
 				require.Error(t, err)

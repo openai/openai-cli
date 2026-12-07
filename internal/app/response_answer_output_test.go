@@ -15,6 +15,9 @@ func TestSkillPickerRequiresVisibleAnswer(t *testing.T) {
 		picker                       bool
 	}{
 		{"blank", `{"type":"output_text","text":" \n\t"}`, "", "did not contain answer text", true},
+		{"formatting only", `{"type":"output_text","text":" \u200b\ufeff\u200d\t"}`, "", "did not contain answer text", true},
+		{"variation selector only", `{"type":"output_text","text":"\ufe0f"}`, "", "did not contain answer text", true},
+		{"joined emoji", `{"type":"output_text","text":"👩\u200d💻"}`, "👩\u200d💻\n", "", true},
 		{"script preserves whitespace", `{"type":"output_text","text":" \n\t"}`, " \n\t\n", "", false},
 		{"later visible part", `{"type":"output_text","text":" "},{"type":"output_text","text":"  notes"}`, " \n\n  notes\n", "", true},
 		{"refusal", `{"type":"refusal","refusal":"private"}`, "", "contains a refusal", true},
