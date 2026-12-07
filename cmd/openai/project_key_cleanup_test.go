@@ -254,6 +254,11 @@ func TestMainKeyCleanupRejectsRedirectEvidence(t *testing.T) {
 			t.Run(scope+"/"+stage, func(t *testing.T) {
 				var reads, writes atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/redirected" {
+						t.Error("key cleanup followed a redirect")
+						http.Error(w, "unexpected redirect", http.StatusBadRequest)
+						return
+					}
 					assert.Equal(t, "org_demo", r.Header.Get("OpenAI-Organization"))
 					w.Header().Set("Content-Type", "application/json")
 					obj := "organization.project.api_key"
@@ -263,12 +268,14 @@ func TestMainKeyCleanupRejectsRedirectEvidence(t *testing.T) {
 					metadata := strings.Replace(cleanupFixture("key_a", "200"), "organization.project.api_key", obj, 1)
 					if r.Method == "DELETE" {
 						writes.Add(1)
+						w.Header().Set("Location", "/redirected")
 						w.WriteHeader(302)
 						_, _ = fmt.Fprintf(w, `{"id":"key_a","deleted":true,"object":"%s.deleted"}`, obj)
 						return
 					}
 					count := reads.Add(1)
 					if stage == "list" || stage == "first read" || stage == "last read" && count == 2 {
+						w.Header().Set("Location", "/redirected")
 						w.WriteHeader(302)
 					}
 					if stage == "list" {
@@ -282,7 +289,7 @@ func TestMainKeyCleanupRejectsRedirectEvidence(t *testing.T) {
 				if scope == "admin" {
 					args = []string{"openai", "admin", "admin-api-keys", "cleanup"}
 				}
-				args = append(args, "--unused-before", "2020-01-01", "--organization", "org_demo", "--format", "json")
+				args = append(args, "--unused-before", "2020-01-01", "--organization", "org_demo", "--header", "Idempotency-Key: synthetic", "--format", "json")
 				if stage != "list" {
 					args = append(args, "--key-id", "key_a", "--apply", "--yes")
 				}
