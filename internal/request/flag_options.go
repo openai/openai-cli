@@ -1,6 +1,7 @@
 package request
 
 import (
+	"context"
 	"errors"
 	"io"
 	"maps"
@@ -20,6 +21,7 @@ import (
 // PreparationHooks keeps feature validation and multipart specialization with
 // assembly while shared request code owns input precedence and upload cleanup.
 type PreparationHooks struct {
+	InputContext       context.Context
 	DebugCapture       debugmiddleware.CaptureOptions
 	PreflightMultipart func(map[string]any) error
 	// VariantFields selects validation and binary-path declarations for a resolved request union.
@@ -115,10 +117,14 @@ func FlagOptions(
 		return nil, err
 	}
 
+	ctx := hooks.InputContext
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	stdinConsumedByPipe := false
 	hasRequestFile := RequestFileFlag(cmd) != nil && cmd.IsSet("request-file")
 	if hasRequestFile {
-		object, err := readRequestFile(cmd.String("request-file"), stdin, explicitStdin)
+		object, err := readRequestFile(ctx, cmd.String("request-file"), stdin, explicitStdin, stdinSecurity.Enabled())
 		if err != nil {
 			return nil, err
 		}
@@ -126,7 +132,7 @@ func FlagOptions(
 			return nil, errors.New("invalid request parameters in --request-file")
 		}
 	} else if bodyType != ApplicationOctetStream && !ignoreStdin && explicitStdin == 0 && cliinput.IsPiped(os.Stdin) {
-		stdinConsumedByPipe, err = ReadPipedInput(cmd, stdin, &requestContents, stdinSecurity, bodyType != EmptyBody)
+		stdinConsumedByPipe, err = ReadPipedInput(ctx, cmd, stdin, &requestContents, stdinSecurity, bodyType != EmptyBody)
 		if err != nil {
 			return nil, err
 		}

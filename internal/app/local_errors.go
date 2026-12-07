@@ -95,6 +95,10 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		responseRecovery = readableSpendMutationRecovery(root, command, true, output...)
 	}
 	switch {
+	case errors.Is(failure, requestconfig.ErrInvalidPipedInputBudget):
+		return requestconfig.ErrInvalidPipedInputBudget.Error() + "."
+	case errors.Is(failure, requestconfig.ErrPipedInputTooLarge):
+		return "The piped request exceeds its byte limit. Reduce the input or set OPENAI_MAX_PIPED_INPUT_BYTES to a larger value."
 	case errors.As(failure, &limitsFailure):
 		return limitsFailure.Error()
 	case errors.As(failure, &structuredInputFailure):
@@ -402,12 +406,11 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 		return clihelp.RecoveryMessage(command, output...)
 	case strings.HasPrefix(message, "Unknown help topic "):
 		return "Unknown help topic. Run " + clihelp.SuggestedCommand(command, output, "openai help") + " to see commands."
-	case strings.HasPrefix(message, "Failed to parse piped data as YAML/JSON:\n"):
+	case message == "invalid piped data: expected one YAML or JSON document":
 		return "Could not parse piped input as YAML or JSON. Check the input's syntax."
-	case strings.HasPrefix(message, "Cannot merge flags with a body that is not a map:"),
-		strings.HasPrefix(message, "Cannot send a non-map value to a form-encoded endpoint:"):
+	case message == "cannot merge flags with a non-object request body", message == "form-encoded requests require an object":
 		return "The request body must be a JSON or YAML object. Check the piped input and request flags."
-	case strings.HasPrefix(message, "Unsupported body for application/octet-stream:"):
+	case message == "unsupported body for application/octet-stream":
 		return "The request body is not supported for this binary endpoint. Check the command's input options with --help."
 	}
 	return ""

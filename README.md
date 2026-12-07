@@ -253,7 +253,9 @@ Run `openai help piping` for tokenizer, upload, and script examples.
 
 Use `OPENAI_UNTRUSTED_STDIN=1` when piping JSON or YAML from an untrusted source
 so input cannot cause local file reads. In that mode, provide upload paths
-explicitly as flags. See [file arguments and encoding](docs/cli-reference.md#passing-files-as-arguments)
+explicitly as flags. Whole requests from untrusted stdin default to a 64 MiB limit.
+Set `OPENAI_MAX_PIPED_INPUT_BYTES` to a positive byte count to override the limit.
+See [file arguments and encoding](docs/cli-reference.md#passing-files-as-arguments)
 for escaping literal `@` values, JSON/YAML input, and text or base64 encoding.
 
 ### Shell shortcuts

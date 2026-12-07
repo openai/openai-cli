@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestMainRequestFileWaitsForPipedRequest(t *testing.T) {
@@ -176,4 +178,114 @@ func TestMainRequestFileHelp(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "for the next command", string(left))
 	}
+}
+
+func TestMainPipedRequestBudget(t *testing.T) {
+	document := []byte(`{"model":"fixture","input":"synthetic"}`)
+	for _, flag := range [][]string{nil, {"--request-file", "-"}} {
+		server, requests := globalFlagsServer(t, `{"object":"response","output":[]}`)
+		args := append([]string{"responses", "create"}, flag...)
+		result := runShellFileCommand(t, server, shellFileInput(t, document), []string{"OPENAI_MAX_PIPED_INPUT_BYTES=4"}, args...)
+		require.NotZero(t, result.code)
+		require.Contains(t, result.stderr, "OPENAI_MAX_PIPED_INPUT_BYTES")
+		require.NotContains(t, result.stderr, "synthetic")
+		require.Empty(t, result.stdout)
+		require.Empty(t, requests)
+		result = runShellFileCommand(t, server, shellFileInput(t, document), []string{"OPENAI_MAX_PIPED_INPUT_BYTES=100"}, args...)
+		require.Zero(t, result.code, result.stderr)
+		require.JSONEq(t, string(document), string(globalFlagsOneRequest(t, requests).body))
+	}
+}
+
+func TestMainUntrustedPipedRequestLimit(t *testing.T) {
+	const limit = 64 << 20
+	const document = `{"model":"fixture","input":"synthetic"}`
+	// Padding keeps the wire request small while exercising the exact stdin byte count.
+	padding := strings.Repeat(" ", limit-len(document))
+	for _, tc := range []struct {
+		name        string
+		size        int
+		requestFile bool
+		env         []string
+		wantReject  bool
+	}{
+		{"ordinary above limit", limit + 1, false, nil, false},
+		{"untrusted at limit", limit, true, []string{"OPENAI_UNTRUSTED_STDIN=true"}, false},
+		{"untrusted above limit", limit + 1, false, []string{"OPENAI_UNTRUSTED_STDIN=true"}, true},
+		{"untrusted request file above limit", limit + 1, true, []string{"OPENAI_UNTRUSTED_STDIN=1"}, true},
+		{"untrusted with higher override", limit + 1, true, []string{"OPENAI_UNTRUSTED_STDIN=true", "OPENAI_MAX_PIPED_INPUT_BYTES=67108865"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, `{"object":"response","output":[]}`)
+			args := []string{"responses", "create"}
+			if tc.requestFile {
+				args = append(args, "--request-file", "-")
+			}
+			source := io.MultiReader(strings.NewReader(padding[:tc.size-len(document)-1]), strings.NewReader(document))
+			result := runPipedDocument(t, server, " ", source, tc.env, args...)
+			if tc.wantReject {
+				require.NotZero(t, result.code)
+				require.Contains(t, result.stderr, "OPENAI_MAX_PIPED_INPUT_BYTES")
+				require.Empty(t, result.stdout)
+				require.Empty(t, requests)
+				return
+			}
+			require.Zero(t, result.code, result.stderr)
+			require.JSONEq(t, document, string(globalFlagsOneRequest(t, requests).body))
+		})
+	}
+}
+
+func TestMainLargePipedRequestValues(t *testing.T) {
+	// Keep the cases sequential. Exercise complete values through decoding and HTTP dispatch.
+	const limit = 64 << 20
+	payload := strings.Repeat("x", limit)
+	for _, tc := range []struct {
+		name, prefix, suffix, path, field string
+		args                              []string
+	}{
+		{"responses", `{"model":"fixture","input":"`, `"}`, "/responses", "input", []string{"responses", "create"}},
+		{"chat", `{"model":"fixture","messages":[{"role":"user","content":"`, `"}]}`, "/chat/completions", "messages.0.content", []string{"chat", "completions", "create", "--request-file", "-"}},
+	} {
+		for _, mode := range []string{"default", "override"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				env := []string{"OPENAI_UNTRUSTED_STDIN=true"}
+				size := limit - len(tc.prefix) - len(tc.suffix)
+				if mode == "override" {
+					size = limit
+					env = append(env, "OPENAI_MAX_PIPED_INPUT_BYTES=73400320")
+				}
+				server, requests := globalFlagsServer(t, `{}`)
+				source := io.MultiReader(strings.NewReader(payload[:size]), strings.NewReader(tc.suffix))
+				got := runPipedDocument(t, server, tc.prefix, source, env, tc.args...)
+				require.Zero(t, got.code, got.stderr)
+				request := globalFlagsOneRequest(t, requests)
+				require.Equal(t, tc.path, request.path)
+				if value := gjson.GetBytes(request.body, tc.field).String(); value != payload[:size] {
+					t.Fatalf("received an incorrect %s value of length %d, want %d bytes", tc.field, len(value), size)
+				}
+			})
+		}
+	}
+}
+
+func runPipedDocument(t *testing.T, server *httptest.Server, prefix string, source io.Reader, env []string, args ...string) mainDispatchResult {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { reader.Close() })
+	t.Cleanup(func() { writer.Close() })
+	// Seed the pipe so implicit input is ready when the command starts.
+	_, err = io.WriteString(writer, prefix)
+	require.NoError(t, err)
+	written := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(writer, source)
+		writer.Close()
+		written <- err
+	}()
+	result := runShellFileCommand(t, server, reader, env, args...)
+	reader.Close()
+	require.NoError(t, <-written)
+	return result
 }

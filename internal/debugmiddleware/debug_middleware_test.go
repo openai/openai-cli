@@ -30,6 +30,21 @@ func TestDebugMiddleware(t *testing.T) {
 		return middleware, &logBuf
 	}
 
+	t.Run("UsesStandardResponseReason", func(t *testing.T) {
+		middleware, logBuf := setup()
+		for _, code := range []int{http.StatusOK, 599} {
+			source := &http.Response{StatusCode: code, Status: "custom upstream wording", ProtoMajor: 1, ProtoMinor: 1}
+			got, err := middleware.Middleware()(httptest.NewRequest(http.MethodGet, "/", nil), func(*http.Request) (*http.Response, error) {
+				return source, nil
+			})
+			require.NoError(t, err)
+			require.Equal(t, "custom upstream wording", got.Status)
+		}
+		require.Contains(t, logBuf.String(), "HTTP/1.1 200 OK")
+		require.Contains(t, logBuf.String(), "HTTP/1.1 599 status code 599")
+		require.NotContains(t, logBuf.String(), "custom upstream wording")
+	})
+
 	t.Run("DoesNotRedactMostHeaders", func(t *testing.T) {
 		t.Parallel()
 

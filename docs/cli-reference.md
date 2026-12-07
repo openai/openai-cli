@@ -32,6 +32,7 @@ Explicit help, pipes, redirects, and shells without this integration also use or
 | `OPENAI_MTLS_CLIENT_CERT_FILE` | no | `null` |
 | `OPENAI_MTLS_CLIENT_KEY_FILE` | no | `null` |
 | `OPENAI_UNTRUSTED_STDIN` | no | `false` |
+| `OPENAI_MAX_PIPED_INPUT_BYTES` | no | 64 MiB for untrusted whole-request stdin, unlimited otherwise. Set a positive byte count to override. |
 
 ## Global flags
 

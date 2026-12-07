@@ -1,7 +1,8 @@
 package request
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"io"
 	"maps"
 
@@ -13,16 +14,20 @@ import (
 // The caller decides whether stdin is eligible for whole-request input. The result
 // reports whether nonempty input consumed stdin, including input that failed to parse.
 // Bodyless requests still apply path, query, and header values without merging a body.
-func ReadPipedInput(cmd *cli.Command, stdin io.Reader, contents *requestflag.RequestContents, stdinSecurity *StdinSecurity, acceptBody bool) (bool, error) {
-	pipeData, err := io.ReadAll(stdin)
+func ReadPipedInput(ctx context.Context, cmd *cli.Command, stdin io.Reader, contents *requestflag.RequestContents, stdinSecurity *StdinSecurity, acceptBody bool) (bool, error) {
+	pipeData, err := readPipedDocument(ctx, stdin, stdinSecurity.Enabled())
 	if err != nil {
 		return false, err
 	}
 
 	if len(pipeData) > 0 {
 		var bodyData any
-		if err := requestflag.UnmarshalSingleDocument(pipeData, &bodyData); err != nil {
-			return true, fmt.Errorf("Failed to parse piped data as YAML/JSON:\n%w", err)
+		err := requestflag.UnmarshalSingleDocument(ctx, pipeData, &bodyData)
+		if ctx.Err() != nil {
+			return true, ctx.Err()
+		}
+		if err != nil {
+			return true, errors.New("invalid piped data: expected one YAML or JSON document")
 		}
 		if bodyMap, ok := bodyData.(map[string]any); ok {
 			return true, mergeRequestObject(cmd, bodyMap, contents, stdinSecurity, acceptBody)
@@ -32,7 +37,7 @@ func ReadPipedInput(cmd *cli.Command, stdin io.Reader, contents *requestflag.Req
 				bodyData = ProtectStdinValue(bodyData)
 			}
 			if flagMap, ok := contents.Body.(map[string]any); ok && len(flagMap) > 0 {
-				return true, fmt.Errorf("Cannot merge flags with a body that is not a map: %v", bodyData)
+				return true, errors.New("cannot merge flags with a non-object request body")
 			} else {
 				contents.Body = bodyData
 			}
