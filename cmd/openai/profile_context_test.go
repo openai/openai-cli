@@ -17,6 +17,21 @@ func profileProcessEnvironment(home string) []string {
 		"HTTP_PROXY=", "HTTPS_PROXY=", "ALL_PROXY=", "NO_PROXY=127.0.0.1,localhost"}
 }
 
+func TestMainDispatchIsolatesAmbientProfiles(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA"} {
+		t.Setenv(key, home)
+	}
+	env := profileProcessEnvironment(home)
+	create := runMainDispatchWithEnv(t, "bash", env, "openai", "profile", "create", "ambient")
+	require.Zero(t, create.code, create.stderr)
+	list := runMainDispatch(t, "bash", "openai", "profile", "list", "--format=json")
+	require.Zero(t, list.code, list.stderr)
+	require.JSONEq(t, "[]", list.stdout)
+	explicit := runMainDispatchWithEnv(t, "bash", env, "openai", "profile", "get", "ambient")
+	require.Zero(t, explicit.code, explicit.stderr)
+}
+
 func TestMainProfileContextReachesRequests(t *testing.T) {
 	server, requests := globalFlagsServer(t, globalFlagsPage)
 	env := append(profileProcessEnvironment(t.TempDir()), globalFlagsEnv(server)...)

@@ -16,6 +16,7 @@ import (
 	"github.com/openai/openai-cli/internal/profiles"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
 
@@ -64,7 +65,12 @@ func RegisterProfiles(root *cli.Command) {
 		command.ArgsUsage = "NAME"
 		command.Action = handleProfileCommand
 	}
-	profile.Command("list").ArgsUsage = ""
+	list := profile.Command("list")
+	list.ArgsUsage = ""
+	list.Flags = []cli.Flag{
+		&cli.BoolFlag{Name: "pager", Local: true, Usage: "Read saved profiles with your terminal pager."},
+		&cli.BoolFlag{Name: "browse", Local: true, Usage: "Browse saved profiles with your terminal pager."},
+	}
 	set := profile.Command("set")
 	set.DisableSliceFlagSeparator = true
 	set.Flags = []cli.Flag{
@@ -124,6 +130,9 @@ func handleProfileCommand(ctx context.Context, command *cli.Command) error {
 	}
 	action, name := command.Name, command.Args().First()
 	if action == "list" {
+		if command.Bool("pager") && command.IsSet("browse") && !command.Bool("browse") {
+			return cli.Exit(&localcommands.LocalError{Message: "--pager and --browse=false cannot be combined"}, 2)
+		}
 		if command.Args().Present() {
 			return profileFailure("This profile command takes no positional arguments. Use its --help for an example.", nil)
 		}
@@ -230,6 +239,12 @@ func handleProfileCommand(ctx context.Context, command *cli.Command) error {
 		}
 	}
 	if err := writeProfileReceipt(root.Writer, func(out io.Writer) error {
+		if action == "list" && (format == "auto" || format == "text") &&
+			(command.Bool("pager") || command.Bool("browse")) && terminal.IsWriterTerminal(out) {
+			return clioutput.StreamToPager("Saved profiles", func(file *os.File) error {
+				return writeProfileResult(ctx, file, format, result)
+			})
+		}
 		return writeProfileResult(ctx, out, format, result)
 	}); err != nil {
 		message := "Could not write saved profile data. This command did not change saved profiles."

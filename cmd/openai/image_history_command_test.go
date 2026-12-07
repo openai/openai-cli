@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,6 +24,10 @@ func TestMainProfileHistoryIsolationAndSetupPreview(t *testing.T) {
 	}))
 	defer server.Close()
 	home := t.TempDir()
+	// A developer or CI runner can have a configuration directory outside HOME.
+	outerConfig := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", outerConfig)
+	t.Setenv("APPDATA", outerConfig)
 	run := func(args ...string) mainDispatchResult {
 		t.Helper()
 		got := runImageGeneration(t, server, home, "", args...)
@@ -34,6 +39,7 @@ func TestMainProfileHistoryIsolationAndSetupPreview(t *testing.T) {
 		run("profile", "set", name, "--project=proj_"+name, "--organization=org_"+name)
 	}
 	run("profile", "activate", "two")
+	require.NoDirExists(t, filepath.Join(outerConfig, "openai"))
 	run("--profile=one", "images", "generate", "--prompt", "Partitioned synthetic image")
 	require.NotEmpty(t, run("--profile=one", "images", "history", "path", "latest").stdout)
 	require.JSONEq(t, "[]", run("images", "history", "--format=json").stdout)

@@ -11,6 +11,7 @@ openai auth status
 
 A new profile starts empty. Activation selects the default for future commands.
 Use `profile get NAME` or `profile list` to inspect saved settings.
+Run `openai profile list --pager` to read the list in your terminal pager.
 
 ## Select another saved project
 
