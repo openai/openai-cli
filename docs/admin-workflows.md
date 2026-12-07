@@ -46,6 +46,26 @@ An administrator cannot accept another person's invitation through these command
 The audit cannot establish whether a key can perform a specific API operation.
 The project key inventory excludes personal keys outside the project inventory.
 
+## Find the right workflow
+
+From a new terminal, run `openai` and choose `openai admin`.
+The admin help links to local context, organization workflows, and project setup.
+`openai auth status` shows the selected organization, project, and credential sources.
+Use `openai profile --help` to save or switch defaults.
+
+| Job | Terminal command | Public API or local operation | Result or limit |
+| --- | --- | --- | --- |
+| Select an organization or project | `openai profile set work --organization org_example --project proj_example` | Local profile registry | Create the profile first. Activate it with `openai profile activate work`. |
+| Preview a project budget | `openai projects setup --name Reports --monthly-spend-limit-cents 500 --dry-run` | Local preview. Applying uses the Projects and project spend-limit endpoints. | The preview shows the USD 5.00 monthly limit before applying it. |
+| Explain a user's access | `openai org access explain --project Reports --user-id user_example` | `GET /v1/organization/users/{user}/roles` and `GET /v1/projects/{project}/users/{user}/roles` | Reports role permissions and assignment sources. An unreadable scope makes the result partial. |
+| Explain a group's access | `openai org access explain --project Reports --group-id group_example` | `GET /v1/organization/groups/{group}/roles` and `GET /v1/projects/{project}/groups/{group}/roles` | Reports organization and project roles separately. |
+| Preview stale keys | `openai org keys cleanup --project-id proj_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/projects/{project}/api_keys` | Missing last-use data stays unknown. Applying requires one key ID and confirmation. |
+| Check project health | `openai org audit --project-id proj_example --health --format json` | Project key, user, group, service-account, and spend-alert reads | Reports visible assignments, project spend alerts, and checks the API could not complete. |
+| Compare spending | `openai org costs report --since 30d --compare previous --group-by line-item` | Two time windows from `GET /v1/organization/costs` | Reports exact totals and changes for each line item and currency. Use `--export csv` for spreadsheets. |
+
+For local configuration and precedence, see [profiles](profiles.md) and [authentication status](auth-status.md).
+For date windows, decimal precision, and exports, see [cost reports](cost-reports.md).
+
 ## Set up a project
 
 List projects before creating one. Use the returned project ID for later reads.
