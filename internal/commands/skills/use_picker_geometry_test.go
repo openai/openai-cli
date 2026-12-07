@@ -32,17 +32,17 @@ func TestUsePickerGeometry(t *testing.T) {
 				m.Update(tea.PasteMsg{Content: strings.Repeat("界", 80) + "Z"})
 				press(m, tea.KeyLeft)
 				checkPickerFrame(t, m, true)
-				press(m, tea.KeyEnter)
+				press(m, tea.KeyTab)
 				for _, expanded := range []bool{false, true, false} {
 					m.expanded = expanded
 					before := checkPickerFrame(t, m, false)
-					for _, text := range []string{"Hosted Shell", "[No]", "Yes"} {
+					for _, text := range []string{"Hosted Shell", "No", "[Yes]"} {
 						require.Contains(t, before, text)
 					}
 					press(m, tea.KeyDown)
 					after := checkPickerFrame(t, m, false)
 					require.Equal(t, strings.Count(before, "\n"), strings.Count(after, "\n"))
-					require.Contains(t, after, "[No]")
+					require.Contains(t, after, "[Yes]")
 				}
 			})
 		}
@@ -102,12 +102,12 @@ func TestUsePickerAlignedColumns(t *testing.T) {
 	m.catalog[0].ID = "skill_example_project_42"
 	press(m, tea.KeyEnter)
 	m.Update(tea.PasteMsg{Content: "Summarize"})
-	press(m, tea.KeyEnter)
+	press(m, tea.KeyTab)
 	view = m.View().Content
 	require.Equal(t, column(view, "Drafts"), column(view, "Summarize"))
 	require.Equal(t, column(view, "Drafts"), column(view, "skill_example_project_42"))
 	settleReview(m)
-	press(m, tea.KeyRight)
+	press(m, tea.KeyLeft)
 	for _, word := range []string{"No", "Yes"} {
 		require.Equal(t, column(view, word), column(m.View().Content, word))
 	}
@@ -127,7 +127,11 @@ func checkPickerFrame(t *testing.T, m *usePicker, edit bool) string {
 	for _, line := range lines {
 		require.Less(t, ansi.StringWidth(line), m.width, plain)
 	}
-	for _, key := range []string{"Esc", "Enter"} {
+	actionKey := "Enter"
+	if m.step == enterTask {
+		actionKey = "Tab"
+	}
+	for _, key := range []string{"Esc", actionKey} {
 		require.Contains(t, plain, key)
 	}
 	top, bottom := -1, -1

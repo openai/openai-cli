@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"io"
 	"os"
 	"strings"
 	"unicode"
@@ -9,13 +10,16 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/output/listview"
+	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
 
 // Selection contains literal values reviewed in the terminal.
 type Selection struct {
-	ID, Version, Input string
+	ID, Name, Version, Input string
 }
 
 const selectionKey = "skills-use-selection"
@@ -47,7 +51,18 @@ func Use(next cli.ActionFunc, choose func(context.Context, *cli.Command) (Select
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		return next(ctx, cmd)
+		if err := next(ctx, cmd); err != nil {
+			return err
+		}
+		// Keep the model's answer first. Only the interactive picker gets a
+		// receipt for the selection, which does not prove the model read it.
+		if selected, ok := cmd.Metadata[selectionKey].(Selection); ok {
+			style := listview.NewFieldStyle(terminal.ColorProfile(os.Stdout, os.Environ(), true), os.Getenv("COLORFGBG"))
+			_, err := io.WriteString(output.Writer{Context: ctx, Sink: cmd.Root().Writer},
+				"\n"+style.Label("Selected skill:")+" "+readable.InlineText(selected.Name)+"  v"+readable.InlineText(selected.Version)+"\n")
+			return err
+		}
+		return nil
 	}
 }
 

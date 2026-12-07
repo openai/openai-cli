@@ -48,7 +48,7 @@ func TestUsePickerRejectsBufferedConfirmation(t *testing.T) {
 				m.Update(press(m, tea.KeyEnter)())
 				press(m, tea.KeyEnter)
 				m.Update(tea.PasteMsg{Content: "Write notes"})
-				press(m, tea.KeyEnter)
+				press(m, tea.KeyTab)
 				m.writes.Add(1)
 				switch tc {
 				case "text", "repeated right", "paste":
@@ -67,8 +67,10 @@ func TestUsePickerRejectsBufferedConfirmation(t *testing.T) {
 					press(m, tea.KeyRight)
 					require.False(t, m.yes)
 				default:
+					press(m, tea.KeyLeft)
 					time.Sleep(time.Second)
 					press(m, tea.KeyRight)
+					time.Sleep(time.Second)
 					require.True(t, m.yes)
 					if tc == "resize" {
 						m.writes.Add(1)
@@ -82,6 +84,43 @@ func TestUsePickerRejectsBufferedConfirmation(t *testing.T) {
 				press(m, tea.KeyEnter)
 				require.True(t, m.done)
 				require.False(t, m.confirmed)
+			})
+		})
+	}
+}
+
+func TestUsePickerDefaultYes(t *testing.T) {
+	for _, key := range []string{"send", "decline", "queued enter", "undrawn", "repeat"} {
+		t.Run(key, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := testUsePicker(t)
+				m.Update(press(m, tea.KeyEnter)())
+				press(m, tea.KeyEnter)
+				m.Update(tea.PasteMsg{Content: "Write notes"})
+				// Legacy terminals can emit ordinary Enter keys at any repeat rate.
+				for _, delay := range []time.Duration{0, 500, 210, 30} {
+					time.Sleep(delay * time.Millisecond)
+					press(m, tea.KeyEnter)
+					m.writes.Add(1)
+					require.Equal(t, enterTask, m.step)
+					require.Contains(t, m.View().Content, "Press Tab")
+				}
+				press(m, tea.KeyTab)
+				require.Contains(t, m.View().Content, "[Yes]")
+				require.Contains(t, m.View().Content, "Enter send")
+				if key != "undrawn" {
+					m.writes.Add(1)
+				}
+				if key != "queued enter" {
+					time.Sleep(500 * time.Millisecond)
+				}
+				if key == "decline" {
+					press(m, tea.KeyLeft)
+					require.Contains(t, m.View().Content, "Enter cancel")
+				}
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: key == "repeat"})
+				require.Equal(t, key != "repeat", m.done)
+				require.Equal(t, key == "send", m.confirmed)
 			})
 		})
 	}
@@ -104,12 +143,12 @@ func TestUsePickerSelectionAndReview(t *testing.T) {
 	require.Contains(t, m.View().Content, "v2  latest")
 	press(m, tea.KeyUp)
 	press(m, tea.KeyEnter)
-	press(m, tea.KeyEnter)
+	press(m, tea.KeyTab)
 	require.Equal(t, enterTask, m.step)
 	const task = "@notes\nUse meeting notes.  "
 	m.Update(tea.PasteMsg{Content: task})
-	press(m, tea.KeyEnter)
-	for _, want := range []string{"skill_second", "v2", "Meeting notes", "[No]", "Model and Hosted Shell charges may apply."} {
+	press(m, tea.KeyTab)
+	for _, want := range []string{"skill_second", "v2", "Meeting notes", "[Yes]", "Model and Hosted Shell charges may apply."} {
 		require.Contains(t, m.View().Content, want)
 	}
 	m.Update(tea.PasteMsg{Content: "y\n"})
@@ -122,8 +161,8 @@ func TestUsePickerSelectionAndReview(t *testing.T) {
 	press(m, tea.KeyEscape)
 	require.Equal(t, enterTask, m.step)
 	require.Equal(t, task, string(m.task.Text))
-	press(m, tea.KeyEnter)
-	require.False(t, m.yes)
+	press(m, tea.KeyTab)
+	require.True(t, m.yes)
 	press(m, 'y')
 	require.False(t, m.yes, "buffered task text must not authorize a request")
 	settleReview(m)
@@ -131,6 +170,7 @@ func TestUsePickerSelectionAndReview(t *testing.T) {
 	require.False(t, m.confirmed)
 	settleReview(m) // Yes is visible. A second Right does not redraw it.
 	press(m, tea.KeyRight)
+	settleReview(m)
 	press(m, tea.KeyEnter)
 	require.True(t, m.confirmed)
 	require.Equal(t, "2", m.versions[m.version].Version)
@@ -150,7 +190,7 @@ func TestUsePickerBackAndCancel(t *testing.T) {
 	require.Equal(t, "skill_second", m.versions[m.version].SkillID)
 	press(m, tea.KeyEnter)
 	m.Update(tea.PasteMsg{Content: "Summarize"})
-	press(m, tea.KeyEnter)
+	press(m, tea.KeyTab)
 	press(m, tea.KeyEnter)
 	require.True(t, m.done)
 	require.False(t, m.confirmed)
@@ -201,9 +241,9 @@ func TestUsePickerLayout(t *testing.T) {
 		require.Contains(t, check(), "The CLI asks the model")
 		m.Update(tea.PasteMsg{Content: strings.Repeat("界", 250) + "\n\x1b[2JEND"})
 		require.Contains(t, check(), "END")
-		press(m, tea.KeyEnter)
+		press(m, tea.KeyTab)
 		require.Contains(t, check(), "Hosted Shell")
-		require.Contains(t, check(), "[No]")
+		require.Contains(t, check(), "[Yes]")
 		for range 100 {
 			press(m, tea.KeyDown)
 		}

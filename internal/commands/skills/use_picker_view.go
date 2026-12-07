@@ -162,10 +162,7 @@ func (m *usePicker) View() tea.View {
 		})
 	case enterTask, reviewTask:
 		v := &m.versions[m.version]
-		name := v.Name
-		if name == "" {
-			name = m.skill().Name
-		}
+		name := m.selectedName()
 		version := "v" + readable.InlineText(v.Version)
 		name = readable.InlineText(name)
 		nameRoom := inner - fieldWidth - ansi.StringWidth(version) - 2
@@ -177,7 +174,11 @@ func (m *usePicker) View() tea.View {
 			rows = append(rows, summary)
 			divide()
 			field("Task", "What should the model do?", m.task)
-			for _, line := range strings.Split(ansi.Wrap("The CLI asks the model to read this skill.", inner-fieldWidth, ""), "\n") {
+			hint := "The CLI asks the model to read this skill."
+			if m.reviewHint {
+				hint = "Press Tab to review your task."
+			}
+			for _, line := range strings.Split(ansi.Wrap(hint, inner-fieldWidth, ""), "\n") {
 				rows = append(rows, dim.Render(label("")+line))
 			}
 			break
@@ -237,9 +238,13 @@ func (m *usePicker) controls(width int, key, dim lipgloss.Style) string {
 	case loadVersions:
 		bindings = []string{"Esc back", "Ctrl+C quit"}
 	case enterTask:
-		bindings = []string{"Enter review", "Esc back"}
+		bindings = []string{"Tab review", "Esc back"}
 	case reviewTask:
-		bindings = []string{"←→ choose", "Enter confirm", "Esc back"}
+		action := "Enter cancel"
+		if m.yes {
+			action = "Enter send"
+		}
+		bindings = []string{"←→ choose", action, "Esc back"}
 		if width < 32 {
 			bindings[0] = "←→ pick"
 		}

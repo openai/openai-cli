@@ -56,7 +56,7 @@ func pick(ctx context.Context, in, out *os.File, catalog []openai.Skill, version
 	if !m.confirmed {
 		return Selection{}, cli.Exit("", 130)
 	}
-	return Selection{ID: m.skill().ID, Version: m.versions[m.version].Version, Input: string(m.task.Text)}, nil
+	return Selection{ID: m.skill().ID, Name: m.selectedName(), Version: m.versions[m.version].Version, Input: string(m.task.Text)}, nil
 }
 
 // A failed review display must never authorize a request.
@@ -87,24 +87,24 @@ const (
 )
 
 type usePicker struct {
-	ctx                           context.Context
-	catalog                       []openai.Skill
-	load                          func(context.Context, string) ([]openai.SkillVersion, error)
-	pending                       context.Context
-	cancel                        context.CancelFunc
-	matches                       []int
-	selected, version             int
-	versions                      []openai.SkillVersion
-	search, task                  forminput.Editor
-	step                          useStep
-	yes, confirmed, done          bool
-	writes                        atomic.Uint64
-	beforeChoice                  uint64
-	lastReviewInput               time.Time
-	err                           error
-	width, height, offset         int
-	color, trueColor, dark, known bool
-	expanded                      bool
+	ctx                              context.Context
+	catalog                          []openai.Skill
+	load                             func(context.Context, string) ([]openai.SkillVersion, error)
+	pending                          context.Context
+	cancel                           context.CancelFunc
+	matches                          []int
+	selected, version                int
+	versions                         []openai.SkillVersion
+	search, task                     forminput.Editor
+	step                             useStep
+	yes, confirmed, done, reviewHint bool
+	writes                           atomic.Uint64
+	beforeChoice                     uint64
+	lastReviewInput                  time.Time
+	err                              error
+	width, height, offset            int
+	color, trueColor, dark, known    bool
+	expanded                         bool
 }
 
 type versionsLoaded struct {
@@ -129,6 +129,13 @@ func (m *usePicker) skill() *openai.Skill {
 	return &m.catalog[m.matches[m.selected]]
 }
 
+func (m *usePicker) selectedName() string {
+	if name := m.versions[m.version].Name; name != "" {
+		return name
+	}
+	return m.skill().Name
+}
+
 func (m *usePicker) back() tea.Cmd {
 	m.yes = false
 	switch m.step {
@@ -147,6 +154,8 @@ func (m *usePicker) back() tea.Cmd {
 	return nil
 }
 
+const reviewQuiet = 50 * time.Millisecond
+
 func (m *usePicker) advance() tea.Cmd {
 	switch m.step {
 	case chooseSkill:
@@ -162,16 +171,18 @@ func (m *usePicker) advance() tea.Cmd {
 			return versionsLoaded{request, items, err}
 		}
 	case chooseVersion:
-		m.step = enterTask
+		m.step, m.reviewHint = enterTask, false
 	case enterTask:
 		if strings.TrimSpace(string(m.task.Text)) != "" {
-			m.step, m.yes, m.offset = reviewTask, false, 0
+			m.step, m.yes, m.offset = reviewTask, true, 0
+			m.reviewHint = false
 			m.beforeChoice = m.writes.Load()
 			m.lastReviewInput = time.Now()
 		}
 	case reviewTask:
-		// A queued Enter must not submit before the terminal shows Yes.
-		m.done, m.confirmed = true, m.yes && m.writes.Load() > m.beforeChoice
+		// A queued Enter must not send before the selection is visible.
+		m.done = true
+		m.confirmed = m.yes && m.writes.Load() > m.beforeChoice && time.Since(m.lastReviewInput) >= reviewQuiet
 		return tea.Quit
 	}
 	return nil
@@ -220,13 +231,20 @@ func (m *usePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			// A long burst can span several renders. Require a break in input
 			// before Right, even for terminals without key-repeat metadata.
 			now := time.Now()
-			quiet := now.Sub(m.lastReviewInput) >= 50*time.Millisecond
+			quiet := now.Sub(m.lastReviewInput) >= reviewQuiet
 			m.lastReviewInput = now
 			writes := m.writes.Load()
-			if key != "right" {
+			switch key {
+			case "right":
+				if !quiet || msg.IsRepeat {
+					m.yes = false
+				} else if !m.yes && m.fits() && writes > m.beforeChoice {
+					m.yes, m.beforeChoice = true, writes
+				}
+			case "up", "down", "ctrl+g":
+				// Reading the review preserves the selected action.
+			default:
 				m.yes = false
-			} else if !m.yes && !msg.IsRepeat && m.fits() && quiet && writes > m.beforeChoice {
-				m.yes, m.beforeChoice = true, writes
 			}
 		}
 		switch key {
@@ -244,7 +262,13 @@ func (m *usePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.fits() {
 			return m, nil
 		}
-		if key == "enter" && !msg.IsRepeat {
+		// Some terminals cannot distinguish a held Enter from separate presses.
+		// Use a different key to open review so Enter alone cannot send a task.
+		if m.step == enterTask && key == "enter" {
+			m.reviewHint = true
+			return m, nil
+		}
+		if !msg.IsRepeat && (key == "enter" || (m.step == enterTask && key == "tab")) {
 			return m, m.advance()
 		}
 		switch m.step {
