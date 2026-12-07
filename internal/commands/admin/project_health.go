@@ -160,7 +160,7 @@ func writeProjectHealth(out io.Writer, report organizationAudit) error {
 	}
 	if report.KeyUsage != nil {
 		for _, plan := range *report.KeyUsage {
-			if err := writeProjectKeyPlan(out, "text", plan); err != nil {
+			if err := writeKeyPlan(out, "text", plan); err != nil {
 				return err
 			}
 		}

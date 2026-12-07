@@ -90,3 +90,22 @@ The CLI reads the key again and stops if its creation or last-use timestamp chan
 The API has no conditional delete. A key can receive traffic between the final read and deletion.
 The check uses the API's recorded last use. Recent traffic may not appear yet.
 If the CLI cannot verify a deletion, inspect the selected key before making another request.
+
+## Review organization Admin keys
+
+Select an exact organization for both preview and deletion.
+
+```sh
+openai admin admin-api-keys cleanup --organization org_example --unused-before 2025-01-01 --format json
+```
+
+Choose one candidate from the preview.
+Use its exact ID in the confirmation command.
+
+```sh
+openai admin admin-api-keys cleanup --organization org_example --unused-before 2025-01-01 --key-id admin_key_example --apply
+```
+
+The same timestamp and confirmation rules apply to Admin keys.
+`OPENAI_ORG_ID` can supply the organization ID.
+The CLI binds requests to that organization.

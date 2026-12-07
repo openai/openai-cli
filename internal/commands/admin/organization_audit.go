@@ -138,7 +138,7 @@ type organizationAudit struct {
 	Findings            []organizationAuditKey `json:"findings"`
 	Unknown             []organizationAuditGap `json:"unknown"`
 	OrganizationContext string                 `json:"organization_context,omitempty"`
-	KeyUsage            *[]projectKeyPlan      `json:"key_usage,omitempty"`
+	KeyUsage            *[]keyCleanupPlan      `json:"key_usage,omitempty"`
 	UnexpectedOwners    *[]projectOwnerFinding `json:"unexpected_owners,omitempty"`
 	Health              *[]projectHealthCheck  `json:"health,omitempty"`
 }
@@ -164,7 +164,7 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 		report.Health = &[]projectHealthCheck{}
 	}
 	if !health.cutoff.IsZero() {
-		report.KeyUsage = &[]projectKeyPlan{}
+		report.KeyUsage = &[]keyCleanupPlan{}
 	}
 	if len(health.allowedOwners) > 0 {
 		report.UnexpectedOwners = &[]projectOwnerFinding{}
@@ -195,8 +195,8 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 		if health.enabled {
 			auditProjectHealth(ctx, &report, projects, projectID, opts)
 			if !health.cutoff.IsZero() {
-				plan := projectKeyPlan{ProjectID: projectID, UnusedBefore: health.cutoff.Format(time.DateOnly), Reviewed: []keyUsageReview{}}
-				plan.list(ctx, projects.APIKeys, health.cutoff.Unix(), time.Now().Unix(), validID, opts...)
+				plan := keyCleanupPlan{ProjectID: projectID, UnusedBefore: health.cutoff.Format(time.DateOnly), Reviewed: []keyUsageReview{}}
+				plan.listProjectKeys(ctx, projects.APIKeys, health.cutoff.Unix(), time.Now().Unix(), validID, opts...)
 				*report.KeyUsage = append(*report.KeyUsage, plan)
 				if plan.Gap != nil {
 					report.Unknown = append(report.Unknown, *plan.Gap)
@@ -249,6 +249,30 @@ func auditProjectRecord(project openai.Project) (string, bool) {
 }
 
 func collectAuditIDs[T any](ctx context.Context, validID func(string) bool, fetch func(after string) (*pagination.ConversationCursorPage[T], error), checkRecord func(T) (string, bool)) ([]string, *organizationAuditGap) {
+	return collectAuditPages(ctx, validID, func(after string) auditPage[T] {
+		page, err := fetch(after)
+		if err != nil {
+			return auditPage[T]{gap: auditRequestFailure(err)}
+		}
+		if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
+			return auditPage[T]{gap: &organizationAuditGap{Reason: "invalid_page"}}
+		}
+		cursor := ""
+		if page.JSON.LastID.Valid() {
+			cursor = page.LastID
+		}
+		return auditPage[T]{records: page.Data, more: page.HasMore, next: cursor}
+	}, checkRecord)
+}
+
+type auditPage[T any] struct {
+	records []T
+	more    bool
+	next    string
+	gap     *organizationAuditGap
+}
+
+func collectAuditPages[T any](ctx context.Context, validID func(string) bool, fetch func(string) auditPage[T], checkRecord func(T) (string, bool)) ([]string, *organizationAuditGap) {
 	var ids []string
 	seenIDs := map[string]bool{}
 	invalidIDs := map[string]bool{}
@@ -257,16 +281,12 @@ func collectAuditIDs[T any](ctx context.Context, validID func(string) bool, fetc
 	var invalidRecord bool
 	var gap *organizationAuditGap
 	for ctx.Err() == nil {
-		page, err := fetch(after)
-		if err != nil {
-			gap = auditRequestFailure(err)
+		page := fetch(after)
+		if page.gap != nil {
+			gap = page.gap
 			break
 		}
-		if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
-			gap = &organizationAuditGap{Reason: "invalid_page"}
-			break
-		}
-		for _, record := range page.Data {
+		for _, record := range page.records {
 			id, eligible := checkRecord(record)
 			if !validID(id) {
 				invalidRecord = true
@@ -280,14 +300,14 @@ func collectAuditIDs[T any](ctx context.Context, validID func(string) bool, fetc
 			seenIDs[id] = true
 			ids = append(ids, id)
 		}
-		if !page.HasMore {
+		if !page.more {
 			break
 		}
-		if !page.JSON.LastID.Valid() || page.LastID == "" || seenCursors[page.LastID] {
+		if page.next == "" || seenCursors[page.next] {
 			gap = &organizationAuditGap{Reason: "pagination_stalled"}
 			break
 		}
-		after = page.LastID
+		after = page.next
 		seenCursors[after] = true
 	}
 	if gap == nil && invalidRecord {
