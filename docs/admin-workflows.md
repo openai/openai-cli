@@ -6,13 +6,15 @@ Use an organization Admin key with permission for the actions you select.
 ## Organization commands
 
 These examples use a project named `production` and a group named `engineering`.
-The create, invite, and grant commands apply changes immediately.
+Start with [offline previews](admin-action-previews.md) for project creation, invitations, and group access.
+Interactive text asks for confirmation. Pipes, CI, redirected output, and machine output can apply changes immediately.
+Keep `--dry-run` on the three write commands while exploring.
 
 ```sh
 openai admin org projects list
-openai admin org projects create production --geography eu
-openai org members invite alice@example.com --project production
-openai org groups grant engineering --project production --role member
+openai admin org projects create production --geography eu --dry-run
+openai org members invite alice@example.com --project production --dry-run
+openai org groups grant engineering --project production --role member --dry-run
 openai org keys list --project production
 openai org usage report --since 30d --group-by project
 openai org costs report --since 30d --group-by project

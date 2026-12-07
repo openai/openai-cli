@@ -43,7 +43,14 @@ func (r projectSetupResult) summary() string {
 	if r.GroupID != "" {
 		lines = append(lines, fmt.Sprintf("Verified group %s has project role %s.", r.GroupID, r.GroupRoleID))
 	}
-	lines = append(lines, r.Verification...)
+	if len(r.Verification) > 1 && strings.HasPrefix(r.Verification[0], setupRecoveryPrefix) {
+		lines = append(lines, "Verify with the same credentials and connection options")
+		for _, step := range r.Verification {
+			lines = append(lines, "  "+strings.TrimPrefix(step, setupRecoveryPrefix))
+		}
+	} else {
+		lines = append(lines, r.Verification...)
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -258,10 +265,12 @@ func projectSetupID(cmd *cli.Command, id string) bool {
 
 // A copied command cannot recover explicit credentials and connection flags. In
 // that case, give just the subcommand to use with the same global options.
+const setupRecoveryPrefix = "With the same credentials and connection options, run the subcommand: "
+
 func projectSetupRecovery(cmd *cli.Command, subcommand string) string {
 	options, omit := requestconfig.NextCommandOptions(cmd.Root())
 	if omit || len(options) != 0 {
-		return "With the same credentials and connection options, run the subcommand: " + subcommand
+		return setupRecoveryPrefix + subcommand
 	}
 	return "Run: openai " + subcommand
 }
