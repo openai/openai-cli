@@ -231,7 +231,6 @@ func TestMainParserDurationExamplesRecoverRequests(t *testing.T) {
 				if !found || !complete || example != "1s" {
 					t.Fatalf("duration example is not executable: %q", message)
 				}
-				// Change only the rejected value, retaining all request options.
 				corrected := slices.Clone(args)
 				corrected[len(corrected)-1] = example
 				recovered := runShellFileCommand(t, server, nil, []string{"NO_COLOR=1"}, corrected...)

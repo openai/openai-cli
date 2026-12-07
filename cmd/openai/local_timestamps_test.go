@@ -70,10 +70,9 @@ func TestMainReadableLocalTimestamps(t *testing.T) {
 			require.Equal(t, "1781135168", string(value["added_at"]))
 			require.Equal(t, "-2717640060", string(value["api_key_last_used_at"]))
 			require.Equal(t, "9007199254740993", string(value["counter"]))
-			// Raw output compares the original payload byte for byte.
 			raw := runMainDispatchWithEnv(t, "bash", env, "openai", "--format", "raw", "admin", "users", "retrieve", "user_fixture")
 			require.Zero(t, raw.code, raw.stderr)
-			require.Equal(t, user, strings.TrimSuffix(raw.stdout, "\n"))
+			require.Equal(t, user+"\n", raw.stdout)
 			extracted := runMainDispatchWithEnv(t, "bash", env, "openai", "--transform", "added_at", "admin", "users", "retrieve", "user_fixture")
 			require.Zero(t, extracted.code, extracted.stderr)
 			require.Equal(t, "1781135168", strings.TrimSpace(extracted.stdout))

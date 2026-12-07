@@ -234,7 +234,6 @@ func TestForwardedLocalIteratorIgnoresUnrelatedHTTPPage(t *testing.T) {
 	require.ErrorContains(t, ShowJSONIterator(outer, -1, opts), "cyclic")
 }
 
-// Select the second File of each pair and project it to a string.
 type projectedFilePairs struct {
 	PreparedListIterator[openai.FileObject]
 }

@@ -7,7 +7,6 @@ type Marshaler interface {
 type FormFormat int
 
 const (
-	// FormatRepeat represents arrays as repeated keys with the same value
 	FormatRepeat FormFormat = iota
 	// Comma-separated values 1,2,3
 	FormatComma

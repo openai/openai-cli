@@ -109,7 +109,6 @@ func TestNavigateForward_EmptyRowData(t *testing.T) {
 	require.Equal(t, model, viewer, "expected same viewer model returned")
 	require.Nil(t, cmd)
 
-	// Stack should remain unchanged (no new view pushed).
 	require.Equal(t, 1, len(viewer.stack), "expected stack length 1, got %d", len(viewer.stack))
 }
 
@@ -140,7 +139,6 @@ func TestGetSelectedContent_EmptyRowData(t *testing.T) {
 	}
 }
 
-// rawJSONItem implements HasRawJSON, returning pre-built JSON.
 type rawJSONItem struct {
 	raw string
 }

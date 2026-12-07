@@ -76,7 +76,6 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 		opts = append(opts, option.WithWebhookSecret(cmd.String("webhook-secret")))
 	}
 
-	// Override base URL if the --base-url flag is provided
 	if baseURL := cmd.String("base-url"); baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}

@@ -9,7 +9,6 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// NewRequestHeaderFlag returns the repeatable, global flag for literal HTTP headers.
 func NewRequestHeaderFlag() cli.Flag {
 	return &HeaderFlag{Flag: requestflag.Flag[[]string]{
 		Name:        "header",

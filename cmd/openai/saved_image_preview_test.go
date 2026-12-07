@@ -181,8 +181,7 @@ func TestMainSavedImagePreviewRejectsNonTerminalAndUnsupportedOutput(t *testing.
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
-// Run this group in a sized PTY. It exercises the real production entrypoint
-// with no key, asserts no network calls, and never activates a font.
+// Run this group in a sized PTY without activating a font.
 func TestMainSavedImagePreviewTerminal(t *testing.T) {
 	if !term.IsTerminal(os.Stdout.Fd()) {
 		t.Skip("requires actual terminal stdout")

@@ -147,7 +147,6 @@ function ____APPNAME___fish_autocomplete
                 # No completion
                 return 0
             case 0
-                # Use returned completions
                 for completion in $completions
                     echo $completion
                 end

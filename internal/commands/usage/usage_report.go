@@ -43,7 +43,6 @@ func ReportActivities() []string {
 	return append([]string{"all"}, activityNames...)
 }
 
-// ReportCommand returns the report action for the Admin usage group.
 func ReportCommand(options Options) *cli.Command {
 	return &cli.Command{
 		Name: "report", Usage: "Report organization API usage by project or another supported grouping.",

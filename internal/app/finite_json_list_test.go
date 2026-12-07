@@ -228,7 +228,6 @@ func TestFiniteJSONListWriteFailuresStopPagination(t *testing.T) {
 	for _, remaining := range []int{0, 2, 10, 20, 100} {
 		for _, fail := range []error{nil, failure} {
 			iter := &finiteListIterator{items: []finiteListRecord{`{"id":"one"}`, `{"id":"two"}`}}
-			// Also cover a short write without a supplied error.
 			out := &finiteListFailWriter{remaining: remaining, failure: fail}
 			err := ShowJSONIterator(iter, -1, finiteListOpts(out))
 			if remaining == 100 {

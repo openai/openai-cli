@@ -276,7 +276,6 @@ func debugLiveAudioUpstream(t *testing.T, drain bool) (*httptest.Server, <-chan 
 	return server, observed, done
 }
 
-// This fixture accepts only masked text and close frames from the synthetic SDK client.
 func debugLiveAudioReadFrame(reader *bufio.Reader) ([]byte, error) {
 	var header [2]byte
 	if _, err := io.ReadFull(reader, header[:]); err != nil {

@@ -43,7 +43,7 @@ type terminalTranslationUpdate struct {
 	Warning                   string
 }
 
-// AudioPath contains unmodified, signed little-endian PCM16, without a WAV header.
+// The audio file uses signed little-endian PCM16 without a WAV header.
 // Ownership transfers to the caller only after every worker and writer has stopped.
 type terminalTranslationResult struct {
 	Directory, AudioPath, OriginalPath, TranslationPath string

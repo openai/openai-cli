@@ -75,7 +75,7 @@ try {
         go build -overlay $overlay -ldflags $oldFlags -o "$root/older-openai.exe" ./cmd/openai/main.go
         if ($LASTEXITCODE -ne 0) { throw 'Could not build the older release-stamped fixture.' }
         # Keep the real public layout, including the manual and completions.
-        # Change only the two entries supplied by this feature.
+        # Replace openai.exe and add Install.cmd. Preserve every other ZIP entry.
         $digests = @{amd64='3d6410fe897df350b6cd60eabc1ef4be896711fad040d3d7959ade3a3400fe2e'; arm64='a9171c78958eeaffd941c4d8fff49c7f9864f57e1568f0951b77d8f5cfcb3540'}
         $baseline = Join-Path $root 'before.zip'
         try {

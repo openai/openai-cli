@@ -16,7 +16,6 @@ import (
 type StreamPart struct {
 	Key, Text, Label string
 	Snapshot         bool
-	// Refusal identifies a Responses API refusal.
 	Refusal bool
 }
 

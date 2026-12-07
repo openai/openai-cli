@@ -78,7 +78,6 @@ ____APPNAME___zsh_autocomplete() {
   # Check for custom file completion patterns
   # Patterns can appear anywhere in the word (e.g., inside quotes: 'my file is @file://path')
   if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$cur" = *'@'* ]]; then
-    # Extract everything after the last @
     local after_last_at="${cur##*@}"
 
     case "$after_last_at" in

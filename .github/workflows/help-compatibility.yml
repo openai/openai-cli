@@ -53,7 +53,7 @@ jobs:
           GOMAXPROCS: '2'
         run: |
           set -euo pipefail
-          go test -p 1 ./cmd/openai ./internal/... -run '^$'
+          go test -p 1 ./cmd/openai ./internal/... ./tests/largepayload -run '^$'
           go build -p 1 -o "$RUNNER_TEMP/openai.exe" ./cmd/openai
           go mod verify
       - name: Save native compatibility compilation

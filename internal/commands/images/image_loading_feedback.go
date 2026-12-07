@@ -27,7 +27,7 @@ func runWithImageLoading(ctx context.Context, command *cli.Command, plan *imageO
 	feedback := os.Stderr
 	if plan.loadingPrompt != "" {
 		// Keep the visible picker prompt on its UI surface, outside diagnostics.
-		feedback = out.(*os.File) // isTerminal above requires an *os.File.
+		feedback = out.(*os.File)
 	}
 	if !cliterminal.IsWriterTerminal(feedback) {
 		return next(ctx, command)

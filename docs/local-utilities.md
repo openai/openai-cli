@@ -193,7 +193,7 @@ See the [official token-counting guide](https://developers.openai.com/api/docs/g
 
 ```sh
 openai codex                         # print installation and configuration instructions
-openai --format json codex           # structured instructions
+openai --format json codex
 openai codex --destination config    # print a fixed documentation URL
 openai codex --destination docs --open # explicitly request a browser launch
 ```

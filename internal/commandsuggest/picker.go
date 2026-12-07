@@ -494,7 +494,6 @@ const (
 	StageCommand EnterAction = "stages command"
 )
 
-// Selection describes the user's explicit picker action.
 type Selection struct {
 	Candidate
 	EnableInsertion bool

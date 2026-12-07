@@ -20,7 +20,6 @@ type CommandOptions struct {
 	ReadableTransportFailure func(*cli.Command, error) (string, bool)
 }
 
-// ResultOptions describes one selected readable result and its optional diagnostics.
 type ResultOptions struct {
 	output.ReadableOptions
 	WriteHint func(context.Context, io.Writer, string) error

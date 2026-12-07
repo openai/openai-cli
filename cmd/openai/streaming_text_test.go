@@ -586,7 +586,7 @@ func TestMainDispatchResumedResponseRequiresCompletion(t *testing.T) {
 func TestMainStreamingTextLargeEvent(t *testing.T) {
 	// High memory use is intentional. Do not reduce the probe to accommodate
 	// new output caps. Leave envelope space below the SDK's existing 32 MiB
-	// SSE line limit, as in internal/payloadtest. Keep large cases sequential.
+	// SSE line limit, as in tests/largepayload. Keep large cases sequential.
 	text := strings.Repeat("x", (32<<20)-1024)
 	for _, tc := range []struct{ command, first, last, completed string }{
 		{"responses", `{"type":"response.output_text.delta","item_id":"msg_large","output_index":0,"content_index":0,"delta":"`, `"}`, `{"type":"response.completed","response":{"status":"completed","output":[]}}`},

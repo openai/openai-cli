@@ -12,7 +12,6 @@ import (
 	"strings"
 )
 
-// CostGrouping names the grouping requested by the report.
 type CostGrouping string
 
 const (

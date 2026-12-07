@@ -19,7 +19,6 @@ func QuoteProperties(value string) (plain, control bool) {
 	return
 }
 
-// FishQuote quotes one argument for fish.
 func FishQuote(value string) string {
 	if plain, _ := QuoteProperties(value); plain {
 		return value

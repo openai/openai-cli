@@ -127,7 +127,6 @@ func testWindowsRequestConfiguration(t *testing.T, shell nativeShell, work, bina
 			if !slices.Equal(received.Args, args) || received.BaseURL != baseURL {
 				t.Fatalf("shell changed intended request arguments: got=%+v want=%+v", received, windowsRequestArguments{args, baseURL})
 			}
-			// Run the production CLI separately with the exact suffix observed above.
 			got := runNativeShell(t, shell, work, home, baseURL, prefix+command(binary)+suffix)
 			if name == "completion_stays_local" {
 				if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, "__complete") || len(requests) != 0 {

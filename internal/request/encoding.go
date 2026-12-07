@@ -47,7 +47,6 @@ func EncodeOptions(
 		ArrayFormat:  arrayFormat,
 	}
 
-	// Add query parameters:
 	if values, err := apiquery.MarshalWithSettings(contents.Queries, querySettings); err != nil {
 		return nil, err
 	} else {
@@ -63,7 +62,6 @@ func EncodeOptions(
 		}
 	}
 
-	// Add header parameters
 	headerSettings := apiquery.QuerySettings{
 		NestedFormat: apiquery.NestedQueryFormatDots,
 		ArrayFormat:  apiquery.ArrayQueryFormatRepeat,

@@ -156,7 +156,6 @@ func TestMainRecoveryManpageOutput(t *testing.T) {
 				} else if !strings.Contains(message, "Could not create the manpage folder") {
 					t.Fatalf("wrong failed stage: %q", message)
 				}
-				// Follow --output guidance with a new isolated writable destination.
 				recoveredPath := filepath.Join(home, "recovered")
 				recovered := runLocalRecovery(t, env, mode, "@manpages", "--text", "--gzip", "--output", recoveredPath)
 				if recovered.code != 0 || recovered.stdout != "" {
@@ -258,7 +257,6 @@ func TestMainRecoveryCompletionSetup(t *testing.T) {
 				if !strings.Contains(message, tc.want) {
 					t.Fatalf("setup repair was lost: %q", message)
 				}
-				// Inspect the named option safely before choosing to change shell setup.
 				helpArgs := []string{"@completion", "bash", "--install-picker", "--profile", profile, "--help"}
 				wantHelp := "--install-picker"
 				if tc.name == "PowerShell" {
@@ -384,7 +382,6 @@ func TestMainRecoveryInlinePreferencePrivacy(t *testing.T) {
 				if err != nil || !bytes.Equal(original, kept) {
 					t.Fatalf("failed preference update changed original: %v", err)
 				}
-				// Follow the message by preserving the invalid settings file before retrying.
 				preserved := path + ".preserved"
 				if err := os.Rename(path, preserved); err != nil {
 					t.Fatal(err)

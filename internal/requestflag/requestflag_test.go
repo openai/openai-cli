@@ -213,12 +213,10 @@ func TestRequestParams(t *testing.T) {
 	t.Run("map body type", func(t *testing.T) {
 		t.Parallel()
 
-		// Create a mock command with flags
 		cmd := &cli.Command{
 			Name: "test",
 		}
 
-		// Create string flag with body path
 		stringFlag := &Flag[string]{
 			Name:       "string-flag",
 			Default:    "default-string",
@@ -227,7 +225,6 @@ func TestRequestParams(t *testing.T) {
 			hasBeenSet: true,
 		}
 
-		// Create int flag with header path
 		intFlag := &Flag[int64]{
 			Name:       "int-flag",
 			Default:    42,
@@ -236,7 +233,6 @@ func TestRequestParams(t *testing.T) {
 			hasBeenSet: true,
 		}
 
-		// Create bool flag with query path
 		boolFlag := &Flag[bool]{
 			Name:       "bool-flag",
 			Default:    false,
@@ -245,7 +241,6 @@ func TestRequestParams(t *testing.T) {
 			hasBeenSet: true,
 		}
 
-		// Create date flag with multiple paths
 		dateFlag := &Flag[DateValue]{
 			Name:       "date-flag",
 			Default:    DateValue("2023-01-01"),
@@ -256,7 +251,6 @@ func TestRequestParams(t *testing.T) {
 			hasBeenSet: true,
 		}
 
-		// Create flag with no path
 		noPathFlag := &Flag[string]{
 			Name:       "no-path-flag",
 			Default:    "no-path",
@@ -264,7 +258,6 @@ func TestRequestParams(t *testing.T) {
 			hasBeenSet: true,
 		}
 
-		// Create unset flag
 		unsetFlag := &Flag[string]{
 			Name:       "unset-flag",
 			Default:    "unset",
@@ -275,34 +268,28 @@ func TestRequestParams(t *testing.T) {
 
 		cmd.Flags = []cli.Flag{stringFlag, intFlag, boolFlag, dateFlag, noPathFlag, unsetFlag}
 
-		// Test the RequestParams function
 		contents := ExtractRequestContents(cmd)
 
-		// Verify query parameters
 		assert.Equal(t, true, contents.Queries["include_details"])
 		assert.Equal(t, DateValue("2023-05-15"), contents.Queries["as_of_date"])
 		assert.Len(t, contents.Queries, 2)
 
-		// Verify headers
 		assert.Equal(t, int64(99), contents.Headers["X-Int-Value"])
 		assert.Equal(t, DateValue("2023-05-15"), contents.Headers["X-Effective-Date"])
 		assert.Len(t, contents.Headers, 2)
 
-		// Verify body
 		bodyMap, ok := contents.Body.(map[string]any)
 		assert.True(t, ok, "Expected body to be map[string]any, got %T", contents.Body)
 		assert.Equal(t, "test-value", bodyMap["string_field"])
 		assert.Equal(t, DateValue("2023-05-15"), bodyMap["effective_date"])
 		assert.Len(t, bodyMap, 2)
 
-		// Verify the unset flag didn't make it into the maps
 		assert.NotContains(t, contents.Body, "should_not_appear")
 	})
 
 	t.Run("non-map body type", func(t *testing.T) {
 		t.Parallel()
 
-		// Create a mock command with flags
 		cmd := &cli.Command{
 			Name: "test",
 			Flags: []cli.Flag{
@@ -339,7 +326,6 @@ func TestFlagSet(t *testing.T) {
 		}
 	}
 
-	// Test initialization and setting
 	t.Run("PreParse initialization", func(t *testing.T) {
 		t.Parallel()
 
@@ -413,17 +399,14 @@ func TestFlagSet(t *testing.T) {
 			Default: []int64{},
 		}
 
-		// Initialize the flag
 		assert.NoError(t, sliceFlag.PreParse())
 
-		// First set
 		assert.NoError(t, sliceFlag.Set("slice-flag", "10"))
 
 		// Subsequent setting should append, not replace
 		assert.NoError(t, sliceFlag.Set("slice-flag", "20"))
 		assert.NoError(t, sliceFlag.Set("slice-flag", "30"))
 
-		// Verify that we have both values in the slice
 		result := sliceFlag.Get()
 		assert.Equal(t, []int64{10, 20, 30}, result)
 		assert.True(t, sliceFlag.IsSet())
@@ -509,7 +492,6 @@ func TestParseTimeWithFormats(t *testing.T) {
 func TestYamlHandling(t *testing.T) {
 	t.Parallel()
 
-	// Test with any value
 	t.Run("Parse YAML to any", func(t *testing.T) {
 		t.Parallel()
 
@@ -535,7 +517,6 @@ func TestYamlHandling(t *testing.T) {
 		assert.Equal(t, uint64(42), parsed["value"])
 	})
 
-	// Test with array
 	t.Run("Parse YAML array", func(t *testing.T) {
 		t.Parallel()
 
@@ -620,7 +601,6 @@ func TestYamlHandling(t *testing.T) {
 		}
 	})
 
-	// Test with invalid YAML
 	t.Run("Parse invalid YAML", func(t *testing.T) {
 		t.Parallel()
 
@@ -939,7 +919,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 	t.Run("does not set body path flag from piped data", func(t *testing.T) {
 		t.Parallel()
 
-		// Body params are handled by the maps.Copy merge in flagOptions, not by ApplyStdinDataToFlags.
 		flag := &Flag[string]{
 			Name:     "message",
 			BodyPath: "message",
@@ -1015,7 +994,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 		}
 		assert.NoError(t, flag.PreParse())
 
-		// Use one of the aliases as the key in piped data.
 		data := map[string]any{"accountId": "acct_alias"}
 		cmd := &cli.Command{Flags: []cli.Flag{flag}}
 		assert.NoError(t, ApplyStdinDataToFlags(cmd, data))
@@ -1027,7 +1005,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 	t.Run("does not set body path flag via data alias", func(t *testing.T) {
 		t.Parallel()
 
-		// Body params are handled by the maps.Copy merge in flagOptions, not by ApplyStdinDataToFlags.
 		flag := &Flag[string]{
 			Name:        "user-name",
 			BodyPath:    "user_name",
@@ -1145,7 +1122,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 			OuterFlag:   outer,
 		}
 
-		// Use the alias in piped data.
 		data := map[string]any{
 			"address": map[string]any{"cityName": "Portland"},
 		}
@@ -1164,7 +1140,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 
 		outer := &Flag[map[string]any]{
 			Name: "options",
-			// No BodyPath set
 		}
 		assert.NoError(t, outer.PreParse())
 
@@ -1198,7 +1173,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 			OuterFlag:  outer,
 		}
 
-		// The outer body path key is missing from the piped data.
 		data := map[string]any{"other": "value"}
 		cmd := &cli.Command{Flags: []cli.Flag{outer, inner}}
 		assert.NoError(t, ApplyStdinDataToFlags(cmd, data))

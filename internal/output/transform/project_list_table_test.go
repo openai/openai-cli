@@ -9,7 +9,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// Keep the expected headers and rows explicit in projection tests.
 func projectedListCells(ctx context.Context, operation string, items []gjson.Result) ([]string, [][]string, bool, error) {
 	table, err := ProjectListTable(ctx, operation, items)
 	return table.Headers, table.Rows, len(table.Headers) != 0, err

@@ -1,4 +1,3 @@
-# Run through record.sh. The before binary is this PR's readable-output parent.
 Output comparison.gif
 Output comparison.ascii
 Set Shell "bash"

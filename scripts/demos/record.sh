@@ -13,7 +13,7 @@ case "$demo_feature" in readable-output|helpful-errors|list-get-results) ;; *) e
 demo_prepare_capture "$demo_root" "$2" "$3" "$4" "$5" "$6" \
   "${DEMO_API_BINARY:-$demo_root/dist/demos/bin/demo-api}"
 demo_start_api
-# Retain the original VHS recipe for later use in a permitted environment.
+# Keep the VHS recipe for a separate recording. The original host blocked Chrome remote debugging.
 cp "$demo_source/$demo_feature.tape" "$demo_output/comparison.tape"
 
 cat > "$demo_runtime/scene.sh" <<'SCENE'

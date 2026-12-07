@@ -767,7 +767,7 @@ def main():
         parser.error("--output must stay outside the repository")
     args.output.mkdir(parents=True, mode=0o700, exist_ok=False)
     sources = [Path(__file__).resolve(), root / "scripts/image_picker_harness.py",
-               root / "internal/app/vector_store_workspace.go", root / "internal/app/command.go",
+               root / "internal/app/vector_store_workspace.go", root / "internal/app/configure_command_tree.go",
                *sorted((root / "internal/commands/vectorstores").glob("*.go"))]
     report = {"source_commit": args.source, "source_state": args.source_state, "theme": args.theme,
               "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest(),

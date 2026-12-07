@@ -50,7 +50,6 @@ func mergeRequestObject(cmd *cli.Command, bodyMap map[string]any, contents *requ
 	if err := requestflag.ApplyStdinDataToFlagsWithProvenance(cmd, bodyMap, stdinSecurity.RecordFlag); err != nil {
 		return err
 	}
-	// Re-extract request contents now that flags may have been updated.
 	*contents = requestflag.ExtractRequestContents(cmd)
 	stdinSecurity.ProtectFlagValues(contents)
 	if stdinSecurity.Enabled() {
