@@ -30,13 +30,22 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 	admin.Commands = append(admin.Commands, orgGroup("org", "Manage organization projects.", projectCommands))
 	org := orgGroup("org", "Manage project access, inspect keys, and report organization usage and costs.")
 	root.Commands = append(root.Commands, org)
+	if setup := projects.Command("setup"); setup != nil {
+		bootstrap := commands.CloneResourceCommand(setup)
+		bootstrap.Name = "bootstrap"
+		org.Commands = append(org.Commands, orgGroup("projects", "Set up a project and verify its settings.", bootstrap))
+	}
+	for _, parent := range []*cli.Command{admin, org} {
+		parent.Commands = append(parent.Commands, orgGroup("access", "Explain project role assignments.", projectAccessExplain(policy)))
+	}
 	org.Commands = append(org.Commands,
 		orgGroup("members", "Invite teammates to projects.", orgAccessCommand("invite", policy)),
 		orgGroup("groups", "Grant groups project roles.", orgAccessCommand("grant", policy)))
 	if keys := projects.Command("api-keys"); keys != nil && keys.Command("list") != nil {
 		inventory := orgActions(keys, "list")
-		inventory.Name, inventory.Usage = "keys", "Inspect project API keys."
+		inventory.Name, inventory.Usage = "keys", "Inspect project API keys and review stale keys."
 		orgKeyList(inventory.Command("list"), policy)
+		inventory.Commands = append(inventory.Commands, keyCleanupCommand(policy, false))
 		org.Commands = append(org.Commands, inventory)
 	}
 	for _, report := range []struct {

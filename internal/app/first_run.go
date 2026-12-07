@@ -1,28 +1,39 @@
-package audio
+package app
 
 import (
 	"slices"
 	"strconv"
 	"strings"
 
+	audiocommands "github.com/openai/openai-cli/internal/commands/audio"
 	"github.com/urfave/cli/v3"
 )
 
-// SkipFirstRunSetup classifies local audio paths synchronously from the current declarations. This
-// does not parse values, invoke callbacks, cache nodes, or retain a command tree
-// for the optional setup worker. Unrecognized prefixes keep the existing policy.
-func SkipFirstRunSetup(root *cli.Command, args []string) bool {
+// Classify local auth, profile, and audio routes before launching the optional setup worker.
+// Read declarations without running parser callbacks or retaining the command tree.
+func skipFirstRunSetup(root *cli.Command, args []string) bool {
 	if root == nil || len(args) < 2 {
 		return false
 	}
-	audio := root.Command("audio")
-	if audio == nil {
+	auth, audio, profile := root.Command("auth"), root.Command("audio"), root.Command("profile")
+	// Help normalization resolves legacy switches and operands after "--".
+	// Use its selected command for auth help and keep the ordinary audio policy.
+	if selected, ok := root.Metadata["help-selected-command"].(*cli.Command); ok {
+		for _, group := range []*cli.Command{auth, profile} {
+			if group != nil && selected != nil && (selected == group || group.Command(selected.Name) == selected) {
+				return true
+			}
+		}
+		auth, profile = nil, nil
+	}
+	if auth == nil && audio == nil && profile == nil {
 		return false
 	}
 	current := root
 	lineage := []*cli.Command{root}
 	var helpLineage []*cli.Command
-	flags, help := audioSetupParsesFlags(current), false
+	var invalidBool bool
+	flags, help := firstRunParsesFlags(current), false
 	for index := 1; index < len(args); index++ {
 		arg := args[index]
 		if flags && strings.TrimSpace(arg) == "--" {
@@ -37,7 +48,7 @@ func SkipFirstRunSetup(root *cli.Command, args []string) bool {
 			if helpLineage != nil {
 				owners = helpLineage
 			}
-			flag := audioSetupFlag(owners, name)
+			flag := firstRunFlag(owners, name)
 			shape, ok := flag.(interface{ TakesValue() bool })
 			if !ok {
 				return false
@@ -51,7 +62,7 @@ func SkipFirstRunSetup(root *cli.Command, args []string) bool {
 				}
 			} else if assigned && value != "" {
 				if _, err := strconv.ParseBool(value); err != nil {
-					return false
+					invalidBool = true
 				}
 			}
 			continue
@@ -60,9 +71,9 @@ func SkipFirstRunSetup(root *cli.Command, args []string) bool {
 			help = true
 			if declared := root.Command("help"); declared != nil {
 				helpLineage = []*cli.Command{root, declared}
-				flags = audioSetupParsesFlags(declared)
+				flags = firstRunParsesFlags(declared)
 			} else {
-				flags = audioSetupParsesFlags(current)
+				flags = firstRunParsesFlags(current)
 			}
 			continue
 		}
@@ -70,27 +81,31 @@ func SkipFirstRunSetup(root *cli.Command, args []string) bool {
 		if child == nil {
 			return false
 		}
-		if current == root && child != audio {
+		// Keep auth errors offline even when a boolean flag has an invalid value.
+		if current == root && (child == auth || child == profile) {
+			return true
+		}
+		if invalidBool || (current == root && child != audio) {
 			return false
 		}
-		if current == audio && child.Metadata[LocalMetadata] == true {
-			return true
+		if current == audio {
+			return child.Metadata[audiocommands.LocalMetadata] == true
 		}
 		current = child
 		lineage = append(lineage, child)
 		// Each dispatched command starts its own parser, including after '--'.
 		if !help {
-			flags = audioSetupParsesFlags(child)
+			flags = firstRunParsesFlags(child)
 		}
 	}
 	return false
 }
 
-func audioSetupParsesFlags(command *cli.Command) bool {
+func firstRunParsesFlags(command *cli.Command) bool {
 	return !command.SkipFlagParsing && (command.StopOnNthArg == nil || *command.StopOnNthArg != 0)
 }
 
-func audioSetupDeclaredFlags(command *cli.Command) []cli.Flag {
+func firstRunDeclaredFlags(command *cli.Command) []cli.Flag {
 	flags := append([]cli.Flag(nil), command.Flags...)
 	for _, group := range command.MutuallyExclusiveFlags {
 		for _, alternatives := range group.Flags {
@@ -105,15 +120,15 @@ func audioSetupDeclaredFlags(command *cli.Command) []cli.Flag {
 	return flags
 }
 
-func audioSetupFlag(lineage []*cli.Command, name string) cli.Flag {
-	local := audioSetupDeclaredFlags(lineage[len(lineage)-1])
+func firstRunFlag(lineage []*cli.Command, name string) cli.Flag {
+	local := firstRunDeclaredFlags(lineage[len(lineage)-1])
 	for _, flag := range local {
 		if flag != nil && slices.Contains(flag.Names(), name) {
 			return flag
 		}
 	}
 	for index := len(lineage) - 2; index >= 0; index-- {
-		for _, flag := range audioSetupDeclaredFlags(lineage[index]) {
+		for _, flag := range firstRunDeclaredFlags(lineage[index]) {
 			persistent, ok := flag.(cli.LocalFlag)
 			if !ok || persistent.IsLocal() {
 				continue

@@ -6,11 +6,50 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestMainProfileHistoryIsolationAndSetupPreview(t *testing.T) {
+	png := imageGenerationPNG(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/images/generations", r.URL.Path)
+		require.Equal(t, "proj_one", r.Header.Get("OpenAI-Project"))
+		require.Equal(t, "org_one", r.Header.Get("OpenAI-Organization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, imageGenerationResponse(png))
+	}))
+	defer server.Close()
+	home := t.TempDir()
+	// A developer or CI runner can have a configuration directory outside HOME.
+	outerConfig := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", outerConfig)
+	t.Setenv("APPDATA", outerConfig)
+	run := func(args ...string) mainDispatchResult {
+		t.Helper()
+		got := runImageGeneration(t, server, home, "", args...)
+		require.Zero(t, got.code, got.stderr)
+		return got
+	}
+	for _, name := range []string{"one", "two"} {
+		run("profile", "create", name)
+		run("profile", "set", name, "--project=proj_"+name, "--organization=org_"+name)
+	}
+	run("profile", "activate", "two")
+	require.NoDirExists(t, filepath.Join(outerConfig, "openai"))
+	run("--profile=one", "images", "generate", "--prompt", "Partitioned synthetic image")
+	require.NotEmpty(t, run("--profile=one", "images", "history", "path", "latest").stdout)
+	require.JSONEq(t, "[]", run("images", "history", "--format=json").stdout)
+	run("images", "history", "clear", "--yes")
+	require.NotEmpty(t, run("--profile=one", "images", "history", "path", "latest").stdout)
+	for _, name := range []string{"one", "two"} {
+		preview := run("--profile="+name, "projects", "setup", "--name", "Demo", "--email", "alex@example.test", "--format=json", "--dry-run")
+		require.Contains(t, preview.stdout, "Organization: org_"+name)
+	}
+}
 
 func TestMainImageHistoryLatestUsesCurrentProject(t *testing.T) {
 	png := imageGenerationPNG(t)

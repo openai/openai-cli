@@ -254,7 +254,7 @@ func (m *imagePicker) studioHints(g imageStudioGeometry, multiple, scrollable bo
 		keys = append(keys, [2]string{"Tab", "Complete"}, [2]string{"Esc", "Back"})
 	case m.focus == "command":
 		keys = append(keys, [2]string{"Tab", "Pane"}, [2]string{"Esc", "Back"})
-		if cliterminal.ShellQuoter(m.shell) != nil {
+		if m.connection.unavailable(m.shell) == "" {
 			keys = append(keys, [2]string{"Ctrl+P", "Print"})
 		}
 		if len(m.commandLines(g.editorWidth-2)) > g.editorRows-1 {

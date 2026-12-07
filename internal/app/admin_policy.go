@@ -30,6 +30,7 @@ func registerAdminWorkflows(root *cli.Command) admin.Options {
 	admin.RegisterProjectSetup(root, policy)
 	admin.ConfigureCredentials(root)
 	admin.RegisterAdminKeyCreate(root, policy)
+	admin.RegisterAdminKeyCleanup(root, policy)
 	return policy
 }
 

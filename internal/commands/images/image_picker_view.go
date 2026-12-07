@@ -365,7 +365,7 @@ func (m *imagePicker) footer(width int, keyStyle, muted lipgloss.Style) []string
 	case "command":
 		enter = m.settings.actionLabel()
 		primary = [][2]string{{"Enter", enter}, {"↑↓", "Scroll"}}
-		if cliterminal.ShellQuoter(m.shell) != nil {
+		if m.connection.unavailable(m.shell) == "" {
 			primary = append(primary, [2]string{"Ctrl+P", "Print command"})
 		}
 	case "path":
@@ -433,9 +433,9 @@ func (m *imagePicker) commandText() string {
 	if m.settings.unsupportedMarkup() {
 		return studioMarkupModelNote
 	}
-	command := cliterminal.FormatCommand(m.settings.args(), m.shell)
-	if command == "" {
-		return imagePickerUnsupportedShell
+	command, why := m.connection.display(m.settings.args(), m.shell)
+	if why != "" {
+		return why
 	}
 	return command
 }
