@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.63.1](https://github.com/openai/openai-cli/compare/v1.63.0...v1.63.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **api:** use Go SDK v4 and preserve local HTTP support ([#914](https://github.com/openai/openai-cli/issues/914)) ([46641a1](https://github.com/openai/openai-cli/commit/46641a1904d170a6ec939499a503c71eb7651d4a))
+
 ## [1.63.0](https://github.com/openai/openai-cli/compare/v1.62.0...v1.63.0) (2026-12-07)
 
 
