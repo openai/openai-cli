@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.62.0](https://github.com/openai/openai-cli/compare/v1.61.0...v1.62.0) (2026-12-07)
+
+
+### Features
+
+* **api:** support image context compression for Responses ([#901](https://github.com/openai/openai-cli/issues/901)) ([145016d](https://github.com/openai/openai-cli/commit/145016de93d3768c70924515af39f21fc6ef897f))
+
+
+### Bug Fixes
+
+* **api:** remove commands for retired APIs ([#903](https://github.com/openai/openai-cli/issues/903)) ([3119247](https://github.com/openai/openai-cli/commit/3119247b11c33c3f818640a654ad5a1067070172))
+
 ## [1.61.0](https://github.com/openai/openai-cli/compare/v1.60.0...v1.61.0) (2026-12-05)
 
 
