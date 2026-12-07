@@ -81,21 +81,22 @@ func (creation keyCreation) canceled(ctx context.Context, outcome string) *admin
 	if errors.As(context.Cause(ctx), &signal) {
 		exit = signal.SignalExitCode()
 	}
-	code, message := "operation_canceled", "Key creation was canceled before the request was sent."
+	code, message := "operation_canceled", creation.actionLabel()+" was canceled before the request was sent."
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		code, message = "operation_timed_out", "Key creation timed out before the request was sent."
+		code, message = "operation_timed_out", creation.actionLabel()+" timed out before the request was sent."
 	}
 	if outcome == "unknown" {
-		return creation.failure(code, outcome, "The CLI could not confirm whether the API created a key.", creation.recovery, exit)
+		return creation.failure(code, outcome, creation.unknownMessage(), creation.recovery, exit)
 	}
 	return creation.failure(code, outcome, message, "Start a new request when ready.", exit)
 }
 
 func (creation keyCreation) failedDelivery(ctx context.Context, code string, ids []adminKeyResourceID, destination adminKeyDestination, status int) *adminKeyCreateError {
 	delivery := "failed"
-	message := "The API created a key, but the CLI could not deliver the secret."
+	message := "The API created an Admin key, but the CLI could not deliver the secret."
 	next := "Check the destination and list Admin keys. Delete the new key if you cannot recover its value."
 	if creation.resource != adminKeysResource {
+		message = "The API created a service account key, but the CLI could not deliver the secret."
 		next = "Check the destination. " + creation.recovery + " Revoke the new key if you cannot recover it."
 	} else if len(ids) > 0 {
 		id := ids[0].ID
@@ -104,12 +105,19 @@ func (creation keyCreation) failedDelivery(ctx context.Context, code string, ids
 	}
 	if code == "result_delivery_failed" {
 		delivery = "succeeded"
-		message = "The CLI saved the key to the private file, but could not print the receipt."
+		message = "The CLI saved the " + creation.label + " to the private file, but could not print the receipt."
 		next = "Use the private file you selected. A new key is unnecessary."
 	}
+	failure := creation.postCreateFailure(ctx, code, message, next, status)
+	failure.Result = &adminKeyFailureResult{ResourceIDs: ids, DeliveryOutcome: delivery, Destination: destination}
+	return failure
+}
+
+// A signal during delivery cannot undo the remote write. Keep the confirmed
+// outcome and use the bounded cancellation diagnostic even for keyless receipts.
+func (creation keyCreation) postCreateFailure(ctx context.Context, code, message, next string, status int) *adminKeyCreateError {
 	failure := creation.failure(code, "succeeded", message, next, 1)
 	failure.HTTPStatus = &status
-	failure.Result = &adminKeyFailureResult{ResourceIDs: ids, DeliveryOutcome: delivery, Destination: destination}
 	if ctx.Err() != nil {
 		canceled := creation.canceled(ctx, "succeeded")
 		failure.Code, failure.exitCode = canceled.Code, canceled.exitCode
@@ -189,7 +197,7 @@ func SanitizeAdminKeyCreateError(cmd *cli.Command, failure error) error {
 	}
 	for _, creation := range keyCreations {
 		if creation.resource == commands.ResourceName(cmd) {
-			return creation.failure("invalid_arguments", "not_sent", "Invalid key creation options.", "Check "+creation.help+".", 3)
+			return creation.failure("invalid_arguments", "not_sent", "Invalid "+creation.requestLabel()+" creation options.", "Check "+creation.help+".", 3)
 		}
 	}
 	return failure

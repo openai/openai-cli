@@ -35,6 +35,31 @@ var keyCreations = []keyCreation{
 		"openai projects service-accounts api-keys create --help", "Check openai projects api-keys list --project-id PROJECT_ID before retrying."},
 }
 
+// The service account request can succeed without issuing a key. Describe
+// the requested resource separately from the secret we deliver.
+func (creation keyCreation) requestLabel() string {
+	if creation.resource == serviceAccountsResource {
+		return "service account"
+	}
+	return creation.label
+}
+
+func (creation keyCreation) actionLabel() string {
+	label := creation.requestLabel()
+	return strings.ToUpper(label[:1]) + label[1:] + " creation"
+}
+
+func (creation keyCreation) unknownMessage() string {
+	switch creation.resource {
+	case adminKeysResource:
+		return "The CLI could not confirm whether the API created an Admin key."
+	case serviceAccountsResource:
+		return "The CLI could not confirm whether the API created the service account."
+	default:
+		return "The CLI could not confirm whether the API created a service account key."
+	}
+}
+
 // RegisterAdminKeyCreate installs the delivery policy before compatibility routes are cloned.
 func RegisterAdminKeyCreate(root *cli.Command, policy Options) {
 	for _, creation := range keyCreations {

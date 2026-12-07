@@ -131,7 +131,7 @@ func (creation keyCreation) run(ctx context.Context, command *cli.Command, polic
 		APIKey *issuedKey `json:"api_key"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil || strings.TrimSpace(result.ID) == "" {
-		return creation.unknown("invalid_response", "The API returned an incomplete creation response.", status)
+		return creation.unknown("invalid_response", "The API returned an incomplete "+creation.requestLabel()+" response.", status)
 	}
 	if keyless {
 		// On a terminal, never render an unexpected secret from a keyless response.
@@ -149,7 +149,7 @@ func (creation keyCreation) run(ctx context.Context, command *cli.Command, polic
 			message += " " + result.ID
 		}
 		if err := writeOutput([]byte(message + " without an API key.\n")); err != nil {
-			return creation.failure("result_delivery_failed", "succeeded", "The CLI could not print the service account receipt.", creation.recovery, 1)
+			return creation.postCreateFailure(ctx, "result_delivery_failed", "The CLI could not print the service account receipt.", creation.recovery, status)
 		}
 		return nil
 	}
@@ -158,12 +158,12 @@ func (creation keyCreation) run(ctx context.Context, command *cli.Command, polic
 		key = result.APIKey
 	}
 	if key == nil || strings.TrimSpace(key.Value) == "" || strings.TrimSpace(key.ID) == "" {
-		return creation.unknown("invalid_response", "The API returned an incomplete key response.", status)
+		return creation.unknown("invalid_response", "The API returned an incomplete "+creation.label+" response.", status)
 	}
 	// Compact the original response to preserve all fields, including ones the SDK may not know.
 	var secret bytes.Buffer
 	if err := json.Compact(&secret, body); err != nil {
-		return creation.unknown("invalid_response", "The API returned an invalid key response.", status)
+		return creation.unknown("invalid_response", "The API returned an invalid "+creation.label+" response.", status)
 	}
 	secret.WriteByte('\n')
 	resourceIDs := []adminKeyResourceID{}
@@ -218,12 +218,12 @@ func (creation keyCreation) outputSelection(command *cli.Command, stdout io.Writ
 	}
 	if !creation.bindPath(command) || root.Bool("raw-output") || root.String("transform") != "" || root.String("transform-error") != "" ||
 		policy.DebugRequested(root) {
-		return "", "", creation.failure("invalid_arguments", "not_sent", "Key creation cannot use extra arguments, transforms, raw output, or debug options.",
+		return "", "", creation.failure("invalid_arguments", "not_sent", creation.actionLabel()+" cannot use extra arguments, transforms, raw output, or debug options.",
 			"Remove those arguments and try again.", 3)
 	}
 	format = strings.ToLower(root.String("format"))
 	if !adminKeySafeFormat(format) || !adminKeySafeFormat(strings.ToLower(root.String("format-error"))) {
-		return "", "", creation.failure("unsupported_format", "not_sent", "Key creation supports text, JSON, and JSONL receipts and errors.",
+		return "", "", creation.failure("unsupported_format", "not_sent", creation.actionLabel()+" supports text, JSON, and JSONL receipts and errors.",
 			"Choose a supported format.", 3)
 	}
 	if path == "stdout" && (!root.IsSet("format") || (format != "json" && format != "jsonl") || policy.IsTerminal(stdout) || clihelp.IsTerminalFile(stdout)) {
@@ -299,16 +299,13 @@ func writeAdminKeyOutput(out io.Writer, data []byte) error {
 }
 
 func (creation keyCreation) failedRequest(ctx context.Context, err error, attempted bool, status int) *adminKeyCreateError {
-	resource, request := creation.label, "key"
-	if creation.resource == serviceAccountsResource {
-		resource, request = "service account", "service account"
-	}
+	resource := creation.requestLabel()
 	var network *net.OpError
 	if !attempted || status == 0 && errors.As(err, &network) && network.Op == "dial" {
 		if ctx.Err() != nil {
 			return creation.canceled(ctx, "not_sent")
 		}
-		return creation.failure("api_error", "not_sent", "Could not send the "+request+" request.",
+		return creation.failure("api_error", "not_sent", "Could not send the "+resource+" request.",
 			"Check your connection, proxy, and --base-url setting.", 1)
 	}
 	// The API documents 404 as a lookup failure after creation. Only classify
@@ -329,10 +326,7 @@ func (creation keyCreation) failedRequest(ctx context.Context, err error, attemp
 		}
 		return failure
 	}
-	if creation.resource == serviceAccountsResource {
-		return creation.unknown("operation_outcome_unknown", "The CLI could not confirm whether the API created the service account.", status)
-	}
-	return creation.unknown("operation_outcome_unknown", "The CLI could not confirm whether the API created a key.", status)
+	return creation.unknown("operation_outcome_unknown", creation.unknownMessage(), status)
 }
 
 func safeAdminKeyIdentifier(credentials []string, id, prefix, secret string) bool {

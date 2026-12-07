@@ -40,7 +40,7 @@ func (creation keyCreation) prepareRequest(ctx context.Context, cmd *cli.Command
 		return nil, creation.failure("credential_unavailable", "not_sent", "An Admin API key is required.",
 			"Set OPENAI_ADMIN_KEY to an existing Admin API key.", 1)
 	}
-	return nil, creation.failure("request_input_invalid", "not_sent", "Could not prepare the key request.",
+	return nil, creation.failure("request_input_invalid", "not_sent", "Could not prepare the "+creation.requestLabel()+" request.",
 		"Check the request input with "+creation.help+".", 3)
 }
 

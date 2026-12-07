@@ -170,7 +170,7 @@ func TestMainAdminKeyCreateSignalWithBlockedTerminalReceipt(t *testing.T) {
 	path := filepath.Join(fileperms.PrivateTempDir(t), "key.json")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	child := exec.CommandContext(ctx, python, "-c", adminKeyBlockedReceiptPTY, path, binary,
+	child := exec.CommandContext(ctx, python, "-c", adminKeyBlockedReceiptPTY, "file", path, binary,
 		"-test.run=^TestMainDispatchProcess$", "--", "openai", "--base-url", server.URL,
 		"--format-error", "json", "admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", path)
 	child.Env = []string{"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_ADMIN_KEY=synthetic-admin"}
@@ -195,21 +195,38 @@ try:
             except BlockingIOError:
                 break
     os.set_blocking(terminal, True)
-    path = Path(sys.argv[1])
-    child = subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL,
-                             stdout=terminal, stderr=subprocess.PIPE)
+    mode, path = sys.argv[1], Path(sys.argv[2])
+    combined = mode == "keyless-combined"
+    child = subprocess.Popen(sys.argv[3:], stdin=subprocess.DEVNULL,
+                             stdout=terminal, stderr=terminal if combined else subprocess.PIPE)
     try:
         deadline = time.monotonic() + 10
         while not path.exists() or path.stat().st_size == 0:
             assert child.poll() is None and time.monotonic() < deadline
             time.sleep(0.01)
+        if mode != "file":
+            # The server flushed the keyless response. The receipt must still be
+            # blocked, even though there is no secret file to observe.
+            try:
+                child.wait(timeout=0.25)
+                raise AssertionError("receipt did not block")
+            except subprocess.TimeoutExpired:
+                pass
         child.send_signal(signal.SIGTERM)
         diagnostic = child.communicate(timeout=4)[1]
         assert child.returncode == 143, child.returncode
-        result = json.loads(diagnostic)
-        assert result["outcome"] == "succeeded"
-        assert result["result"]["delivery_outcome"] == "succeeded"
-        assert "value" in json.loads(path.read_bytes())
+        if not combined:
+            result = json.loads(diagnostic)
+            assert result["outcome"] == "succeeded", result
+            assert result["code"] == "operation_canceled", result
+            assert result["http_status"] == 200, result
+            if mode == "file":
+                assert result["result"]["delivery_outcome"] == "succeeded"
+                assert "value" in json.loads(path.read_bytes())
+            else:
+                assert result["operation"] == "projects.service-accounts.create", result
+                assert result["result"] is None, result
+                assert "service-accounts list" in result["next_step"], result
     finally:
         if child.poll() is None:
             child.kill()
