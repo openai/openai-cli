@@ -126,3 +126,53 @@ func TestMainCostReportLineItemCSVTerminal(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, [][]string{{"line_item", "currency", "amount"}, {"'=Input,\nusage", "usd", "0.125"}}, rows)
 }
+
+func TestMainCostReportJSONTerminalPreservesRedirectedBytes(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("Python 3 is required for Unix cost-report PTY checks")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("Bash is required for Unix cost-report PTY checks")
+	}
+
+	const amount = "9007199254740993.000000000000000001"
+	const entry = `{"object":"organization.costs.result","project_id":"project\u200e-\\u200e-東京","amount":{"currency":"unit\u0085","value":` + amount + `}}`
+	server, _ := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		result := ""
+		if r.URL.Query().Get("start_time") == costReportStart {
+			result = entry
+		}
+		_, _ = io.WriteString(w, costReportPage(result, "", false))
+	})
+
+	const period = `"from":"2026-10-01","to":"2026-10-08","timezone":"UTC","start_time":1790812800,"end_time":1791417600`
+	const previous = `"comparison_period":{"from":"2026-09-24","to":"2026-10-01","timezone":"UTC","start_time":1790208000,"end_time":1790812800},`
+	const row = `"group_by":"project","rows":[{"project_id":"project` + "\u200e" + `-\\u200e-東京","currency":"unit` + "\u0085" + `","amount":"` + amount + `"`
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  string
+	}{
+		{"ordinary", nil, "{" + period + "," + row + "}]}\n"},
+		{"comparison", []string{"--compare", "previous"}, "{" + period + "," + previous + row + `,"comparison_amount":"0","change":"` + amount + "\"}]}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append(costReportArgs("--format", "json"), tc.flags...)
+			pipe := runMainDispatchWithEnv(t, "bash", costReportEnv(server), args...)
+			require.Zero(t, pipe.code, "%+v", pipe)
+			require.Empty(t, pipe.stderr)
+			require.Equal(t, tc.want, pipe.stdout)
+
+			tty := runFilesReceiptPTY(t, python, bash, t.TempDir(), server.URL, args, map[string]string{
+				"OPENAI_ADMIN_KEY": "synthetic-cost-report-admin", "TERM": "dumb", "NO_COLOR": "1",
+			})
+			require.Zero(t, tty.code, "%+v", tty)
+			require.Empty(t, tty.stderr)
+			wantTTY := strings.NewReplacer("\u200e", `\u200e`, "\u0085", `\u0085`).Replace(tc.want)
+			require.Equal(t, wantTTY, tty.stdout)
+			require.JSONEq(t, tc.want, tty.stdout)
+		})
+	}
+}

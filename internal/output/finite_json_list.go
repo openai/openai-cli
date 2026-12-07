@@ -104,6 +104,9 @@ func (list *finiteJSONList) next() ([]byte, error) {
 	if !utf8.ValidString(value) {
 		return nil, list.err(&FiniteJSONListError{})
 	}
+	if list.opts.Terminal {
+		value = jsonview.EscapeTerminalJSON(value)
+	}
 	// Indent validates transformed values and retains numeric spelling. Only the
 	// current item is formatted; its separator is not emitted before validation.
 	if err := json.Indent(&item, []byte(value), "  ", "  "); err != nil {

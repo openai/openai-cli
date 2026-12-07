@@ -213,6 +213,18 @@ func TestStaticDisplayEscapesDecodedStrings(t *testing.T) {
 	require.Contains(t, out, `\u001b]52;c;ZGF0YQ==\u0007`)
 }
 
+func TestPrettyAndExploreDisplayDirectionalMarks(t *testing.T) {
+	value := gjson.Parse(`{"key\u200e":"עברית\u200e"}`)
+	pretty := formatJSON(value, 80)
+	require.Contains(t, pretty, `key\u200e`)
+	require.Contains(t, pretty, `עברית\u200e`)
+
+	view, err := newTableView("", gjson.Parse("["+value.Raw+"]"), false)
+	require.NoError(t, err)
+	require.Equal(t, `key\u200e`, view.table.Columns()[0].Title)
+	require.Equal(t, `עברית\u200e`, view.table.Rows()[0][0])
+}
+
 func TestExploreTableEscapesDecodedStringsAndKeys(t *testing.T) {
 	t.Parallel()
 

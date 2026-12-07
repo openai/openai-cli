@@ -118,3 +118,22 @@ func TestOrganizationSettingsNeverFallsBackToProjectKey(t *testing.T) {
 		t.Fatalf("code = %d, requests = %d, stderr = %q", result.code, requests.Load(), result.stderr)
 	}
 }
+
+func TestOrganizationSettingsRejectsMalformedResponseBeforeFormatting(t *testing.T) {
+	for _, body := range []string{`{"description":"synthetic description"} trailing`, "{\"description\":\"synthetic description\xff\"}"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, body)
+		}))
+		t.Cleanup(server.Close)
+		for _, format := range []string{"raw", "json", "text"} {
+			result := runMainDispatchWithEnv(t, "bash", []string{
+				"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=synthetic-admin-key",
+			}, "openai", "--format", format, "admin", "organization", "retrieve")
+			if result.code == 0 || result.stdout != "" || !strings.Contains(result.stderr, "invalid JSON") ||
+				strings.Contains(result.stderr, "synthetic description") {
+				t.Errorf("format %s: code=%d stdout=%q stderr=%q", format, result.code, result.stdout, result.stderr)
+			}
+		}
+	}
+}
