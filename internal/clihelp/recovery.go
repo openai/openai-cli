@@ -44,8 +44,11 @@ func RecoveryAt(command *cli.Command, name string, remaining []string, helpReque
 		return message + " Run openai help to see commands."
 	}
 	interactive := TerminalErrorOutput(output)
-	if command == command.Root() && (strings.EqualFold(name, "auth") || strings.EqualFold(name, "login")) {
-		if help := command.Command("help"); help != nil && help.Command("setup") != nil {
+	root := command.Root()
+	rootAuth := command == root && strings.EqualFold(name, "auth")
+	login := strings.EqualFold(name, "login") && (command == root || command == root.Command("auth"))
+	if rootAuth || login {
+		if help := root.Command("help"); help != nil && help.Command("setup") != nil {
 			if interactive {
 				return "This CLI uses an API key. " + inlineHelp(help.Command("setup"), "setup", "Run ", " for setup instructions.", output)
 			}

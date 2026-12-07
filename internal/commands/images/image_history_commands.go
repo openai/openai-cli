@@ -15,6 +15,7 @@ import (
 	"github.com/openai/openai-cli/internal/clihelp"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
@@ -246,19 +247,33 @@ func printTerminalImageHistory(out io.Writer, command *cli.Command, entries []im
 	root := command.Root()
 	invocation := clihelp.DisplayInvocation(root)
 	var repeatOptions bool
-	for _, flag := range []string{"project", "organization", "base-url", "header", "api-key"} {
-		if !imageConnectionOverride(root, flag) {
-			continue
-		}
-		// Project identifiers can be replayed. Keep endpoints and credentials out of receipts.
-		if flag == "project" || flag == "organization" {
-			value := root.String(flag)
-			if plain, _ := cliterminal.QuoteProperties(value); plain || value == "" {
-				invocation += " --" + flag + "=" + value
-				continue
+	if request.HasProfileSelection(root) {
+		args, omit := request.NextCommandOptions(root)
+		repeatOptions = omit
+		for _, arg := range args {
+			name, value, _ := strings.Cut(arg, "=")
+			plain, _ := cliterminal.QuoteProperties(value)
+			if (name == "--profile" || name == "--organization" || name == "--project") && (plain || value == "") {
+				invocation += " " + arg
+			} else {
+				repeatOptions = true
 			}
 		}
-		repeatOptions = true
+	} else {
+		for _, flag := range []string{"project", "organization", "base-url", "header", "api-key"} {
+			if !imageConnectionOverride(root, flag) {
+				continue
+			}
+			// Project identifiers can be replayed. Keep endpoints and credentials out of receipts.
+			if flag == "project" || flag == "organization" {
+				value := root.String(flag)
+				if plain, _ := cliterminal.QuoteProperties(value); plain || value == "" {
+					invocation += " --" + flag + "=" + value
+					continue
+				}
+			}
+			repeatOptions = true
+		}
 	}
 	if repeatOptions {
 		if _, err := fmt.Fprintln(out, "\nRepeat your connection options with this command."); err != nil {

@@ -10,6 +10,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
+	"github.com/openai/openai-cli/internal/commands/auth"
 	"github.com/openai/openai-cli/internal/commands/codex"
 	"github.com/openai/openai-cli/internal/commands/costs"
 	"github.com/openai/openai-cli/internal/commands/explore"
@@ -43,6 +44,9 @@ func ConfigureCommand(root *cli.Command) {
 	configureAudioVoices(root)
 	configureVectorStoreSearch(root)
 	requestconfig.ConfigureRootFlags(root)
+	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
+	auth.Register(root)
+	auth.RegisterProfiles(root)
 	// Batch workflows preserve positional path inputs and need the same help annotations.
 	configureBatchCommands(root)
 	configureSkillFolders(root)
@@ -125,6 +129,9 @@ func ConfigureCommand(root *cli.Command) {
 				return ctx, err
 			}
 		}
+		if images.IsHistoryCommand(command) {
+			return ctx, requestconfig.ConfigureProjectContext(ctx, command.Root())
+		}
 		if IsLocalUtilityCommand(command) {
 			return ctx, nil
 		}
@@ -133,6 +140,9 @@ func ConfigureCommand(root *cli.Command) {
 			baseURL, source = os.Getenv("OPENAI_BASE_URL"), "OPENAI_BASE_URL"
 		}
 		if err := requestconfig.ValidateBaseURL(baseURL, source); err != nil {
+			return ctx, err
+		}
+		if err := requestconfig.ConfigureProjectContext(ctx, command.Root()); err != nil {
 			return ctx, err
 		}
 		ctx, err := requestconfig.ConfigureMTLS(ctx, command.Root())

@@ -41,7 +41,11 @@ func imageGenerationResponse(payload []byte) string {
 }
 
 func imageGenerationEnv(server *httptest.Server, home string) []string {
-	return []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-fake-image-saving-test", "HOME=" + home, "USERPROFILE=" + home, "FORCE_COLOR=0"}
+	return []string{
+		"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-fake-image-saving-test", "FORCE_COLOR=0",
+		"HOME=" + home, "USERPROFILE=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"APPDATA=" + filepath.Join(home, "AppData", "Roaming"),
+	}
 }
 
 func runImageGeneration(t *testing.T, server *httptest.Server, home, stdin string, args ...string) mainDispatchResult {
