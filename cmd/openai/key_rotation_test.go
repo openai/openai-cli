@@ -73,6 +73,34 @@ func TestMainKeyRotationPlan(t *testing.T) {
 	}
 }
 
+func TestMainKeyRotationReadableSteps(t *testing.T) {
+	for _, owner := range []string{"admin", "user", "service-account"} {
+		got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL="}, "openai", "org", "keys", "rotation-plan", "--owner", owner)
+		if got.code != 0 || got.stderr != "" {
+			t.Fatalf("unexpected %s preview: %+v", owner, got)
+		}
+		if !strings.Contains(got.stdout, "Preview only.\nReplace uppercase placeholders first.\n") {
+			t.Fatalf("missing preview guidance: %s", got.stdout)
+		}
+		var wrapped, command bool
+		for _, line := range strings.Split(got.stdout, "\n") {
+			if strings.HasPrefix(line, "   openai ") {
+				command = true
+				continue
+			}
+			if len(line) > 79 {
+				t.Fatalf("prose exceeds the default help width: %q", line)
+			}
+			if strings.HasPrefix(line, "   ") {
+				wrapped = true
+			}
+		}
+		if !wrapped || !command {
+			t.Fatalf("expected indented prose and copyable commands: %s", got.stdout)
+		}
+	}
+}
+
 func TestMainKeyRotationPlanRejectsUnsafeInput(t *testing.T) {
 	env := []string{"OPENAI_BASE_URL=", "OPENAI_ADMIN_KEY=synthetic-inventory-admin-key"}
 	for _, flags := range [][]string{

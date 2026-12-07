@@ -63,9 +63,10 @@ func runKeyRotationPlan(ctx context.Context, cmd *cli.Command) error {
 		}{owner, steps})
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Key rotation · %s\nPreview only. Replace uppercase placeholders before running commands.\n", owner)
+	fmt.Fprintf(&b, "Key rotation · %s\nPreview only.\nReplace uppercase placeholders first.\n", owner)
 	for i, step := range steps {
-		fmt.Fprintf(&b, "\n%d. %s\n", i+1, step.Instruction)
+		b.WriteByte('\n')
+		b.WriteString(clihelp.NumberedStep(cmd, i+1, step.Instruction))
 		if step.Command != "" {
 			fmt.Fprintf(&b, "   %s\n", step.Command)
 		}
@@ -171,7 +172,7 @@ func rotationSteps(cmd *cli.Command, invocation, owner string) []keyRotationStep
 		add("Create ./private with access limited to you. Set scopes, expiration and any required spend limit.",
 			"projects service-accounts api-keys create"+scope+" --service-account-id "+account+" --scope REQUIRED_SCOPE --expires-in-seconds 86400 --secret-output ./private/replacement.json")
 	case "admin":
-		add("Use Platform for restricted permissions. Otherwise, create ./private with access limited to you before running this command.",
+		add("Use Platform for restricted permissions. This command cannot set scopes. Create ./private with access limited to you first.",
 			"admin admin-api-keys create --name replacement --expires-in-seconds 86400 --secret-output ./private/replacement.json")
 	case "user":
 		add("Ask the key owner to create a replacement in Platform. The CLI cannot issue another user's key.", "")
