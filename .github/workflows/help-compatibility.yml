@@ -239,7 +239,7 @@ jobs:
       - name: Test native portable command contracts
         if: matrix.native-commands && runner.os != 'Windows' && matrix.shard != 'dispatch'
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 20 || 10 }}
         env:
           GOMAXPROCS: '2'
         run: |
