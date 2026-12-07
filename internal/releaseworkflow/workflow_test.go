@@ -53,10 +53,11 @@ type workflowJob struct {
 	Outputs     map[string]string `yaml:"outputs"`
 	Permissions map[string]string `yaml:"permissions"`
 	Steps       []workflowStep    `yaml:"steps"`
-	Timeout     int               `yaml:"timeout-minutes"`
+	Timeout     string            `yaml:"timeout-minutes"`
 }
 
 type workflowStep struct {
+	Timeout         string         `yaml:"timeout-minutes"`
 	ContinueOnError bool           `yaml:"continue-on-error"`
 	If              string         `yaml:"if"`
 	Shell           string         `yaml:"shell"`
@@ -771,8 +772,8 @@ func TestCISnapshotGeneratesInputsBeforeGoReleaser(t *testing.T) {
 	t.Parallel()
 
 	job := readWorkflow(t, "ci.yml").Jobs["build-artifacts"]
-	if job.Timeout != 30 {
-		t.Fatalf("CI artifact build timeout = %d minutes, want 30", job.Timeout)
+	if job.Timeout != "30" {
+		t.Fatalf("CI artifact build timeout = %s minutes, want 30", job.Timeout)
 	}
 	generateIndex, generate := requireStep(t, job, "Generate release inputs")
 	installerTestIndex, _ := requireStep(t, job, "Test verified GoReleaser installer")
@@ -1120,8 +1121,8 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		}
 	}
 	linux := jobs["test-linux"]
-	if linux.Timeout != 30 {
-		t.Fatalf("Linux test job timeout = %d minutes, want 30", linux.Timeout)
+	if linux.Timeout != "30" {
+		t.Fatalf("Linux test job timeout = %s minutes, want 30", linux.Timeout)
 	}
 	_, validator := requireStep(t, linux, "Check error audit validator")
 	bashIndex, bash := requireStep(t, linux, "Check native Bash executable suggestions")
@@ -1183,5 +1184,19 @@ func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
 		if step.Uses == "./.github/actions/setup-go" {
 			t.Error("artifact build uses shared setup-go cache, want dedicated artifact cache only")
 		}
+	}
+}
+
+func TestIntelHelpCompilationBudgets(t *testing.T) {
+	job := readWorkflow(t, "help-compatibility.yml").Jobs["help"]
+	if job.Timeout != "${{ matrix.os == 'macos-15-intel' && 30 || 15 }}" {
+		t.Fatalf("unexpected native help job timeout: %q", job.Timeout)
+	}
+	_, step := requireStep(t, job, "Test native portable command contracts")
+	if step.Timeout != "${{ matrix.os == 'macos-15-intel' && 20 || 10 }}" {
+		t.Fatalf("unexpected native command step timeout: %q", step.Timeout)
+	}
+	if !strings.Contains(step.Run, "-timeout=5m") || step.ContinueOnError {
+		t.Fatal("native command tests must retain their runtime deadline and remain required")
 	}
 }
