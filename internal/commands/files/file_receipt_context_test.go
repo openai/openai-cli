@@ -24,6 +24,9 @@ func TestFileReceiptRequestContext(t *testing.T) {
 	}{
 		{"environment credentials", nil, nil, false},
 		{"request selection", []string{"--project=project-one", "--organization=org-one", "--base-url=https://example.invalid/proxy/v1"}, []string{"--project=project-one", "--organization=org-one", "--base-url=https://example.invalid/proxy/v1"}, false},
+		{"profile", []string{"--profile=work"}, []string{"--profile=work"}, false},
+		{"empty profile", []string{"--profile="}, []string{"--profile="}, false},
+		{"credential in profile name", []string{"--profile=sk-fake-inherited"}, nil, true},
 		{"explicit empty project", []string{"--project="}, []string{"--project="}, false},
 		{"same inherited key", []string{"--api-key=sk-fake-inherited"}, nil, false},
 		{"different key", []string{"--api-key=sk-fake-override"}, nil, true},
@@ -37,6 +40,8 @@ func TestFileReceiptRequestContext(t *testing.T) {
 		{"URL query", []string{"--base-url=https://example.invalid/v1?key=fake-secret"}, nil, true},
 		{"URL fragment", []string{"--base-url=https://example.invalid/v1#fake-secret"}, nil, true},
 		{"URL empty query", []string{"--base-url=https://example.invalid/v1?"}, nil, true},
+		{"project contains inherited key", []string{"--project=proj-sk-fake-inherited"}, nil, true},
+		{"encoded key in endpoint path", []string{"--base-url=https://example.invalid/sk-%66ake-inherited/v1"}, nil, true},
 		{"invalid project", []string{"--project=proj\x00name"}, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,6 +67,7 @@ func TestFileReceiptRequestContext(t *testing.T) {
 			for _, pair := range [][2]string{{"api-key", "OPENAI_API_KEY"}, {"admin-api-key", "OPENAI_ADMIN_KEY"}, {"webhook-secret", "OPENAI_WEBHOOK_SECRET"}, {"organization", "OPENAI_ORG_ID"}, {"project", "OPENAI_PROJECT_ID"}} {
 				root.Flags = append(root.Flags, &requestflag.Flag[string]{Name: pair[0], Sources: cli.EnvVars(pair[1])})
 			}
+			root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
 			root.Flags = append(root.Flags, requestconfig.MTLSClientFlags()...)
 			requestconfig.ConfigureRootFlags(root)
 			localcommands.ConfigureTasks(root)

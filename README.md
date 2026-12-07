@@ -102,6 +102,11 @@ openai help setup
 
 For scripts, supply `OPENAI_API_KEY` through your environment or secret manager. [Create an API key](https://platform.openai.com/settings/organization/api-keys)
 
+Run `openai auth status` to see credential sources and the selected organization and project.
+Use `openai profile --help` to save or switch organization and project IDs.
+See [authentication status](docs/auth-status.md) and [local profiles](docs/profiles.md).
+
+
 ## Things to try
 
 ### Send a request

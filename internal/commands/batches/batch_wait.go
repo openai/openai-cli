@@ -371,7 +371,8 @@ func ShowNextCommand(batch gjson.Result, opts HintOptions) error {
 // A new process inherits environment configuration but loses command-line
 // overrides. Compare effective values without ever printing private options.
 func batchHintNeedsRequestOptions(root *cli.Command) bool {
-	if root.IsSet("header") {
+	selection, _ := requestconfig.ConfiguredProjectContext(root)
+	if root.IsSet("header") || root.IsSet("profile") || selection.Profile != "" {
 		return true
 	}
 	// Startup may temporarily normalize an invalid environment URL to this
