@@ -14,7 +14,7 @@ import (
 	"github.com/openai/openai-cli/internal/forminput"
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"github.com/urfave/cli/v3"
 )
 
