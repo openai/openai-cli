@@ -14,16 +14,18 @@ import (
 )
 
 type projectSetupResult struct {
-	ProjectID    string `json:"project_id"`
-	Name         string `json:"name,omitempty"`
-	Residency    string `json:"residency,omitempty"`
-	UserID       string `json:"user_id,omitempty"`
-	Email        string `json:"email,omitempty"`
-	Role         string `json:"role,omitempty"`
-	InviteID     string `json:"invite_id,omitempty"`
-	InviteStatus string `json:"invite_status,omitempty"`
-	GroupID      string `json:"group_id,omitempty"`
-	GroupRoleID  string `json:"group_role_id,omitempty"`
+	Verification []string              `json:"verification,omitempty"`
+	Settings     *projectSetupSettings `json:"settings,omitempty"`
+	ProjectID    string                `json:"project_id"`
+	Name         string                `json:"name,omitempty"`
+	Residency    string                `json:"residency,omitempty"`
+	UserID       string                `json:"user_id,omitempty"`
+	Email        string                `json:"email,omitempty"`
+	Role         string                `json:"role,omitempty"`
+	InviteID     string                `json:"invite_id,omitempty"`
+	InviteStatus string                `json:"invite_status,omitempty"`
+	GroupID      string                `json:"group_id,omitempty"`
+	GroupRoleID  string                `json:"group_role_id,omitempty"`
 }
 
 func (r projectSetupResult) summary() string {
@@ -31,6 +33,7 @@ func (r projectSetupResult) summary() string {
 	if r.Residency != "" {
 		lines = append(lines, "Residency: "+r.Residency)
 	}
+	lines = append(lines, r.Settings.lines()...)
 	if r.UserID != "" {
 		lines = append(lines, fmt.Sprintf("Verified %s (%s) as %s.", r.Email, r.UserID, r.Role))
 	}
@@ -40,6 +43,7 @@ func (r projectSetupResult) summary() string {
 	if r.GroupID != "" {
 		lines = append(lines, fmt.Sprintf("Verified group %s has project role %s.", r.GroupID, r.GroupRoleID))
 	}
+	lines = append(lines, r.Verification...)
 	return strings.Join(lines, "\n")
 }
 
@@ -62,6 +66,9 @@ func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, 
 	if err := run.project(); err != nil {
 		return run.result, err
 	}
+	if err := run.applySettings(); err != nil {
+		return run.result, err
+	}
 	if in.GroupID != "" {
 		if err := run.resolveGroupRole(); err != nil {
 			return run.result, err
@@ -80,7 +87,41 @@ func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, 
 	if in.GroupID != "" {
 		err = run.group()
 	}
+	if err == nil {
+		run.result.Verification = run.verificationSteps()
+	}
 	return run.result, err
+}
+
+func (r *projectSetupRun) verificationSteps() []string {
+	id := " --project-id " + r.result.ProjectID
+	var steps []string
+	add := func(s string) { steps = append(steps, projectSetupRecovery(r.cmd, s)) }
+	add("projects retrieve" + id)
+	if s := r.result.Settings; s != nil {
+		if s.MonthlySpendLimitCents != nil {
+			add("admin projects spend-limit retrieve" + id)
+		}
+		if s.ModelPermissionMode != "" {
+			add("admin projects model-permissions retrieve" + id)
+		}
+		if len(s.HostedTools) > 0 {
+			add("admin projects hosted-tool-permissions retrieve" + id)
+		}
+		if len(s.RateLimits) > 0 {
+			add("projects rate-limits list" + id)
+		}
+	}
+	if r.result.UserID != "" {
+		add("admin projects users retrieve" + id + " --user-id " + r.result.UserID)
+	}
+	if r.result.InviteID != "" {
+		add("admin invites retrieve --invite-id " + r.result.InviteID)
+	}
+	if r.result.GroupID != "" {
+		add("org access explain --project " + r.result.ProjectID + " --group-id " + r.result.GroupID)
+	}
+	return steps
 }
 
 func (r *projectSetupRun) project() error {
@@ -100,7 +141,7 @@ func (r *projectSetupRun) project() error {
 		return projectSetupFailure(r.ctx, resp, failure)
 	}
 	if project == nil || !projectSetupID(r.cmd, project.ID) || (in.ProjectID != "" && project.ID != in.ProjectID) ||
-		(in.Name != "" && project.Name != "" && project.Name != in.Name) || project.Object != "organization.project" || project.Status != "active" {
+		(in.Name != "" && (!project.JSON.Name.Valid() || project.Name != in.Name)) || project.Object != "organization.project" || project.Status != "active" {
 		return &SetupError{message: failure}
 	}
 	r.result.ProjectID = project.ID

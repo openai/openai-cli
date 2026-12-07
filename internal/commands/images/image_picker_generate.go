@@ -19,6 +19,7 @@ import (
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-cli/internal/terminalimage"
@@ -82,7 +83,11 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			defer func() { resultErr = errors.Join(resultErr, closeWorkspaceOutput()) }()
 			workspace := &imagePickerWorkspace{out: out, root: command.Root(), context: workspaceCtx, iterm: iterm}
 			defer func() { resultErr = errors.Join(resultErr, workspace.close()) }()
-			result, err := runImagePickerSession(workspaceCtx, os.Stdin, out, imagePickerOptions{editScope: scope.scope, accountModels: accountModels, workspace: workspace, printCommand: func(text string) error {
+			var connection imagePickerConnection
+			if request.HasProfileSelection(command.Root()) {
+				connection.args, connection.private = request.NextCommandOptions(command.Root())
+			}
+			result, err := runImagePickerSession(workspaceCtx, os.Stdin, out, imagePickerOptions{connection: connection, editScope: scope.scope, accountModels: accountModels, workspace: workspace, printCommand: func(text string) error {
 				return commandsuggest.WriteLine(command, out, text)
 			}, generate: func(requestCtx context.Context, result *imagePickerResult) error {
 				return runImagePickerAction(requestCtx, command, result.Args, next)

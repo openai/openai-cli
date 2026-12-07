@@ -497,6 +497,11 @@ func globalFlagIndex(flags []cli.Flag, width int) string {
 }
 
 var examples = map[string][]Example{
+	"admin": {
+		{"Show the active organization and project:", "auth status"},
+		{"Find workflows for access, keys, health, and spending:", "org --help"},
+		{"Preview project limits and permissions:", "projects setup --help"},
+	},
 	"images": {{"Generate an image:", `images generate --prompt "A tiny orange robot"`}},
 	"models list": {
 		{"List available models:", "models list"},

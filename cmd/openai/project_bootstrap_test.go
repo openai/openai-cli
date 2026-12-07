@@ -1,0 +1,68 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestMainProjectBootstrapRateLimitVerification(t *testing.T) {
+	const path = "/organization/projects/proj_created/rate_limits"
+	const before = `{"id":"rl_1","object":"project.rate_limit","model":"model.one","max_requests_per_1_minute":10,"max_tokens_per_1_minute":200}`
+	const after = `{"id":"rl_1","object":"project.rate_limit","model":"model.one","max_requests_per_1_minute":25,"max_tokens_per_1_minute":200}`
+	page := func(rows string) string { return `{"data":[` + rows + `],"has_more":false}` }
+	for _, tc := range []struct {
+		name    string
+		steps   []projectSetupStep
+		success bool
+	}{
+		{"changed", []projectSetupStep{{"GET", path, "", 200, page(before)}, {"POST", path + "/rl_1", `{"max_requests_per_1_minute":25}`, 200, after}, {"GET", path, "", 200, page(after)}}, true},
+		{"unchanged", []projectSetupStep{{"GET", path, "", 200, page(after)}}, true},
+		{"replaced_id", []projectSetupStep{{"GET", path, "", 200, page(before)}, {"POST", path + "/rl_1", `{"max_requests_per_1_minute":25}`, 200, after}, {"GET", path, "", 200, page(strings.ReplaceAll(after, "rl_1", "rl_2"))}}, false},
+		{"duplicate_id", []projectSetupStep{{"GET", path, "", 200, page(before + "," + strings.ReplaceAll(before, "model.one", "model.two"))}}, false},
+		{"missing_field", []projectSetupStep{{"GET", path, "", 200, page(strings.ReplaceAll(before, `"max_requests_per_1_minute":10`, `"max_requests_per_1_minute":null`))}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := append([]projectSetupStep{{"GET", "/organization/projects/proj_created", "", 200, setupProject}}, tc.steps...)
+			server := projectSetupServer(t, steps, "Bearer "+setupAdminKey)
+			env := []string{"OPENAI_ADMIN_KEY=" + setupAdminKey, "OPENAI_BASE_URL=" + server.URL}
+			args := []string{"openai", "org", "projects", "bootstrap", "--project-id", "proj_created", "--rate-limit", "model.one:max_requests_per_1_minute=25", "--rate-limit", "model.one:max_tokens_per_1_minute=200", "--yes", "--format", "json"}
+			if !tc.success {
+				args = append(args, "--email", "alex@example.test", "--invite", "--group-id", "group_one", "--group-role-id", "role_one")
+			}
+			got := runMainDispatchWithEnv(t, "bash", env, args...)
+			if !tc.success {
+				require.NotZero(t, got.code)
+				require.Contains(t, got.stderr, "--project-id proj_created")
+				return
+			}
+			require.Zero(t, got.code, "%+v", got)
+			var result struct {
+				Verification []string
+				Settings     json.RawMessage
+			}
+			require.NoError(t, json.Unmarshal([]byte(got.stdout), &result))
+			require.JSONEq(t, `{"rate_limits":{"model.one":{"max_requests_per_1_minute":25,"max_tokens_per_1_minute":200}}}`, string(result.Settings))
+			require.Equal(t, []string{"Run: openai projects retrieve --project-id proj_created", "Run: openai projects rate-limits list --project-id proj_created"}, result.Verification)
+		})
+	}
+}
+
+func TestMainProjectSetupVerificationCommandsExist(t *testing.T) {
+	for _, cmd := range []string{"org projects bootstrap", "projects retrieve", "admin projects spend-limit retrieve", "admin projects model-permissions retrieve", "admin projects hosted-tool-permissions retrieve", "projects rate-limits list", "admin projects users retrieve", "admin invites retrieve", "org access explain"} {
+		args := append([]string{"openai"}, strings.Fields(cmd)...)
+		got := runMainDispatchWithEnv(t, "bash", nil, append(args, "--help")...)
+		require.Zero(t, got.code, "%s: %+v", cmd, got)
+	}
+}
+
+func TestMainProjectBootstrapRequiresCreatedProjectIdentity(t *testing.T) {
+	for _, reply := range []string{strings.Replace(setupProject, `,"name":"Demo"`, "", 1), strings.Replace(setupProject, "Demo", "Other", 1)} {
+		srv := projectSetupServer(t, []projectSetupStep{{"POST", "/organization/projects", `{"name":"Demo"}`, 200, reply}}, "Bearer "+setupAdminKey)
+		got := runProjectSetup(t, srv, t.TempDir(), setupAdminKey, "--name", "Demo", "--monthly-spend-limit-cents", "250", "--yes")
+		require.NotZero(t, got.code)
+		require.Contains(t, got.stderr, "Could not confirm the target project")
+	}
+}

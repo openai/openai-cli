@@ -78,6 +78,23 @@ It rejects `--transform`, `--raw-output`, and other output formats.
 It ignores stdin. Dates and filters come only from flags.
 Existing request headers, endpoint overrides, organization context, TLS, and Admin authentication remain available.
 
+## Compare two periods
+
+```sh
+openai costs report --since 30d --compare previous --group-by line-item
+openai costs report --from 2026-10-01 --to 2026-11-01 --compare 2026-09-01..2026-10-01 --format json
+```
+
+`previous` selects the preceding period with the same number of UTC days.
+Explicit comparison dates use the same timezone and exclusive end as the primary dates.
+Both requests use the same project filters and grouping.
+Each row includes the current amount, comparison amount, and change (current minus comparison).
+A group present in only one period has zero cost in the other period.
+The command never combines currencies.
+JSON includes `comparison_period` and adds `comparison_amount` and `change` to each row.
+CSV adds the same two columns. The single-period output keeps its existing fields.
+Both periods must finish successfully before the command prints any rows.
+
 ## Completion and failures
 
 The command requests up to 180 daily buckets per page and follows every continuation cursor.
