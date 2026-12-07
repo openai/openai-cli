@@ -36,6 +36,7 @@ type accessSource struct {
 	ID   string `json:"principal_id"`
 }
 type accessRole struct {
+	ResourceType      string         `json:"resource_type"`
 	ID                string         `json:"id"`
 	Name              string         `json:"name"`
 	Permissions       []string       `json:"permissions"`
@@ -112,6 +113,7 @@ func readAccessScope[T interface{ RawJSON() string }](ctx context.Context, cmd *
 	var after param.Opt[string]
 	seenCursors := map[string]bool{}
 	seenRoles := map[string]bool{}
+	ambiguous := map[string]bool{}
 	for ctx.Err() == nil {
 		var response *http.Response
 		raw, err := list(after, option.WithResponseInto(&response))
@@ -129,11 +131,15 @@ func readAccessScope[T interface{ RawJSON() string }](ctx context.Context, cmd *
 		}
 		for _, row := range page.rows {
 			var role accessRole
-			if json.Unmarshal([]byte(row.RawJSON()), &role) != nil || !validAccessID(cmd, role.ID) || !projectSetupField(role.Name) || containsAdminCredential(cmd, role.Name) || seenRoles[role.ID] {
+			decodeErr := json.Unmarshal([]byte(row.RawJSON()), &role)
+			if seenRoles[role.ID] {
+				ambiguous[role.ID] = true
+			}
+			seenRoles[role.ID] = true
+			if decodeErr != nil || !validAccessID(cmd, role.ID) || role.ResourceType != "api."+scope || !projectSetupField(role.Name) || containsAdminCredential(cmd, role.Name) || ambiguous[role.ID] {
 				result.Status, result.Detail = "partial", "The API returned an incomplete or inconsistent role list."
 				continue
 			}
-			seenRoles[role.ID] = true
 			if !validAccessRoleFields(cmd, &role) {
 				result.Status, result.Detail = "partial", "Some roles have unknown permissions or assignment sources."
 			}
@@ -149,6 +155,7 @@ func readAccessScope[T interface{ RawJSON() string }](ctx context.Context, cmd *
 		seenCursors[page.next] = true
 		after = openai.String(page.next)
 	}
+	result.Roles = slices.DeleteFunc(result.Roles, func(role accessRole) bool { return ambiguous[role.ID] })
 	slices.SortFunc(result.Roles, func(a, b accessRole) int { return cmp.Compare(a.ID, b.ID) })
 	return result
 }

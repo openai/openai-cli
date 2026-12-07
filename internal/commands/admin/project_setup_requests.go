@@ -141,7 +141,7 @@ func (r *projectSetupRun) project() error {
 		return projectSetupFailure(r.ctx, resp, failure)
 	}
 	if project == nil || !projectSetupID(r.cmd, project.ID) || (in.ProjectID != "" && project.ID != in.ProjectID) ||
-		(in.Name != "" && project.Name != "" && project.Name != in.Name) || project.Object != "organization.project" || project.Status != "active" {
+		(in.Name != "" && (!project.JSON.Name.Valid() || project.Name != in.Name)) || project.Object != "organization.project" || project.Status != "active" {
 		return &SetupError{message: failure}
 	}
 	r.result.ProjectID = project.ID

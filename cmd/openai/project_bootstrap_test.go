@@ -57,3 +57,12 @@ func TestMainProjectSetupVerificationCommandsExist(t *testing.T) {
 		require.Zero(t, got.code, "%s: %+v", cmd, got)
 	}
 }
+
+func TestMainProjectBootstrapRequiresCreatedProjectIdentity(t *testing.T) {
+	for _, reply := range []string{strings.Replace(setupProject, `,"name":"Demo"`, "", 1), strings.Replace(setupProject, "Demo", "Other", 1)} {
+		srv := projectSetupServer(t, []projectSetupStep{{"POST", "/organization/projects", `{"name":"Demo"}`, 200, reply}}, "Bearer "+setupAdminKey)
+		got := runProjectSetup(t, srv, t.TempDir(), setupAdminKey, "--name", "Demo", "--monthly-spend-limit-cents", "250", "--yes")
+		require.NotZero(t, got.code)
+		require.Contains(t, got.stderr, "Could not confirm the target project")
+	}
+}
