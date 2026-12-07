@@ -8,9 +8,9 @@ Set FontSize 20
 Set Width 1280
 Set Height 960
 Set TypingSpeed 35ms
-Set Env TERM "xterm-256color"
-Set Env TERM_PROGRAM ""
-Set Env OPENAI_API_KEY ""
+Env TERM "xterm-256color"
+Env TERM_PROGRAM ""
+Env OPENAI_API_KEY ""
 Type `openai images inline off`
 Enter
 Sleep 2s
