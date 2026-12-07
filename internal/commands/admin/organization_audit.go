@@ -425,6 +425,9 @@ func auditGapMessage(gap organizationAuditGap) string {
 	case "access_denied":
 		return "HTTP 403. Check Admin API read permissions."
 	case "not_found":
+		if gap.Stage == "admin_api_keys" {
+			return "HTTP 404. Check the selected organization."
+		}
 		return "HTTP 404. Confirm the project exists and is visible."
 	case "pagination_stalled":
 		return "The list did not advance. Retry this read."

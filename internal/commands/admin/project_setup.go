@@ -293,12 +293,16 @@ func writeProjectSetupReceipt(cmd *cli.Command, policy Options, format output.Fo
 }
 
 func projectSetupPrompt(reader *bufio.Reader, out io.Writer, prompt string) (string, error) {
+	return readAdminPrompt(reader, out, prompt, "No project was created.")
+}
+
+func readAdminPrompt(reader *bufio.Reader, out io.Writer, prompt, outcome string) (string, error) {
 	if _, err := io.WriteString(out, prompt); err != nil {
-		return "", &SetupError{message: "Could not display the prompt. No project was created."}
+		return "", &SetupError{message: "Could not display the prompt. " + outcome}
 	}
 	answer, err := reader.ReadString('\n')
 	if err != nil {
-		return "", &SetupError{message: "Input ended before confirmation. No project was created.", code: 3}
+		return "", &SetupError{message: "Input ended before confirmation. " + outcome, code: 3}
 	}
 	return strings.TrimSpace(answer), nil
 }

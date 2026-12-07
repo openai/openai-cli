@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -181,16 +182,24 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 	if err := ctx.Err(); err != nil && !deleted {
 		return err
 	}
-	if err := writeKeyPlan(out, format, plan); err != nil {
-		if deleted {
-			return fmt.Errorf("the API confirmed deletion, but the CLI could not write the receipt: %w", err)
+	write := func() error {
+		if err := writeKeyPlan(out, format, plan); err != nil {
+			message := "The CLI could not write the key review. Run the preview again."
+			if deleted {
+				message = "The API confirmed deletion. The CLI could not write the receipt. Inspect the selected key before retrying."
+			}
+			// Preserve the failed receipt even if the output consumer closed its pipe.
+			return errors.Join(projectSetupFailure(ctx, nil, message), err)
 		}
-		return err
+		if plan.Gap != nil {
+			return &SetupError{message: "The key inventory is incomplete. Review the report before taking action."}
+		}
+		return nil
 	}
-	if plan.Gap != nil {
-		return fmt.Errorf("key inventory incomplete; review the report before taking action")
+	if root.Writer == os.Stdout {
+		return output.StreamToStdout(func(*os.File) error { return write() })
 	}
-	return nil
+	return write()
 }
 
 func (plan *keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Command, org openai.AdminOrganizationService, keyID string, cutoff int64) (keyUsageReview, error) {
@@ -198,19 +207,19 @@ func (plan *keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Comm
 		if plan.ProjectID == "" {
 			key, err := org.AdminAPIKeys.Get(ctx, keyID)
 			if err != nil {
-				return keyUsageReview{}, keyReadFailure(err)
+				return keyUsageReview{}, keyReadFailure(ctx, err)
 			}
 			if key == nil || !key.JSON.ID.Valid() || key.ID != keyID || !key.JSON.Object.Valid() || key.Object != "organization.admin_api_key" {
-				return keyUsageReview{}, fmt.Errorf("the API did not identify the selected Admin key")
+				return keyUsageReview{}, &SetupError{message: "The API did not identify the selected Admin key. Check the key ID and organization."}
 			}
 			return reviewKeyUsage(key.ID, key.JSON.CreatedAt.Raw(), key.JSON.LastUsedAt.Raw(), cutoff, time.Now().Unix()), nil
 		}
 		key, err := org.Projects.APIKeys.Get(ctx, plan.ProjectID, keyID)
 		if err != nil {
-			return keyUsageReview{}, keyReadFailure(err)
+			return keyUsageReview{}, keyReadFailure(ctx, err)
 		}
 		if key == nil || !key.JSON.ID.Valid() || key.ID != keyID || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
-			return keyUsageReview{}, fmt.Errorf("the API did not identify the selected project key")
+			return keyUsageReview{}, &SetupError{message: "The API did not identify the selected project key. Check the key ID and project."}
 		}
 		return reviewKeyUsage(key.ID, key.JSON.CreatedAt.Raw(), key.JSON.LastUsedAt.Raw(), cutoff, time.Now().Unix()), nil
 	}
@@ -222,10 +231,11 @@ func (plan *keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Comm
 		return review, nil
 	}
 	if review.Status != "candidate" {
-		return keyUsageReview{}, fmt.Errorf("the key has %s usage and does not qualify for deletion", review.Status)
+		return keyUsageReview{}, &SetupError{message: "The key has " + review.Status + " usage and does not qualify for deletion."}
 	}
 	if !cmd.Bool("yes") {
-		answer, err := projectSetupPrompt(bufio.NewReader(cmd.Root().Reader), os.Stderr, fmt.Sprintf("Permanently delete key %s from %s? Last used %s UTC. [y/N] ", keyID, plan.scope(), time.Unix(review.LastUsedAt, 0).UTC().Format(time.DateTime)))
+		prompt := fmt.Sprintf("Permanently delete key %s from %s? Last used %s UTC. [y/N] ", keyID, plan.scope(), time.Unix(review.LastUsedAt, 0).UTC().Format(time.DateTime))
+		answer, err := readAdminPrompt(bufio.NewReader(cmd.Root().Reader), os.Stderr, prompt, "The CLI did not delete the key.")
 		if err != nil {
 			return keyUsageReview{}, err
 		}
@@ -239,7 +249,7 @@ func (plan *keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Comm
 		return keyUsageReview{}, err
 	}
 	if current != review {
-		return keyUsageReview{}, fmt.Errorf("key usage changed during review; run the preview again")
+		return keyUsageReview{}, &SetupError{message: "Key usage changed during review. Run the preview again."}
 	}
 	opts := requestconfig.ConfirmedMutationOptions(cmd, true)
 	var confirmed bool
@@ -251,14 +261,24 @@ func (plan *keyCleanupPlan) reviewSelectedKey(ctx context.Context, cmd *cli.Comm
 		confirmed = err == nil && receipt != nil && receipt.ID == keyID && receipt.JSON.ID.Valid() && receipt.JSON.Deleted.Raw() == "true" && receipt.JSON.Object.Valid() && receipt.Object == "organization.project.api_key.deleted"
 	}
 	if !confirmed {
-		return keyUsageReview{}, fmt.Errorf("could not verify deletion; inspect the selected key before taking further action")
+		return keyUsageReview{}, projectSetupFailure(ctx, nil, "The API did not confirm deletion. Inspect the selected key before retrying.")
 	}
 	review.Status = "deleted"
 	return review, nil
 }
 
-func keyReadFailure(err error) error {
-	return fmt.Errorf("could not read the selected key: %s", auditGapMessage(*auditRequestFailure(err)))
+func keyReadFailure(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return projectSetupFailure(ctx, nil, "The key read stopped. Run the preview again.")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &SetupError{message: "The key read timed out. Run the preview again.", cause: context.DeadlineExceeded}
+	}
+	gap := auditRequestFailure(err)
+	if gap.Reason == "not_found" {
+		return &SetupError{message: "The selected key was not found (HTTP 404). Check the key ID and its scope."}
+	}
+	return &SetupError{message: "Could not read the selected key. " + auditGapMessage(*gap)}
 }
 
 func (plan keyCleanupPlan) scope() string {
