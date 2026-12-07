@@ -38,3 +38,41 @@ Both fields apply to organization scans. A selected-project report uses `selecte
 The audit preserves findings from successful pages when a later read fails.
 Exit status 1 indicates incomplete coverage. Findings alone return status 0.
 An authentication or request configuration error can occur before the report starts.
+
+## Check project configuration
+
+`openai org audit --health` also checks project access assignments and project spend alerts.
+
+```sh
+openai org audit --health --project-id proj_example --format json
+```
+
+The `health` array records `present`, `missing`, or `unknown` for each check.
+One visible user, group, or service account confirms a project access assignment.
+A missing assignment means all three lists returned empty.
+The spend alert check covers alerts directly attached to the project.
+Organization alerts and files fall outside these checks.
+Permission failures and incomplete responses leave unresolved checks unknown and return exit status 1.
+
+## Review stale project keys
+
+List candidates by recorded last use. The date means midnight UTC.
+
+```sh
+openai org keys cleanup --project-id proj_example --unused-before 2025-01-01
+```
+
+The preview lists candidate IDs and IDs with unknown last use.
+The CLI skips keys with missing, zero, or inconsistent timestamps.
+To inspect one key, add `--key-id`. Use `--format json` for scripts.
+
+```sh
+openai org keys cleanup --project-id proj_example --unused-before 2025-01-01 --key-id key_example --apply
+```
+
+This command requests terminal confirmation before deleting one key.
+Scripts must also pass `--yes`.
+The CLI reads the key again and stops if its creation or last-use timestamp changes.
+The API has no conditional delete. A key can receive traffic between the final read and deletion.
+The check uses the API's recorded last use. Recent traffic may not appear yet.
+If the CLI cannot verify a deletion, inspect the selected key before making another request.

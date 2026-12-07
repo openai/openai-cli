@@ -28,6 +28,7 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 	admin.Commands = append(admin.Commands, &cli.Command{
 		Name: "audit", Usage: "Check enabled project API keys for owners without project access.", HideHelpCommand: true,
 		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "health", Usage: "Also check visible project access assignments and project spend alerts"},
 			&cli.StringFlag{Name: "project-id", Usage: "Check only this exact project ID", OnlyOnce: true},
 		},
 		Metadata: map[string]any{
@@ -43,6 +44,7 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 				Examples: []clihelp.Example{
 					{Description: "Review project key findings.", Command: "admin audit"},
 					{Description: "Read findings and coverage as JSON.", Command: "admin audit --format json"},
+					{Description: "Check project access assignments and spend alerts.", Command: "admin audit --health"},
 					{Description: "Check one project.", Command: "admin audit --project-id proj_example"},
 				},
 			},
@@ -71,7 +73,7 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 				return err
 			}
 			client := openai.NewClient(defaultRequestOptions(command)...)
-			report := auditProjectKeys(ctx, client.Admin.Organization.Projects, options, target, validID)
+			report := auditProjectKeys(ctx, client.Admin.Organization.Projects, options, target, validID, command.Bool("health"))
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -95,6 +97,7 @@ type organizationAudit struct {
 	ProjectsChecked    int                    `json:"projects_checked"`
 	Findings           []organizationAuditKey `json:"findings"`
 	Unknown            []organizationAuditGap `json:"unknown"`
+	Health             *[]projectHealthCheck  `json:"health,omitempty"`
 }
 
 type organizationAuditKey struct {
@@ -109,10 +112,13 @@ type organizationAuditGap struct {
 	HTTPStatus int    `json:"http_status,omitempty"`
 }
 
-func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProjectService, opts []option.RequestOption, target string, validID func(string) bool) organizationAudit {
+func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProjectService, opts []option.RequestOption, target string, validID func(string) bool, health bool) organizationAudit {
 	report := organizationAudit{
 		Check: "inactive_project_key_owner", Scope: "visible_non_archived_projects",
 		Findings: []organizationAuditKey{}, Unknown: []organizationAuditGap{},
+	}
+	if health {
+		report.Health = &[]projectHealthCheck{}
 	}
 	projectIDs := []string{target}
 	if target != "" {
@@ -136,6 +142,9 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 	for _, projectID := range projectIDs {
 		if ctx.Err() != nil {
 			break
+		}
+		if health {
+			auditProjectHealth(ctx, &report, projects, projectID, opts)
 		}
 		keys, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
 			params := openai.AdminOrganizationProjectAPIKeyListParams{
@@ -287,6 +296,11 @@ func writeOrganizationAudit(ctx context.Context, destination io.Writer, format s
 			}
 		}
 		if _, err := fmt.Fprintln(out, "\nReview each key in project settings before deciding whether to revoke it."); err != nil {
+			return err
+		}
+	}
+	if report.Health != nil {
+		if err := writeProjectHealth(out, *report.Health); err != nil {
 			return err
 		}
 	}

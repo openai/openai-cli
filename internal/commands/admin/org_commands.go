@@ -35,8 +35,9 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 		orgGroup("groups", "Grant groups project roles.", orgAccessCommand("grant", policy)))
 	if keys := projects.Command("api-keys"); keys != nil && keys.Command("list") != nil {
 		inventory := orgActions(keys, "list")
-		inventory.Name, inventory.Usage = "keys", "Inspect project API keys."
+		inventory.Name, inventory.Usage = "keys", "Inspect project API keys and review stale keys."
 		orgKeyList(inventory.Command("list"), policy)
+		inventory.Commands = append(inventory.Commands, projectKeyCleanupCommand(policy))
 		org.Commands = append(org.Commands, inventory)
 	}
 	for _, report := range []struct {
