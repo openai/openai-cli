@@ -51,6 +51,7 @@ below describes the current layout as the migration proceeds.
   `scripts/generate-tokenizer-unicode.go`; the handwritten tokenizer stays in
   `internal/tokenizer/`.
 - `tests/cli/` contains handwritten command and request contracts.
+- `tests/largepayload/` exercises the CLI with large JSON responses and streaming events.
 - `internal/commands/codex/` owns the complete Codex guide, presentation, and tests.
 - `internal/commands/tokenize/` owns tokenizer commands, the live editor, preview
   workers, native input handling, and their tests; `internal/tokenizer/` remains
@@ -266,6 +267,7 @@ Run focused, offline checks before considering live or release-sensitive work:
 
 ```sh
 go test ./internal/...
+go test ./tests/largepayload
 go test ./... -run '^$'
 go mod verify
 ./scripts/lint
