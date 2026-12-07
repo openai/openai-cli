@@ -61,7 +61,9 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 	ConfigureCommandErrors(app)
 
 	if err == nil {
-		SetupImagePickerShellOnFirstRun(ctx, argv, app)
+		if !hasDryRunOption(argv) {
+			SetupImagePickerShellOnFirstRun(ctx, argv, app)
+		}
 		err = RunWithOutputPolicy(ctx, app, func(ctx context.Context) error {
 			return clihelp.RunWithPager(ctx, app, argv, func() error {
 				return runWithRequestConfiguration(ctx, app, args, completing)
@@ -107,6 +109,14 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			return ctx, nil
 		}
 		localUtility := IsLocalUtilityCommand(command)
+		// An option missing its value can swallow a following --dry-run.
+		// Never let that turn a preview into a live request.
+		if hasDryRunOption(args) {
+			leaf, _, _ := parsedOutputCommand(command)
+			if leaf != nil && leaf.Metadata[requestPreviewMetadata] == true && !leaf.Bool("dry-run") {
+				return ctx, invalidDryRunOption()
+			}
+		}
 		if explicitURL := command.Root().String("base-url"); !localUtility && explicitURL != "" {
 			// The SDK parses environment defaults before applying explicit options.
 			if _, parseErr := url.Parse(baseURL); baseURLSet && parseErr != nil {

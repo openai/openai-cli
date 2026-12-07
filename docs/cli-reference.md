@@ -158,6 +158,29 @@ Only processes that inherit the setting use it.
 Configure containers, SSH sessions, and environment-clearing launchers separately.
 An explicit `literal` assignment overrides inherited `legacy` for that process.
 
+## Preview a request offline
+
+Add `--dry-run` to check a request before sending it. These examples need no API key.
+
+```sh
+openai responses create --input "Translate: hello" --max-output-tokens 80 --dry-run
+openai chat completions create --request-file request.yaml --dry-run
+openai responses input-tokens count --input "Hello" --dry-run --format json
+```
+
+The CLI applies the same input parsing, flag overrides, local validation and defaults as a live request.
+It reads referenced files and stdin. Use `OPENAI_UNTRUSTED_STDIN=true` for untrusted pipelines.
+The preview stops before API dispatch. Only the server can check permissions, model availability and API-specific constraints.
+
+The JSON preview includes the HTTP method, relative API path and redacted body.
+It shows the default Responses model, selected numeric and Boolean controls, and explicit nulls.
+It masks other strings, arrays and objects, including prompts, custom model names and metadata.
+It counts undeclared fields in `additional_redacted_fields` and omits their names, headers and the base URL.
+Use `--format json` for compact output. Omit response extraction and saving options.
+
+Remove `--dry-run` to send a request. The CLI reads its inputs again.
+To pass the text `--dry-run` as a value, use an assignment such as `--input=--dry-run`.
+
 ## Whole-request input and retries
 
 `responses create --request-file PATH` reads a JSON or YAML request object;
