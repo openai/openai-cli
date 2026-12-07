@@ -1077,7 +1077,7 @@ jobs:
           retention-days: 7
 
   build-artifacts:
-    timeout-minutes: 30
+    timeout-minutes: 45
     name: build artifacts
     needs: source
     permissions: {}
