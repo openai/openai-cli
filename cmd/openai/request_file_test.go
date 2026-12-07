@@ -209,11 +209,11 @@ func TestMainUntrustedPipedRequestLimit(t *testing.T) {
 		env         []string
 		wantReject  bool
 	}{
-		{"ordinary above limit", limit + 1, false, nil, false},
-		{"untrusted at limit", limit, true, []string{"OPENAI_UNTRUSTED_STDIN=true"}, false},
-		{"untrusted above limit", limit + 1, false, []string{"OPENAI_UNTRUSTED_STDIN=true"}, true},
-		{"untrusted request file above limit", limit + 1, true, []string{"OPENAI_UNTRUSTED_STDIN=1"}, true},
-		{"untrusted with higher override", limit + 1, true, []string{"OPENAI_UNTRUSTED_STDIN=true", "OPENAI_MAX_PIPED_INPUT_BYTES=67108865"}, false},
+		{"ordinary without a budget", limit + 1, false, nil, false},
+		{"untrusted at explicit limit", limit, true, []string{"OPENAI_UNTRUSTED_STDIN=true", "OPENAI_MAX_PIPED_INPUT_BYTES=67108864"}, false},
+		{"untrusted above explicit limit", limit + 1, false, []string{"OPENAI_UNTRUSTED_STDIN=true", "OPENAI_MAX_PIPED_INPUT_BYTES=67108864"}, true},
+		{"untrusted request file above explicit limit", limit + 1, true, []string{"OPENAI_UNTRUSTED_STDIN=1", "OPENAI_MAX_PIPED_INPUT_BYTES=67108864"}, true},
+		{"untrusted without a budget", limit + 1, true, []string{"OPENAI_UNTRUSTED_STDIN=true"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, requests := globalFlagsServer(t, `{"object":"response","output":[]}`)
@@ -238,8 +238,8 @@ func TestMainUntrustedPipedRequestLimit(t *testing.T) {
 
 func TestMainLargePipedRequestValues(t *testing.T) {
 	// Keep the cases sequential. Exercise complete values through decoding and HTTP dispatch.
-	const limit = 64 << 20
-	payload := strings.Repeat("x", limit)
+	// The value alone exceeds 64 MiB, even before the JSON envelope.
+	payload := strings.Repeat("x", (64<<20)+1)
 	for _, tc := range []struct {
 		name, prefix, suffix, path, field string
 		args                              []string
@@ -247,22 +247,20 @@ func TestMainLargePipedRequestValues(t *testing.T) {
 		{"responses", `{"model":"fixture","input":"`, `"}`, "/responses", "input", []string{"responses", "create"}},
 		{"chat", `{"model":"fixture","messages":[{"role":"user","content":"`, `"}]}`, "/chat/completions", "messages.0.content", []string{"chat", "completions", "create", "--request-file", "-"}},
 	} {
-		for _, mode := range []string{"default", "override"} {
+		for _, mode := range []string{"ordinary", "untrusted"} {
 			t.Run(tc.name+"/"+mode, func(t *testing.T) {
-				env := []string{"OPENAI_UNTRUSTED_STDIN=true"}
-				size := limit - len(tc.prefix) - len(tc.suffix)
-				if mode == "override" {
-					size = limit
-					env = append(env, "OPENAI_MAX_PIPED_INPUT_BYTES=73400320")
+				var env []string
+				if mode == "untrusted" {
+					env = []string{"OPENAI_UNTRUSTED_STDIN=true"}
 				}
 				server, requests := globalFlagsServer(t, `{}`)
-				source := io.MultiReader(strings.NewReader(payload[:size]), strings.NewReader(tc.suffix))
+				source := io.MultiReader(strings.NewReader(payload), strings.NewReader(tc.suffix))
 				got := runPipedDocument(t, server, tc.prefix, source, env, tc.args...)
 				require.Zero(t, got.code, got.stderr)
 				request := globalFlagsOneRequest(t, requests)
 				require.Equal(t, tc.path, request.path)
-				if value := gjson.GetBytes(request.body, tc.field).String(); value != payload[:size] {
-					t.Fatalf("received an incorrect %s value of length %d, want %d bytes", tc.field, len(value), size)
+				if value := gjson.GetBytes(request.body, tc.field).String(); value != payload {
+					t.Fatalf("received an incorrect %s value of length %d, want %d bytes", tc.field, len(value), len(payload))
 				}
 			})
 		}

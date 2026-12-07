@@ -10,17 +10,14 @@ import (
 	cliinput "github.com/openai/openai-cli/internal/input"
 )
 
-const (
-	maxPipedInputEnv           = "OPENAI_MAX_PIPED_INPUT_BYTES"
-	defaultUntrustedPipedBytes = 64 << 20
-)
+const maxPipedInputEnv = "OPENAI_MAX_PIPED_INPUT_BYTES"
 
 var (
 	ErrInvalidPipedInputBudget = errors.New("OPENAI_MAX_PIPED_INPUT_BYTES must be a positive byte count")
 	ErrPipedInputTooLarge      = errors.New("piped request exceeds its byte limit")
 )
 
-func readPipedDocument(ctx context.Context, src io.Reader, untrusted bool) ([]byte, error) {
+func readPipedDocument(ctx context.Context, src io.Reader) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -29,17 +26,11 @@ func readPipedDocument(ctx context.Context, src io.Reader, untrusted bool) ([]by
 	}
 	var reader io.Reader = pipedDocumentReader{ctx, src}
 	var limited *io.LimitedReader
-	var size int64
 	if setting, ok := os.LookupEnv(maxPipedInputEnv); ok {
-		var err error
-		size, err = strconv.ParseInt(setting, 10, 64)
+		size, err := strconv.ParseInt(setting, 10, 64)
 		if err != nil || size <= 0 {
 			return nil, ErrInvalidPipedInputBudget
 		}
-	} else if untrusted {
-		size = defaultUntrustedPipedBytes
-	}
-	if size > 0 {
 		limited = &io.LimitedReader{R: reader, N: size}
 		reader = limited
 	}

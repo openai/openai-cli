@@ -15,7 +15,7 @@ import (
 // reports whether nonempty input consumed stdin, including input that failed to parse.
 // Bodyless requests still apply path, query, and header values without merging a body.
 func ReadPipedInput(ctx context.Context, cmd *cli.Command, stdin io.Reader, contents *requestflag.RequestContents, stdinSecurity *StdinSecurity, acceptBody bool) (bool, error) {
-	pipeData, err := readPipedDocument(ctx, stdin, stdinSecurity.Enabled())
+	pipeData, err := readPipedDocument(ctx, stdin)
 	if err != nil {
 		return false, err
 	}

@@ -124,7 +124,7 @@ func FlagOptions(
 	stdinConsumedByPipe := false
 	hasRequestFile := RequestFileFlag(cmd) != nil && cmd.IsSet("request-file")
 	if hasRequestFile {
-		object, err := readRequestFile(ctx, cmd.String("request-file"), stdin, explicitStdin, stdinSecurity.Enabled())
+		object, err := readRequestFile(ctx, cmd.String("request-file"), stdin, explicitStdin)
 		if err != nil {
 			return nil, err
 		}

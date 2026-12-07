@@ -14,22 +14,22 @@ import (
 func TestPipedDocumentBudget(t *testing.T) {
 	t.Setenv(maxPipedInputEnv, "3")
 	for _, value := range []string{"", "ab", "abc"} {
-		data, err := readPipedDocument(t.Context(), strings.NewReader(value), false)
+		data, err := readPipedDocument(t.Context(), strings.NewReader(value))
 		require.NoError(t, err)
 		require.Equal(t, value, string(data))
 	}
 	source := strings.NewReader("abcdefgh")
-	_, err := readPipedDocument(t.Context(), source, false)
+	_, err := readPipedDocument(t.Context(), source)
 	require.ErrorIs(t, err, ErrPipedInputTooLarge)
 	require.Equal(t, 4, source.Len())
-	_, err = readRequestFile(t.Context(), "-", strings.NewReader("abcd"), 0, false)
+	_, err = readRequestFile(t.Context(), "-", strings.NewReader("abcd"), 0)
 	require.ErrorIs(t, err, ErrPipedInputTooLarge)
 	t.Setenv(maxPipedInputEnv, "9223372036854775807")
-	_, err = readPipedDocument(t.Context(), strings.NewReader("valid"), false)
+	_, err = readPipedDocument(t.Context(), strings.NewReader("valid"))
 	require.NoError(t, err)
 	for _, setting := range []string{"0", "-1", "9223372036854775808", "invalid"} {
 		t.Setenv(maxPipedInputEnv, setting)
-		_, err = readPipedDocument(t.Context(), source, false)
+		_, err = readPipedDocument(t.Context(), source)
 		require.ErrorIs(t, err, ErrInvalidPipedInputBudget)
 		require.Equal(t, 4, source.Len())
 	}
@@ -44,7 +44,7 @@ func TestPipedDocumentCancellationLeavesBorrowedPipeOpen(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := readPipedDocument(ctx, in, false)
+		_, err := readPipedDocument(ctx, in)
 		done <- err
 	}()
 	// Finishing this write requires the reader to drain the OS pipe.

@@ -33,14 +33,14 @@ func RequestFileFlag(command *cli.Command) *cli.StringFlag {
 	return flag
 }
 
-func readRequestFile(ctx context.Context, path string, stdin io.Reader, explicitStdin int, untrusted bool) (map[string]any, error) {
+func readRequestFile(ctx context.Context, path string, stdin io.Reader, explicitStdin int) (map[string]any, error) {
 	var data []byte
 	var err error
 	if IsStdinPath(path) {
 		if explicitStdin != 0 {
 			return nil, errors.New("--request-file - and a request parameter both use stdin")
 		}
-		data, err = readPipedDocument(ctx, stdin, untrusted)
+		data, err = readPipedDocument(ctx, stdin)
 		if err != nil {
 			if errors.Is(err, ErrInvalidPipedInputBudget) || errors.Is(err, ErrPipedInputTooLarge) || ctx.Err() != nil {
 				return nil, err
