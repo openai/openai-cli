@@ -121,6 +121,42 @@ func TestMainOrgGrantsOnlyRequestedProjectRole(t *testing.T) {
 	require.Contains(t, got.stdout, roleID)
 }
 
+func TestMainOrgGrantRequiresVisibleGroupID(t *testing.T) {
+	for _, target := range []string{"0123456789abcdef0123456789abcdef", "group_old", "tenantgrp_old"} {
+		t.Run(target, func(t *testing.T) {
+			server := projectSetupServer(t, []projectSetupStep{
+				{"GET", "/organization/projects", "", 200, orgCommandProjects},
+				{"GET", "/organization/groups", "", 200, `{"data":[{"id":"group_active","name":"` + target + `"}],"has_more":false}`},
+			}, "Bearer "+setupAdminKey)
+			got := runOrgCommand(t, server, "org", "groups", "grant", target, "--project", "production")
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, "No visible group matches that ID")
+		})
+	}
+}
+
+func TestMainOrgGrantFindsExactGroupIDOnLaterPage(t *testing.T) {
+	const roleID = "role-api-project-member__api-project__proj_created"
+	const role = `{"id":"` + roleID + `","name":"Project Member","resource_type":"api.project","predefined_role":true}`
+	for _, target := range []string{"0123456789abcdef0123456789abcdef", "group_example", "tenantgrp_example"} {
+		t.Run(target, func(t *testing.T) {
+			server := projectSetupServer(t, []projectSetupStep{
+				{"GET", "/organization/projects", "", 200, orgCommandProjects},
+				{"GET", "/organization/groups?limit=100", "", 200, `{"data":[{"id":"group_other","name":"` + target + `"}],"has_more":true,"next":"page_two"}`},
+				{"GET", "/organization/groups?limit=100&after=page_two", "", 200, `{"data":[{"id":"` + target + `","name":"engineering"}],"has_more":false}`},
+				{"GET", "/projects/proj_created/roles", "", 200, `{"data":[` + role + `],"has_more":false}`},
+				{"GET", setupProjectGroups + "/" + target, "", 404, `{}`},
+				{"POST", setupProjectGroups, `{"group_id":"` + target + `","role":"` + roleID + `"}`, 200, strings.ReplaceAll(setupGroup, "group_1", target)},
+				{"GET", "/projects/proj_created/groups/" + target + "/roles/" + roleID, "", 200, role},
+			}, "Bearer "+setupAdminKey)
+			got := runOrgCommand(t, server, "org", "groups", "grant", target, "--project", "production")
+			require.Zero(t, got.code, got.stderr)
+			require.Contains(t, got.stdout, target)
+		})
+	}
+}
+
 func TestMainOrgKeySelectorKeepsGlobalProjectHeader(t *testing.T) {
 	for _, header := range []string{"", "proj_header"} {
 		t.Run("header="+header, func(t *testing.T) {

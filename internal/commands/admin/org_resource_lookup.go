@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -73,7 +74,7 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 			}
 			seenRows[entry.id] = entry
 			id := entry.id
-			if !entry.eligible || (id != target && entry.name != target) {
+			if !entry.eligible || (id != target && (idOnly || entry.name != target)) {
 				continue
 			}
 			if !projectSetupID(cmd, id) || !auditResourceID(id) {
@@ -139,8 +140,19 @@ func resolveOrgProject(ctx context.Context, cmd *cli.Command, org openai.AdminOr
 	})
 }
 
+func isOrgGroupID(target string) bool {
+	if strings.HasPrefix(target, "group_") || strings.HasPrefix(target, "tenantgrp_") {
+		return true
+	}
+	if len(target) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(target)
+	return err == nil
+}
+
 func resolveOrgGroup(ctx context.Context, cmd *cli.Command, org openai.AdminOrganizationService, target string) (string, error) {
-	return resolveOrgResource(ctx, cmd, "group", target, false, func(after string) (orgLookupPage[openai.Group], error) {
+	return resolveOrgResource(ctx, cmd, "group", target, isOrgGroupID(target), func(after string) (orgLookupPage[openai.Group], error) {
 		query := openai.AdminOrganizationGroupListParams{Limit: openai.Int(100)}
 		if after != "" {
 			query.After = openai.String(after)
