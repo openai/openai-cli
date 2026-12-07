@@ -40,9 +40,6 @@ func serveRealtimeSpeech(t *testing.T, wantAuthorization string, sendAudio func(
 			http.Error(w, "", http.StatusUnauthorized)
 			return
 		}
-		if r.Close {
-			t.Error("WebSocket handshake requested connection closure")
-		}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			t.Error(err)

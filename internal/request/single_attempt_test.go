@@ -161,10 +161,7 @@ func TestLoopbackSingleAttemptAfterRedirectedRead(t *testing.T) {
 		case "/v1/batches/batch_test/cancel":
 			assert.Equal(t, "synthetic", r.Header.Get("Idempotency-Key"))
 			writes.Add(1)
-			conn, _, err := w.(http.Hijacker).Hijack()
-			if assert.NoError(t, err) {
-				_ = conn.Close()
-			}
+			panic(http.ErrAbortHandler)
 		default:
 			t.Errorf("unexpected request to %s", r.URL.Path)
 		}
@@ -173,13 +170,13 @@ func TestLoopbackSingleAttemptAfterRedirectedRead(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", server.URL+"/v1")
 	t.Setenv("OPENAI_API_KEY", "synthetic")
 	// Caller headers must not disable the single-attempt policy.
-	t.Setenv("OPENAI_CUSTOM_HEADERS", "Connection: keep-alive\nUpgrade: websocket")
+	t.Setenv("OPENAI_CUSTOM_HEADERS", "Connection: keep-alive")
 	command := &cli.Command{Name: "openai"}
-	client := openai.NewClient(DefaultOptions(command, "test")...)
+	opts := append(DefaultOptions(command, "test"), SingleAttemptOptions(command)...)
+	client := openai.NewClient(opts...)
 	_, err := client.Models.List(t.Context())
 	require.NoError(t, err)
-	opts := append(ConfirmedMutationOptions(command, false), option.WithHeader("Idempotency-Key", "synthetic"))
-	_, err = client.Batches.Cancel(t.Context(), "batch_test", opts...)
+	_, err = client.Batches.Cancel(t.Context(), "batch_test", option.WithHeader("Idempotency-Key", "synthetic"))
 	require.Error(t, err)
 	require.Equal(t, int32(1), writes.Load(), "a dropped response must not replay the write on a reused connection")
 }

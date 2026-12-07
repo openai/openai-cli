@@ -92,16 +92,6 @@ type speechRecording struct {
 
 func (r *speechRecording) Close() error { return r.cleanup() }
 
-// A real upgrade takes ownership of the connection. Undo the loopback HTTP
-// close policy here so the handshake only sends Connection: Upgrade. A literal
-// Upgrade header on an ordinary API request must not disable the policy.
-func keepWebSocketOpen(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-	if req.URL.Scheme == "http" {
-		req.Close = false
-	}
-	return next(req)
-}
-
 func renderRealtimeSpeech(ctx context.Context, s audiohistory.Settings, opts []option.RequestOption) (_ io.ReadCloser, _ int64, err error) {
 	file, cleanup, err := clioutput.NewTemporaryDownload()
 	if err != nil {
@@ -114,8 +104,7 @@ func renderRealtimeSpeech(ctx context.Context, s audiohistory.Settings, opts []o
 	}()
 	client := openai.NewClient(opts...)
 	var handshake *http.Response
-	conn, err := client.Realtime.Connect(ctx, realtime.RealtimeConnectionOptions{},
-		option.WithMiddleware(keepWebSocketOpen), option.WithResponseInto(&handshake))
+	conn, err := client.Realtime.Connect(ctx, realtime.RealtimeConnectionOptions{}, option.WithResponseInto(&handshake))
 	if err != nil {
 		if handshake != nil && handshake.StatusCode >= 400 {
 			apierr := new(openai.Error)

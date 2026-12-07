@@ -158,7 +158,13 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 		observed, plan.OrganizationID = true, id
 		return next(req)
 	})
-	org, err := orgWorkflowClient(cmd, policy, checkScope, option.WithMiddleware(checkAuditStatus))
+	options := []option.RequestOption{checkScope, option.WithMiddleware(checkAuditStatus)}
+	if apply {
+		// The deletion gets its single-attempt options after the review reads.
+		// Keep those connections out of the SDK's shared loopback pool too.
+		options = append(options, option.WithMiddleware(requestconfig.CloseLoopbackConnection))
+	}
+	org, err := orgWorkflowClient(cmd, policy, options...)
 	if err != nil {
 		return err
 	}

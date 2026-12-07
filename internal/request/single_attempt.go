@@ -34,25 +34,58 @@ func ConfirmedMutationOptions(command *cli.Command, credentialWrite bool) []opti
 	return options
 }
 
+// CloseLoopbackConnection keeps reads and writes out of the Go SDK's shared
+// HTTP loopback pool. On a reused connection net/http can replay a write with
+// an idempotency header, even with SDK retries disabled. Apply this middleware
+// before the command's first request, including any reads before a mutation.
+func CloseLoopbackConnection(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	if req.URL.Scheme == "http" {
+		req.Close = true
+	}
+	return next(req)
+}
+
 func singleAttemptOptions(command *cli.Command, confirmed bool) []option.RequestOption {
 	options := []option.RequestOption{option.WithMaxRetries(0)}
-	client := newHTTPClient(command)
+	client := http.Client{Transport: http.DefaultTransport}
+	configured, _ := command.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client)
+	if configured != nil {
+		client = *configured
+	}
+	loopback := configured == nil && usesLoopbackHTTP(command)
+	if loopback {
+		// The SDK bypasses custom transports for authenticated loopback HTTP.
+		options = append(options, option.WithMiddleware(CloseLoopbackConnection))
+	}
 	if confirmed {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error {
 			return errors.New("the confirmed action returned a redirect; check the API address before trying again")
+		}
+	} else if loopback {
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			// net/http creates a new request for each redirect.
+			req.Close = true
+			return nil
 		}
 	}
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok {
 		// Keep custom transports intact, as the SDK does for wrapped defaults.
-		if confirmed {
-			return append(options, option.WithHTTPClient(client))
+		if confirmed || loopback {
+			return append(options, option.WithHTTPClient(&client))
 		}
 		return options
 	}
+	transport = transport.Clone()
+	if configured == nil {
+		transport.ResponseHeaderTimeout = openAISDKResponseHeaderTimeout
+	}
 	transport.DisableKeepAlives = true
 	client.Transport = nonReplayableTransport{Transport: transport, confirmed: confirmed}
-	return append(options, option.WithHTTPClient(client))
+	return append(options, option.WithHTTPClient(&client))
 }
 
 // CredentialWriteResponseReadError marks an incomplete response after headers arrived.

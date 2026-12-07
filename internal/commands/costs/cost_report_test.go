@@ -111,7 +111,7 @@ func TestCostReportCancellationPreservesJoinedCauses(t *testing.T) {
 	}
 	root := &cli.Command{
 		Name: "openai", Writer: io.Discard, ErrWriter: io.Discard,
-		Flags:          []cli.Flag{&cli.StringFlag{Name: "base-url", Value: "http://127.0.0.1:1"}},
+		Flags:          []cli.Flag{&cli.StringFlag{Name: "base-url", Value: "https://example.invalid"}},
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 	}
 	Register(root, Options{

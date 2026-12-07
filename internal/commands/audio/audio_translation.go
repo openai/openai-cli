@@ -228,8 +228,7 @@ func connectAudioTranslation(ctx context.Context, config audiolive.Config, optio
 	}
 	client := openai.NewClient(options...)
 	var response *http.Response
-	session, err := client.Realtime.ConnectTranslation(ctx, config.Model, realtime.TranslationConnectionOptions{},
-		option.WithMiddleware(keepWebSocketOpen), option.WithResponseInto(&response))
+	session, err := client.Realtime.ConnectTranslation(ctx, config.Model, realtime.TranslationConnectionOptions{}, option.WithResponseInto(&response))
 	if err != nil {
 		status := 0
 		if response != nil {

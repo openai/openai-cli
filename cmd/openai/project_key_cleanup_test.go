@@ -97,6 +97,29 @@ func TestMainProjectKeyCleanupApply(t *testing.T) {
 	}
 }
 
+func TestMainProjectKeyCleanupDoesNotReplayAfterReview(t *testing.T) {
+	var deletes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, cleanupFixture("key_a", "200"))
+		case http.MethodDelete:
+			assert.Equal(t, "synthetic", r.Header.Get("Idempotency-Key"))
+			deletes.Add(1)
+			panic(http.ErrAbortHandler)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), "openai", "--header", "Idempotency-Key: synthetic",
+		"org", "keys", "cleanup", "--project-id", "proj_example", "--unused-before", "2020-01-01", "--key-id", "key_a", "--apply", "--yes", "--format-error", "text")
+	require.Equal(t, 1, got.code, got.stderr)
+	require.Contains(t, got.stderr, "The API did not confirm deletion")
+	require.EqualValues(t, 1, deletes.Load())
+}
+
 func TestMainProjectKeyCleanupRequiresScopeAndConfirmation(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { requests.Add(1) }))

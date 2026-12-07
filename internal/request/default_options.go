@@ -108,44 +108,7 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	if httpClient, ok := root.Metadata[MTLSHTTPClientMetadata].(*http.Client); ok {
 		opts = append(opts, option.WithHTTPClient(httpClient))
 	} else if usesLoopbackHTTP(cmd) {
-		// Selecting a local HTTP endpoint opts into the SDK's direct transport.
-		// It bypasses our single-attempt transport. Keep even reads out of its
-		// idle pool because net/http can replay a later write on a reused connection.
-		opts = append(opts,
-			option.WithUnsafeAllowHTTP(),
-			option.WithHTTPClient(newHTTPClient(cmd)),
-			option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-				req.Close = true
-				return next(req)
-			}),
-		)
+		opts = append(opts, option.WithUnsafeAllowHTTP())
 	}
-
 	return opts
-}
-
-// newHTTPClient returns a private client and transport for per-command changes.
-func newHTTPClient(cmd *cli.Command) *http.Client {
-	configured, _ := cmd.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client)
-	client := http.Client{Transport: http.DefaultTransport}
-	if configured != nil {
-		client = *configured
-	} else if usesLoopbackHTTP(cmd) {
-		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			// net/http creates a new request for each redirect.
-			req.Close = via[0].Close
-			return nil
-		}
-	}
-	if transport, ok := client.Transport.(*http.Transport); ok {
-		cloned := transport.Clone()
-		if configured == nil {
-			cloned.ResponseHeaderTimeout = openAISDKResponseHeaderTimeout
-		}
-		client.Transport = cloned
-	}
-	return &client
 }
