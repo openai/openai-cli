@@ -6,8 +6,8 @@ Set FontSize 20
 Set Width 1280
 Set Height 820
 Set TypingSpeed 35ms
-Set Env TERM "xterm-256color"
-Set Env TERM_PROGRAM ""
+Env TERM "xterm-256color"
+Env TERM_PROGRAM ""
 Type `openai images generate --prompt "A tiny orange robot"`
 Enter
 Sleep 3s
