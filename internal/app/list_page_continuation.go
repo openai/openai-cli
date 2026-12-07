@@ -11,7 +11,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/jsonview"
 	"github.com/openai/openai-cli/internal/output/listview"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4/packages/pagination"
 )
 
 // The SDK owns decoding the page and selecting its cursor. Its iterator can

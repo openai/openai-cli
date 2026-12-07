@@ -15,8 +15,8 @@ import (
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -36,7 +36,7 @@ func limitsTestBackend(t *testing.T, project string, maximum int64, handler http
 		handler(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return &limitsAPIBackend{client: openai.NewClient(option.WithBaseURL(server.URL),
+	return &limitsAPIBackend{client: openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(),
 		option.WithAPIKey("synthetic-limits-project"), option.WithAdminAPIKey("synthetic-limits-admin"), option.WithMaxRetries(0)),
 		projectID: project, maxItems: maximum}
 }

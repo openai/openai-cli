@@ -18,10 +18,10 @@ import (
 	"github.com/openai/openai-cli/internal/modeldefaults"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/realtime"
-	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/realtime"
+	"github.com/openai/openai-go/v4/responses"
 	"github.com/urfave/cli/v3"
 )
 
@@ -228,7 +228,8 @@ func connectAudioTranslation(ctx context.Context, config audiolive.Config, optio
 	}
 	client := openai.NewClient(options...)
 	var response *http.Response
-	session, err := client.Realtime.ConnectTranslation(ctx, config.Model, realtime.TranslationConnectionOptions{}, option.WithResponseInto(&response))
+	session, err := client.Realtime.ConnectTranslation(ctx, config.Model, realtime.TranslationConnectionOptions{},
+		option.WithMiddleware(keepWebSocketOpen), option.WithResponseInto(&response))
 	if err != nil {
 		status := 0
 		if response != nil {

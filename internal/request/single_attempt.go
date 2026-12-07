@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 	"golang.org/x/net/idna"
 )
@@ -36,11 +36,7 @@ func ConfirmedMutationOptions(command *cli.Command, credentialWrite bool) []opti
 
 func singleAttemptOptions(command *cli.Command, confirmed bool) []option.RequestOption {
 	options := []option.RequestOption{option.WithMaxRetries(0)}
-	client := http.Client{Transport: http.DefaultTransport}
-	configured, _ := command.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client)
-	if configured != nil {
-		client = *configured
-	}
+	client := newHTTPClient(command)
 	if confirmed {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error {
 			return errors.New("the confirmed action returned a redirect; check the API address before trying again")
@@ -50,17 +46,13 @@ func singleAttemptOptions(command *cli.Command, confirmed bool) []option.Request
 	if !ok {
 		// Keep custom transports intact, as the SDK does for wrapped defaults.
 		if confirmed {
-			return append(options, option.WithHTTPClient(&client))
+			return append(options, option.WithHTTPClient(client))
 		}
 		return options
 	}
-	transport = transport.Clone()
-	if configured == nil {
-		transport.ResponseHeaderTimeout = openAISDKResponseHeaderTimeout
-	}
 	transport.DisableKeepAlives = true
 	client.Transport = nonReplayableTransport{Transport: transport, confirmed: confirmed}
-	return append(options, option.WithHTTPClient(&client))
+	return append(options, option.WithHTTPClient(client))
 }
 
 // CredentialWriteResponseReadError marks an incomplete response after headers arrived.

@@ -13,8 +13,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -26,7 +26,7 @@ func TestBatchBrowserGuidedMetadataRejectsInvalidValuesBeforeReview(t *testing.T
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-metadata-key"))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-metadata-key"))
 	for _, source := range []string{"local", "uploaded"} {
 		for _, raw := range []string{
 			`{"note":null}`, `{"note":null,"note":"ok"}`, `{"note":"ok","note":null}`,
@@ -152,7 +152,7 @@ func TestBatchBrowserGuidedReviewMatchesProjectHeader(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					opts := append(requestconfig.DefaultOptions(command, "test"), option.WithBaseURL(server.URL), option.WithMaxRetries(0))
+					opts := append(requestconfig.DefaultOptions(command, "test"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 					for name, values := range headers {
 						opts = append(opts, option.WithHeader(name, values[len(values)-1]))
 					}

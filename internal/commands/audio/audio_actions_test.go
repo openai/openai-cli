@@ -14,8 +14,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -240,7 +240,7 @@ func checkAudioActionsGenerationStoresOnlySentInstructions(t *testing.T, buildRe
 					if err != nil {
 						return err
 					}
-					client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("sk-fake-audio-form"), option.WithMaxRetries(0))
+					client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("sk-fake-audio-form"), option.WithMaxRetries(0))
 					response, err := client.Audio.Speech.New(ctx, openai.AudioSpeechNewParams{}, options...)
 					if err != nil {
 						return err

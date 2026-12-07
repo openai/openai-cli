@@ -6,10 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -40,15 +41,25 @@ func ValidateBaseURL(value, source string) error {
 			return errors.New(source + BaseURLHostRequired)
 		}
 	}
-	if endpoint.Scheme == "http" {
-		host := endpoint.Hostname()
-		localhost := strings.EqualFold(host, "localhost") && !strings.HasPrefix(endpoint.Host, "[")
-		ip := net.ParseIP(host)
-		if !localhost && (ip == nil || !ip.IsLoopback()) {
-			return errors.New(source + BaseURLHTTPSRequired)
-		}
+	if endpoint.Scheme == "http" && !loopbackHost(endpoint) {
+		return errors.New(source + BaseURLHTTPSRequired)
 	}
 	return nil
+}
+
+func loopbackHost(endpoint *url.URL) bool {
+	host := endpoint.Hostname()
+	localhost := strings.EqualFold(host, "localhost") && !strings.HasPrefix(endpoint.Host, "[")
+	return localhost || net.ParseIP(host).IsLoopback()
+}
+
+func usesLoopbackHTTP(cmd *cli.Command) bool {
+	baseURL := cmd.String("base-url")
+	if baseURL == "" {
+		baseURL = os.Getenv("OPENAI_BASE_URL")
+	}
+	endpoint, err := url.Parse(baseURL)
+	return err == nil && endpoint.Scheme == "http" && loopbackHost(endpoint)
 }
 
 // DefaultOptions builds shared client configuration around caller-supplied middleware.
@@ -94,9 +105,47 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	if baseURL := cmd.String("base-url"); baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
-	if httpClient, ok := cmd.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client); ok {
+	if httpClient, ok := root.Metadata[MTLSHTTPClientMetadata].(*http.Client); ok {
 		opts = append(opts, option.WithHTTPClient(httpClient))
+	} else if usesLoopbackHTTP(cmd) {
+		// Selecting a local HTTP endpoint opts into the SDK's direct transport.
+		// It bypasses our single-attempt transport. Keep even reads out of its
+		// idle pool because net/http can replay a later write on a reused connection.
+		opts = append(opts,
+			option.WithUnsafeAllowHTTP(),
+			option.WithHTTPClient(newHTTPClient(cmd)),
+			option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+				req.Close = true
+				return next(req)
+			}),
+		)
 	}
 
 	return opts
+}
+
+// newHTTPClient returns a private client and transport for per-command changes.
+func newHTTPClient(cmd *cli.Command) *http.Client {
+	configured, _ := cmd.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client)
+	client := http.Client{Transport: http.DefaultTransport}
+	if configured != nil {
+		client = *configured
+	} else if usesLoopbackHTTP(cmd) {
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			// net/http creates a new request for each redirect.
+			req.Close = via[0].Close
+			return nil
+		}
+	}
+	if transport, ok := client.Transport.(*http.Transport); ok {
+		cloned := transport.Clone()
+		if configured == nil {
+			cloned.ResponseHeaderTimeout = openAISDKResponseHeaderTimeout
+		}
+		client.Transport = cloned
+	}
+	return &client
 }
