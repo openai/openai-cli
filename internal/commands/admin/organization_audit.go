@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
@@ -28,6 +30,8 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 	admin.Commands = append(admin.Commands, &cli.Command{
 		Name: "audit", Usage: "Check enabled project API keys for owners without project access.", HideHelpCommand: true,
 		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "unused-before", Usage: "Also review keys last used before YYYY-MM-DD (UTC)", OnlyOnce: true},
+			&cli.StringSliceFlag{Name: "allowed-owner", Usage: "Flag project user owners outside this list of exact user IDs. Repeat to allow more owners."},
 			&cli.BoolFlag{Name: "health", Usage: "Also check visible project access assignments and project spend alerts"},
 			&cli.StringFlag{Name: "project-id", Usage: "Check only this exact project ID", OnlyOnce: true},
 		},
@@ -68,12 +72,48 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 			if command.IsSet("project-id") && !validID(target) {
 				return &localcommands.LocalError{Message: "--project-id requires a nonempty, literal project ID."}
 			}
+			health := auditHealthOptions{enabled: command.Bool("health")}
+			if command.IsSet("unused-before") {
+				cutoff, err := keyUseCutoff(command.String("unused-before"), time.Now())
+				if err != nil {
+					return err
+				}
+				health.enabled, health.cutoff = true, cutoff
+			}
+			if command.IsSet("allowed-owner") {
+				owners := command.StringSlice("allowed-owner")
+				if len(owners) == 0 {
+					return &localcommands.LocalError{Message: "--allowed-owner requires an exact user ID."}
+				}
+				health.allowedOwners = make(map[string]bool, len(owners))
+				for _, id := range owners {
+					if !validID(id) {
+						return &localcommands.LocalError{Message: "--allowed-owner requires exact user IDs."}
+					}
+					health.allowedOwners[id] = true
+				}
+				health.enabled = true
+			}
 			options, err := prepareRequest(command)
 			if err != nil {
 				return err
 			}
 			client := openai.NewClient(defaultRequestOptions(command)...)
-			report := auditProjectKeys(ctx, client.Admin.Organization.Projects, options, target, validID, command.Bool("health"))
+			organizationContext := "unobserved"
+			if health.enabled {
+				// Record only whether the outgoing request explicitly selected an organization.
+				options = append(options, option.WithMiddleware(func(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+					organizationContext = "implicit"
+					if r.Header.Get("OpenAI-Organization") != "" {
+						organizationContext = "explicit"
+					}
+					return next(r)
+				}))
+			}
+			report := auditProjectKeys(ctx, client.Admin.Organization.Projects, options, target, validID, health)
+			if health.enabled {
+				report.OrganizationContext = organizationContext
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -89,15 +129,18 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 }
 
 type organizationAudit struct {
-	Check              string                 `json:"check"`
-	Scope              string                 `json:"scope"`
-	ProjectID          string                 `json:"project_id,omitempty"`
-	ProjectListChecked *bool                  `json:"project_list_checked,omitempty"`
-	ProjectsVisible    *int                   `json:"projects_visible,omitempty"`
-	ProjectsChecked    int                    `json:"projects_checked"`
-	Findings           []organizationAuditKey `json:"findings"`
-	Unknown            []organizationAuditGap `json:"unknown"`
-	Health             *[]projectHealthCheck  `json:"health,omitempty"`
+	Check               string                 `json:"check"`
+	Scope               string                 `json:"scope"`
+	ProjectID           string                 `json:"project_id,omitempty"`
+	ProjectListChecked  *bool                  `json:"project_list_checked,omitempty"`
+	ProjectsVisible     *int                   `json:"projects_visible,omitempty"`
+	ProjectsChecked     int                    `json:"projects_checked"`
+	Findings            []organizationAuditKey `json:"findings"`
+	Unknown             []organizationAuditGap `json:"unknown"`
+	OrganizationContext string                 `json:"organization_context,omitempty"`
+	KeyUsage            *[]projectKeyPlan      `json:"key_usage,omitempty"`
+	UnexpectedOwners    *[]projectOwnerFinding `json:"unexpected_owners,omitempty"`
+	Health              *[]projectHealthCheck  `json:"health,omitempty"`
 }
 
 type organizationAuditKey struct {
@@ -112,13 +155,19 @@ type organizationAuditGap struct {
 	HTTPStatus int    `json:"http_status,omitempty"`
 }
 
-func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProjectService, opts []option.RequestOption, target string, validID func(string) bool, health bool) organizationAudit {
+func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProjectService, opts []option.RequestOption, target string, validID func(string) bool, health auditHealthOptions) organizationAudit {
 	report := organizationAudit{
 		Check: "inactive_project_key_owner", Scope: "visible_non_archived_projects",
 		Findings: []organizationAuditKey{}, Unknown: []organizationAuditGap{},
 	}
-	if health {
+	if health.enabled {
 		report.Health = &[]projectHealthCheck{}
+	}
+	if !health.cutoff.IsZero() {
+		report.KeyUsage = &[]projectKeyPlan{}
+	}
+	if len(health.allowedOwners) > 0 {
+		report.UnexpectedOwners = &[]projectOwnerFinding{}
 	}
 	projectIDs := []string{target}
 	if target != "" {
@@ -143,8 +192,19 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 		if ctx.Err() != nil {
 			break
 		}
-		if health {
+		if health.enabled {
 			auditProjectHealth(ctx, &report, projects, projectID, opts)
+			if !health.cutoff.IsZero() {
+				plan := projectKeyPlan{ProjectID: projectID, UnusedBefore: health.cutoff.Format(time.DateOnly), Reviewed: []keyUsageReview{}}
+				plan.list(ctx, projects.APIKeys, health.cutoff.Unix(), time.Now().Unix(), validID, opts...)
+				*report.KeyUsage = append(*report.KeyUsage, plan)
+				if plan.Gap != nil {
+					report.Unknown = append(report.Unknown, *plan.Gap)
+				}
+			}
+			if len(health.allowedOwners) > 0 {
+				auditProjectOwners(ctx, &report, projects, projectID, health.allowedOwners, validID, opts)
+			}
 		}
 		keys, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
 			params := openai.AdminOrganizationProjectAPIKeyListParams{
@@ -300,7 +360,7 @@ func writeOrganizationAudit(ctx context.Context, destination io.Writer, format s
 		}
 	}
 	if report.Health != nil {
-		if err := writeProjectHealth(out, *report.Health); err != nil {
+		if err := writeProjectHealth(out, report); err != nil {
 			return err
 		}
 	}
@@ -312,6 +372,9 @@ func writeOrganizationAudit(ctx context.Context, destination io.Writer, format s
 			scope := "Project list"
 			if gap.ProjectID != "" {
 				scope = "Project " + gap.ProjectID
+				if report.Health != nil {
+					scope += " · " + strings.ReplaceAll(gap.Stage, "_", " ")
+				}
 			}
 			if _, err := fmt.Fprintf(out, "%s · %s\n", scope, auditGapMessage(gap)); err != nil {
 				return err

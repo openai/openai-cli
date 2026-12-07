@@ -15,6 +15,7 @@ import (
 	"github.com/openai/openai-cli/internal/output"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
 	"github.com/openai/openai-go/v3/packages/pagination"
 	"github.com/urfave/cli/v3"
 )
@@ -72,6 +73,14 @@ func projectKeyReview(key openai.ProjectAPIKey, cutoff, now int64) keyUsageRevie
 	return r
 }
 
+func keyUseCutoff(date string, now time.Time) (time.Time, error) {
+	cutoff, err := time.Parse(time.DateOnly, date)
+	if err != nil || cutoff.After(now) {
+		return time.Time{}, &SetupError{message: "--unused-before requires a UTC date on or before today (YYYY-MM-DD).", code: 3}
+	}
+	return cutoff, nil
+}
+
 func runProjectKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options) error {
 	root := cmd.Root()
 	project, keyID := cmd.String("project-id"), cmd.String("key-id")
@@ -81,9 +90,9 @@ func runProjectKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options)
 	}
 	now := time.Now().UTC()
 	date := cmd.String("unused-before")
-	cutoff, err := time.Parse(time.DateOnly, date)
-	if err != nil || cutoff.After(now) {
-		return &SetupError{message: "--unused-before requires a UTC date on or before today (YYYY-MM-DD).", code: 3}
+	cutoff, err := keyUseCutoff(date, now)
+	if err != nil {
+		return err
 	}
 	apply := cmd.Bool("apply")
 	if (apply && (keyID == "" || cmd.Bool("dry-run"))) || (!apply && cmd.Bool("yes")) {
@@ -184,14 +193,14 @@ func reviewSelectedProjectKey(ctx context.Context, cmd *cli.Command, keys openai
 	return review, nil
 }
 
-func (plan *projectKeyPlan) list(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, cutoff, now int64, validID func(string) bool) {
+func (plan *projectKeyPlan) list(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, cutoff, now int64, validID func(string) bool, opts ...option.RequestOption) {
 	reviews := map[string]keyUsageReview{}
 	ids, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
 		params := openai.AdminOrganizationProjectAPIKeyListParams{OwnerProjectAccess: openai.AdminOrganizationProjectAPIKeyListParamsOwnerProjectAccessAny, Limit: openai.Int(100)}
 		if after != "" {
 			params.After = openai.String(after)
 		}
-		return keys.List(ctx, plan.ProjectID, params)
+		return keys.List(ctx, plan.ProjectID, params, opts...)
 	}, func(key openai.ProjectAPIKey) (string, bool) {
 		if !key.JSON.ID.Valid() || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
 			return key.ID, false
@@ -217,7 +226,7 @@ func writeProjectKeyPlan(out io.Writer, format string, plan projectKeyPlan) erro
 	if format == "json" {
 		return json.NewEncoder(out).Encode(plan)
 	}
-	if _, err := fmt.Fprintf(out, "Project key cleanup · %s\nLast use before %s UTC\n\n", plan.ProjectID, plan.UnusedBefore); err != nil {
+	if _, err := fmt.Fprintf(out, "Project key review · %s\nLast use before %s UTC\n\n", plan.ProjectID, plan.UnusedBefore); err != nil {
 		return err
 	}
 	for _, key := range plan.Reviewed {

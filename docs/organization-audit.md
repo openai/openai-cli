@@ -49,10 +49,24 @@ openai org audit --health --project-id proj_example --format json
 
 The `health` array records `present`, `missing`, or `unknown` for each check.
 One visible user, group, or service account confirms a project access assignment.
-A missing assignment means all three lists returned empty.
+A missing assignment means all three lists returned empty for the calling Admin key.
 The spend alert check covers alerts directly attached to the project.
 Organization alerts and files fall outside these checks.
 Permission failures and incomplete responses leave unresolved checks unknown and return exit status 1.
+The report says whether the request explicitly selected an organization or relied on credential defaults.
+It records only the presence of the organization header.
+
+You can also supply your own stale-key cutoff and expected project owners.
+
+```sh
+openai org audit --project-id proj_example --unused-before 2025-01-01 --allowed-owner user_example --format json
+```
+
+Either option enables health checks.
+The cutoff adds the same read-only key review as `org keys cleanup`.
+Repeat `--allowed-owner` for each expected user ID.
+The report flags users the project users endpoint lists as owners outside your list.
+Group-inherited permissions and organization roles fall outside this comparison.
 
 ## Review stale project keys
 
