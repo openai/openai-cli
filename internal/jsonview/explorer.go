@@ -26,7 +26,6 @@ import (
 )
 
 const (
-	// UI layout constants
 	borderPadding         = 2
 	heightOffset          = 5
 	tableMinHeight        = 2
@@ -35,12 +34,10 @@ const (
 	footerPaddingLeft     = 1
 	cellHorizontalPadding = 2 // bubbles/v2 table cell style: Padding(0, 1) on both sides
 
-	// Column width constants
 	defaultColumnWidth = 10
 	keyColumnWidth     = 3
 	valueColumnWidth   = 5
 
-	// String formatting constants
 	maxStringLength  = 100
 	maxPreviewLength = 24
 )
@@ -142,12 +139,10 @@ func (tv *TableView) Update(msg tea.Msg, raw bool) tea.Cmd {
 	var cmd tea.Cmd
 	tv.table, cmd = tv.table.Update(msg)
 
-	// Check if we need to load more data
 	if tv.iterator != nil && !tv.isLoading && tv.data.IsArray() {
 		cursor := tv.table.Cursor()
 		totalRows := len(tv.table.Rows())
 
-		// Load more when we're at the last row
 		if cursor == totalRows-1 {
 			tv.isLoading = true
 			return tv.loadMoreData()
@@ -236,7 +231,6 @@ func (tv *TableView) updateColumnWidths(width int) {
 	columns := tv.table.Columns()
 	widths := make([]int, len(columns))
 
-	// Calculate required widths from headers and content
 	for i, col := range columns {
 		widths[i] = lipgloss.Width(col.Title)
 	}
@@ -330,7 +324,6 @@ type JSONViewer struct {
 	help    help.Model
 }
 
-// ExploreJSON explores a single JSON value known ahead of time
 func ExploreJSON(title string, json gjson.Result) error {
 	return ExploreJSONWithOutput(title, json, os.Stdout)
 }
@@ -414,7 +407,6 @@ type hasRawJSON interface {
 	RawJSON() string
 }
 
-// ExploreJSONStream explores JSON data loaded incrementally via an iterator
 func ExploreJSONStream[T any](title string, it Iterator[T]) error {
 	return ExploreJSONStreamWithOutput(title, it, os.Stdout)
 }
@@ -468,7 +460,6 @@ func ExploreJSONStreamWithOutput[T any](title string, it Iterator[T], output io.
 		return err
 	}
 
-	// Set iterator if there might be more data
 	if len(items) == preloadCount {
 		view.iterator = anyIt
 	}
@@ -611,7 +602,6 @@ func (v *JSONViewer) buildNavigationPath(tableView *TableView, cursor int) strin
 }
 
 func quoteString(s string) string {
-	// Replace backslashes and quotes with escaped versions
 	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "\"", "\\\"")
 	s = SanitizeTerminalString(s)
@@ -775,7 +765,6 @@ func newArrayTableView(path string, data gjson.Result, array []gjson.Result, raw
 }
 
 func newArrayOfObjectsTableView(path string, data gjson.Result, array []gjson.Result, raw bool) *TableView {
-	// Collect unique keys
 	keySet := make(map[string]struct{})
 	var columns []table.Column
 	var columnKeys []string
@@ -830,7 +819,6 @@ func newObjectTableView(path string, data gjson.Result, raw bool) *TableView {
 		rowData = append(rowData, value)
 	}
 
-	// Adjust column widths based on content
 	for _, row := range rows {
 		for i, cell := range row {
 			if i < len(columns) {
@@ -856,7 +844,6 @@ func createTable(columns []table.Column, rows []table.Row, bgColor color.Color) 
 		table.WithFocused(true),
 	)
 
-	// Set common table styles
 	s := table.DefaultStyles()
 	s.Header = s.Header.
 		BorderStyle(lipgloss.NormalBorder()).
@@ -947,7 +934,6 @@ func sum(ints []int) int {
 	return total
 }
 
-// An iterator over `any` values
 type AnyIterator interface {
 	Next() bool
 	Err() error
@@ -962,7 +948,6 @@ type Iterator[T any] interface {
 	Current() T
 }
 
-// genericIterator adapts a generic Iterator[T] to an AnyIterator.
 type genericIterator[T any] struct {
 	iterator Iterator[T]
 	current  any

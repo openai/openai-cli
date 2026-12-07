@@ -13,7 +13,6 @@ concurrency:
 
 jobs:
   prepare:
-    # This workflow and every executable it uses come from trusted main.
     # Never check out or execute either feature branch in this job.
     if: >-
       github.repository == 'openai/openai-cli-internal' &&

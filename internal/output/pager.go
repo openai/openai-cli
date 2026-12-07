@@ -12,18 +12,10 @@ import (
 
 // Stream writes to process stdout or its pager according to terminal state.
 func Stream(label string, generateOutput func(w *os.File) error) error {
-	// For non-tty output (probably a pipe), write directly to stdout
 	if !term.IsTerminal(os.Stdout.Fd()) {
 		return StreamToStdout(generateOutput)
 	}
 
-	// When streaming output on Unix-like systems, there's a special trick involving creating two socket pairs
-	// that we prefer because it supports small buffer sizes which results in less pagination per buffer. The
-	// constructs needed to run it don't exist on Windows builds, so we have this function broken up into
-	// OS-specific files with conditional build comments. Under Windows (and in case our fancy constructs fail
-	// on Unix), we fall back to using pipes (`StreamToPagerWithPipe`), which are OS agnostic.
-	//
-	// Defined in either pager_unix.go or pager_windows.go.
 	return StreamToPager(label, generateOutput)
 }
 

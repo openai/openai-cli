@@ -46,7 +46,6 @@ func embedFilesForOS(obj any, embedStyle FileEmbedStyle, stdin *OnceStdinReader,
 	return result.Interface(), nil
 }
 
-// Replace "@file.txt" with the file's contents inside a value
 func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *OnceStdinReader, goos string, sources ...FileInputSource) (reflect.Value, error) {
 	var source FileInputSource
 	if len(sources) != 0 {
@@ -59,7 +58,6 @@ func embedInputValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *OnceStdi
 	if !v.IsValid() {
 		return reflect.Zero(reflect.TypeFor[any]()), nil
 	}
-	// Unwrap interface values to get the concrete type
 	if v.Kind() == reflect.Interface {
 		if v.IsNil() {
 			return v, nil
@@ -201,9 +199,6 @@ func embedInputValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *OnceStdi
 				}
 				return reflect.ValueOf(base64.StdEncoding.EncodeToString(content)), nil
 			} else if filename, ok := strings.CutPrefix(s, "@file://"); ok {
-				// The "@file://" prefix is for files that you explicitly want to
-				// upload as a string literal with backslash escapes (not base64
-				// encoded)
 				if IsStdinPath(filename) {
 					content, err := stdin.ReadAll()
 					if err != nil {
@@ -248,7 +243,6 @@ func embedInputValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *OnceStdi
 				if IsUTF8TextFile(content) {
 					return reflect.ValueOf(string(content)), nil
 				}
-				// Otherwise it's a binary file, so encode it with base64
 				return reflect.ValueOf(base64.StdEncoding.EncodeToString(content)), nil
 			}
 		} else {

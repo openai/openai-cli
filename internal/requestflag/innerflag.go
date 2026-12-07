@@ -17,15 +17,15 @@ type InnerFlag[
 		string | float64 | int64 | bool |
 		*string | *float64 | *int64 | *bool | *DateTimeValue | *DateValue | *TimeValue,
 ] struct {
-	InputPolicy InputPolicy   // schema policy for one flag operand
-	Name        string        // name of the flag
-	DefaultText string        // default text of the flag for usage purposes
-	Usage       string        // usage string for help output
-	Aliases     []string      // aliases that are allowed for this flag
-	Validator   func(T) error // custom function to validate this flag value
+	InputPolicy InputPolicy
+	Name        string
+	DefaultText string
+	Usage       string
+	Aliases     []string
+	Validator   func(T) error
 
-	OuterFlag   cli.Flag // The flag on which this inner flag will set values
-	InnerField  string   // The inner field which this flag will set
+	OuterFlag   cli.Flag
+	InnerField  string
 	DataAliases []string // alternate names recognized in YAML values passed as the outer flag
 
 	// OuterIsArrayOfObjects tells an untyped outer flag (Flag[any], used for nullable
@@ -66,8 +66,7 @@ func (f *InnerFlag[T]) GetOuterFlag() cli.Flag {
 	return f.OuterFlag
 }
 
-// Implementation of the cli.Flag interface
-var _ cli.Flag = (*InnerFlag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.Flag = (*InnerFlag[any])(nil)
 
 func (f *InnerFlag[T]) PreParse() error {
 	return nil
@@ -163,8 +162,7 @@ func (f *InnerFlag[T]) Names() []string {
 	return cli.FlagNames(f.Name, f.Aliases)
 }
 
-// Implementation for the cli.DocGenerationFlag interface
-var _ cli.DocGenerationFlag = (*InnerFlag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.DocGenerationFlag = (*InnerFlag[any])(nil)
 
 func (f *InnerFlag[T]) TakesValue() bool {
 	var t T
@@ -201,7 +199,6 @@ func (f *InnerFlag[T]) TypeName() string {
 		ty = ty.Elem()
 	}
 
-	// Get base type name with special handling for built-in types
 	getTypeName := func(t reflect.Type) string {
 		switch t.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -243,8 +240,7 @@ func (f *InnerFlag[T]) TypeName() string {
 	}
 }
 
-// Implementation for the cli.DocGenerationMultiValueFlag interface
-var _ cli.DocGenerationMultiValueFlag = (*InnerFlag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.DocGenerationMultiValueFlag = (*InnerFlag[any])(nil)
 
 func (f *InnerFlag[T]) IsMultiValueFlag() bool {
 	return false
@@ -273,13 +269,11 @@ func WithInnerFlags(cmd cli.Command, innerFlagMap map[string][]HasOuterFlag) cli
 	for _, flag := range cmd.Flags {
 		updatedFlags = append(updatedFlags, flag)
 		for _, name := range flag.Names() {
-			// Check if this flag has inner flags in our map
 			innerFlags, hasInnerFlags := innerFlagMap[name]
 			if !hasInnerFlags {
 				continue
 			}
 
-			// Mark this inner flag key as used
 			delete(unusedInnerFlagKeys, name)
 
 			for _, innerFlag := range innerFlags {

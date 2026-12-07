@@ -220,8 +220,6 @@ func changeImagePickerShellSetup(ctx context.Context, targets []autocomplete.Pic
 	return errors.Join(failures...)
 }
 
-// A private empty file records an explicit opt-out. It contains no prompt,
-// executable path or credentials. Exclusive creation cannot follow a symlink.
 // Consent and its decision lock must not move with configurable script storage.
 func imagePickerTabChoiceDirectory() (string, error) {
 	home, err := os.UserHomeDir()
@@ -309,6 +307,7 @@ func migrateImagePickerTabDecline(ctx context.Context, shell string) error {
 	return removeImagePickerTabDecline(legacy)
 }
 
+// Keep the opt-out marker private and empty. Exclusive creation avoids following an existing symlink.
 func declineImagePickerTab(ctx context.Context, shell string) error {
 	if err := ctx.Err(); err != nil {
 		return err

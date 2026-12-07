@@ -325,7 +325,6 @@ func TestArchiveInstall(t *testing.T) {
 		if err != nil {
 			t.Fatalf("source changed during copy: %v, %s", err, out)
 		}
-		// Restore the original directory for the remaining fixture.
 		if err := os.Remove(filepath.Join(archive, "openai")); err != nil {
 			t.Fatal(err)
 		}

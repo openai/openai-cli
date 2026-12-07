@@ -48,7 +48,6 @@ func TestFormatJSON(t *testing.T) {
 		res := gjson.Parse(`{"id":"abc123"}`)
 		formatted, err := FormatJSON(res, FormatOptions{Format: "raw", Transform: "missing"}, os.Stdout, term.IsTerminal(os.Stdout.Fd()))
 		require.NoError(t, err)
-		// Transform path doesn't exist, so original result is returned
 		require.Equal(t, `{"id":"abc123"}`+"\n", string(formatted))
 	})
 

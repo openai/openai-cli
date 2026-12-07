@@ -1,5 +1,4 @@
 #!/bin/bash
-# Before/after progress in a real PTY using the shared synthetic fixture lifecycle.
 set -euo pipefail
 if [ "$#" -ne 5 ]; then
   echo 'usage: record-image-progress.sh BEFORE AFTER BEFORE_SHA AFTER_SHA OUTPUT_DIR' >&2

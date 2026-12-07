@@ -1,6 +1,7 @@
 # Alternative VHS recipe. The checked shell recorder uses the shared PTY lifecycle.
-# Put the tested binary on PATH as openai, isolate HOME and provide robot.png.
-# Use the fixed synthetic PNG retained by record-inline-images.sh.
+# Put the tested binary on PATH as openai and use an isolated HOME.
+# Copy saved-images/tiny-orange-robot.png from the record-inline-images.sh output
+# to the tape's working directory as robot.png.
 Output saved-image-previews.gif
 Set Shell bash
 Set FontSize 20

@@ -11,7 +11,6 @@ import (
 // It does not limit API requests or guarantee short execution for unbroken text.
 const MaxInputBytes = 1 << 20
 
-// DefaultEncoding is the encoding used when the caller makes no selection.
 const DefaultEncoding = "o200k_base"
 
 // SupportedEncodings returns exact encoding names in presentation order.

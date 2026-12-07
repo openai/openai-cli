@@ -62,7 +62,6 @@ type workflow struct {
 	browserOutput io.Writer
 }
 
-// Configure registers local batch workflows around the generated commands.
 func Configure(root *cli.Command, options Options) {
 	(workflow{options: options}).configureBatchCommands(root)
 }

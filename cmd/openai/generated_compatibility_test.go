@@ -15,8 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests characterize the public CLI before relocating generated-command
-// patches. Keep expectations independent of the custom helpers.
+// Keep expected CLI behavior independent of the helpers under test.
 func TestMainCertificateCompatibility(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "content.txt")
 	require.NoError(t, os.WriteFile(file, []byte("synthetic file content"), 0600))

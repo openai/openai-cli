@@ -18,7 +18,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// ControlsHelp describes the shared terminal interaction in command help.
 const ControlsHelp = "Terminal lists start with one screen of table rows or labeled fields. Complete results that fit return to the shell. Space shows unread rows first. After the last loaded row, Space requests one more API page if available. Use the arrow keys to scroll one row, b to go back, or q to quit. Use --pager to open the full-screen viewer immediately. In the viewer, press i to print loaded rows and continue in scrollback with Space or q."
 
 // Page contains loaded records and whether another page can be requested.

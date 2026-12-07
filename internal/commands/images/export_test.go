@@ -9,7 +9,6 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// Test-only access to private feature state for direct integration tests.
 type TestLoadingTestWriter = loadingTestWriter
 
 var TestIsTerminal = isTerminal

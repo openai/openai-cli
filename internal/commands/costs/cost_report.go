@@ -36,7 +36,6 @@ type Options struct {
 	DefaultRequestOptions func(*cli.Command) []option.RequestOption
 }
 
-// Register adds the costs report command to the application.
 func Register(root *cli.Command, options Options) {
 	root.Commands = append(root.Commands, &cli.Command{
 		Name: "costs", Usage: "Report organization costs by project or line item.", HideHelpCommand: true,

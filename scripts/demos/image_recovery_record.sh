@@ -1,5 +1,4 @@
 #!/bin/bash
-# Record actual binaries through the focused PTY driver and shared renderer.
 set -euo pipefail
 if [ "$#" -ne 5 ]; then
   echo 'usage: image_recovery_record.sh BEFORE_BINARY AFTER_BINARY BEFORE_SHA AFTER_SHA OUTPUT_DIR' >&2

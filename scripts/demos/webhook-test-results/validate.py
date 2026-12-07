@@ -4,8 +4,18 @@
 import hashlib
 import json
 import pathlib
+import re
 import shlex
 import sys
+
+
+def contains_terminal_text(transcript, text, width):
+    if text in transcript:
+        return True
+    # Only a break at the terminal edge can split a word. A word wrap can replace a space.
+    edge_break = rf"(?:(?<=^.{{{width}}})\n)?"
+    words = [edge_break.join(re.escape(char) for char in word) for word in text.split(" ")]
+    return re.search(r"(?: | *\n *)".join(words), transcript, re.MULTILINE) is not None
 
 
 def main():
@@ -60,10 +70,8 @@ def main():
             else:
                 assert all(text in stderr for text in advice), "stderr omitted actionable advice"
             expected = fields + advice
-        # A 40-column terminal wraps long sentences. Require every character after wrapping.
-        compact = "".join(transcript.split())
         for text in expected:
-            assert "".join(text.split()) in compact, f"missing terminal text: {text}"
+            assert contains_terminal_text(transcript, text, width), f"missing terminal text: {text}"
     evidence = json.loads((output / "guided-evidence.json").read_text())
     assert evidence["exit_status"] == 0 and evidence["width"] == width and evidence["height"] == 24
     assert list(evidence["checkpoints"]) == ["name", "url", "events", "no-matches", "restored-events", "review", "back", "review-return", "confirm"]

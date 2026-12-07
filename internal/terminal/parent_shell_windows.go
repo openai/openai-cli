@@ -6,7 +6,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// ParentProcessName returns the immediate parent process name.
 func ParentProcessName() (string, error) {
 	parent, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(os.Getppid()))
 	if err != nil {

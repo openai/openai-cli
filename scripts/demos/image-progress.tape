@@ -1,4 +1,4 @@
-# Alternative VHS recipe. record-image-progress.sh uses asciinema on this machine.
+# VHS alternative to the asciinema recording in record-image-progress.sh.
 # Put the tested binary on PATH as openai; use scripts/demos/main.go's loopback API.
 Output image-progress.gif
 Set Shell bash

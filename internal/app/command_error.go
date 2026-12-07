@@ -49,8 +49,7 @@ func withParsedMissingInputCommand(root *cli.Command, err error) error {
 // output. Calling it again after help setup covers newly added local commands
 // without wrapping existing actions or usage handlers twice.
 func ConfigureCommandErrors(root *cli.Command) {
-	// Let main present returned errors and exit, including errors from default
-	// actions installed later by the framework. Preserve any explicit handler.
+	// Run presents returned errors and selects the exit status, so it suppresses the default exit handler.
 	if root.ExitErrHandler == nil {
 		root.ExitErrHandler = func(context.Context, *cli.Command, error) {}
 	}

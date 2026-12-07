@@ -20,7 +20,6 @@ source <(openai @completion zsh --picker)
 ```
 
 ```fish
-# fish
 openai @completion fish --picker | source
 ```
 

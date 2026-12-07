@@ -291,8 +291,6 @@ func TestMainNativeShell(t *testing.T) {
 	}
 }
 
-// Fish runs only the emitted-image examples here. Other shell contracts retain
-// their existing TestMainNativeShell selection.
 func TestMainFishImageHelpExamples(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Fish image examples require native Unix Fish")

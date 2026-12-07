@@ -41,7 +41,6 @@ def validate_child_timeline(evidence, child):
 
 
 def restored_offset(raw, loading=False):
-    """Require readiness and every emitted terminal reset before ordinary output."""
     ready = raw.find(b"Loading" if loading else b"Set hard spend limit")
     assert ready >= 0, "workspace never reached its expected ready state"
     states, seen = {}, set()

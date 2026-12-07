@@ -73,6 +73,7 @@ def terminal_class(picker):
                 self.cleanup = {"child_pid": self.child.pid, "pgid": self.child.pid, "close_called": False,
                                 "forced_harness_cleanup": False, "group_absent_verified": False, "error": None,
                                 "case": self.context.result["case"]}
+                # Register now so cleanup can close the terminal if decoder or observer setup fails.
                 self.context.terminals.append(self)
                 self.context.run.report["owned_terminal_cleanup"].append(self.cleanup)
                 self.navigation_observer = None
@@ -500,7 +501,6 @@ class CaseContext:
             failures.append(error)
         finally:
             with self.run.protect_ownership():
-                # Registration precedes observer setup and return to the caller.
                 for terminal in self.terminals:
                     try:
                         terminal.close()

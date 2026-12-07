@@ -3,13 +3,10 @@
 Spend-limit and spend-alert amounts use cents. Readable output shows integer USD amounts as dollars and cents.
 
 ```sh
-# Read the organization threshold.
 openai admin organization spend-limit retrieve
 
-# Read a project threshold.
 openai admin organization projects spend-limit retrieve --project-id proj_example
 
-# List notification thresholds.
 openai admin organization spend-alerts list
 ```
 
@@ -40,7 +37,6 @@ Delete confirmations remain unchanged.
 # Preserve the original numeric cents and response fields.
 openai admin organization spend-limit retrieve --format json
 
-# Extract the original amount.
 openai admin organization spend-limit retrieve --transform threshold_amount --raw-output
 
 # Preserve existing pagination controls.

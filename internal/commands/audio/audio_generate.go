@@ -24,7 +24,6 @@ var audioModels = []string{realtimeSpeechModel, "gpt-4o-mini-tts", "gpt-4o-mini-
 var audioVoices = []string{"alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"}
 var audioFormats = []string{"mp3", "opus", "aac", "flac", "wav", "pcm"}
 
-// SpeechFormats returns the output formats supported by the speech operation.
 func SpeechFormats() []string { return slices.Clone(audioFormats) }
 
 const audioAuditionText = "Hello. This is a preview of this voice."

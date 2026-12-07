@@ -45,7 +45,6 @@ func TestFreshSpeakComposerRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// Use a fresh command tree and the generated endpoint handler.
 	generated := commands.Command.Command("audio:speech").Command("create")
 	command := &cli.Command{
 		Name: "create", Flags: generated.Flags,

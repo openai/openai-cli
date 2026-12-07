@@ -1,4 +1,4 @@
-# Alternative VHS recipe. record-inline-images.sh uses asciinema on this machine.
+# VHS alternative to the asciinema recording in record-inline-images.sh.
 # Put the tested binary on PATH as openai; use the synthetic loopback demo API.
 Output inline-images.gif
 Set Shell bash

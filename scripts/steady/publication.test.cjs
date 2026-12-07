@@ -30,7 +30,6 @@ async function main() {
   assert.throws(() => publish('loser', winner), (actual) => actual === denied);
   fs.renameSync = rename;
 
-  // Real competing processes publish complete directories to the same destination.
   const destination = path.join(root, 'concurrent');
   const attempts = Array.from({ length: 4 }, (_, index) => {
     const staged = path.join(root, `staged-${index}`);

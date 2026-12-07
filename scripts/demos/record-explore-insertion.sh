@@ -8,7 +8,6 @@ fi
 demo_source="$(cd "$(dirname "$0")" && pwd)"
 demo_root="$(cd "$demo_source/../.." && pwd)"
 source "$demo_source/capture_and_render.sh"
-# This single scene uses the candidate for both recorder inputs.
 demo_prepare_capture "$demo_root" "$1" "$1" "$2" "$2" "$3" /usr/bin/true
 build_info="$(go version -m "$demo_after")"
 grep -Fqx $'\tbuild\tvcs.revision='"$demo_after_sha" <<< "$build_info"

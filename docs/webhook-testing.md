@@ -102,10 +102,8 @@ Then run `openai webhooks create` with those settings to restart the guided flow
 ## Discover available operations
 
 ```sh
-# Show the available commands.
 openai webhooks --help
 
-# Show every create option.
 openai webhooks create --help
 
 # List event names available to your project.
