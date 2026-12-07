@@ -22,7 +22,8 @@ details, not a supported library API.
 | `internal/terminal/` | Terminal presentation, escaping, process helpers, and platform adapters. |
 | `internal/tokenizer/` | Handwritten tokenization engine. |
 | `internal/testutil/` | Shared synthetic test fixtures. |
-| `tests/cli/`, `tests/terminal/` | Handwritten contracts spanning commands and terminal behavior. |
+| `tests/cli/` | Handwritten contracts spanning commands and terminal behavior. |
+| `tests/largepayload/` | Executable tests for large JSON responses and streaming events. |
 | `scripts/` | Handwritten developer, build, and CI entrypoints, apart from the generated inventory above. |
 | `docs/`, `api_reference/` | Documentation and the separate API-reference module. |
 

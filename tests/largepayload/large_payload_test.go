@@ -1,4 +1,4 @@
-package payloadtest
+package largepayload
 
 import (
 	"bytes"
