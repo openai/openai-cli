@@ -13,7 +13,7 @@ import (
 
 type organizationSettingsRequest func(context.Context, *cli.Command, string, string, map[string]any) error
 
-// RegisterOrganizationSettings adds the settings routes while the CLI uses Go SDK v3.
+// RegisterOrganizationSettings adds any organization settings commands missing from the generated CLI.
 func RegisterOrganizationSettings(root *cli.Command, request organizationSettingsRequest) {
 	registerOrganizationSetting(root, request, "admin:organization", "organization", "organization profile", []cli.Flag{
 		&cli.StringFlag{Name: "title", Usage: "Organization display name", OnlyOnce: true},
