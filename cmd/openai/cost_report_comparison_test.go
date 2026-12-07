@@ -91,3 +91,42 @@ func TestMainCostReportComparisonFailure(t *testing.T) {
 	require.Empty(t, got.stdout)
 	require.EqualValues(t, 2, seen.Load())
 }
+
+func TestMainCostReportExplicitComparisonUsesRequestedWindow(t *testing.T) {
+	const julyFirst = "1782864000"
+	const augustFirst = "1785542400"
+	server, requests := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		switch q.Get("start_time") {
+		case costReportStart:
+			assert.Equal(t, costReportEnd, q.Get("end_time"))
+		case julyFirst:
+			assert.Equal(t, augustFirst, q.Get("end_time"))
+		default:
+			t.Errorf("unexpected start of comparison %s", q.Get("start_time"))
+		}
+		_, _ = io.WriteString(w, costReportPage("", "", false))
+	})
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), costReportArgs("--compare", "2026-07-01..2026-08-01", "--format", "json")...)
+	require.Zero(t, got.code, "%+v", got)
+	require.JSONEq(t, "[]", gjson.Get(got.stdout, "rows").Raw)
+	require.Equal(t, "2026-07-01", gjson.Get(got.stdout, "comparison_period.from").Str)
+	require.EqualValues(t, 2, requests.Load())
+}
+
+func TestMainCostReportComparisonExactExpansion(t *testing.T) {
+	server, _ := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		start, err := strconv.ParseInt(q.Get("start_time"), 10, 64)
+		assert.NoError(t, err)
+		value := "1"
+		if q.Get("start_time") == costReportStart {
+			value = "1e1048577"
+		}
+		_, _ = fmt.Fprintf(w, `{"data":[{"start_time":%d,"end_time":%d,"results":[{"object":"organization.costs.result","project_id":"proj_a","amount":{"currency":"usd","value":%s}}]}],"has_more":false}`, start, start+86400, value)
+	})
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), costReportArgs("--compare", "previous", "--format", "json")...)
+	require.NotZero(t, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "No report was written.")
+}

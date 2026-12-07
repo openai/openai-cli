@@ -56,7 +56,7 @@ Use `openai profile --help` to save or switch defaults.
 | Job | Terminal command | Public API or local operation | Result or limit |
 | --- | --- | --- | --- |
 | Select an organization or project | `openai profile set work --organization org_example --project proj_example` | Local profile registry | Create the profile first. Activate it with `openai profile activate work`. |
-| Preview a project budget | `openai projects setup --name Reports --monthly-spend-limit-cents 500 --dry-run` | Local preview. Applying uses the Projects and project spend-limit endpoints. | The preview shows the USD 5.00 monthly limit before applying it. |
+| Preview a project budget | `openai projects setup --name Reports --monthly-spend-limit-cents 500 --dry-run` | Local preview. Applying uses the Projects and project spend-limit endpoints. | The preview shows the monthly limit in USD cents. |
 | Explain a user's access | `openai org access explain --project Reports --user-id user_example` | `GET /v1/organization/users/{user}/roles` and `GET /v1/projects/{project}/users/{user}/roles` | Reports role permissions and assignment sources. An unreadable scope makes the result partial. |
 | Explain a group's access | `openai org access explain --project Reports --group-id group_example` | `GET /v1/organization/groups/{group}/roles` and `GET /v1/projects/{project}/groups/{group}/roles` | Reports organization and project roles separately. |
 | Preview stale keys | `openai org keys cleanup --project-id proj_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/projects/{project}/api_keys` | Missing last-use data stays unknown. Applying requires one key ID and confirmation. |
@@ -65,6 +65,24 @@ Use `openai profile --help` to save or switch defaults.
 
 For local configuration and precedence, see [profiles](profiles.md) and [authentication status](auth-status.md).
 For date windows, decimal precision, and exports, see [cost reports](cost-reports.md).
+
+## Bootstrap a project with limits and permissions
+
+Preview a new project with a monthly hard limit of USD 5 and file search disabled.
+
+```sh
+openai org projects bootstrap --name Reports --monthly-spend-limit-cents 500 --disable-tool file_search --dry-run
+```
+
+Add `--rate-limit MODEL:max_requests_per_1_minute=25` to set a supported model's request limit.
+Use `--model-permission-mode allow_list` and repeat `--model-id` to replace the full model list.
+Tool switches change only the selected hosted tools.
+Add `--group-id GROUP_ID --group-role-id ROLE_ID` to grant access after the settings pass verification.
+The command reads each requested setting back from the API before granting access.
+
+Remove `--dry-run` to review the confirmation in a terminal.
+When resuming setup, replace `--name Reports` with `--project-id PROJECT_ID` from the receipt.
+The CLI checks existing settings before applying missing changes. The receipt includes commands for independent verification.
 
 ## Set up a project
 
