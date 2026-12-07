@@ -6,7 +6,7 @@ if [ "$#" -ne 5 ]; then
 fi
 demo_source="$(cd "$(dirname "$0")" && pwd -P)"
 demo_root="$(cd "$demo_source/../.." && pwd -P)"
-# The default scene supports main before draft restoration. The optional auth scene
+# The optional auth scene
 # requires the reviewed compact-auth baseline 39e26577 or equivalent recovery support.
 demo_draft_scene="${DEMO_DRAFT_SCENE:-unsent}"
 case "$demo_draft_scene" in

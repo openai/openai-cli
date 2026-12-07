@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// ShellProfilePaths supplies explicit paths for shell startup-file selection.
 type ShellProfilePaths struct{ Home, Config, FishConfig, Zdotdir string }
 
 // Selection only inspects file names. Ownership, symlinks, concurrent changes,

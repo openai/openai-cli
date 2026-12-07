@@ -386,16 +386,16 @@ func TestImagePickerMoreOptions(t *testing.T) {
 		pickerKey(m, tea.KeyDown)
 	}
 	require.Equal(t, "background", m.rows()[m.selected].id)
-	pickerKey(m, tea.KeyEnter) // background
+	pickerKey(m, tea.KeyEnter)
 	pickerKey(m, tea.KeyEnd)
-	pickerKey(m, tea.KeyEnter) // transparent
+	pickerKey(m, tea.KeyEnter)
 	require.Equal(t, "transparent", m.settings.background)
 	pickerKey(m, tea.KeyEnd)
 	pickerKey(m, tea.KeyEnter)
 	require.Equal(t, "more", m.page)
 	pickerKey(m, tea.KeyEnter) // file type
 	pickerKey(m, tea.KeyDown)
-	pickerKey(m, tea.KeyEnter) // JPEG
+	pickerKey(m, tea.KeyEnter)
 	require.Equal(t, "jpeg", m.settings.format)
 	require.Equal(t, "opaque", m.settings.background)
 	pickerKey(m, tea.KeyLeft) // Back to settings.
@@ -406,9 +406,9 @@ func TestImagePickerMoreOptions(t *testing.T) {
 		pickerKey(m, tea.KeyUp)
 	}
 	require.Equal(t, "count", m.rows()[m.selected].id)
-	pickerKey(m, tea.KeyEnter) // image count
+	pickerKey(m, tea.KeyEnter)
 	pickerKey(m, tea.KeyEnd)
-	pickerKey(m, tea.KeyEnter) // ten
+	pickerKey(m, tea.KeyEnter)
 	require.Equal(t, "10", m.settings.count)
 	command := formatImagePickerCommandBash(m.settings.args())
 	require.Contains(t, command, "--background opaque --count 10")

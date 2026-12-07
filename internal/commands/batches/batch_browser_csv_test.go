@@ -309,11 +309,16 @@ func TestBatchBrowserCSVExportAfterReopening(t *testing.T) {
 	wrong := filepath.Join(dir, "different.csv")
 	require.NoError(t, os.WriteFile(wrong, []byte("ticket,message\n001,Different text\n"), 0600))
 	id := batchCSVRowID(header, row, 1)
+	const batch = `{"id":"batch_reopen","status":"completed","endpoint":"/v1/responses","input_file_id":"source","output_file_id":"result"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Errorf("export issued %s", r.Method)
 		}
 		switch r.URL.Path {
+		case "/batches":
+			fmt.Fprintf(w, `{"data":[%s],"has_more":false}`, batch)
+		case "/batches/batch_reopen":
+			fmt.Fprint(w, batch)
 		case "/files/source/content":
 			fmt.Fprintf(w, "{\"custom_id\":%q}\n", id)
 		case "/files/result/content":
@@ -323,13 +328,41 @@ func TestBatchBrowserCSVExportAfterReopening(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-reopen-key"))
-	batch := gjson.Parse(`{"id":"batch_reopen","status":"completed","endpoint":"/v1/responses","input_file_id":"source","output_file_id":"result"}`)
-	actions := newBatchBrowserActions("batch_reopen")
-	actions.setOverview(batch)
+	var actions *batchBrowserScreen
+	var output strings.Builder
+	returnedToActions, returnedToList := false, false
 	visits, picks, lists := 0, 0, 0
-	err := (workflow{options: testOptions()}).browseBatchRecords(t.Context(), &cli.Command{}, client, nil, batch, "output", actions, func(_ context.Context, m *batchBrowserScreen) error {
+	root := browserTestCommand(t, server.URL, &output, func(_ context.Context, m *batchBrowserScreen) error {
 		switch {
+		case m.kind == "list":
+			m.Init()
+			if actions == nil {
+				m.Update(tea.PasteMsg{Content: "reopen"})
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+				require.Equal(t, "batch:batch_reopen", m.chosen)
+			} else {
+				require.True(t, returnedToActions)
+				require.True(t, m.View().AltScreen)
+				require.Equal(t, "reopen", m.input.Value())
+				require.Equal(t, "batch:batch_reopen", m.selectedValue())
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				returnedToList = true
+			}
+		case m.kind == "actions":
+			m.Init()
+			if actions == nil {
+				actions = m
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			} else {
+				require.Equal(t, 2, visits)
+				require.Same(t, actions, m)
+				view := m.View()
+				require.True(t, view.AltScreen)
+				require.Contains(t, view.Content, "View rows with answers")
+				require.Equal(t, "output", m.selectedValue())
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				returnedToActions = true
+			}
 		case m.kind == "requests" && m.requestState.csv == nil:
 			lists++
 			require.Equal(t, 1, lists, "source corrections stay in the picker")
@@ -351,18 +384,26 @@ func TestBatchBrowserCSVExportAfterReopening(t *testing.T) {
 		case m.title == "Reading CSV results":
 		case m.title == "Rows with answers":
 			require.NotNil(t, m.requestState.csv)
+			applyRequestCommand(t, m, m.Init())
+			view := m.View()
+			require.False(t, view.AltScreen)
+			require.Contains(t, view.Content, "login")
 			visits++
 			if visits == 1 {
-				m.chosen = "save"
+				m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
 			} else {
-				m.chosen = "back"
+				require.Contains(t, view.Content, "Saved tickets-results.csv")
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				require.Equal(t, "back", m.chosen)
 			}
 		default:
 			t.Fatalf("unexpected screen %s", m.title)
 		}
 		return nil
-	}, func(context.Context) error { t.Fatal("no printing expected"); return nil })
-	require.NoError(t, err)
+	})
+	require.NoError(t, root.Run(t.Context(), []string{"openai", "batches", "browse"}))
+	require.True(t, returnedToList)
+	require.Empty(t, output.String())
 	require.Equal(t, 2, picks)
 	require.Equal(t, source, actions.actionsState.csvSource)
 	saved, err := os.ReadFile(dest)

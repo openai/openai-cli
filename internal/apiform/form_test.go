@@ -10,7 +10,6 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// Define test cases
 var tests = map[string]struct {
 	value    any
 	format   FormFormat

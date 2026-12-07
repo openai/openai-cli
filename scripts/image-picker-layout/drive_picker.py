@@ -42,7 +42,6 @@ class RequestTrap(picker.http.server.BaseHTTPRequestHandler):
 
 
 class RecordingTerminal(picker.Terminal):
-    """Relay actual child output into the shared recorder's PTY."""
 
     def read(self, duration=0.05):
         start = len(self.raw)

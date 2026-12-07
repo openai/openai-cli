@@ -35,7 +35,6 @@ openai @completion bash --install-suggestions
 ```
 
 ```fish
-# fish
 openai @completion fish --install-suggestions
 ```
 

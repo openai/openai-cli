@@ -8,7 +8,6 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// Options supplies shared application policies to Admin workflows.
 type Options struct {
 	DefaultRequestOptions func(*cli.Command) []option.RequestOption
 	TextOutput            func(*cli.Command) bool

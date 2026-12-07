@@ -38,8 +38,7 @@ func FlagOptions(
 	arrayFormat apiquery.ArrayQueryFormat,
 	bodyType BodyContentType,
 
-	// This parameter is true if stdin is already in use to pass a binary parameter by using the special value
-	// "-". In this case, we won't attempt to read it as a JSON/YAML blob for options setting.
+	// Leave stdin available when another consumer owns it.
 	ignoreStdin bool,
 	observeJSON ...func([]byte),
 ) (options []option.RequestOption, err error) {

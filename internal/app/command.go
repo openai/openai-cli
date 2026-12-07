@@ -27,7 +27,7 @@ import (
 
 const configuredCommandMetadata = "openai-custom-configured"
 
-// ConfigureCommand installs SDK-owned behavior after the generated command tree is complete.
+// ConfigureCommand adds handwritten CLI behavior to the assembled command tree once.
 func ConfigureCommand(root *cli.Command) {
 	if root.Metadata == nil {
 		root.Metadata = map[string]any{}

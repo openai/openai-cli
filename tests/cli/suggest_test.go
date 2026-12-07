@@ -9,10 +9,6 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// These tests exercise cli.SuggestCommand, the suggester the command tree
-// installs through custom.ConfigureCommand, against the real generated commands.
-
-// findCommand resolves a command path in the real command tree.
 func findCommand(t *testing.T, path ...string) *cli.Command {
 	t.Helper()
 	command := commands.Command
@@ -72,7 +68,7 @@ func TestSuggestCommandRealTree(t *testing.T) {
 		{[]string{"admin:organization:external-storage"}, "valdate", "validate"},
 		{[]string{"files"}, "zzz", ""},
 		{[]string{"responses"}, "zzzzz", ""},
-		{[]string{"models"}, "ls", "list"},    // jaro-winkler 0.85
+		{[]string{"models"}, "ls", "list"},
 		{[]string{"files"}, "dlete", "delete"},
 		// Both are one edit away; the higher jaro-winkler score wins.
 		{[]string{"admin:organization:certificates"}, "dactivate", "deactivate"},
@@ -83,7 +79,7 @@ func TestSuggestCommandRealTree(t *testing.T) {
 		{nil, "comp", "completions"},
 		// Jaro-winkler alone prefers admin:organization:spend-alerts here.
 		{nil, "admin:prganization:roles", "admin:organization:roles"},
-		{nil, "version", ""}, // jaro-winkler 0.69
+		{nil, "version", ""},
 		{nil, "totallybogus", ""},
 	}
 	for _, tc := range tests {
@@ -139,9 +135,21 @@ func TestSuggestCommandRealTreeSingleEdits(t *testing.T) {
 	visit(commands.Command)
 }
 
-// Exact 7/10 Jaro scores must not pass the suggestion threshold through rounding.
 func TestSuggestCommandThresholdBoundary(t *testing.T) {
-	if got := cli.SuggestCommand([]*cli.Command{{Name: "pause"}}, "status"); got != "" {
-		t.Errorf("threshold boundary suggested an unrelated command: %q", got)
+	for _, tc := range []struct {
+		name, command, input, want string
+	}{
+		{"previous cutoff", "pause", "status", ""},
+		{"below 0.85", "list", "list-integrations", ""},
+		// Three matching letters and one common initial letter give exactly 0.85, which rounds slightly upward.
+		{"at 0.85", "list", "lsti", ""},
+		{"above 0.85", "list", "list-operations", "The closest command is 'list'."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cli.SuggestCommand([]*cli.Command{{Name: tc.command}}, tc.input)
+			if got != tc.want {
+				t.Errorf("SuggestCommand(%q, %q) = %q, want %q", tc.command, tc.input, got, tc.want)
+			}
+		})
 	}
 }

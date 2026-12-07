@@ -16,7 +16,6 @@ func StreamToPager(label string, generateOutput func(w *os.File) error) error {
 	// Try to use socket pair for better buffer control
 	pagerInput, pid, err := openSocketPairPager(label)
 	if err != nil || pagerInput == nil {
-		// Fall back to pipe if socket setup fails
 		return StreamToPagerWithPipe(label, generateOutput)
 	}
 	defer pagerInput.Close()
@@ -37,7 +36,6 @@ func StreamToPager(label string, generateOutput func(w *os.File) error) error {
 	// less than a screenful of data to a pager).
 	pagerInput.Close()
 
-	// Wait for child process to exit
 	var wstatus syscall.WaitStatus
 	_, err = syscall.Wait4(pid, &wstatus, 0, nil)
 	// Preserve generation errors, but only after closing and reaping the pager.

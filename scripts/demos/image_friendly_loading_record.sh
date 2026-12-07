@@ -1,5 +1,4 @@
 #!/bin/bash
-# Reuse the shared capture lifecycle for delayed image retry scenes.
 set -euo pipefail
 if [ "$#" -ne 5 ]; then
   echo 'usage: image_friendly_loading_record.sh BEFORE_BINARY AFTER_BINARY BEFORE_SHA AFTER_SHA OUTPUT_DIR' >&2

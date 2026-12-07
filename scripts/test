@@ -4,53 +4,23 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-RED='\033[0;31m'
 GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
 NC='\033[0m' # No Color
 
-function steady_is_running() {
-  curl --silent "http://127.0.0.1:4010/_x-steady/health" >/dev/null 2>&1
-}
-
-kill_server_on_port() {
-  pids=$(lsof -t -i tcp:"$1" || echo "")
-  if [ "$pids" != "" ]; then
-    kill "$pids"
-    echo "Stopped $pids."
-  fi
-}
-
-function is_overriding_api_base_url() {
-  [ -n "${TEST_API_BASE_URL:-}" ]
-}
-
-if ! is_overriding_api_base_url && ! steady_is_running ; then
-  # When we exit this script, make sure to kill the background mock server process
-  trap 'kill_server_on_port 4010' EXIT
-
-  # Start the dev server
-  ./scripts/mock --daemon
-fi
-
-if is_overriding_api_base_url ; then
+if [[ -n "${TEST_API_BASE_URL:-}" ]]; then
   echo -e "${GREEN}✔ Running tests against ${TEST_API_BASE_URL}${NC}"
-  echo
-elif ! steady_is_running ; then
-  echo -e "${RED}ERROR:${NC} The test suite will not run without a mock Steady server"
-  echo -e "running against your OpenAPI spec."
-  echo
-  echo -e "To run the mock server, pass the path or URL of your OpenAPI"
-  echo -e "specification to ./scripts/mock:"
-  echo
-  echo -e "  \$ ${YELLOW}./scripts/mock path/to/your.openapi.yml${NC}"
-  echo
-
-  exit 1
 else
+  health_status=0
+  curl --noproxy '*' --max-time 30 --silent --fail 'http://127.0.0.1:4010/_x-steady/health' >/dev/null || health_status=$?
+  if [[ "$health_status" == 28 ]]; then
+    echo "Timed out checking the existing Steady server" >&2
+    exit 1
+  elif [[ "$health_status" != 0 ]]; then
+    source ./scripts/mock --daemon
+  fi
   echo -e "${GREEN}✔ Mock steady server is running with your OpenAPI spec${NC}"
-  echo
 fi
+echo
 
 echo "==> Running tests"
 go test ./... "$@"

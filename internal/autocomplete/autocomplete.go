@@ -310,9 +310,8 @@ func (scb *shellCompletionBuilder) createFromFlag(input string, flag *cli.Flag, 
 func GetCompletions(completionStyle CompletionStyle, root *cli.Command, args []string) CompletionResult {
 	result := getAllPossibleCompletions(completionStyle, root, args)
 
-	// If the user has not put in a colon, filter out colon commands
+	// Until the current word contains a colon, offer each command group prefix once.
 	if len(args) > 0 && !strings.Contains(args[len(args)-1], ":") {
-		// Nothing with anything after a colon. Create a single entry for groups with the same colon subset
 		foundNames := make([]string, 0, len(result.Completions))
 		filteredCompletions := make([]ShellCompletion, 0, len(result.Completions))
 
@@ -484,7 +483,6 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 		}
 	}
 
-	// Completing a flag name
 	if isFlag(current) && !literal {
 		for _, flag := range flags {
 			if vf, ok := flag.(cli.VisibleFlag); ok && !vf.IsVisible() {

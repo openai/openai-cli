@@ -105,7 +105,6 @@ type capture struct {
 	drainTimer *time.Timer
 }
 
-// LanguageName returns the display name of a supported translation target.
 func LanguageName(code string) string { return languages[code] }
 
 var languages = map[string]string{

@@ -84,7 +84,7 @@ func TestMainDispatchOutputStructuredStreamEmitsBeforeNextEvent(t *testing.T) {
 	}
 }
 
-// Select this public lifecycle test in the existing native dispatch CI job.
+// The native dispatch CI job selects tests with the TestMainDispatch prefix.
 func TestMainDispatchOutputEarlyStreamExitClosesSource(t *testing.T) {
 	const event = `{"type":"response.output_text.delta","delta":"synthetic first event","sequence_number":0}`
 	for _, format := range []string{"text", "jsonl"} {

@@ -10,7 +10,6 @@ import image_picker_harness as picker
 
 
 def paint(*rows):
-    """Replace the visible workspace at the saved cursor origin."""
     return b'\x1b[H\x1b[J' + '\r\n'.join(rows).encode()
 
 

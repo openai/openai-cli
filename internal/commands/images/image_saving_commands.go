@@ -298,7 +298,6 @@ func savedImagePresentation(ctx context.Context) (imagePresentation, bool) {
 	return presentation, ok && presentation.plan != nil
 }
 
-// ShowSavedResponse handles a response selected by application routing.
 func ShowSavedResponse(ctx context.Context, res []byte) (bool, error) {
 	presentation, ok := savedImagePresentation(ctx)
 	if !ok {

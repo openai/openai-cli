@@ -1,5 +1,4 @@
 #!/bin/bash
-# Compare edit/variation saving with real binaries and the fixed multipart fixture.
 set -euo pipefail
 if [ "$#" -ne 5 ]; then
   echo 'usage: record-image-edit-saving.sh BEFORE_BINARY AFTER_BINARY BEFORE_SHA AFTER_SHA OUTPUT_DIR' >&2

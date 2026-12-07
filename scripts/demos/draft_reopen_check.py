@@ -1,6 +1,6 @@
 """Bounded draft reopen checks with synthetic API and native PTY helpers.
 
-Use --case unsent --before for main before draft persistence.
+Use --case unsent --before with the recorded baseline d32b3ae.
 The auth-reopen --before comparison requires compact-auth baseline 39e26577.
 """
 import argparse

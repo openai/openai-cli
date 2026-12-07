@@ -46,7 +46,6 @@ This repetition keeps the complete transcript readable while each segment retain
 Segment text preserves its original spaces, tabs, and newlines.
 
 ```sh
-# Verbose segment timestamps use the existing timestamp option.
 openai audio transcribe --file meeting.wav --model whisper-1 --response-format verbose_json --timestamp-granularity segment
 
 # Translation uses the same finite presentation when the API returns segments.

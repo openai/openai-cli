@@ -55,7 +55,6 @@ func runMainDispatchWithEnv(t *testing.T, style string, env []string, argv ...st
 	return runMainDispatchWithStdin(t, style, env, nil, argv...)
 }
 
-// runMainDispatchWithStdin connects stdin to the given file when it is not nil.
 func runMainDispatchWithStdin(t *testing.T, style string, env []string, stdin *os.File, argv ...string) mainDispatchResult {
 	t.Helper()
 	binary, err := os.Executable()

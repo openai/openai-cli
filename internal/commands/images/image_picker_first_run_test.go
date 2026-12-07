@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Test-only access for presentation checks in the external integration package.
 var TestImagePickerShellSetupFailure = imagePickerShellSetupFailure
 
 func TestImagePickerFirstRunNativeSetupContract(t *testing.T) {

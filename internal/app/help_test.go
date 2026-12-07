@@ -243,7 +243,7 @@ func TestConfigureHelpPreservesImageGuidance(t *testing.T) {
 		}
 		wantExamples := 1
 		if command.Name == "edit" {
-			wantExamples = 2 // Local file and uploaded reference.
+			wantExamples = 2
 		}
 		if got := len(content.Examples); command.Name != "models" && got != wantExamples {
 			t.Errorf("%s help has %d examples, want %d", command.Name, got, wantExamples)

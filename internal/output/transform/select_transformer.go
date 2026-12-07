@@ -35,7 +35,6 @@ func Identity(_ context.Context, value gjson.Result) (gjson.Result, error) {
 
 const ProjectRateLimitList = "(resource) admin.organization.projects.rate_limits > (method) list_rate_limits"
 
-// Select is the SDK-owned hook for command-specific default transformations.
 // Only known API fields are summarized; unfamiliar routes preserve their values.
 func Select(route Route) Transformer {
 	switch route {

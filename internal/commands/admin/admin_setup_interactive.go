@@ -77,7 +77,6 @@ func (err *SetupError) ExitCode() int {
 	return 1
 }
 
-// RegisterSetup installs the secure interactive admin setup command.
 func RegisterSetup(root *cli.Command, policy Options) {
 	setup := root.Command("setup")
 	if setup == nil {

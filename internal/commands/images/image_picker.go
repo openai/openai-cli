@@ -26,7 +26,6 @@ import (
 	"github.com/openai/openai-go/v3"
 )
 
-// imagePickerOptions configures the interactive image settings.
 type imagePickerOptions struct {
 	editScope     string
 	accountModels func() tea.Cmd
@@ -42,7 +41,6 @@ type imagePickerOptions struct {
 	printCommand func(string) error
 }
 
-// imagePickerResult contains arguments for the existing images generate command.
 // The picker itself never makes API requests or writes image files.
 type imagePickerResult struct {
 	Args      []string
