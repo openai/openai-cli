@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/output/transform"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 )
 
 type usageActivity struct {

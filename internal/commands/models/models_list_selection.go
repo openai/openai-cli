@@ -6,7 +6,7 @@ import (
 	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/tidwall/gjson"
 )
 
