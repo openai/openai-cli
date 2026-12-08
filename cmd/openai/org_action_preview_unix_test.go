@@ -36,6 +36,7 @@ func TestMainOrgActionConfirmationTerminal(t *testing.T) {
 	}{
 		{"preview archive", "projects archive proj_demo --dry-run", "", "", "Archive project: proj_demo", nil},
 		{"preview removal", "projects users delete proj_demo user_demo --dry-run", "", "", "Remove member: user_demo", nil},
+		{"pretty removal without terminal dimensions", "projects users delete proj_demo user_demo --dry-run --format pretty", "", "", "user_demo", nil},
 		{"decline project", "admin org projects create production --geography eu", "\n", "Residency: EU_STORAGE_PROCESSING", "Canceled.", nil},
 		{"decline quiet invite", "--quiet org members invite alex@example.test --project production", "n\n", "Invite: alex@example.test", "Canceled.", []projectSetupStep{lookup}},
 		{"decline invite", "org members invite alex@example.test --project production", "n\n", "Invite: alex@example.test", "Canceled.", []projectSetupStep{lookup}},
