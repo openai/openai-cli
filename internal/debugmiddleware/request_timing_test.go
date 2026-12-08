@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 )
 
@@ -421,7 +421,7 @@ func TestRequestTimingConcurrentAttempts(t *testing.T) {
 func TestRequestTimingSDKRetry(t *testing.T) {
 	middleware, output := newTimingLogger()
 	var attempts atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if attempts.Add(1) == 1 {
 			w.Header().Set("Retry-After-Ms", "1")

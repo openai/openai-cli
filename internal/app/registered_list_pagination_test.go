@@ -15,9 +15,9 @@ import (
 
 	"github.com/openai/openai-cli/internal/jsonview"
 	"github.com/openai/openai-cli/internal/output/listview"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -514,7 +514,7 @@ func TestListCursorHistoryEndsWithItsIterator(t *testing.T) {
 func TestSeparatelyBoundPreparedListsCanBeConsumedInReverse(t *testing.T) {
 	owner, other := &cli.Command{Name: "containers"}, &cli.Command{Name: "skills"}
 	ctx := context.WithValue(t.Context(), registeredListKey{}, &registeredList{command: owner})
-	client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithBaseURL("http://127.0.0.1:1/v1/"),
+	client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithBaseURL("https://127.0.0.1:1/v1/"),
 		option.WithMaxRetries(0), option.WithMiddleware(registeredListRequest))
 	var requests []string
 	respond := func(request *http.Request, _ option.MiddlewareNext) (*http.Response, error) {
@@ -569,7 +569,7 @@ func TestPreparedListReportsOnlyItsOwnContinuation(t *testing.T) {
 					}
 					ctx := context.WithValue(t.Context(), registeredListKey{}, new(registeredList))
 					client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithMaxRetries(0),
-						option.WithBaseURL("http://127.0.0.1:1/v1/"),
+						option.WithBaseURL("https://127.0.0.1:1/v1/"),
 						option.WithMiddleware(registeredListRequest, respond))
 					var output strings.Builder
 					opts := ShowJSONOpts{Context: ctx, Format: "jsonl", Stdout: &output}

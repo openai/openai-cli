@@ -12,10 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/openai/openai-cli/internal/commands/admin"
 	appconfig "github.com/openai/openai-cli/internal/app"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-cli/internal/commands/admin"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -115,7 +115,7 @@ func TestAdminSetupVerificationCancellationPreservesCause(t *testing.T) {
 					return nil, &url.Error{Op: "Get", URL: "https://synthetic.invalid/?key=synthetic-private-key", Err: request.Context().Err()}
 				})}
 				err := admin.TestVerifySetup(parent, []option.RequestOption{
-					option.WithBaseURL("http://127.0.0.1/v1"), option.WithHTTPClient(client), option.WithMaxRetries(0),
+					option.WithBaseURL("https://127.0.0.1/v1"), option.WithHTTPClient(client), option.WithMaxRetries(0),
 				}, []byte("synthetic-admin-key"))
 				require.Equal(t, 1, requests)
 				require.EqualError(t, err, wantMessage)

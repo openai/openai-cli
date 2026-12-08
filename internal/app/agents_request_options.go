@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/commands"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )

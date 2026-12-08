@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +20,7 @@ func TestAccountFindsVisibleImageFamilyIDs(t *testing.T) {
 		fmt.Fprint(w, `{"object":"list","data":[{"id":"text-only","object":"model"},{"id":"gpt-image-next","object":"model"},{"id":"gpt-image-next","object":"model"},{"id":"gpt-image-bad\u001b","object":"model"},{"id":"gpt-image-2.6-flare","object":"model"},{"id":"gpt-image-old","object":"model","shutdown_date":"2020-01-01"}]}`)
 	}))
 	defer s.Close()
-	client := openai.NewClient(option.WithBaseURL(s.URL+"/v1"), option.WithAPIKey("synthetic"))
+	client := openai.NewClient(option.WithBaseURL(s.URL+"/v1"), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic"))
 	results, err := Account(t.Context(), &client.Models, option.WithProject("synthetic-project"))
 	require.NoError(t, err)
 	require.Len(t, results, 3)
