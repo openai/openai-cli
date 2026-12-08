@@ -64,6 +64,7 @@ type Flag[
 		string | float64 | int64 | bool |
 		*string | *float64 | *int64 | *bool | *DateTimeValue | *DateValue | *TimeValue,
 ] struct {
+	Completion  CompletionSpec
 	InputPolicy InputPolicy
 	Name        string
 	Category    string
@@ -80,7 +81,7 @@ type Flag[
 	QueryPath  string
 	HeaderPath string
 	BodyPath   string
-	BodyRoot   bool   // if true, then use this value as the entire request body
+	BodyRoot   bool // if true, then use this value as the entire request body
 	PathParam  string
 
 	// Const, when true, marks this flag as a constant. The flag's Default value is used as the fixed value
@@ -102,7 +103,7 @@ type Flag[
 	hasBeenSet      bool
 	applied         bool
 	value           cli.Value
-	structured      bool      // the explicit structured alternative was used
+	structured      bool // the explicit structured alternative was used
 	legacyInput     bool
 	structuredInput *InputValue
 	innerSet        bool // at least one nested flag was applied

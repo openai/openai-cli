@@ -115,6 +115,23 @@ openai skills download skill_example -o default.zip
 openai skills download skill_example --version 2 -o v2.zip
 ```
 
+### Use an uploaded Skill
+
+Run `openai skills use` in a terminal with Hosted Shell access.
+Select a Skill and a version. Type the task. Press Tab to review it.
+The review starts on **Yes**. Press Enter to send, or press Esc to edit.
+To cancel, press Ctrl+C. Model and Hosted Shell charges may apply.
+
+Scripts can send a task directly without confirmation. Replace `skill_example` with your Skill ID.
+
+```sh
+printf '%s\n' 'Maya will send the draft by Friday.' | openai skills use --skill-id skill_example --version 2 --input @- --answer-only
+```
+
+Omit `--version` for the default version. Use `--version latest` for the newest version.
+The picker shows the answer followed by the selected Skill and version. Selection alone does not verify use.
+For the full response, replace `--answer-only` with `--format json` and inspect the shell calls.
+
 ### Windows shells
 
 Windows PowerShell 5.1 can transform binary data in pipelines and redirection.
