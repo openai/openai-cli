@@ -19,9 +19,13 @@ import (
 
 const orgActionHelp = "Use --dry-run for an offline preview. Use --yes to skip confirmation in a text terminal. Pipes, CI, and machine output apply without prompting."
 
+func orgDryRunFlag() *cli.BoolFlag {
+	return &cli.BoolFlag{Name: "dry-run", Usage: "Preview the requested change without API requests.", OnlyOnce: true, Local: true}
+}
+
 func orgActionFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.BoolFlag{Name: "dry-run", Usage: "Preview the requested change without API requests.", OnlyOnce: true, Local: true},
+		orgDryRunFlag(),
 		&cli.BoolFlag{Name: "yes", Usage: "Apply without an interactive prompt.", OnlyOnce: true, Local: true},
 	}
 }
@@ -66,6 +70,7 @@ type orgActionPlan struct {
 	Action           string `json:"action"`
 	Organization     string `json:"organization_id,omitempty"`
 	Project          string `json:"project"`
+	UserID           string `json:"user_id,omitempty"`
 	Residency        string `json:"residency,omitempty"`
 	ExternalKeyID    string `json:"external_key_id,omitempty"`
 	AdditionalFields int    `json:"additional_fields,omitempty"`
@@ -116,7 +121,7 @@ func (p orgActionPlan) present(cmd *cli.Command, policy Options) error {
 	p.Organization = org
 	root := cmd.Root()
 	secrets := requestconfig.ConfiguredCredentials(root, os.LookupEnv)
-	for _, value := range []string{p.Organization, p.Project, p.Residency, p.ExternalKeyID, p.Email, p.Group, p.Role} {
+	for _, value := range []string{p.Organization, p.Project, p.UserID, p.Residency, p.ExternalKeyID, p.Email, p.Group, p.Role} {
 		if value != "" && (!projectSetupField(value) || containsConfiguredAdminCredential(value, secrets)) {
 			return &SetupError{message: "Check the target and request fields before continuing.", code: 3}
 		}
@@ -156,6 +161,10 @@ func (p orgActionPlan) summary() string {
 	}
 	lines := []string{"Organization: " + org}
 	switch p.Action {
+	case "archive":
+		lines = append(lines, "Archive project: "+p.Project, "Archived projects cannot be used or updated. The API cannot undo this change.")
+	case "remove_member":
+		lines = append(lines, "Project: "+p.Project, "Remove member: "+p.UserID, "The user stays in the organization and may retain access through groups.")
 	case "create":
 		lines = append(lines, "Create project: "+p.Project)
 		if p.Residency != "" {

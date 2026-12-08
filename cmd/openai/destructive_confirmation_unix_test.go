@@ -30,6 +30,8 @@ func TestDestructiveConfirmationTerminal(t *testing.T) {
 		name, answer, command, prompt, response, result string
 		status, requests, exit                          int
 	}{
+		{"archive", "\n", "projects archive proj_demo", "Archive project proj_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
+		{"remove member", "\n", "projects users delete proj_demo user_demo", "Remove user user_demo from project proj_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"default", "\n", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"no", "n\n", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"EOF", "\x04", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
