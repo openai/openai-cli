@@ -1,6 +1,7 @@
 # Preview an organization change
 
 Use `--dry-run` to inspect a change without an Admin API key or any Admin API requests.
+For destructive changes, see [archive a project or remove a member](#archive-a-project-or-remove-a-member).
 
 ```sh
 openai admin org projects create production --geography eu --dry-run
@@ -87,3 +88,26 @@ openai admin org projects list
 openai admin invites list
 openai org access explain --project proj_example --group-id group_example
 ```
+
+## Archive a project or remove a member
+
+Use exact IDs for these two operations. The CLI does not look up names or check current access during a preview.
+
+```sh
+openai admin projects archive --project-id proj_demo --dry-run
+openai admin projects users delete --project-id proj_demo --user-id user_demo --dry-run
+```
+
+Archiving prevents further use and updates. The API has no unarchive operation.
+Removing a member leaves their organization membership intact. Groups can still grant project access.
+
+The preview accepts the same positional IDs, flags and piped JSON or YAML fields as the write.
+For example, inspect a removal as JSON without sending a request.
+
+```sh
+echo '{"project_id":"proj_demo","user_id":"user_demo"}' | openai projects users delete --dry-run --format json
+```
+
+Check the organization and target IDs before removing `--dry-run`.
+Both commands ask for confirmation in an interactive terminal outside CI.
+Pipes, redirected streams and CI can apply the change immediately. Neither command takes `--yes`.

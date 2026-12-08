@@ -128,12 +128,14 @@ Use `retrieve` when you need a later read of the current project state.
 
 ## Archive a project
 
-Archive a project when you intend to stop using it:
+Preview the project ID offline. This requires no Admin key.
 
 ```sh
-openai admin projects archive --project-id proj_example
+openai admin projects archive --project-id proj_example --dry-run
 ```
 
+Remove `--dry-run` when you intend to archive this project.
+Pipes and CI can apply the change without prompting.
 Archived projects cannot be used or updated.
 Archive does not delete the project. Do not treat archive as confirmation that project data was erased.
 See the [archive reference](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/methods/archive).
