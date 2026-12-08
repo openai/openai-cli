@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.63.1](https://github.com/openai/openai-cli/compare/v1.63.0...v1.63.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **api:** use Go SDK v4 and preserve local HTTP support ([#914](https://github.com/openai/openai-cli/issues/914)) ([46641a1](https://github.com/openai/openai-cli/commit/46641a1904d170a6ec939499a503c71eb7651d4a))
+
+## [1.63.0](https://github.com/openai/openai-cli/compare/v1.62.0...v1.63.0) (2026-12-07)
+
+
+### Features
+
+* **images:** support --moderation on image edits ([#916](https://github.com/openai/openai-cli/issues/916)) ([f940f99](https://github.com/openai/openai-cli/commit/f940f9998ae476f13e4749e6bae4feef67cd7ca4))
+
+
+### Bug Fixes
+
+* bump github.com/charmbracelet/x/ansi from 0.11.10 to 0.12.0 in the charmbracelet group across 1 directory ([#909](https://github.com/openai/openai-cli/issues/909)) ([effbb2d](https://github.com/openai/openai-cli/commit/effbb2d935bdabfeac0bcdaa29da0ef7173dcf32))
+* bump golang.org/x/net from 0.62.0 to 0.63.0 in the golang-x group across 1 directory ([#910](https://github.com/openai/openai-cli/issues/910)) ([4799fb7](https://github.com/openai/openai-cli/commit/4799fb7f1cc42cc25c23534370e565ef8bf264b4))
+* bump the codeql group across 1 directory with 2 updates ([#912](https://github.com/openai/openai-cli/issues/912)) ([2b9f6fc](https://github.com/openai/openai-cli/commit/2b9f6fc8033daa87a2685349cf8eb48694acb300))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#911](https://github.com/openai/openai-cli/issues/911)) ([3cadfa7](https://github.com/openai/openai-cli/commit/3cadfa754461bc297aeeef99480c8a4a08082f56))
+
 ## [1.62.0](https://github.com/openai/openai-cli/compare/v1.61.0...v1.62.0) (2026-12-07)
 
 

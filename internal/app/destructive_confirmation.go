@@ -15,7 +15,7 @@ import (
 	"github.com/muesli/cancelreader"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/audio"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 
 	"github.com/openai/openai-cli/internal/output/listview"
 	"github.com/openai/openai-cli/internal/terminal"

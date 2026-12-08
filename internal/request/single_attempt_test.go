@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
@@ -127,8 +128,13 @@ func TestConfirmedBodylessCancelInternationalHost(t *testing.T) {
 
 func cancelSyntheticBatch(t *testing.T, httpClient *http.Client, baseURL string, confirmed bool) error {
 	t.Helper()
+	key := "synthetic"
+	if strings.HasPrefix(baseURL, "http://") {
+		// Exercise the configured proxy and dialer. Authenticated HTTP bypasses both.
+		key = ""
+	}
 	opts := []option.RequestOption{
-		option.WithBaseURL(baseURL + "/v1"), option.WithAPIKey("synthetic"),
+		option.WithBaseURL(baseURL + "/v1"), option.WithAPIKey(key),
 		option.WithHTTPClient(httpClient), option.WithMaxRetries(0),
 	}
 	if confirmed {
@@ -140,4 +146,37 @@ func cancelSyntheticBatch(t *testing.T, httpClient *http.Client, baseURL string,
 	defer cancel()
 	_, err := client.Batches.Cancel(ctx, "batch_test")
 	return err
+}
+
+func TestLoopbackSingleAttemptAfterRedirectedRead(t *testing.T) {
+	var writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer synthetic", r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/v1/models":
+			http.Redirect(w, r, "/page", http.StatusFound)
+		case "/page":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"object":"list","data":[]}`)
+		case "/v1/batches/batch_test/cancel":
+			assert.Equal(t, "synthetic", r.Header.Get("Idempotency-Key"))
+			writes.Add(1)
+			panic(http.ErrAbortHandler)
+		default:
+			t.Errorf("unexpected request to %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("OPENAI_BASE_URL", server.URL+"/v1")
+	t.Setenv("OPENAI_API_KEY", "synthetic")
+	// Caller headers must not disable the single-attempt policy.
+	t.Setenv("OPENAI_CUSTOM_HEADERS", "Connection: keep-alive")
+	command := &cli.Command{Name: "openai"}
+	opts := append(DefaultOptions(command, "test"), SingleAttemptOptions(command)...)
+	client := openai.NewClient(opts...)
+	_, err := client.Models.List(t.Context())
+	require.NoError(t, err)
+	_, err = client.Batches.Cancel(t.Context(), "batch_test", option.WithHeader("Idempotency-Key", "synthetic"))
+	require.Error(t, err)
+	require.Equal(t, int32(1), writes.Load(), "a dropped response must not replay the write on a reused connection")
 }

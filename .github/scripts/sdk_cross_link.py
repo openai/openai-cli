@@ -24,7 +24,7 @@ import zipfile
 REPOSITORY = "openai/openai-cli-internal"
 REPOSITORY_ID = 1253662577
 GO_REPOSITORY = "openai/openai-go-internal"
-MODULE = "github.com/openai/openai-go/v3"
+MODULE = "github.com/openai/openai-go/v4"
 WORKFLOW = ".github/workflows/sdk-cross-link.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
 
