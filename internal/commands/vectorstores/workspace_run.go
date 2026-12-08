@@ -185,6 +185,8 @@ type workspaceInline struct {
 	started, modesActive, restoreWrap bool
 	fullScreen, alternateUnavailable  bool
 	receivedScreenReport              bool
+	appleTerminal, hardLines          bool
+	wrapProbeSize                     tea.WindowSizeMsg
 	content                           string
 	width, height                     int
 	err                               error
@@ -192,7 +194,19 @@ type workspaceInline struct {
 
 func (p *workspaceInline) Init() tea.Cmd {
 	p.modesActive = true
-	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste + ansi.RequestModeAltScreenSaveCursor + ansi.RequestModeAutoWrap
+	p.appleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("KITTY_WINDOW_ID") == ""
+	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste
+	if p.appleTerminal {
+		// Terminal.app can print the trailing p of each unsupported mode query.
+		// Reserve a row so wrapping the probe cannot scroll the saved cursor.
+		p.hardLines = true
+		if w, h := p.model.width, p.model.height; w >= 3 && h >= 2 {
+			p.wrapProbeSize = tea.WindowSizeMsg{Width: w, Height: h}
+			query += "\r\n" + ansi.CursorUp(1) + cliterminal.WrapProbe(w)
+		}
+	} else {
+		query += ansi.RequestModeAltScreenSaveCursor + ansi.RequestModeAutoWrap
+	}
 	if p.model.color {
 		query += ansi.RequestBackgroundColor
 	}
@@ -205,6 +219,18 @@ func (p *workspaceInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case workspaceSizeError:
 		p.err = errors.New("could not read terminal size")
 		return p, tea.Quit
+	case tea.WindowSizeMsg:
+		if msg != p.wrapProbeSize {
+			p.wrapProbeSize = tea.WindowSizeMsg{}
+		}
+	case tea.CursorPositionMsg:
+		if !p.started && p.wrapProbeSize.Width > 0 {
+			if !p.resize() {
+				return p, tea.Quit
+			}
+			p.observeWrap(msg)
+			p.start()
+		}
 	case tea.ModeReportMsg:
 		if msg.Mode == ansi.ModeAltScreenSaveCursor && !p.receivedScreenReport {
 			p.receivedScreenReport = true
@@ -214,7 +240,7 @@ func (p *workspaceInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				p.fullScreen = false
 			}
 		}
-		if msg.Mode == ansi.ModeAutoWrap {
+		if msg.Mode == ansi.ModeAutoWrap && !p.appleTerminal {
 			if msg.Value == ansi.ModePermanentlyReset {
 				p.err = errors.New("terminal wrapping is unavailable")
 				return p, tea.Quit
@@ -251,10 +277,22 @@ func (p *workspaceInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 
 func (p *workspaceInline) View() tea.View { return tea.NewView("") }
 
+// Leave wrapping untouched if the terminal resized or returned an unexpected position.
+func (p *workspaceInline) observeWrap(pos tea.CursorPositionMsg) {
+	w, h := p.model.width, p.model.height
+	if w != p.wrapProbeSize.Width || h != p.wrapProbeSize.Height {
+		return
+	}
+	enabled, valid := cliterminal.ObservedAutoWrap(w, h, pos.X, pos.Y)
+	p.hardLines, p.restoreWrap = !valid, valid && !enabled
+}
+
 func (p *workspaceInline) start() {
 	if !p.started && p.err == nil {
 		p.started = true
-		p.painter.Control(ansi.SetModeAutoWrap)
+		if !p.appleTerminal || p.restoreWrap {
+			p.painter.Control(ansi.SetModeAutoWrap)
+		}
 	}
 }
 
@@ -297,7 +335,11 @@ func (p *workspaceInline) paintFrame(content string, width int) {
 		p.painter.Control(mode)
 		p.fullScreen = p.model.fullScreen
 	}
-	frame := cliterminal.InlineFrame(content, width)
+	render := cliterminal.InlineFrame
+	if p.hardLines {
+		render = cliterminal.HardLineFrame
+	}
+	frame := render(content, width)
 	if p.fullScreen {
 		frame = ansi.CursorHomePosition + frame
 	}
