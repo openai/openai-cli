@@ -72,6 +72,43 @@ func TestMainCostReportComparePeriods(t *testing.T) {
 	require.EqualValues(t, 12, seen.Load())
 }
 
+func TestMainCostReportComparisonBoundsPaddingAndEscapesLabels(t *testing.T) {
+	const mark = "\u200e"
+	label := strings.Repeat("storage", 12) + mark
+	currency := strings.Repeat("credit", 12) + mark
+	largeAmount := strings.Repeat("9", 72)
+	server, _ := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		start, err := strconv.ParseInt(r.URL.Query().Get("start_time"), 10, 64)
+		assert.NoError(t, err)
+		_, _ = fmt.Fprintf(w, `{"data":[{"start_time":%d,"end_time":%d,"results":[
+			{"object":"organization.costs.result","line_item":"requests","amount":{"currency":"usd","value":2}},
+			{"object":"organization.costs.result","line_item":%q,"amount":{"currency":%q,"value":%s}}
+		]}],"has_more":false}`, start, start+86400, label, currency, largeAmount)
+	})
+	run := func(flags ...string) string {
+		t.Helper()
+		args := costReportArgs("--compare", "previous", "--group-by", "line-item")
+		result := runMainDispatchWithEnv(t, "bash", costReportEnv(server), append(args, flags...)...)
+		require.Zero(t, result.code, "%+v", result)
+		return result.stdout
+	}
+
+	lines := strings.Split(strings.TrimSuffix(run("--format", "text"), "\n"), "\n")
+	require.Len(t, lines, 5)
+	require.Equal(t, []string{"requests", "usd", "2", "2", "0"}, strings.Fields(lines[3]))
+	// Every aligned column occupies at most 32 cells plus two separator spaces.
+	require.Len(t, lines[3], 4*(32+2)+len("0"))
+	require.Equal(t, strings.TrimSuffix(label, mark)+`\u200e  `+
+		strings.TrimSuffix(currency, mark)+`\u200e  `+largeAmount+"  "+largeAmount+"  0", lines[4])
+
+	jsonReport := run("--format", "json")
+	require.Equal(t, label, gjson.Get(jsonReport, "rows.1.line_item").Str)
+	require.Equal(t, currency, gjson.Get(jsonReport, "rows.1.currency").Str)
+	rows, err := csv.NewReader(strings.NewReader(run("--export", "csv"))).ReadAll()
+	require.NoError(t, err)
+	require.Equal(t, []string{label, currency, largeAmount, largeAmount, "0"}, rows[2])
+}
+
 func TestMainCostReportComparisonFailure(t *testing.T) {
 	server, seen := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("start_time") == costReportStart {

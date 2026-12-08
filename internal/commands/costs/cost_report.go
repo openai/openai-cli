@@ -12,10 +12,10 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 	"unicode"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
@@ -258,7 +258,18 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 	out := output.Writer{Context: ctx, Sink: destination}
 	switch format {
 	case "json":
-		return json.NewEncoder(out).Encode(report)
+		if !terminal.IsWriterTerminal(destination) {
+			return json.NewEncoder(out).Encode(report)
+		}
+		var encoded strings.Builder
+		if err := json.NewEncoder(&encoded).Encode(report); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := out.WriteString(jsonview.EscapeTerminalJSON(encoded.String()))
+		return err
 	case "csv":
 		terminalCSV := terminal.IsWriterTerminal(destination)
 		csvOut := csv.NewWriter(out)
@@ -306,43 +317,74 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 			_, err := io.WriteString(out, "No cost records.\n")
 			return err
 		}
-		table := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-		column, empty := "PROJECT", "(empty project ID)"
-		if report.GroupBy == transform.CostByLineItem {
-			column, empty = "LINE ITEM", "(empty line item)"
-		}
-		headers := []string{column, "CURRENCY", "AMOUNT"}
-		if report.ComparisonPeriod != nil {
-			headers = append(headers, "COMPARISON", "CHANGE")
-		}
-		if _, err := fmt.Fprintln(table, strings.Join(headers, "\t")); err != nil {
-			return err
-		}
-		for _, row := range report.Rows {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			label := "(unattributed)"
-			if row.Label != nil {
-				label = *row.Label
-				if label == "" {
-					label = empty
-				}
-			}
-			values := []string{costReportCell(label), costReportCell(row.Currency), row.Amount}
-			if report.ComparisonPeriod != nil {
-				values = append(values, row.ComparisonAmount, row.Change)
-			}
-			if _, err := fmt.Fprintln(table, strings.Join(values, "\t")); err != nil {
-				return err
-			}
-		}
-		return table.Flush()
+		return writeCostReportTable(ctx, out, report)
 	}
 }
 
+func writeCostReportTable(ctx context.Context, out io.Writer, report costReport) error {
+	column, empty := "PROJECT", "(empty project ID)"
+	if report.GroupBy == transform.CostByLineItem {
+		column, empty = "LINE ITEM", "(empty line item)"
+	}
+	const maxAlignedWidth = 32
+	labelWidth, currencyWidth := len(column), len("CURRENCY")
+	amountWidth, comparisonWidth := len("AMOUNT"), len("COMPARISON")
+	compare := report.ComparisonPeriod != nil
+	for _, row := range report.Rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if labelWidth < maxAlignedWidth {
+			labelWidth = min(maxAlignedWidth, max(labelWidth, ansi.StringWidth(costReportLabel(row, empty))))
+		}
+		if currencyWidth < maxAlignedWidth {
+			currencyWidth = min(maxAlignedWidth, max(currencyWidth, ansi.StringWidth(costReportCell(row.Currency))))
+		}
+		if compare {
+			// Formatted decimals contain only single-column ASCII characters.
+			amountWidth = min(maxAlignedWidth, max(amountWidth, len(row.Amount)))
+			comparisonWidth = min(maxAlignedWidth, max(comparisonWidth, len(row.ComparisonAmount)))
+		}
+	}
+
+	// Cap alignment padding, while keeping every cell in full.
+	gap := func(columnWidth, cellWidth int) string {
+		return strings.Repeat(" ", 2+max(0, columnWidth-cellWidth))
+	}
+	writeRow := func(label, currency, amount, comparison, change string) error {
+		labelGap := gap(labelWidth, ansi.StringWidth(label))
+		currencyGap := gap(currencyWidth, ansi.StringWidth(currency))
+		if compare {
+			_, err := fmt.Fprint(out, label, labelGap, currency, currencyGap, amount, gap(amountWidth, len(amount)),
+				comparison, gap(comparisonWidth, len(comparison)), change, "\n")
+			return err
+		}
+		_, err := fmt.Fprint(out, label, labelGap, currency, currencyGap, amount, "\n")
+		return err
+	}
+	if err := writeRow(column, "CURRENCY", "AMOUNT", "COMPARISON", "CHANGE"); err != nil {
+		return err
+	}
+	for _, row := range report.Rows {
+		if err := writeRow(costReportLabel(row, empty), costReportCell(row.Currency), row.Amount, row.ComparisonAmount, row.Change); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func costReportLabel(row transform.CostRow, empty string) string {
+	if row.Label == nil {
+		return "(unattributed)"
+	}
+	if *row.Label == "" {
+		return empty
+	}
+	return costReportCell(*row.Label)
+}
+
 func costReportCell(value string) string {
-	return readable.Text(jsonview.SanitizeTerminalString(value))
+	return readable.InlineText(value)
 }
 
 // Protect text cells when spreadsheets interpret CSV. JSON retains exact IDs.

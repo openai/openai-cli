@@ -88,6 +88,27 @@ func TestFiniteJSONListTerminalPrefixKeepsFramingAndFailure(t *testing.T) {
 
 // Destination classification is supplied by assembly; a wrapped terminal need
 // not be an os.File, and FORCE_COLOR alone must not color a pipe.
+func TestFiniteJSONListTerminalEscapesDirectionalMarks(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	const record = "{\"name\u200e\":\"A\u200eB\",\"count\":9007199254740993}"
+	for _, terminal := range []bool{true, false} {
+		var out bytes.Buffer
+		err := WriteFiniteJSONList(&finiteListTestIterator{items: []finiteListRecord{record}}, FiniteJSONListOptions{
+			IteratorOptions: IteratorOptions{Context: t.Context(), Transform: transformers.Identity, Limit: -1},
+			Stdout:          &out, Terminal: terminal,
+		})
+		require.NoError(t, err)
+		require.JSONEq(t, "["+record+"]", out.String())
+		require.Contains(t, out.String(), "9007199254740993")
+		if terminal {
+			require.NotContains(t, out.String(), "\u200e")
+			require.Contains(t, out.String(), `name\u200e`)
+		} else {
+			require.Contains(t, out.String(), "name\u200e")
+		}
+	}
+}
+
 func TestFiniteJSONListFinalDestinationPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
