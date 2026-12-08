@@ -77,7 +77,7 @@ func ConfigureCommand(root *cli.Command) {
 		}))
 	}
 	adminPolicy := registerAdminWorkflows(root)
-	admin.ConfigureProjectLifecycle(root)
+	admin.ConfigureProjectLifecycle(root, adminPolicy)
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)

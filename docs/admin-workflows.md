@@ -109,6 +109,7 @@ openai admin projects users list --project-id proj_example
 If setup reports a partial result, use its project ID with `--project-id` to resume.
 If project creation loses its response, list projects and identify the intended project before retrying.
 The [project lifecycle guide](project-lifecycle.md) covers rename and archive.
+Use an [offline preview](admin-action-previews.md#archive-a-project-or-remove-a-member) before archiving a project or removing a member.
 
 ## Inspect keys and spending
 

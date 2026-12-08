@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	requestconfig "github.com/openai/openai-cli/internal/request"
@@ -133,5 +134,5 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		}
 	}()
-	return app.Run(ctx, args)
+	return app.Run(admin.WithRemovalPreviewIntent(ctx, args), args)
 }

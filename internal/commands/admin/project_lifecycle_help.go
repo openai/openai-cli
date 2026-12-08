@@ -6,7 +6,7 @@ import (
 )
 
 // ConfigureProjectLifecycle decorates canonical commands before assembly clones their routes.
-func ConfigureProjectLifecycle(root *cli.Command) {
+func ConfigureProjectLifecycle(root *cli.Command, policy Options) {
 	projects := root.Command("admin:organization:projects")
 	if projects == nil {
 		return
@@ -24,12 +24,6 @@ func ConfigureProjectLifecycle(root *cli.Command) {
 				"Residency belongs to project creation. Key policy is a separate setting.",
 			Examples: []clihelp.Example{{Description: "Rename a project:", Command: `admin projects update --project-id proj_demo --name "Renamed"`}},
 		},
-		"archive": {
-			Description: "Archive is not a delete operation.\n" +
-				"After an interrupted request, retrieve the project to check its status.\n" +
-				"Use list --include-archived to include archived projects.",
-			Examples: []clihelp.Example{{Description: "Archive a project:", Command: `admin projects archive --project-id proj_demo`}},
-		},
 	} {
 		if command := projects.Command(name); command != nil {
 			if command.Metadata == nil {
@@ -38,5 +32,17 @@ func ConfigureProjectLifecycle(root *cli.Command) {
 			command.Metadata["help-content"] = content
 			command.CustomHelpTemplate = ""
 		}
+	}
+	configureRemovalPreview(projects.Command("archive"), policy, clihelp.Content{
+		Description: "Archive is not a delete operation.\n" +
+			"After an interrupted request, retrieve the project to check its status.\n" +
+			"Use list --include-archived to include archived projects.",
+		Examples: []clihelp.Example{{Description: "Preview before archiving:", Command: "admin projects archive --project-id proj_demo --dry-run"}},
+	})
+	if users := root.Command("admin:organization:projects:users"); users != nil {
+		configureRemovalPreview(users.Command("delete"), policy, clihelp.Content{
+			Description: "Remove direct project membership. The user stays in the organization and may retain access through groups.",
+			Examples:    []clihelp.Example{{Description: "Preview member removal:", Command: "admin projects users delete --project-id proj_demo --user-id user_demo --dry-run"}},
+		})
 	}
 }
