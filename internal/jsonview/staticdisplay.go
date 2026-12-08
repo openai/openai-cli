@@ -136,7 +136,7 @@ func getIndent(indent int) string {
 
 func RenderJSON(title string, json gjson.Result) string {
 	width, _, err := term.GetSize(os.Stdout.Fd())
-	if err != nil {
+	if err != nil || width <= 0 {
 		width = 80
 	}
 	width -= containerStyle.GetBorderLeftSize() + containerStyle.GetBorderRightSize() +
