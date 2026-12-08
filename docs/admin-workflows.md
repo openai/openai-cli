@@ -33,20 +33,7 @@ The audit reports enabled project keys whose owners lost access. It reports inco
 
 ## Platform tasks and CLI coverage
 
-| Platform task | CLI entry point | What you can verify |
-| --- | --- | --- |
-| List projects | `openai admin projects list` | Projects visible to this Admin key. |
-| Create a project with residency | `openai projects setup` | The created project ID and the residency the API returns. Availability depends on the organization. |
-| Invite a teammate | `openai projects setup --invite` | A project-scoped invitation. Acceptance requires the recipient. |
-| Grant a group access | `openai projects setup --group-id` | The exact group and project role assignment. |
-| Inspect project keys | `openai admin projects api-keys list` | Keys visible to the Admin API. Missing usage or owner metadata stays unknown. |
-| Report usage | `openai admin usage report` | Activity measures by project or another supported grouping. |
-| Report costs | `openai costs report` | Billed amounts by project or line item, with separate totals for each currency. |
-| Audit organization keys | `openai admin audit` | Keys the API identifies as having inactive owners. The report identifies incomplete checks. |
-
-An administrator cannot accept another person's invitation through these commands.
-The audit cannot establish whether a key can perform a specific API operation.
-The project key inventory excludes personal keys outside the project inventory.
+The [Admin command reference](admin-reference.md) maps Platform tasks to CLI commands, public endpoints, permissions, and limitations.
 
 ## Find the right workflow
 
@@ -54,6 +41,7 @@ From a new terminal, run `openai` and choose `openai admin`.
 The admin help links to local context, organization workflows, and project setup.
 `openai auth status` shows the selected organization, project, and credential sources.
 Use `openai profile --help` to save or switch defaults.
+Use `openai org --help` to browse common workflows.
 
 | Job | Terminal command | Public API or local operation | Result or limit |
 | --- | --- | --- | --- |

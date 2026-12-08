@@ -58,7 +58,15 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 		}
 	}
 	if audit := admin.Command("audit"); audit != nil {
-		org.Commands = append(org.Commands, commands.CloneResourceCommand(audit))
+		task := commands.CloneResourceCommand(audit)
+		if content, ok := task.Metadata["help-content"].(clihelp.Content); ok {
+			content.Examples = slices.Clone(content.Examples)
+			for i := range content.Examples {
+				content.Examples[i].Command = strings.Replace(content.Examples[i].Command, "admin audit", "org audit", 1)
+			}
+			task.Metadata["help-content"] = content
+		}
+		org.Commands = append(org.Commands, task)
 	}
 }
 

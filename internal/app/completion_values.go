@@ -44,11 +44,25 @@ func configureCompletionValues(root *cli.Command) {
 	bindPath("admin org projects create", "geography", []string{"eu"})
 	bindPath("org members invite", "role", []string{"member", "owner"})
 	bindPath("org groups grant", "role", []string{"member", "owner"})
+	bindPath("profile set", "unset", []string{"organization", "project", "base_url"})
+	bindPath("org keys list", "owner-project-access", []string{"active", "inactive", "any"})
 	bind(root, "format", OutputFormats)
 	bind(root, "format-error", OutputFormats)
 	// Bind the original API flags. Nested routes and task shortcuts share them.
 	if projects := root.Command("admin:organization:projects"); projects != nil {
-		bind(projects.Command("setup"), "role", []string{"member", "owner"})
+		setup := projects.Command("setup")
+		bind(setup, "role", []string{"member", "owner"})
+		bind(setup, "model-permission-mode", []string{"allow_list", "deny_list"})
+		tools := []string{"code_interpreter", "file_search", "image_generation", "mcp", "web_search"}
+		bind(setup, "enable-tool", tools)
+		bind(setup, "disable-tool", tools)
+		regions := []string{
+			"GLOBAL", "US_STORAGE_PROCESSING", "EU_STORAGE_PROCESSING", "JP_STORAGE", "JP_STORAGE_PROCESSING",
+			"KR_STORAGE", "CA_STORAGE", "SG_STORAGE", "IN_STORAGE", "IN_STORAGE_PROCESSING", "AU_STORAGE",
+			"AU_STORAGE_PROCESSING", "GB_STORAGE", "AE_STORAGE", "AE_STORAGE_PROCESSING",
+		}
+		bind(setup, "residency", regions)
+		bind(projects.Command("create"), "residency", regions)
 	}
 	if group := root.Command("admin:organization:usage"); group != nil {
 		report := group.Command("report")
@@ -104,10 +118,29 @@ func configureCompletionValues(root *cli.Command) {
 		command.Metadata["completion-root-flag-values"] = overrides
 	}
 	formats(root.Command("codex"), "auto", "text", "json")
+	if auth := root.Command("auth"); auth != nil {
+		formats(auth.Command("status"), "auto", "text", "json")
+	}
+	if admin := root.Command("admin"); admin != nil {
+		formats(admin.Command("audit"), "auto", "text", "json")
+		if keys := admin.Command("admin-api-keys"); keys != nil {
+			formats(keys.Command("cleanup"), "auto", "text", "json")
+		}
+	}
+	if org := root.Command("org"); org != nil {
+		formats(org.Command("audit"), "auto", "text", "json")
+		if keys := org.Command("keys"); keys != nil {
+			formats(keys.Command("cleanup"), "auto", "text", "json")
+		}
+		if costs := org.Command("costs"); costs != nil {
+			formats(costs.Command("report"), "auto", "text", "json")
+		}
+	}
 	if costs := root.Command("costs"); costs != nil {
 		report := costs.Command("report")
 		formats(report, "auto", "text", "json")
 		bind(report, "group-by", []string{"project", "line-item"})
+		bind(report, "compare", []string{"previous"})
 		bind(report, "export", []string{"csv"})
 	}
 	if group := root.Command("tokenizer"); group != nil {

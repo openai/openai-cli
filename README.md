@@ -111,12 +111,12 @@ See [authentication status](docs/auth-status.md) and [local profiles](docs/profi
 ### Preview an admin workflow
 
 ```sh
-openai admin --help
+openai org --help
 openai org projects bootstrap --name Reports --monthly-spend-limit-cents 500 --dry-run
 ```
 
 The preview works offline. It shows the project name and monthly limit before you create anything.
-For access, key cleanup, health checks, and spending comparisons, see [Admin workflows](docs/admin-workflows.md).
+See [Admin workflows](docs/admin-workflows.md) for examples and [Admin command reference](docs/admin-reference.md) for API coverage.
 
 ### Send a request
 
