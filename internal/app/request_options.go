@@ -31,6 +31,8 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, true)...)
 	} else if admin.IsCredentialWrite(cmd) {
 		opts = append(opts, requestconfig.CredentialWriteOptions(cmd)...)
+	} else if admin.IsOrgProjectCreate(cmd) {
+		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, false)...)
 	} else if cmd.Name == "create" && commands.ResourceName(cmd) == "admin:organization:projects" {
 		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/mail"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -41,7 +42,7 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 			&cli.BoolFlag{Name: "invite", Usage: "Invite an organization reader for a new project. On resume, check the invitation or membership."},
 			&cli.BoolFlag{Name: "send-first-invite", Usage: "With --project-id and --invite, send the first invitation if setup previously stopped before sending it."},
 			&cli.StringFlag{Name: "group-id", Usage: "Grant this organization group access to the project."},
-			&cli.StringFlag{Name: "group-role-id", Usage: "Project role ID to grant to the group."},
+			&cli.StringFlag{Name: "group-role-id", Usage: "Project role ID for the group. Scoped roles require the matching --project-id."},
 			&cli.StringSliceFlag{Name: "rate-limit", Usage: "Set a model rate limit with MODEL:FIELD=VALUE. Repeat for each field or model."},
 			&cli.Int64Flag{Name: "monthly-spend-limit-cents", Usage: "Set the monthly hard spend limit in USD cents.", OnlyOnce: true},
 			&cli.StringFlag{Name: "model-permission-mode", Usage: "Replace the model policy with allow_list or deny_list. Use with --model-id.", OnlyOnce: true},
@@ -217,25 +218,51 @@ func (in projectSetupInput) validate(cmd *cli.Command) error {
 		return invalid("Supply --group-id and --group-role-id together.")
 	}
 	if in.Email != "" {
-		address, err := mail.ParseAddress(in.Email)
-		if !projectSetupField(in.Email) || err != nil || address.Address != in.Email {
-			return invalid("Enter the teammate's email address.")
-		}
-		if in.Role != "member" && in.Role != "owner" {
-			return invalid("Choose --role member or --role owner.")
+		if err := validateProjectInvite(in.Email, in.Role); err != nil {
+			return err
 		}
 	} else if in.Invite || cmd.IsSet("role") {
 		return invalid("--role and --invite require --email.")
 	}
-	for _, id := range []string{in.ProjectID, in.GroupID, in.GroupRoleID} {
+	for _, id := range []string{in.ProjectID, in.GroupID} {
 		if id != "" && !projectSetupID(cmd, id) {
 			return invalid("Check the project, group, and role IDs.")
 		}
+	}
+	if in.GroupRoleID != "" && !projectSetupRoleID(cmd, in.ProjectID, in.GroupRoleID) {
+		return invalid("Check --group-role-id. A scoped role requires the matching --project-id.")
 	}
 	for _, value := range []string{in.Name, in.Email, in.Residency} {
 		if containsAdminCredential(cmd, value) {
 			return invalid("A project setup value contains a credential.")
 		}
+	}
+	return nil
+}
+
+var hexResourceID = regexp.MustCompile(`^[a-fA-F0-9]{32}$`)
+
+// Custom roles use role_<project ID>~<32 hexadecimal digits>. Permit that
+// delimiter only for an exact project match. Keep other IDs unchanged.
+func projectSetupRoleID(cmd *cli.Command, project, id string) bool {
+	if scope, suffix, custom := strings.Cut(id, "~"); custom {
+		return strings.HasPrefix(project, "proj_") && len(project) > len("proj_") &&
+			projectSetupID(cmd, project) && scope == "role_"+project && hexResourceID.MatchString(suffix) &&
+			!containsConfiguredAdminCredential(id, requestconfig.ConfiguredCredentials(cmd.Root(), os.LookupEnv))
+	}
+	if _, scope, scoped := strings.Cut(id, "__api-project__"); scoped && (project == "" || scope != project) {
+		return false
+	}
+	return projectSetupID(cmd, id)
+}
+
+func validateProjectInvite(email, role string) error {
+	address, err := mail.ParseAddress(email)
+	if !projectSetupField(email) || err != nil || address.Address != email {
+		return &SetupError{message: "Enter the teammate's email address.", code: 3}
+	}
+	if role != "member" && role != "owner" {
+		return &SetupError{message: "Choose --role member or --role owner.", code: 3}
 	}
 	return nil
 }
