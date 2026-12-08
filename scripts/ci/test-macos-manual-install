@@ -1,0 +1,46 @@
+#!/bin/bash
+# Only run in a disposable GitHub-hosted macOS job. Never change shell profiles.
+set -euo pipefail
+if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ||
+      ${RUNNER_OS:-} != macOS || $EUID == 0 || $(uname -s) != Darwin ]]; then
+  echo 'Expected a non-root GitHub-hosted macOS runner.' >&2
+  exit 1
+fi
+# Verified release subjects from https://github.com/openai/openai-cli/actions/runs/47942301118
+version=1.63.1
+case "$RUNNER_ARCH/$(uname -m)" in
+  ARM64/arm64) arch=arm64; digest=751439ae465dcc45ea811421e62f6aebc2d5c0e6c4feff9bf4228f078966db73 ;;
+  X64/x86_64) arch=amd64; digest=cc66563898f0beb42fe57e2861a1e49c76a326fd6873da4e4b6f186a5d9b1ce9 ;;
+  *) echo 'Expected a native macOS runner.' >&2; exit 1 ;;
+esac
+host_arch=$(go env GOHOSTARCH) || exit 1
+target_arch=$(go env GOARCH) || exit 1
+if [[ $host_arch != "$arch" || $target_arch != "$arch" ]]; then
+  echo 'Expected native macOS Go tools and target.' >&2
+  exit 1
+fi
+if command -v openai >/dev/null; then
+  echo 'The runner already has an OpenAI CLI.' >&2
+  exit 1
+fi
+work=$(mktemp -d "$RUNNER_TEMP/openai-install.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+go build -o "$work/first-use" ./scripts/ci/check-manual-first-use.go
+name="openai_${version}_macos_${arch}.zip"
+url="https://github.com/openai/openai-cli/releases/download/v$version"
+curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$url/$name" -o "$work/$name"
+cd "$work"
+printf '%s  %s\n' "$digest" "$name" | shasum -a 256 -c -
+unzip -q "$name" openai
+codesign --verify --strict openai
+codesign -dv --verbose=4 openai 2>&1 | grep -Fx 'TeamIdentifier=2DC432GLL2'
+export HOME="$work/home"
+mkdir -p "$HOME/.local/bin"
+install -m 755 openai "$HOME/.local/bin/openai"
+export PATH="$HOME/.local/bin:/usr/bin:/bin"
+for shell in /bin/bash /bin/zsh; do
+  SHELL="$shell" "$shell" -c '
+    test "$(command -v openai)" = "$HOME/.local/bin/openai" &&
+      exec "$1/first-use" "$HOME/.local/bin/openai"
+  ' check "$work"
+done

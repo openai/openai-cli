@@ -5,6 +5,8 @@ on:
       - README.md
       - docs/installation.md
       - scripts/test-windows-manual-install.ps1
+      - scripts/ci/check-manual-first-use.go
+      - scripts/ci/test-macos-manual-install
       - .github/workflows/manual-installation.yml
 permissions: {}
 
@@ -44,3 +46,50 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: ./scripts/test-windows-manual-install.ps1 -Method Go
+
+  first-use:
+    name: Released ZIP first use (${{ matrix.os }})
+    needs: source
+    permissions: {}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, macos-latest, macos-15-intel]
+    steps:
+      - name: Download prepared source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.source.outputs.artifact-id }}
+          path: ${{ runner.temp }}/ci-inputs
+          merge-multiple: true
+      - name: Restore candidate checkout
+        shell: bash
+        run: tar -xzf - < "$RUNNER_TEMP/ci-inputs/ci-source.tar.gz"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Check the released ZIP in fresh Bash and zsh sessions
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash scripts/ci/test-macos-manual-install
+      - name: Check the released ZIP in a fresh Windows account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-windows-manual-install.ps1 -Method FirstUse
+      - name: Check whether the image includes WinGet
+        if: runner.os == 'Windows'
+        id: catalog
+        shell: pwsh
+        run: |
+          if (Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue) {
+            'available=true' >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Warning 'No WinGet client on this image. Live catalog coverage is unavailable.'
+          }
+      - name: Verify the WinGet release URL and digest without installing
+        if: steps.catalog.outputs.available == 'true'
+        shell: pwsh
+        run: ./scripts/test-windows-manual-install.ps1 -Method WinGet
