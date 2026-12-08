@@ -6,7 +6,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/audio"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -27,10 +27,12 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	if isDestructiveCommand(cmd) && interactiveDestruction(cmd) {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, admin.IsCredentialWrite(cmd))...)
 		opts = append(opts, option.WithMiddleware(confirmDestructiveRequest(cmd)))
-	} else if admin.IsAdminKeyCreate(cmd) {
+	} else if admin.IsProtectedKeyCreate(cmd) {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, true)...)
 	} else if admin.IsCredentialWrite(cmd) {
 		opts = append(opts, requestconfig.CredentialWriteOptions(cmd)...)
+	} else if admin.IsOrgProjectCreate(cmd) {
+		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, false)...)
 	} else if cmd.Name == "create" && commands.ResourceName(cmd) == "admin:organization:projects" {
 		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
 	}

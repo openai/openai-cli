@@ -20,7 +20,7 @@ jobs:
     permissions: {}
 
     env:
-      MODULE: github.com/openai/openai-go/v3
+      MODULE: github.com/openai/openai-go/v4
       UPDATE_BRANCH: automation/update-openai-go
 
     steps:

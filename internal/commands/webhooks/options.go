@@ -6,7 +6,7 @@ import (
 	"io"
 
 	"github.com/openai/openai-cli/internal/output"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 

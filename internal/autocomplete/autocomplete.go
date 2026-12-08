@@ -312,7 +312,7 @@ func GetCompletions(completionStyle CompletionStyle, root *cli.Command, args []s
 
 	// Until the current word contains a colon, offer each command group prefix once.
 	if len(args) > 0 && !strings.Contains(args[len(args)-1], ":") {
-		foundNames := make([]string, 0, len(result.Completions))
+		foundNames := make(map[string]bool, len(result.Completions))
 		filteredCompletions := make([]ShellCompletion, 0, len(result.Completions))
 
 		for _, completion := range result.Completions {
@@ -324,8 +324,8 @@ func GetCompletions(completionStyle CompletionStyle, root *cli.Command, args []s
 				completion.Usage = ""
 			}
 
-			if !slices.Contains(foundNames, name) {
-				foundNames = append(foundNames, name)
+			if !foundNames[name] {
+				foundNames[name] = true
 				filteredCompletions = append(filteredCompletions, completion)
 			}
 		}
@@ -393,7 +393,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 			usedFlags = append(usedFlags, *flag)
 			if docFlag, ok := (*flag).(cli.DocGenerationFlag); ok && docFlag.TakesValue() && !assigned {
 				if i == len(preceding)-1 {
-					return flagValueCompletion(root, cmd, *flag, unquoteStaticValue(current, completionStyle), "", completionStyle)
+					return flagValueCompletion(root, cmd, usedFlags, *flag, unquoteStaticValue(current, completionStyle), "", completionStyle)
 				}
 				i += 2
 			} else {
@@ -456,7 +456,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 				if flag := findFlag(flags, name); flag != nil {
 					if doc, ok := (*flag).(cli.DocGenerationFlag); ok && doc.TakesValue() {
 						// Quotes inside the outer argument are literal value data.
-						result := flagValueCompletion(root, cmd, *flag, value, name+"=", completionStyle)
+						result := flagValueCompletion(root, cmd, usedFlags, *flag, value, name+"=", completionStyle)
 						if len(result.Completions) != 0 {
 							return result
 						}
@@ -472,7 +472,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 			result := CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
 			if flag := findFlag(flags, name); flag != nil {
 				if doc, ok := (*flag).(cli.DocGenerationFlag); ok && doc.TakesValue() {
-					result = flagValueCompletion(root, cmd, *flag, unquoteStaticValue(value, completionStyle), name+"=", completionStyle)
+					result = flagValueCompletion(root, cmd, usedFlags, *flag, unquoteStaticValue(value, completionStyle), name+"=", completionStyle)
 					if result.Behavior == ShellCompletionBehaviorFile {
 						result.FileValuePrefix = name + "="
 						result.requiresFileValueSupport = true
@@ -492,13 +492,17 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 		}
 	}
 
+	if profile, _ := cmd.Metadata["completion-profile-name"].(bool); profile && !helpTopics && !literal && !isFlag(current) && positionalCount == 0 {
+		return profileNameCompletion(root, usedFlags, unquoteStaticValue(current, completionStyle), "", completionStyle)
+	}
+
 	// Metadata opts one positional path into its existing alternate file flag.
 	// Keep flag-value completion above and help-topic traversal unchanged.
 	fileFlag, _ := cmd.Metadata["completion-positional-file"].(string)
 	if fileFlag != "" && !helpTopics && (literal || !isFlag(current)) {
 		if positionalCount == 0 {
 			if flag := findFlag(flags, fileFlag); flag != nil && !slices.Contains(usedFlags, *flag) {
-				result := flagValueCompletion(root, cmd, *flag, current, "", completionStyle)
+				result := flagValueCompletion(root, cmd, usedFlags, *flag, current, "", completionStyle)
 				if result.Behavior == ShellCompletionBehaviorFile {
 					result.requiresFileValueSupport = true
 					return result
@@ -531,7 +535,7 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 	}
 }
 
-func flagValueCompletion(root, selected *cli.Command, flag cli.Flag, prefix, assignment string, style CompletionStyle) CompletionResult {
+func flagValueCompletion(root, selected *cli.Command, usedFlags []cli.Flag, flag cli.Flag, prefix, assignment string, style CompletionStyle) CompletionResult {
 	values, _ := root.Metadata["completion-flag-values"].(map[cli.Flag][]ShellCompletion)
 	choices := values[flag]
 	// Overrides apply only to this selected command and the actual root flag.
@@ -539,28 +543,17 @@ func flagValueCompletion(root, selected *cli.Command, flag cli.Flag, prefix, ass
 	overrides, _ := selected.Metadata["completion-root-flag-values"].(map[string][]string)
 	for _, rootFlag := range root.Flags {
 		if rootFlag == flag {
+			if rootFlag.Names()[0] == "profile" {
+				return profileNameCompletion(root, usedFlags, prefix, assignment, style)
+			}
 			if override, ok := overrides[rootFlag.Names()[0]]; ok {
 				choices = NewValueCompletions(override)
 			}
 			break
 		}
 	}
-	var completions []ShellCompletion
-	for _, value := range choices {
-		if strings.HasPrefix(value.Name, prefix) {
-			// Readline replaces the word after '='. Other adapters replace the
-			// complete assigned argument through their existing value protocol.
-			if style != CompletionStyleBash {
-				value.Name = assignment + value.Name
-			}
-			completions = append(completions, value)
-		}
-	}
-	if len(completions) != 0 {
-		return CompletionResult{
-			Completions:  completions,
-			staticValues: true,
-		}
+	if result := matchingValues(choices, prefix, assignment, style); len(result.Completions) != 0 {
+		return result
 	}
 	if wrapped, ok := flag.(interface{ CLIStringFlag() *cli.StringFlag }); ok {
 		flag = wrapped.CLIStringFlag()
@@ -752,4 +745,25 @@ func rebuildColonSeparatedArgs(args []string) []string {
 	}
 
 	return result
+}
+
+func matchingValues(choices []ShellCompletion, prefix, assignment string, style CompletionStyle) CompletionResult {
+	var completions []ShellCompletion
+	for _, value := range choices {
+		if strings.HasPrefix(value.Name, prefix) {
+			// Readline replaces the word after '='. Other adapters replace the
+			// complete assigned argument through their existing value protocol.
+			if style != CompletionStyleBash {
+				value.Name = assignment + value.Name
+			}
+			completions = append(completions, value)
+		}
+	}
+	if len(completions) != 0 {
+		return CompletionResult{
+			Completions:  completions,
+			staticValues: true,
+		}
+	}
+	return CompletionResult{Behavior: ShellCompletionBehaviorNoComplete}
 }

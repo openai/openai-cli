@@ -10,8 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/openai/openai-go/v3"
-	sdkwebhooks "github.com/openai/openai-go/v3/webhooks"
+	"github.com/openai/openai-go/v4"
+	sdkwebhooks "github.com/openai/openai-go/v4/webhooks"
 	"github.com/urfave/cli/v3"
 )
 

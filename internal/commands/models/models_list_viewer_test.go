@@ -10,7 +10,7 @@ import (
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
 	"github.com/openai/openai-cli/internal/output/transform"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
