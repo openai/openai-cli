@@ -40,6 +40,7 @@ func configureCompletionValues(root *cli.Command) {
 		}
 		bind(command, flag, choices)
 	}
+	bindPath("org keys rotation-plan", "owner", []string{"service-account", "admin", "user"})
 	bindPath("admin org projects create", "geography", []string{"eu"})
 	bindPath("org members invite", "role", []string{"member", "owner"})
 	bindPath("org groups grant", "role", []string{"member", "owner"})

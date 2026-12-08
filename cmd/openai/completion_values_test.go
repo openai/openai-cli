@@ -42,6 +42,8 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 			{"cost report export", []string{"costs", "report", "--export", ""}, []string{"csv"}},
 			{"project setup formats", []string{"projects", "setup", "--format", ""}, []string{"auto", "text", "json", "jsonl", "pretty", "raw", "yaml"}},
 			{"admin setup formats", []string{"admin", "projects", "setup", "--format", "j"}, []string{"json", "jsonl"}},
+			{"rotation owner", []string{"org", "keys", "rotation-plan", "--owner", "s"}, []string{"service-account"}},
+			{"rotation formats", []string{"org", "keys", "rotation-plan", "--format", "j"}, []string{"json"}},
 			{"nested setup role", []string{"admin", "organization", "projects", "setup", "--role", ""}, []string{"member", "owner"}},
 			{"compatibility setup role", []string{"admin:organization:projects", "setup", "--role", "o"}, []string{"owner"}},
 			{"usage report formats", []string{"admin", "usage", "report", "--format", ""}, []string{"auto", "text", "json"}},
