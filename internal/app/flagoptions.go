@@ -13,6 +13,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/audio"
 	"github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
+	"github.com/openai/openai-cli/internal/commands/skills"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	"github.com/openai/openai-cli/internal/modeldefaults"
 	requestconfig "github.com/openai/openai-cli/internal/request"
@@ -133,10 +134,19 @@ func flagOptionsWithStdin(
 }
 
 func prepareResponsesCreateInputs(cmd *cli.Command, body any) error {
-	if cmd.Name != "create" {
+	if cmd.Name != "create" && cmd.Name != "use" {
 		return nil
 	}
 	resource := localcommands.ResourceName(cmd)
+	if cmd.Name == "use" {
+		if resource != "skills" {
+			return nil
+		}
+		if err := skills.PrepareUse(cmd, body); err != nil {
+			return err
+		}
+		resource = "responses"
+	}
 	if resource != "responses" && resource != "beta:responses" {
 		return nil
 	}
