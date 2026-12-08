@@ -29,6 +29,23 @@ func TestCostReportRegistration(t *testing.T) {
 	require.NotNil(t, report.Metadata["help-content"])
 }
 
+func TestCostReportLongCellsDoNotWidenShortRows(t *testing.T) {
+	longLabel, shortLabel := strings.Repeat("storage ", 9)+"usage", "requests"
+	longCurrency := strings.Repeat("credit", 12)
+	report := costReport{GroupBy: transform.CostByLineItem, Rows: []transform.CostRow{
+		{Label: &longLabel, Currency: longCurrency, Amount: "1.25"},
+		{Label: &shortLabel, Currency: "usd", Amount: "2.50"},
+	}}
+	var out strings.Builder
+	require.NoError(t, writeCostReport(t.Context(), &out, "text", report))
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	require.Len(t, lines, 4)
+	require.Equal(t, longLabel+"  "+longCurrency+"  1.25", lines[2])
+	require.Equal(t, []string{shortLabel, "usd", "2.50"}, strings.Fields(lines[3]))
+	require.Equal(t, strings.Index(lines[1], "CURRENCY"), strings.Index(lines[3], "usd"))
+	require.LessOrEqual(t, len(lines[3]), 2*(32+2)+len("2.50"))
+}
+
 func TestCostReportWriterFailures(t *testing.T) {
 	for _, format := range []string{"text", "json", "csv"} {
 		t.Run(format, func(t *testing.T) {

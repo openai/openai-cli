@@ -346,8 +346,12 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	}
 	if text, ok := audio.TextResult(opts.Context, opts.Operation, opts.OutputKind); ok {
 		if opts.Transform == "" && (strings.EqualFold(opts.Format, "raw") || opts.RawOutput) {
-			if opts.RawOutput && isTerminal(opts.Stdout) {
-				text = jsonview.SanitizeTerminalString(text)
+			if isTerminal(opts.Stdout) {
+				if opts.RawOutput {
+					text = jsonview.SanitizeTerminalString(text)
+				} else {
+					text = readable.Text(text)
+				}
 			}
 			_, err := (clioutput.Writer{Context: opts.Context, Sink: opts.Stdout}).WriteString(text)
 			return err
