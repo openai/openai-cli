@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/urfave/cli/v3"
 )
 
@@ -45,7 +45,7 @@ func orgNextPage[T any](page *pagination.NextCursorPage[T]) (orgLookupPage[T], e
 	return orgPage(page.Data, page.HasMore, page.Next)
 }
 
-func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, target string, idOnly bool,
+func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, target string, idOnly bool, validID func(*cli.Command, string) bool,
 	list func(string) (orgLookupPage[T], error), identity func(T) (orgLookupIdentity, error),
 ) (string, error) {
 	if !projectSetupField(target) || containsAdminCredential(cmd, target) {
@@ -76,7 +76,7 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 			if !entry.eligible || (id != target && entry.name != target) {
 				continue
 			}
-			if !projectSetupID(cmd, id) || !auditResourceID(id) {
+			if !validID(cmd, id) || !auditResourceID(id) {
 				return "", errIncompleteOrgLookup
 			}
 			switch {
@@ -100,7 +100,7 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 	if exactID != "" {
 		return exactID, nil
 	}
-	if idOnly {
+	if _, seen := seenRows[target]; idOnly || seen {
 		return "", &SetupError{message: fmt.Sprintf("No visible %s matches that ID. Check the selected organization and %s ID.", resource, resource)}
 	}
 	if ambiguous {
@@ -114,7 +114,7 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 
 func resolveOrgProject(ctx context.Context, cmd *cli.Command, org openai.AdminOrganizationService, target string) (string, error) {
 	idOnly := strings.HasPrefix(target, "proj_")
-	return resolveOrgResource(ctx, cmd, "project", target, idOnly, func(after string) (orgLookupPage[openai.Project], error) {
+	return resolveOrgResource(ctx, cmd, "project", target, idOnly, projectSetupID, func(after string) (orgLookupPage[openai.Project], error) {
 		query := openai.AdminOrganizationProjectListParams{IncludeArchived: openai.Bool(false), Limit: openai.Int(100)}
 		if after != "" {
 			query.After = openai.String(after)
@@ -139,8 +139,16 @@ func resolveOrgProject(ctx context.Context, cmd *cli.Command, org openai.AdminOr
 	})
 }
 
+// Ordinary groups can have an unprefixed hexadecimal ID. The API also
+// exposes group_ examples and tenant groups with several historical prefixes.
+// Never reinterpret a missing ID as another group's display name.
+func groupIDSelector(target string) bool {
+	return hexResourceID.MatchString(target) || strings.HasPrefix(target, "group_") || strings.HasPrefix(target, "TenantGroup_") ||
+		strings.HasPrefix(target, "ttngrp_") || strings.HasPrefix(target, "tenantgrp_")
+}
+
 func resolveOrgGroup(ctx context.Context, cmd *cli.Command, org openai.AdminOrganizationService, target string) (string, error) {
-	return resolveOrgResource(ctx, cmd, "group", target, false, func(after string) (orgLookupPage[openai.Group], error) {
+	return resolveOrgResource(ctx, cmd, "group", target, groupIDSelector(target), projectSetupID, func(after string) (orgLookupPage[openai.Group], error) {
 		query := openai.AdminOrganizationGroupListParams{Limit: openai.Int(100)}
 		if after != "" {
 			query.After = openai.String(after)
@@ -163,7 +171,8 @@ func resolveOrgProjectRole(ctx context.Context, cmd *cli.Command, org openai.Adm
 	if !projectSetupID(cmd, projectID) || !auditResourceID(projectID) {
 		return "", &SetupError{message: "Supply a valid project ID.", code: 3}
 	}
-	return resolveOrgResource(ctx, cmd, "project role", target, false, func(after string) (orgLookupPage[openai.Role], error) {
+	idOnly := strings.HasPrefix(target, "role_") || strings.HasPrefix(target, "role-api-project-")
+	return resolveOrgResource(ctx, cmd, "project role", target, idOnly, validAccessID, func(after string) (orgLookupPage[openai.Role], error) {
 		query := openai.AdminOrganizationProjectRoleListParams{Limit: openai.Int(100)}
 		if after != "" {
 			query.After = openai.String(after)
@@ -181,7 +190,7 @@ func resolveOrgProjectRole(ctx context.Context, cmd *cli.Command, org openai.Adm
 		if role.ResourceType != "api.project" {
 			return orgLookupIdentity{id: role.ID}, nil
 		}
-		if _, scope, scoped := strings.Cut(role.ID, "__api-project__"); scoped && scope != projectID {
+		if !projectSetupRoleID(cmd, projectID, role.ID) {
 			return orgLookupIdentity{id: role.ID}, nil
 		}
 		if target == "member" || target == "owner" {

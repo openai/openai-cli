@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 )
 
 // An organization invitation can cover several projects. Reuse only an
@@ -157,7 +157,7 @@ func (r *projectSetupRun) resolveGroupRole() error {
 		return r.failure(resp, "Could not resolve the requested project role. No access changes were made.")
 	}
 	scopedID := r.input.GroupRoleID + "__api-project__" + r.result.ProjectID
-	if role == nil || !projectSetupID(r.cmd, role.ID) || (role.ID != r.input.GroupRoleID && (!role.PredefinedRole || role.ID != scopedID)) {
+	if role == nil || !projectSetupRoleID(r.cmd, r.result.ProjectID, role.ID) || (role.ID != r.input.GroupRoleID && (!role.PredefinedRole || role.ID != scopedID)) {
 		return r.failure(nil, "The project role lookup did not identify the requested role. No access changes were made.")
 	}
 	r.input.GroupRoleID = role.ID

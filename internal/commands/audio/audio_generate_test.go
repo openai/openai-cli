@@ -18,8 +18,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/audiohistory"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -74,7 +74,7 @@ func checkAudioGenerationPreservesLiteralEditorValuesAndRestoresFlags(t *testing
 						if attempt == 0 {
 							return failure
 						}
-						client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("sk-fake-audio-request"), option.WithMaxRetries(0))
+						client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("sk-fake-audio-request"), option.WithMaxRetries(0))
 						response, err := client.Audio.Speech.New(requestContext, openai.AudioSpeechNewParams{}, options...)
 						if err != nil {
 							return err
@@ -186,7 +186,7 @@ func checkAudioGenerationSendsSelectedRequestSettings(t *testing.T, buildRequest
 				if err != nil {
 					return err
 				}
-				client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("sk-fake-audio-settings"), option.WithMaxRetries(0))
+				client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("sk-fake-audio-settings"), option.WithMaxRetries(0))
 				response, err := client.Audio.Speech.New(ctx, openai.AudioSpeechNewParams{}, options...)
 				if err != nil {
 					return err
