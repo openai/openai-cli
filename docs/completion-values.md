@@ -43,7 +43,12 @@ openai responses create --model gpt-6.2<Tab>
 gpt-6.2-astra  gpt-6.2-sol
 ```
 
-Suggestions cover these existing flags:
+When the API schema declares a set of choices, the CLI can suggest them for that command.
+For example, a CLI built with schema completion suggests `24h` after `openai batches create --completion-window 2`.
+It suggests `flex` after `openai responses create --service-tier fl`.
+Reload the completion script to use these suggestions. You can still enter a value manually.
+
+The CLI also provides these command-specific suggestions:
 
 - `--format` and `--format-error` suggest the CLI's supported output formats.
 - Local Codex, tokenizer, image preview, and image preference commands suggest their supported `--format` values.

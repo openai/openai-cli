@@ -30,7 +30,7 @@ ____APPNAME___zsh_autocomplete() {
     fi
     args[-1]="$logical"
   fi
-  temp=$(OPENAI_CLI_COMPLETION_JSON_CWD="$PWD" COMPLETION_STYLE=zsh OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" "${words[1]}" __complete "${args[@]}")
+  temp=$(OPENAI_CLI_COMPLETION_JSON_CWD="$PWD" OPENAI_CLI_COMPLETION_SCHEMA_VALUES=1 COMPLETION_STYLE=zsh OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" "${words[1]}" __complete "${args[@]}")
   exit_code=$?
 
   if (( exit_code == 13 )); then
@@ -75,9 +75,17 @@ ____APPNAME___zsh_autocomplete() {
     return
   fi
 
+  if (( exit_code == 14 )); then
+    # Values already match the typed argument. Zsh quotes each replacement.
+    opts=("${(@f)temp}")
+    compstate[to_end]=always
+    compadd -U -- "${opts[@]}"
+    return
+  fi
+
   # Check for custom file completion patterns
   # Patterns can appear anywhere in the word (e.g., inside quotes: 'my file is @file://path')
-  if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$cur" = *'@'* ]]; then
+  if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$exit_code" -ne 15 && "$cur" = *'@'* ]]; then
     local after_last_at="${cur##*@}"
 
     case "$after_last_at" in
@@ -90,13 +98,14 @@ ____APPNAME___zsh_autocomplete() {
   fi
 
   case $exit_code in
-    10|12)
+    10|12|15)
       # The backend returns a prefix only for an assigned file flag.
       if [[ -n "$temp" ]]; then
         compset -P "${(b)temp}"
       fi
-      if (( exit_code == 12 )); then
+      if (( exit_code == 12 || exit_code == 15 )); then
         opts=('-:Read the request from the command before |')
+        (( exit_code == 15 )) && opts=('-:Write to standard output')
         local ret=1
         _describe 'input' opts && ret=0
         _files -F '(-)' && ret=0
