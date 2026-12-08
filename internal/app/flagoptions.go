@@ -118,6 +118,7 @@ func flagOptionsWithStdin(
 	if speechRequest {
 		hooks.Encoding.ObserveJSON = append([]func([]byte){func(body []byte) { speechBody = body }}, observeJSON...)
 	}
+	ignoreStdin = ignoreStdin || localcommands.IsAsk(cmd)
 	options, err = requestconfig.FlagOptions(cmd, nestedFormat, arrayFormat, bodyType, ignoreStdin, stdin, hooks)
 	if err != nil {
 		return nil, err
@@ -134,7 +135,8 @@ func flagOptionsWithStdin(
 }
 
 func prepareResponsesCreateInputs(cmd *cli.Command, body any) error {
-	if cmd.Name != "create" && cmd.Name != "use" {
+	ask := localcommands.IsAsk(cmd)
+	if cmd.Name != "create" && cmd.Name != "use" && !ask {
 		return nil
 	}
 	resource := localcommands.ResourceName(cmd)
@@ -151,8 +153,16 @@ func prepareResponsesCreateInputs(cmd *cli.Command, body any) error {
 		return nil
 	}
 	fields, ok := body.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if ask {
+		if err := localcommands.PrepareAsk(cmd, fields); err != nil {
+			return err
+		}
+	}
 	host := openAIBaseHost(cmd.Root())
-	if !ok || host == "" {
+	if host == "" {
 		return nil
 	}
 	// GPT-6.2 Sol supports global endpoints and US and EU data residency.

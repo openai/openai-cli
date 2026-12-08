@@ -1,6 +1,26 @@
 # Shell and file input
 
 Run `openai help piping` for examples.
+
+## Ask about text
+
+`openai ask` is a shortcut for `openai responses ask`. Both print the answer text by default.
+
+```sh
+openai ask "What is a vector store?"
+cat report.txt | openai responses ask "Summarize"
+openai vector-stores search vs_123 --query "returns" | openai ask "Summarize the return policy"
+```
+
+Replace `vs_123` with your vector store ID.
+Without a pipe, the prompt becomes the Responses input.
+With a pipe or redirected file, the CLI sends the text as input and the prompt as instructions.
+Only pipe text you intend to send to the API. Empty or invalid UTF-8 input fails locally.
+JSON, YAML, and `@` references stay literal. Use `responses create` for structured requests.
+Use `--stream=true` for incremental output or `--format json` for the full response.
+
+## Explicit input fields
+
 Use `@-` for one text field or `--file -` for a binary upload.
 
 ```sh

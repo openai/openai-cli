@@ -125,7 +125,7 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Retired commands", "create-variation"},
 	},
 	"": {
-		{"Shortcuts", "transcribe translate speak projects"},
+		{"Shortcuts", "ask transcribe translate speak projects"},
 		{"Generate content", "responses chat completions images audio"},
 		{"Live and realtime", "live realtime"},
 		{"Data and retrieval", "files uploads vector-stores embeddings conversations"},

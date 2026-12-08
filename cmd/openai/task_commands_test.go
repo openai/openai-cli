@@ -22,6 +22,7 @@ func taskRouteArgs(route string, flags ...string) []string {
 func TestMainTaskRouteHelpStaysLocal(t *testing.T) {
 	env := []string{"OPENAI_BASE_URL=invalid-task-help-url", "OPENAI_CUSTOM_HEADERS=invalid-task-help-headers"}
 	for _, tc := range []struct{ route, flag string }{
+		{"responses ask", "--model"}, {"ask", "--model"},
 		{"audio transcribe", "--file"}, {"audio translate", "--file"}, {"audio translate-live", "--file"}, {"audio speak", "--voice"},
 		{"transcribe", "--file"}, {"translate", "--file"}, {"speak", "--voice"},
 		{"files upload", "--purpose"}, {"admin projects list", "--limit"}, {"admin audit-logs list", "--limit"},
@@ -59,6 +60,9 @@ func TestMainTaskRouteCompletionProtocols(t *testing.T) {
 			}{
 				{"", "tra", []string{"transcribe", "translate"}},
 				{"", "spe", []string{"speak"}},
+				{"", "ask", []string{"ask"}},
+				{"responses", "ask", []string{"ask"}},
+				{"ask", "--mo", []string{"--model"}},
 				{"audio", "tra", []string{"transcribe", "translate", "translate-live"}},
 				{"audio", "spe", []string{"speak"}},
 				{"files", "up", []string{"upload"}},

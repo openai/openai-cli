@@ -112,7 +112,7 @@ func TestMainCompletionStaysLocalWithInvalidRequestConfiguration(t *testing.T) {
 }
 
 func TestMainCompletionDescriptionsStayInOneRecord(t *testing.T) {
-	want := map[string]bool{"create": true, "retrieve": true, "delete": true, "cancel": true, "compact": true, "input-items": true, "input-tokens": true}
+	want := map[string]bool{"create": true, "retrieve": true, "delete": true, "cancel": true, "compact": true, "ask": true, "input-items": true, "input-tokens": true}
 	for _, style := range []string{"zsh", "fish"} {
 		got := runMainDispatch(t, style, mainCompletionArgs(style, "responses", "")...)
 		if got.code != 0 || got.stderr != "" {
