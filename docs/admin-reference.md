@@ -25,12 +25,12 @@ The CLI uses public API paths. Replace each placeholder with the corresponding r
 | Inspect a project | `openai admin projects retrieve` | `GET /v1/organization/projects/{project_id}` | Check the returned ID and residency. |
 | Create a project | `openai admin org projects create` | `POST /v1/organization/projects` | `--geography eu` requests European storage and processing. The server checks eligibility. |
 | Rename a project | `openai admin projects update` | `POST /v1/organization/projects/{project_id}` | Use the project ID and new name. |
-| Archive a project | `openai admin projects archive` | `POST /v1/organization/projects/{project_id}/archive` | Preview the ID with `--dry-run`. The API offers no unarchive operation. |
+| Archive a project | `openai admin projects archive` | `POST /v1/organization/projects/{project_id}/archive` | [Preview the ID](admin-action-previews.md#archive-a-project-or-remove-a-member) on supported versions. The API offers no unarchive operation. |
 | Inspect organization members | `openai admin users list` | `GET /v1/organization/users` | Pending invitations appear separately. |
 | Invite someone | `openai org members invite` | `POST /v1/organization/invites` | Only the recipient can accept. |
 | Check invitations | `openai admin invites list` | `GET /v1/organization/invites` | A pending record cannot prove email delivery. |
 | Inspect project members | `openai admin projects users list` | `GET /v1/organization/projects/{project_id}/users` | Check group assignments separately. |
-| Remove a project member | `openai admin projects users delete` | `DELETE /v1/organization/projects/{project_id}/users/{user_id}` | Preview both IDs with `--dry-run`. Group access can remain. |
+| Remove a project member | `openai admin projects users delete` | `DELETE /v1/organization/projects/{project_id}/users/{user_id}` | [Preview both IDs](admin-action-previews.md#archive-a-project-or-remove-a-member) on supported versions. Group access can remain. |
 | Grant group access | `openai org groups grant` | `POST /v1/organization/projects/{project_id}/groups` | Check the group, project, and role before applying. |
 | Inspect group members | `openai admin groups users list` | `GET /v1/organization/groups/{group_id}/users` | Listing groups alone does not check membership. |
 | Inspect project roles | `openai admin projects roles list` | `GET /v1/projects/{project_id}/roles` | Role definitions differ from assignments. |

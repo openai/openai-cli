@@ -128,7 +128,9 @@ Use `retrieve` when you need a later read of the current project state.
 
 ## Archive a project
 
-Preview the project ID offline. This requires no Admin key.
+Check `openai admin projects archive --help` for `--dry-run` first.
+CLI v1.63.1 cannot preview an archive. If the flag is unavailable, stop.
+On supported versions, preview the project ID offline without an Admin key.
 
 ```sh
 openai admin projects archive --project-id proj_example --dry-run
@@ -169,7 +171,7 @@ Keep the same credentials, organization, base URL, and custom headers during fol
 Explicit `--admin-api-key`, `--organization`, `--project`, `--base-url`, and `--header` options remain available.
 Prefer environment-based credentials to avoid exposing secrets in process arguments or shell history.
 `--admin-api-key` overrides `OPENAI_ADMIN_KEY`; `--organization` and `--project` override their corresponding environment settings.
-Custom headers can override matching request headers. Review [request header behavior](../README.md#request-headers) when using overrides.
+Custom headers can override matching request headers. Review [request header behavior](cli-reference.md#request-headers) when using overrides.
 
 ## Use explicit output formats in scripts
 

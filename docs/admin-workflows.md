@@ -1,12 +1,21 @@
 # Admin workflows
 
 Run `openai admin --help` to browse organization commands. Use `openai help setup admin` for credential setup.
-Use an organization Admin key with permission for the actions you select.
+Supply an organization Admin key through `OPENAI_ADMIN_KEY`. A project API key cannot replace it.
+Request read access for each inventory, role scope, or report you need.
+Setup also needs permission to change resources and read them back.
+Local previews do not verify permissions, IDs, or residency eligibility.
+
+Check `openai --version` before choosing a preview.
+On v1.63.1, use [project setup](#set-up-a-project) to preview invitations and group assignments.
+Use [project bootstrap](#bootstrap-a-project-with-limits-and-permissions) to preview a monthly budget.
 
 ## Organization commands
 
 These examples use a project named `production` and a group named `engineering`.
-Start with [offline previews](admin-action-previews.md) for project creation, invitations, and group access.
+The three [offline previews](admin-action-previews.md) below require a build with direct `--dry-run` support.
+CLI v1.63.1 rejects this flag on project creation, invitations, and group grants.
+Do not remove it to work around that error. Use the setup preview above.
 Interactive text asks for confirmation. Pipes, CI, redirected output, and machine output can apply changes immediately.
 Keep `--dry-run` on the three write commands while exploring.
 
@@ -37,7 +46,7 @@ The [Admin command reference](admin-reference.md) maps Platform tasks to CLI com
 
 ## Find the right workflow
 
-From a new terminal, run `openai` and choose `openai admin`.
+Run `openai admin --help` to review available commands.
 The admin help links to local context, organization workflows, and project setup.
 `openai auth status` shows the selected organization, project, and credential sources.
 Use `openai profile --help` to save or switch defaults.
@@ -53,6 +62,10 @@ Use `openai org --help` to browse common workflows.
 | Preview stale organization Admin keys | `openai admin admin-api-keys cleanup --organization org_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/admin_api_keys` | Applying requires the same organization, one key ID, a fresh last-use check, and confirmation. |
 | Check project health | `openai org audit --project-id proj_example --health --format json` | Project key, user, group, service-account, and spend-alert reads | Reports visible assignments, project spend alerts, and checks the API could not complete. |
 | Compare spending | `openai org costs report --since 30d --compare previous --group-by line-item` | Two time windows from `GET /v1/organization/costs` | Reports exact totals and changes for each line item and currency. Use `--export csv` for spreadsheets. |
+
+Access reports show role assignments. They cannot guarantee that a specific request will succeed.
+On a partial result, keep the readable scope. Check permissions for the missing scope before repeating the read.
+A project name also requires permission to list projects. Use the exact project ID when possible.
 
 For local configuration and precedence, see [profiles](profiles.md) and [authentication status](auth-status.md).
 For date windows, decimal precision, and exports, see [cost reports](cost-reports.md).
@@ -102,19 +115,29 @@ An invitation grants access after the recipient accepts. Read back the project, 
 
 ```sh
 openai admin projects retrieve --project-id proj_example
+openai admin invites retrieve --invite-id invite_example
 openai admin projects groups list --project-id proj_example
 openai admin projects users list --project-id proj_example
 ```
 
-If setup reports a partial result, use its project ID with `--project-id` to resume.
+Use the invitation ID from the receipt. A pending invitation does not establish membership.
+To resume the example, replace `--name Reports --residency EU_STORAGE_PROCESSING` with `--project-id proj_example`.
+Use the actual project ID from the receipt. Keep the email, invitation, and group options.
+With an existing project, `--invite` checks for a pending invitation or membership.
+Only add `--send-first-invite` if you confirmed that setup stopped before sending the first invitation.
 If project creation loses its response, list projects and identify the intended project before retrying.
 The [project lifecycle guide](project-lifecycle.md) covers rename and archive.
 Use an [offline preview](admin-action-previews.md#archive-a-project-or-remove-a-member) before archiving a project or removing a member.
 
 ## Inspect keys and spending
 
-Run `openai org keys rotation-plan --owner service-account` to preview a replacement without changing access.
-See [key rotation](key-rotation.md) for private file delivery and verification steps.
+For an organization Admin key, follow [Admin key rotation](key-rotation.md#admin-keys).
+Check the old key ID and all services that use it before creating a replacement.
+Verify each service with the replacement before revoking the old key.
+After revocation, check the inventory again. Inventory alone cannot prove that access stopped.
+
+Newer builds offer `openai org keys rotation-plan --owner service-account` for an offline checklist.
+CLI v1.63.1 lacks that command and private file delivery for service account keys.
 
 ```sh
 openai admin projects api-keys list --project-id proj_example --owner-project-access any
@@ -134,6 +157,9 @@ openai costs report --since 30d --group-by project
 
 Use `--format json` for structured data or `--export csv` for a spreadsheet.
 For a repeatable comparison, use the same explicit `--from` and exclusive `--to` dates for both reports.
+Check the exit status before using a report.
+Combined usage reports can exit successfully with unavailable activities. Check `partial` and each activity’s status in JSON.
+If either cost period fails, correct the failed read before comparing totals.
 Usage measures have different units. Costs default to project totals. Use `openai costs report --since 30d --group-by line-item` for billing line items.
 See [usage reports](usage-reports.md) and [cost reports](cost-reports.md) for fields and supported groupings.
 
