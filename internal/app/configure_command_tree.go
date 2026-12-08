@@ -55,6 +55,7 @@ func ConfigureCommand(root *cli.Command) {
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
 	configureResponseAnswerOutput(root)
+	configureSkillUse(root)
 	images.ConfigureResponseSaving(root, outputDiagnosticsAllowed)
 	configureModelsList(root)
 	images.ConfigureSaving(root, ImageSavingOptions())
