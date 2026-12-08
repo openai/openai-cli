@@ -1,5 +1,10 @@
 # Preview an organization change
 
+Check each command’s `--help` for `--dry-run` first.
+CLI v1.63.1 lacks direct previews for project creation, invitations, and group grants.
+Use the [project setup preview](admin-workflows.md#set-up-a-project) for these changes on v1.63.1.
+If the CLI rejects `--dry-run`, stop. Removing it can apply the change.
+
 Use `--dry-run` to inspect a change without an Admin API key or any Admin API requests.
 For destructive changes, see [archive a project or remove a member](#archive-a-project-or-remove-a-member).
 
@@ -90,6 +95,9 @@ openai org access explain --project proj_example --group-id group_example
 ```
 
 ## Archive a project or remove a member
+
+CLI v1.63.1 cannot preview either operation. Check the command's `--help` for `--dry-run` before continuing.
+If the CLI rejects `--dry-run`, stop. Removing it can archive the project or remove the member.
 
 Use exact IDs for these two operations. The CLI does not look up names or check current access during a preview.
 

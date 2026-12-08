@@ -1,6 +1,10 @@
 # Rotate API keys
 
-Start with a preview. These commands run offline and make no changes.
+Check `openai --version` first. CLI v1.63.1 supports [Admin key rotation](#admin-keys) with private file delivery.
+It lacks `rotation-plan` and the service account `--secret-output` options below.
+Do not remove those options to work around an error. The command might expose a secret.
+
+On builds that support them, these previews run offline and make no changes.
 
 ```sh
 openai org keys rotation-plan --owner service-account --project-id proj_example --service-account-id user_example
@@ -90,6 +94,8 @@ Inventory tracks key records. It cannot prove when a revoked key lost access.
 Use `openai admin admin-api-keys list` to identify the old key.
 Use Platform if you need restricted permissions. The CLI exposes a name and expiration for Admin key creation.
 Keep another valid Admin credential available throughout rotation.
+Create a private directory named `private` outside your repository before running the example.
+Run the command from its parent directory. The replacement filename must be unused.
 
 1. Review the existing Admin key metadata.
 

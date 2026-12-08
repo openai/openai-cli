@@ -128,7 +128,9 @@ Use `retrieve` when you need a later read of the current project state.
 
 ## Archive a project
 
-Preview the project ID offline. This requires no Admin key.
+Check `openai admin projects archive --help` for `--dry-run` first.
+CLI v1.63.1 cannot preview an archive. If the flag is unavailable, stop.
+On supported versions, preview the project ID offline without an Admin key.
 
 ```sh
 openai admin projects archive --project-id proj_example --dry-run
