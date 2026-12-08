@@ -20,6 +20,8 @@ TOKENIZER
        {{suggestFor . (printf "printf hello | %s tokenizer inspect --format json" $run) "bash" "zsh"}}
 
 API REQUESTS
+   Ask about piped text and print just the answer.
+       {{suggestFor . (printf "printf hello | %s ask 'Translate to Spanish'" $run) "bash" "zsh"}}
    Use @- for one text field, or --file - for an upload that accepts stdin.
    Replace MODEL with your model ID.
        {{suggestFor . (printf "%s responses create --model MODEL --input @- < prompt.txt" $run) "bash" "zsh"}}
