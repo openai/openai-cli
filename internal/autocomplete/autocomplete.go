@@ -539,33 +539,9 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 	}
 }
 
-// StaticFlagChoices returns suggested arguments for an installed local flag.
-// It never consults profiles, the filesystem or shell state.
-func StaticFlagChoices(root *cli.Command, flag cli.Flag) []string {
-	choices, _ := staticFlagValues(root, flag, "")
-	var names []string
-	for _, choice := range choices {
-		names = append(names, choice.Name)
-	}
-	return names
-}
-
-// Curated choices belong to the flag itself and take precedence over schema
-// choices. An explicit empty list also suppresses schema suggestions.
-func staticFlagValues(root *cli.Command, flag cli.Flag, prefix string) (choices []ShellCompletion, schema bool) {
-	values, _ := root.Metadata["completion-flag-values"].(map[cli.Flag][]ShellCompletion)
-	if choices, registered := values[flag]; registered {
-		return choices, false
-	}
-	if provider, ok := flag.(interface{ CompletionValuesForPrefix(string) []string }); ok {
-		return NewValueCompletions(provider.CompletionValuesForPrefix(prefix)), true
-	}
-	return nil, false
-}
-
 func flagValueCompletion(root, selected *cli.Command, usedFlags []cli.Flag, flag cli.Flag, prefix, assignment string, style CompletionStyle) CompletionResult {
-	var choices []ShellCompletion
-	var overridden bool
+	values, _ := root.Metadata["completion-flag-values"].(map[cli.Flag][]ShellCompletion)
+	choices, registered := values[flag]
 	// Overrides apply only to this selected command and the actual root flag.
 	// A same-name local flag must keep its own completion contract.
 	overrides, _ := selected.Metadata["completion-root-flag-values"].(map[string][]string)
@@ -576,19 +552,22 @@ func flagValueCompletion(root, selected *cli.Command, usedFlags []cli.Flag, flag
 			}
 			if override, ok := overrides[rootFlag.Names()[0]]; ok {
 				choices = NewValueCompletions(override)
-				overridden = true
+				registered = true
 			}
 			break
 		}
 	}
-	if !overridden {
-		var schema bool
-		choices, schema = staticFlagValues(root, flag, prefix)
-		if schema && len(choices) != 0 {
-			for i := range choices {
-				choices[i].Name = assignment + choices[i].Name
+	// Handwritten choices may narrow a schema or describe an individual value.
+	if !registered {
+		if provider, ok := flag.(interface{ CompletionValuesForPrefix(string) []string }); ok {
+			matches := provider.CompletionValuesForPrefix(prefix)
+			if len(matches) != 0 {
+				completions := NewValueCompletions(matches)
+				for i := range completions {
+					completions[i].Name = assignment + completions[i].Name
+				}
+				return CompletionResult{Completions: completions, Behavior: ShellCompletionBehaviorSchemaValue, staticValues: true, jsonFlag: flag}
 			}
-			return CompletionResult{Completions: choices, Behavior: ShellCompletionBehaviorSchemaValue, staticValues: true, jsonFlag: flag}
 		}
 	}
 	if result := matchingValues(choices, prefix, assignment, style); len(result.Completions) != 0 {
