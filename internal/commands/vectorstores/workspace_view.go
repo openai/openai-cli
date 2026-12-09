@@ -340,6 +340,8 @@ func (m *workspace) View() tea.View {
 		lines, footer = m.uploadLines(lines)
 	case "files", "batchfiles":
 		lines, footer = m.fileListLines(lines)
+	case "upload-review":
+		lines, footer = m.uploadReviewLines(lines)
 	case "browse":
 		lines, footer = m.browserLines(lines)
 	case "passage":

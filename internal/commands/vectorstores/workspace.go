@@ -67,6 +67,7 @@ const matchListFocus = 6
 
 type workspace struct {
 	managementState
+	uploadSelection
 	ctx                                           context.Context
 	service                                       Service
 	errorMessage                                  func(error) string
@@ -292,7 +293,12 @@ func (m *workspace) focusCount() int {
 			return 7
 		}
 		return 6
-	case "create", "browse":
+	case "browse":
+		if len(m.selectedPaths) > 0 {
+			return 4
+		}
+		return 3
+	case "create":
 		return 3
 	default:
 		return 1
@@ -310,6 +316,8 @@ func (m *workspace) listLength() int {
 		return len(m.sourceFiles)
 	case "files", "batchfiles":
 		return len(m.files)
+	case "upload-review":
+		return len(m.selectedPaths)
 	case "browse":
 		return len(m.entries)
 	case "home":
@@ -420,7 +428,14 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.focus = (m.focus + delta + m.focusCount()) % m.focusCount()
 			}
 			return m, m.syncFocus()
+		case "r":
+			if m.page == "upload-review" && m.canResumeUploads() && !msg.IsRepeat {
+				return m, m.continueUploads()
+			}
 		case "enter":
+			if m.page == "upload-review" && msg.IsRepeat {
+				return m, nil
+			}
 			if m.retryNeedsInput || !m.lastMutation.IsZero() && time.Since(m.lastMutation) < 750*time.Millisecond {
 				return m, nil
 			}
@@ -518,7 +533,15 @@ func (m *workspace) back() tea.Cmd {
 	case "stores":
 		m.quit = true
 		return tea.Quit
+	case "upload-review":
+		if len(m.uploadedIDs) > 0 || m.uncertain {
+			m.uploadSelection = uploadSelection{}
+			return m.enterWithNote("upload", "Check project Files for saved uploads.")
+		}
+		m.paused = false
+		return m.enter("browse")
 	case "browse":
+		m.uploadSelection = uploadSelection{}
 		return m.enter("upload")
 	case "upload":
 		if m.uploadFromFiles {
@@ -664,7 +687,7 @@ func (m *workspace) activate() tea.Cmd {
 			m.uploadPath = m.editor.Value()
 			m.pendingName = filepath.Base(path)
 			return m.start("upload", "Uploading file…", func(ctx context.Context) workMessage {
-				file, err := m.service.UploadFile(ctx, path)
+				file, err := m.service.UploadFile(ctx, path, nil)
 				return workMessage{file: file, err: err}
 			})
 		case 3:
@@ -672,8 +695,14 @@ func (m *workspace) activate() tea.Cmd {
 		}
 	case "files", "batchfiles":
 		return m.activateFileList()
+	case "upload-review":
+		if !m.paused {
+			return m.continueUploads()
+		}
 	case "browse":
 		switch m.focus {
+		case 3:
+			return m.enter("upload-review")
 		case 0:
 			if len(m.entries) == 0 {
 				return nil
@@ -682,6 +711,9 @@ func (m *workspace) activate() tea.Cmd {
 			path := filepath.Join(m.directory, entry.name)
 			if entry.directory {
 				return m.readDirectory(path)
+			}
+			if len(m.selectedPaths) > 0 {
+				return m.enter("upload-review")
 			}
 			m.uploadPath = path
 			m.selectedUploadPath = path
@@ -819,7 +851,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 		receipt := m.note
 		defer func() { m.note = receipt + "\n" + m.note }()
 	}
-	mutation := msg.kind == "create" || msg.kind == "upload" || msg.kind == "attach" || managementMutation(msg.kind)
+	mutation := msg.kind == "create" || msg.kind == "batch-upload" || msg.kind == "upload" || msg.kind == "attach" || managementMutation(msg.kind)
 	if mutation {
 		// An unsuccessful response can still mean that the server applied the write.
 		m.lastMutation = time.Now()
@@ -828,6 +860,19 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
+	}
+	if m.page == "upload-review" {
+		if msg.kind == "batch-upload" || msg.kind == "batch-create" && msg.err != nil {
+			return m.completeUploadStep(msg, cancelled)
+		}
+		if msg.kind == "batch-create" {
+			m.uploadSelection = uploadSelection{}
+			m.attachOptions = AttachOptions{}
+			m.uploadPath, m.selectedUploadPath, m.uploadFromFiles = "", "", false
+			m.files, m.fileNext, m.filesLoaded = nil, "", false
+			m.store.FileCounts = openai.VectorStoreFileCounts{}
+			m.setStore(m.store)
+		}
 	}
 	if msg.kind == "upload" && msg.file != nil && msg.file.ID != "" {
 		m.pendingFile = msg.file.ID
@@ -859,7 +904,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 		switch {
 		case msg.kind == "upload" && m.pendingFile != "":
 			m.note = "Your file uploaded. You can use the same file.\n" + m.note
-		case errors.As(msg.err, &uncertain):
+		case msg.kind != "batch-create" && errors.As(msg.err, &uncertain):
 			m.retryNeedsInput = true
 			if msg.kind == "create" {
 				m.note = "Refresh stores before retrying. The store may already exist. " + m.note

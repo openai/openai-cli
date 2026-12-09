@@ -31,6 +31,8 @@ Use `--case NAME` to rerun one affected case:
 
 - `group-help`: the bare command prints help and exits without keyboard input or API requests.
 - `workflow`: store selection, store creation, file browser, upload, indexing, file list, search, passage, and back.
+- `multi-upload`: mark two local files with Space, review with Enter, then confirm with Enter.
+  The fixture verifies both uploads and one indexing batch with both file IDs.
 - `search` and `search-narrow`: type, search once, select a second passage, edit the query, and retry an empty result at 90×34 and 40×12.
 - `upload-failure`: failed upload, explicit retry, indexing, and search.
 - `attachment-failure`: retained uploaded file, remote-state check, explicit attachment retry, indexing, and search.

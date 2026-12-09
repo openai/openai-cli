@@ -2,6 +2,7 @@ package vectorstores
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -152,7 +153,19 @@ func (m *workspace) browserLines(lines []string) ([]string, string) {
 	} else if len(m.entries) == 0 {
 		footer = "/ find · Tab actions"
 	} else if !m.entries[m.selected].directory {
-		footer = "↑↓ choose · / find · Tab actions · Enter choose file"
+		footer = "↑↓ move · / find · Tab actions"
+		if !m.findingFile {
+			if len(m.selectedPaths) > 0 {
+				footer += " · Space toggle"
+			} else {
+				footer += " · Space select"
+			}
+		}
+		if len(m.selectedPaths) > 0 {
+			footer += " · Enter review selected"
+		} else {
+			footer += " · Enter choose file"
+		}
 	}
 	if m.findingFile {
 		footer = strings.Replace(footer, "/ find · ", "", 1)
@@ -170,7 +183,11 @@ func (m *workspace) browserLines(lines []string) ([]string, string) {
 	if n := ansi.StringWidth(dir) - width; n > 0 {
 		dir = ansi.TruncateLeft(dir, n+1, "…")
 	}
-	left := []string{m.heading("Local files"), m.muted().Render(dir)}
+	heading := m.heading("Local files")
+	if len(m.selectedPaths) > 0 {
+		heading += m.accent().Render(fmt.Sprintf("  %d selected", len(m.selectedPaths)))
+	}
+	left := []string{heading, m.muted().Render(dir)}
 	if m.height >= 16 || m.findingFile || m.browserFilter != "" {
 		value := cleanLine(m.browserFilter)
 		if value == "" {
@@ -183,6 +200,9 @@ func (m *workspace) browserLines(lines []string) ([]string, string) {
 		left = append(left, m.accent().Render("/")+" "+m.heading("Find")+"  "+field)
 	}
 	items := []uploadMenuItem{{"Parent folder", "Go up one folder"}, {"Back", "Return to upload"}}
+	if len(m.selectedPaths) > 0 {
+		items = append(items, uploadMenuItem{"Review selected", "Check files before upload"})
+	}
 	actionRows := len(items)
 	room := m.listBudget(lines, footer, len(left))
 	if !m.wideLayout() {
@@ -190,6 +210,10 @@ func (m *workspace) browserLines(lines []string) ([]string, string) {
 		room -= actionRows + 1
 	}
 	actions := m.uploadMenu(items, actionWidth, actionRows)
+	if !m.wideLayout() && room < 1 && m.focus > 0 {
+		// Preserve the focused action when a folder error and the finder take extra rows.
+		actions = actions[1:]
+	}
 	if len(m.entries) == 0 {
 		message := "This folder is empty."
 		if m.browserFilter != "" {
@@ -206,6 +230,12 @@ func (m *workspace) browserLines(lines []string) ([]string, string) {
 			names[i] = cleanLine(entry.name)
 			if entry.directory {
 				names[i] += "/"
+			} else if len(m.selectedPaths) > 0 {
+				mark := "[ ] "
+				if m.selectedInfo[filepath.Join(m.directory, entry.name)] != nil {
+					mark = "[x] "
+				}
+				names[i] = mark + names[i]
 			}
 		}
 		left = append(left, m.listRows(names, m.selected, room, m.focus == 0, width)...)
