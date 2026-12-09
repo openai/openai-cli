@@ -1,6 +1,7 @@
 package vectorstores
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,23 +99,28 @@ func TestBrowserSelectWhileFiltering(t *testing.T) {
 	require.Empty(t, m.selectedPaths, "the list entry now points to a directory")
 }
 
-func TestBrowserSelectionLimit(t *testing.T) {
+func TestBrowserSelectAcrossBatchBoundary(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "last.txt")
-	require.NoError(t, os.WriteFile(path, nil, 0600))
+	paths := make([]string, 2001)
+	for i := range paths {
+		paths[i] = filepath.Join(root, fmt.Sprintf("file-%04d.txt", i))
+		require.NoError(t, os.WriteFile(paths[i], nil, 0600))
+	}
 	m := modelForTest(t, modelService{})
 	m.enter("browse")
 	modelComplete(t, m, m.readDirectory(root))
-	m.selectedPaths = make([]string, maxUploadBatchFiles-1)
-	modelKey(m, tea.KeySpace)
-	require.Len(t, m.selectedPaths, maxUploadBatchFiles)
-	m.entries = append(m.entries, browserEntry{name: "extra.txt"})
-	modelKey(m, tea.KeyDown)
-	modelKey(m, tea.KeySpace)
-	require.Contains(t, m.note, "Select up to")
-	require.Len(t, m.selectedPaths, maxUploadBatchFiles)
-	modelKey(m, tea.KeyUp)
-	modelKey(m, tea.KeySpace)
-	require.Len(t, m.selectedPaths, maxUploadBatchFiles-1)
+	for i := range paths {
+		if i > 0 {
+			modelKey(m, tea.KeyDown)
+		}
+		modelKey(m, tea.KeySpace)
+	}
 	require.Empty(t, m.note)
+	require.Equal(t, paths, m.selectedPaths)
+	require.Len(t, m.selectedInfo, len(paths))
+	require.Contains(t, ansi.Strip(m.View().Content), "2001 selected")
+	modelKey(m, tea.KeyEnter)
+	require.Equal(t, "upload-review", m.page)
+	require.Equal(t, paths, m.selectedPaths)
+	require.False(t, m.busy)
 }

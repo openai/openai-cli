@@ -316,6 +316,8 @@ func (m *workspace) listLength() int {
 		return len(m.sourceFiles)
 	case "files", "batchfiles":
 		return len(m.files)
+	case "upload-batches":
+		return len(m.uploadBatches)
 	case "upload-review":
 		return len(m.selectedPaths)
 	case "browse":
@@ -527,6 +529,15 @@ func (m *workspace) back() tea.Cmd {
 	case "batchfiles", "cancel-batch":
 		return m.enter("batch")
 	case "batch":
+		if len(m.uploadBatches) > 0 {
+			m.uploadBatches[m.batchIndex] = m.batch
+			cmd := m.enter("upload-batches")
+			m.selected = m.batchIndex
+			return cmd
+		}
+		return m.enter("manage")
+	case "upload-batches":
+		m.uploadBatches = nil
 		return m.enter("manage")
 	case "attach-options":
 		return m.enter(m.optionsBack)
@@ -534,6 +545,9 @@ func (m *workspace) back() tea.Cmd {
 		m.quit = true
 		return tea.Quit
 	case "upload-review":
+		if len(m.uploadBatches) > 0 {
+			return m.finishBatches("Confirmed batches only.\nCheck store files before retrying.")
+		}
 		if len(m.uploadedIDs) > 0 || m.uncertain {
 			m.uploadSelection = uploadSelection{}
 			return m.enterWithNote("upload", "Check project Files for saved uploads.")
@@ -695,6 +709,10 @@ func (m *workspace) activate() tea.Cmd {
 		}
 	case "files", "batchfiles":
 		return m.activateFileList()
+	case "upload-batches":
+		m.batchIndex = m.selected
+		m.batch = m.uploadBatches[m.batchIndex]
+		return m.enter("batch")
 	case "upload-review":
 		if !m.paused {
 			return m.continueUploads()
@@ -861,18 +879,8 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 		m.cancel()
 		m.cancel = nil
 	}
-	if m.page == "upload-review" {
-		if msg.kind == "batch-upload" || msg.kind == "batch-create" && msg.err != nil {
-			return m.completeUploadStep(msg, cancelled)
-		}
-		if msg.kind == "batch-create" {
-			m.uploadSelection = uploadSelection{}
-			m.attachOptions = AttachOptions{}
-			m.uploadPath, m.selectedUploadPath, m.uploadFromFiles = "", "", false
-			m.files, m.fileNext, m.filesLoaded = nil, "", false
-			m.store.FileCounts = openai.VectorStoreFileCounts{}
-			m.setStore(m.store)
-		}
+	if m.page == "upload-review" && (msg.kind == "batch-upload" || msg.kind == "batch-create") {
+		return m.completeUploadStep(msg, cancelled)
 	}
 	if msg.kind == "upload" && msg.file != nil && msg.file.ID != "" {
 		m.pendingFile = msg.file.ID

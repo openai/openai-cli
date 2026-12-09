@@ -198,11 +198,136 @@ func TestMultiUploadInvalidReceipt(t *testing.T) {
 		m := modelForTest(t, modelService{})
 		m.page = "upload-review"
 		m.uploadedIDs = []string{"file_a"}
+		m.receivedIDs = map[string]bool{"file_a": true}
 		m.selectedPaths = []string{"a", "b"}
 		msg := workMessage{kind: "batch-upload", file: &openai.FileObject{ID: id}}
 		require.Nil(t, m.complete(msg))
 		require.Equal(t, []string{"file_a"}, m.uploadedIDs)
 		require.True(t, m.uncertain)
 		require.Nil(t, modelKey(m, 'r'))
+	}
+}
+
+// Start with confirmed Files receipts so these tests exercise the SDK batch requests
+// without thousands of HTTP uploads. The picker and multipart tests cover those steps.
+func TestMultiUploadBatchBoundaries(t *testing.T) {
+	for _, n := range []int{1999, 2000, 2001, 4000, 4001} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			var sizes []int
+			var received []string
+			m := managementModel(t, func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/vector_stores/vs_demo/file_batches", r.URL.Path)
+				var body struct {
+					IDs        []string       `json:"file_ids"`
+					Attributes map[string]any `json:"attributes"`
+				}
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				assert.Equal(t, "policy", body.Attributes["kind"])
+				received = append(received, body.IDs...)
+				sizes = append(sizes, len(body.IDs))
+				serviceJSON(w, 200, fmt.Sprintf(`{"id":"batch_%d","vector_store_id":"vs_demo","status":"in_progress"}`, len(sizes)))
+			})
+			ids := make([]string, n)
+			for i := range ids {
+				ids[i] = fmt.Sprintf("file_%d", i)
+			}
+			m.enter("upload-review")
+			m.uploadedIDs = ids
+			m.selectedPaths = make([]string, n)
+			m.attachOptions = AttachOptions{Attributes: map[string]any{"kind": "policy"}}
+			cmd := modelKey(m, tea.KeyEnter)
+			for cmd != nil {
+				cmd = modelComplete(t, m, cmd)
+			}
+			require.Equal(t, ids, received)
+			expected := []int{}
+			for remaining := n; remaining > 0; remaining -= 2000 {
+				expected = append(expected, min(remaining, 2000))
+			}
+			require.Equal(t, expected, sizes)
+			require.Empty(t, m.uploadSelection)
+			if n <= 2000 {
+				require.Equal(t, "batch", m.page)
+				return
+			}
+			require.Equal(t, "upload-batches", m.page)
+			require.Contains(t, ansi.Strip(m.View().Content), "Indexing batches")
+			modelKey(m, tea.KeyDown)
+			modelKey(m, tea.KeyEnter)
+			require.Equal(t, "batch_2", m.batch.ID)
+			modelKey(m, tea.KeyEsc)
+			require.Equal(t, "upload-batches", m.page)
+			require.Equal(t, 1, m.selected)
+			modelKey(m, tea.KeyEsc)
+			require.Equal(t, "manage", m.page)
+			require.Empty(t, m.uploadBatches)
+		})
+	}
+}
+
+func TestMultiUploadPreservesConfirmedBatches(t *testing.T) {
+	for _, mode := range []string{"rejection", "cancellation", "duplicate receipt", "unknown"} {
+		t.Run(mode, func(t *testing.T) {
+			var requests []int
+			m := managementModel(t, func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					IDs []string `json:"file_ids"`
+				}
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				requests = append(requests, len(body.IDs))
+				id := "batch_first"
+				if len(requests) > 1 {
+					id = "batch_last"
+					if len(requests) == 2 {
+						switch mode {
+						case "rejection":
+							serviceJSON(w, 429, `{"error":{"message":"busy"}}`)
+							return
+						case "unknown":
+							serviceJSON(w, 500, `{"error":{"message":"unknown"}}`)
+							return
+						case "duplicate receipt":
+							id = "batch_first"
+						}
+					}
+				}
+				serviceJSON(w, 200, fmt.Sprintf(`{"id":%q,"vector_store_id":"vs_demo","status":"in_progress"}`, id))
+			})
+			m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+			m.enter("upload-review")
+			m.selectedPaths = make([]string, 2001)
+			for i := range m.selectedPaths {
+				m.uploadedIDs = append(m.uploadedIDs, fmt.Sprintf("file_%d", i))
+			}
+			first := modelKey(m, tea.KeyEnter)()
+			if mode == "cancellation" {
+				modelKey(m, tea.KeyEsc)
+			}
+			_, cmd := m.Update(first)
+			if mode != "cancellation" {
+				cmd = modelComplete(t, m, cmd)
+			}
+			require.Nil(t, cmd)
+			require.True(t, m.paused)
+			require.Len(t, m.uploadBatches, 1)
+			require.Contains(t, ansi.Strip(m.View().Content), "1 of 2 batches submitted")
+			require.Nil(t, modelKey(m, tea.KeyEnter))
+			if mode == "duplicate receipt" || mode == "unknown" {
+				require.Nil(t, modelKey(m, 'r'))
+				modelKey(m, tea.KeyEsc)
+				require.Contains(t, ansi.Strip(m.View().Content), "Check store files before retrying.")
+				require.Len(t, m.uploadBatches, 1)
+			} else {
+				require.Nil(t, modelComplete(t, m, modelKey(m, 'r')))
+				require.Len(t, m.uploadBatches, 2)
+			}
+			require.Equal(t, "upload-batches", m.page)
+			require.Equal(t, "batch_first", m.uploadBatches[0].ID)
+			if mode == "rejection" {
+				require.Equal(t, []int{2000, 1, 1}, requests)
+			} else {
+				require.Equal(t, []int{2000, 1}, requests)
+			}
+		})
 	}
 }

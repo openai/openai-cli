@@ -22,6 +22,8 @@ type managementState struct {
 	filterReturnSelected     int
 	file                     *openai.VectorStoreFile
 	batch                    *openai.VectorStoreFileBatch
+	uploadBatches            []*openai.VectorStoreFileBatch
+	batchIndex               int
 	fileOrigin, documentBack string
 	documentTitle            string
 	documentFields           []detailField

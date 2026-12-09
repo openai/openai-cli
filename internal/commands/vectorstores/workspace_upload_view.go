@@ -225,20 +225,21 @@ func (m *workspace) browserLines(lines []string) ([]string, string) {
 		}
 		left = append(left, m.muted().Render("  "+message))
 	} else {
-		names := make([]string, len(m.entries))
-		for i, entry := range m.entries {
-			names[i] = cleanLine(entry.name)
+		rows := m.visibleRows(len(m.entries), m.selected, room, m.focus == 0, width, func(i int) string {
+			entry := m.entries[i]
+			name := cleanLine(entry.name)
 			if entry.directory {
-				names[i] += "/"
-			} else if len(m.selectedPaths) > 0 {
-				mark := "[ ] "
-				if m.selectedInfo[filepath.Join(m.directory, entry.name)] != nil {
-					mark = "[x] "
-				}
-				names[i] = mark + names[i]
+				return name + "/"
 			}
-		}
-		left = append(left, m.listRows(names, m.selected, room, m.focus == 0, width)...)
+			if len(m.selectedPaths) == 0 {
+				return name
+			}
+			if m.selectedInfo[filepath.Join(m.directory, entry.name)] != nil {
+				return "[x] " + name
+			}
+			return "[ ] " + name
+		})
+		left = append(left, rows...)
 	}
 	if m.wideLayout() {
 		return m.appendPanes(lines, left, actions, footer), footer

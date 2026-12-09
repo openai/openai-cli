@@ -44,10 +44,12 @@ Ctrl+C exits and restores the terminal.
 3. Press Space on each file you want to include. Space also removes a selection.
 4. Press Enter on a file to review all selected paths.
 5. Press Enter again to upload the selection.
-6. Choose **Batch files** to check indexing progress for each file.
+6. If you see **Indexing batches**, choose a batch.
+7. Choose **Batch files** to check indexing progress for each file.
 
 You can select files across folders. Press Esc on the review screen to change your selection before uploading.
-The workspace uploads one file at a time, then submits one indexing batch for up to 2,000 files.
+The workspace uploads one file at a time. It automatically splits larger selections into batches of up to 2,000 files.
+Press Esc from a batch to see the other batches from the same upload.
 **Options** applies the same attributes and chunking settings to all selected files.
 
 If the workspace offers **r resume**, press `r` to continue. It reuses the IDs of successful uploads.
