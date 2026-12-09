@@ -37,6 +37,27 @@ Other fields select their submission action before sending a request.
 Escape returns to the previous screen or cancels local work.
 Ctrl+C exits and restores the terminal.
 
+### Upload several local files
+
+1. Choose **Upload file** in your store.
+2. Choose **Browse files**.
+3. Press Space on each file you want to include. Space also removes a selection.
+4. Press Enter on a file to review all selected paths.
+5. Press Enter again to upload the selection.
+6. If you see **Indexing batches**, choose a batch.
+7. Choose **Batch files** to check indexing progress for each file.
+
+You can select files across folders. Press Esc on the review screen to change your selection before uploading.
+The workspace uploads one file at a time. It automatically splits larger selections into batches of up to 2,000 files.
+Press Esc from a batch to see the other batches from the same upload.
+**Options** applies the same attributes and chunking settings to all selected files.
+
+If the workspace offers **r resume**, press `r` to continue. It reuses the IDs of successful uploads.
+If the API does not confirm a write, check project Files or the store before trying again.
+Leaving a partial upload keeps saved files in project Files.
+
+### Manage uploads and indexing
+
 An attachment failure retains the uploaded file ID.
 Retry checks the existing attachment before sending another attachment request.
 If store creation loses its response, refresh the store list before retrying.

@@ -70,6 +70,11 @@ func (m *workspace) storeChoices() []int {
 
 func (m *workspace) browserFilterKey(key string) (tea.Cmd, bool) {
 	switch key {
+	case "space", " ":
+		if !m.editing() {
+			m.toggleBrowserFile()
+			return nil, true
+		}
 	case "/":
 		if !m.editing() {
 			m.focus, m.findingFile = 0, true

@@ -22,6 +22,8 @@ type managementState struct {
 	filterReturnSelected     int
 	file                     *openai.VectorStoreFile
 	batch                    *openai.VectorStoreFileBatch
+	uploadBatches            []*openai.VectorStoreFileBatch
+	batchIndex               int
 	fileOrigin, documentBack string
 	documentTitle            string
 	documentFields           []detailField
@@ -269,11 +271,7 @@ func (m *workspace) activateManagement() (tea.Cmd, bool) {
 			if !m.mutable() {
 				return nil, true
 			}
-			id, opts := m.store.ID, m.batchOptions
-			return m.start("batch-create", "Attaching selected files…", func(ctx context.Context) workMessage {
-				batch, err := m.service.CreateBatch(ctx, id, ids, opts)
-				return workMessage{managementResult: managementResult{batch: batch}, err: err}
-			}), true
+			return m.createBatch(ids, m.batchOptions), true
 		case 2:
 			if m.sourceNext != "" {
 				return m.loadSources(true), true

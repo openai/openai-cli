@@ -24,7 +24,7 @@ func TestServiceUploadRejectsReplacementFIFOWithoutBlocking(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		upload, err := openUpload(context.Background(), path)
+		upload, err := openUpload(context.Background(), path, nil)
 		if err == nil {
 			err = upload.Close()
 		}

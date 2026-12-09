@@ -33,11 +33,13 @@ TEXT = b"The copper kite has seven blue ribbons.\n"
 QUERY = "How many ribbons does the copper kite have?"
 CANARY = "SYNTHETIC_PRIVATE_API_MESSAGE"
 FILE_ID = "file_synthetic"
+POLICIES = {"returns.txt": (b"Returns are accepted within 30 days.\n", FILE_ID),
+            "shipping.txt": (b"Shipping takes three business days.\n", "file_second")}
 EXISTING_ID = "vs_existing"
 CREATED_ID = "vs_created"
 CASES = ("group-help", "workflow", "upload-failure", "attachment-failure", "tiny",
          "ctrl-c", "sigterm", "busy-ctrl-c", "busy-sigterm",
-         "management", "management-failure", "search", "search-narrow")
+         "management", "management-failure", "search", "search-narrow", "multi-upload")
 INTERRUPTED = threading.Event()
 
 
@@ -125,7 +127,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
     def read_body(self):
-        # This bound applies only to the fixture's known 40-byte input.
+        # This bound applies only to the fixture's small synthetic inputs.
         length = int(self.headers.get("Content-Length", "0"))
         assert not self.headers.get("Transfer-Encoding"), "fixture expects known-length multipart"
         assert 0 < length <= 1024 * 1024, "unexpected synthetic request size"
@@ -145,14 +147,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             assert name not in parts, "duplicate multipart field"
             parts[name] = part
         assert set(parts) == {"file", "purpose"}, "unexpected multipart fields"
-        assert parts["file"].get_filename() == FILENAME, "unexpected synthetic filename"
-        assert parts["file"].get_payload(decode=True) == TEXT, "unexpected synthetic file content"
+        files = POLICIES if self.server.case == "multi-upload" else {FILENAME: (TEXT, FILE_ID)}
+        filename = parts["file"].get_filename()
+        assert filename in files, "unexpected synthetic filename"
+        content, file_id = files[filename]
+        assert parts["file"].get_payload(decode=True) == content, "unexpected synthetic file content"
         assert parts["purpose"].get_payload(decode=True) == b"assistants", "unexpected file purpose"
-        return {"filename": FILENAME, "purpose": "assistants", "bytes": len(TEXT),
-                "sha256": hashlib.sha256(TEXT).hexdigest()}
+        return file_id, {"filename": filename, "purpose": "assistants", "bytes": len(content),
+                         "sha256": hashlib.sha256(content).hexdigest()}
 
     def management_response(self, path, method, url):
-        if not self.server.case.startswith("management"):
+        if not self.server.case.startswith("management") and self.server.case != "multi-upload":
             return None
         server = self.server
         base = f"/v1/vector_stores/{EXISTING_ID}"
@@ -174,9 +179,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   {"id": "file_second", "filename": "second synthetic.txt"}], "has_more": False}, None
         if path == base + "/file_batches" and method == "POST":
             body = json.loads(self.read_body())
-            assert body == {"file_ids": [FILE_ID, "file_second"], "attributes": {"category": "notes", "revision": 7, "enabled": True},
-                            "chunking_strategy": {"type": "static", "static": {"max_chunk_size_tokens": 800, "chunk_overlap_tokens": 200}}}
-            server.attributes = body["attributes"]
+            if server.case == "multi-upload":
+                assert body == {"file_ids": [file_id for _, file_id in POLICIES.values()]}
+            else:
+                assert body == {"file_ids": [FILE_ID, "file_second"], "attributes": {"category": "notes", "revision": 7, "enabled": True},
+                                "chunking_strategy": {"type": "static", "static": {"max_chunk_size_tokens": 800, "chunk_overlap_tokens": 200}}}
+                server.attributes = body["attributes"]
             server.attached, server.attached_store = True, EXISTING_ID
             server.batch = {"id": "vsfb_synthetic", "vector_store_id": EXISTING_ID, "status": "in_progress",
                             "file_counts": {"total": 2, "completed": 1, "in_progress": 1, "failed": 0, "cancelled": 0}}
@@ -241,11 +249,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             store_id = path.rsplit("/", 1)[-1]
             response = store(store_id, NAME if store_id == CREATED_ID else "Existing synthetic store")
         elif method == "POST" and path == "/v1/files":
-            request_body = self.upload_body()
+            file_id, request_body = self.upload_body()
             server.uploads += 1
             status = 400 if server.case == "upload-failure" and server.uploads == 1 else 200
-            response = {"id": FILE_ID, "object": "file", "created_at": 1700000000,
-                        "purpose": "assistants", "filename": FILENAME, "bytes": len(TEXT), "status": "processed"}
+            response = {"id": file_id, "object": "file", "created_at": 1700000000, "status": "processed",
+                        "purpose": "assistants", "filename": request_body["filename"], "bytes": request_body["bytes"]}
         elif re.fullmatch(r"/v1/vector_stores/vs_(?:existing|created)/files", path):
             store_id = path.split("/")[3]
             if method == "POST":
@@ -585,6 +593,24 @@ def scenario(name, terminal, server, source, harness):
         action(terminal, b"\r", "Enter open store")
         assert len(server.records) == 1, "editing or applying a store filter sent an API request"
     action(terminal, b"\r", "Search your files")
+    if name == "multi-upload":
+        open_upload(terminal)
+        action(terminal, b"\t\r", "shipping.txt")
+        action(terminal, b" ", "1 selected")
+        action(terminal, harness.DOWN + b" ", "2 selected")
+        action(terminal, b"\r", "Upload 2 files")
+        drain(terminal)
+        assert server.uploads == 0, "selection uploaded files before confirmation"
+        action(terminal, b"\r\r\r", "Batch status: in_progress")
+        harness.wait_submit_guard(terminal)
+        uploads = [row["body"]["filename"] for row in server.records
+                   if row["method"] == "POST" and row["path"] == "/v1/files"]
+        assert sorted(uploads) == sorted(POLICIES), "expected one upload per selected file"
+        assert server.count("POST", f"/v1/vector_stores/{EXISTING_ID}/file_batches") == 1
+        assert server.attachments == 0, "batch upload created individual attachments"
+        terminal.send(b"\x03")
+        terminal.finish(130)
+        return
     if name.startswith("search"):
         search_scenario(terminal, server, harness)
         return
@@ -716,10 +742,19 @@ def run_case(args, harness, name):
                         "--header", "X-Workspace-Fixture: synthetic", "vector-stores"]
             if name != "group-help":
                 commands.append("manage")
-            os.chdir(private)
+            if name == "multi-upload":
+                policies = private / "policies"
+                policies.mkdir()
+                for filename, (content, _) in POLICIES.items():
+                    (policies / filename).write_bytes(content)
+                os.chdir(policies)
+            else:
+                os.chdir(private)
             # Keep the owned PTY outside the child session's controlling terminal.
             # Darwin must retain its slave descriptor for post-exit termios checks.
             width, height = (40, 12) if name == "search-narrow" else (90, 34)
+            if name == "multi-upload":
+                width, height = 120, 18
             terminal = terminal_class(harness, args.theme)(str(args.binary), commands, env, width=width, height=height)
             try:
                 scenario(name, terminal, server, source, harness)
