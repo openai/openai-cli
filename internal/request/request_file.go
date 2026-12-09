@@ -1,6 +1,7 @@
 package request
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -32,11 +33,19 @@ func RequestFileFlag(command *cli.Command) *cli.StringFlag {
 	return flag
 }
 
-func readRequestFile(path string, stdin io.Reader, explicitStdin int) (map[string]any, error) {
-	reader := stdin
+func readRequestFile(ctx context.Context, path string, stdin io.Reader, explicitStdin int) (map[string]any, error) {
+	var data []byte
+	var err error
 	if IsStdinPath(path) {
 		if explicitStdin != 0 {
 			return nil, errors.New("--request-file - and a request parameter both use stdin")
+		}
+		data, err = readPipedDocument(ctx, stdin)
+		if err != nil {
+			if errors.Is(err, ErrInvalidPipedInputBudget) || errors.Is(err, ErrPipedInputTooLarge) || ctx.Err() != nil {
+				return nil, err
+			}
+			return nil, errors.New("cannot read --request-file input")
 		}
 	} else {
 		file, err := openRequestFile(path, explicitStdin != 0)
@@ -44,13 +53,12 @@ func readRequestFile(path string, stdin io.Reader, explicitStdin int) (map[strin
 			return nil, err
 		}
 		defer file.Close()
-		reader = file
+		data, err = io.ReadAll(file)
+		if err != nil {
+			return nil, errors.New("cannot read --request-file input")
+		}
 	}
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, errors.New("cannot read --request-file input")
-	}
-	return requestflag.UnmarshalRequestObject(data)
+	return requestflag.UnmarshalRequestObjectContext(ctx, data)
 }
 
 func openRequestFile(path string, fieldUsesStdin bool) (*os.File, error) {

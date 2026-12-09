@@ -31,8 +31,8 @@ func TestStdinValueErrorPreservesDeclaredNameAndCause(t *testing.T) {
 			var numeric *strconv.NumError
 			require.ErrorAs(t, err, &numeric)
 			require.ErrorIs(t, err, strconv.ErrSyntax)
-			require.Equal(t, `cannot set flag "page-size" from piped data: `+numeric.Error(), err.Error())
-			require.Equal(t, typed.Unwrap().Error(), err.Error())
+			require.Equal(t, `cannot set flag "page-size" from piped data`, err.Error())
+			require.NotContains(t, err.Error(), "synthetic-private")
 			require.Empty(t, reported)
 			require.False(t, flag.IsSet())
 		})
@@ -60,8 +60,8 @@ func TestStdinValueErrorCoversFormattingAndInnerSet(t *testing.T) {
 			require.ErrorAs(t, err, &typed)
 			require.ErrorAs(t, err, &unsupported)
 			require.Equal(t, name, typed.FlagName())
-			require.Equal(t, fmt.Sprintf("cannot format piped value for flag %q: cannot format value chan int for flag.Set: %s", name, unsupported.Error()), err.Error())
-			require.Equal(t, typed.Unwrap().Error(), err.Error())
+			require.Equal(t, fmt.Sprintf("cannot set flag %q from piped data", name), err.Error())
+			require.NotContains(t, err.Error(), "synthetic-private")
 			require.False(t, observed)
 		})
 	}
@@ -74,7 +74,7 @@ func TestStdinValueErrorCoversFormattingAndInnerSet(t *testing.T) {
 	require.ErrorAs(t, err, &typed)
 	require.ErrorAs(t, err, &numeric)
 	require.Equal(t, "settings.enabled", typed.FlagName())
-	require.Equal(t, `cannot set flag "settings.enabled" from piped data: `+numeric.Error(), err.Error())
+	require.Equal(t, `cannot set flag "settings.enabled" from piped data`, err.Error())
 	require.False(t, observed)
 	require.False(t, outer.IsSet())
 }
@@ -95,7 +95,7 @@ func TestStdinValueErrorKeepsCollectionAtomicityAndCallbacks(t *testing.T) {
 		var typed *StdinValueError
 		require.ErrorAs(t, err, &typed)
 		require.Equal(t, "include", typed.FlagName())
-		require.Equal(t, typed.Unwrap().Error(), err.Error())
+		require.NotContains(t, err.Error(), "synthetic-private")
 		require.Equal(t, []int64{7}, flag.Get())
 		require.Zero(t, flag.Count())
 		require.False(t, flag.IsSet())

@@ -170,7 +170,7 @@ func TestStructuredInputNestedSourcesPreserveLegacyAndUntrustedValues(t *testing
 	require.NoError(t, err)
 	contents := requestflag.ExtractRequestContents(command)
 	piped := `{"input":{"extra":{"untrusted":"@private/missing.json","untrusted_stdin":"@-"}}}`
-	consumed, err := ReadPipedInput(command, strings.NewReader(piped), &contents, security, true)
+	consumed, err := ReadPipedInput(t.Context(), command, strings.NewReader(piped), &contents, security, true)
 	require.NoError(t, err)
 	require.True(t, consumed)
 	count, err := StdinConsumers(contents, false)

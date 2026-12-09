@@ -150,6 +150,8 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 // redactResponse clones the response and redacts sensitive headers for logging.
 func (m *RequestLogger) redactResponse(resp *http.Response) *http.Response {
 	redacted := *resp
+	// DumpResponse derives the standard reason from StatusCode when Status is empty.
+	redacted.Status = ""
 	redacted.Header = m.redactResponseHeaders(resp.Header)
 	redacted.Trailer = m.redactResponseHeaders(resp.Trailer)
 

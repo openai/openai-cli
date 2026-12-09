@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -32,6 +33,8 @@ const (
 	ApplicationJSON        = requestconfig.ApplicationJSON
 	ApplicationOctetStream = requestconfig.ApplicationOctetStream
 )
+
+const requestInputContextKey = "openai-request-input-context"
 
 func FlagOptions(
 	cmd *cli.Command,
@@ -65,7 +68,9 @@ func flagOptionsWithStdin(
 	if prepared, ok, err := images.ConsumeSavingRequest(cmd, nestedFormat, arrayFormat, bodyType, ignoreStdin); ok {
 		return prepared, err
 	}
+	ctx, _ := cmd.Metadata[requestInputContextKey].(context.Context)
 	hooks := requestconfig.PreparationHooks{
+		InputContext:        ctx,
 		DebugCapture:        captureOptions,
 		PreflightMultipart:  func(body map[string]any) error { return audio.PreflightVoiceBody(cmd, body) },
 		ValidateCredentials: func() error { return admin.CheckCredentials(cmd) },

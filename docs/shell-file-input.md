@@ -188,6 +188,12 @@ A regular request file leaves stdin available for an explicit field such as `--i
 Each command can use stdin once.
 Both file and stdin documents honor `OPENAI_UNTRUSTED_STDIN`.
 
+Whole JSON and YAML requests from stdin have no default byte limit, even with `OPENAI_UNTRUSTED_STDIN=true`.
+Set `OPENAI_MAX_PIPED_INPUT_BYTES` to a positive byte count to limit input from a pipe.
+For example, `OPENAI_MAX_PIPED_INPUT_BYTES=67108864` allows up to 64 MiB.
+The CLI accepts documents at the limit and rejects larger ones before parsing or sending them.
+The limit applies to implicit whole-request stdin and `--request-file -`. Named request files and field uploads keep their existing behavior.
+
 Other generated API commands check briefly for implicit whole-request input.
 A producer that starts later can miss this check. In Bash or Zsh, finish writing the document before redirecting it.
 
