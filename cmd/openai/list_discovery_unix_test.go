@@ -245,6 +245,8 @@ func listTableFixture(path, id string) (record, heading string) {
 		return fmt.Sprintf(`{"id":%q,"object":"webhook_endpoint","name":"Fixture","event_types":["batch.failed"]}`, id), "EVENTS"
 	case "/v1/skills":
 		return fmt.Sprintf(`{"id":%q,"object":"skill","name":"Fixture","default_version":"1","latest_version":"2"}`, id), "LATEST VERSION"
+	case "/v1/organization/projects/parent_synthetic/groups":
+		return fmt.Sprintf(`{"group_id":%q,"group_name":"Fixture","group_type":"test","project_id":"parent_synthetic"}`, id), "GROUP ID"
 	case "/v1/organization/admin_api_keys":
 		return fmt.Sprintf(`{"id":%q,"object":"organization.admin_api_key","name":"Fixture"}`, id), "ADMIN KEY ID"
 	}
@@ -302,8 +304,12 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 		}
 	}))
 	t.Cleanup(server.Close)
+	copyID := ""
+	if action == "discover" && !strings.Contains(strings.Join(args, " "), "event-types") {
+		copyID = "item_synthetic_2"
+	}
 	screen := runResourceListObserver(t, map[string]any{
-		"endpoint": server.URL, "home": t.TempDir(), "args": args,
+		"endpoint": server.URL, "home": t.TempDir(), "args": args, "copyID": copyID,
 		"mode": "empty", "action": action, "expected": status, "height": 8, "requirePaused": action == "discover",
 	})
 	if action == "discover" {

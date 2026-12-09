@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Observe public resource list activation using existing private PTY primitives."""
+import base64
 import importlib.util
 import json
 import os
@@ -43,6 +44,9 @@ def observe(config, navigation, server=None):
         "OPENAI_API_KEY": "sk-fake-resource-list", "OPENAI_ADMIN_KEY": "sk-fake-resource-list-admin",
         "OPENAI_BASE_URL": config["endpoint"] + "/v1",
     }
+    if config.get("copyID"):
+        # Capture only synthetic OSC 52 requests inside the private PTY.
+        env["SSH_TTY"] = "/dev/synthetic-terminal"
     process = config.get("process", "TestMainDispatchProcess")
     args = [f"-test.run=^{process}$", "--", *config["args"]]
     diagnostic = open(pathlib.Path(config["home"]) / "stderr", "w+b")
@@ -317,6 +321,16 @@ def observe(config, navigation, server=None):
                     assert state()["requests"] == 1, "list fetched before keyboard input"
                 if terminal.child.poll() is None:
                     assert (b"\x1b[?1049h" in terminal.raw) == direct, "unexpected initial screen mode"
+                    if config.get("copyID"):
+                        assert "c: copy ID" in terminal.text(), terminal.text()
+                        terminal.send(b"\x1b[Bc")
+                        expected = b"\x1b]52;c;" + base64.b64encode(config["copyID"].encode()) + b"\x07"
+                        deadline = time.monotonic() + 3
+                        while b"\x1b]52;c;" not in terminal.raw:
+                            terminal.read(0.03)
+                            assert time.monotonic() < deadline, terminal.text()
+                        navigation.drain(terminal, 0.05)
+                        assert expected in terminal.raw and terminal.raw.count(b"\x1b]52;") == 1, terminal.text()
                     if action == "inspect" and config["width"] < 40:
                         terminal.send(b" ")
                         terminal.wait("BQQD", timeout=5)

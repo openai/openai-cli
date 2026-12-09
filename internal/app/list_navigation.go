@@ -54,6 +54,10 @@ func listViewerOptions(opts ShowJSONOpts) listview.Options {
 			return renderListNavigationPage(opts, items, width, diagnostics, style)
 		},
 	}
+	result.IDField = "id"
+	if opts.Operation == "(resource) admin.organization.projects.groups > (method) list" {
+		result.IDField = "group_id"
+	}
 	result.Singular, result.Plural = listRangeNames(opts.Operation, opts.Title)
 	result.ProjectPrintTable = func(items []gjson.Result) (transformers.ListTableProjection, error) {
 		return projectNavigationTable(opts, items)

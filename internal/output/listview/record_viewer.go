@@ -23,8 +23,10 @@ type recordRange struct {
 
 type recordScreen struct {
 	recordRange
-	rows    []recordPosition
-	content string
+	rows     []recordPosition
+	content  string
+	selected int
+	id       string
 }
 
 type recordPage struct {
@@ -43,6 +45,7 @@ const (
 
 type recordViewer struct {
 	mode                  recordMode
+	gutter                bool
 	emptyMessage          string
 	labelItem, labelWidth int
 	wrappedLabels         []string       // at most one record, including very long unfamiliar fields
@@ -68,6 +71,7 @@ func (m *Model) receiveRecords(page Page) tea.Cmd {
 			// A preserved response envelope is one response, even if its data
 			// field contains many items. Its record count is unknown.
 			m.opts.Singular, m.opts.Plural = "Response", "Responses"
+			m.opts.IDField = ""
 			m.opts.Hint = page.Notice
 		}
 	}
@@ -123,7 +127,17 @@ func (m *Model) resizeRecords(widthChanged bool) tea.Cmd {
 		f.from.line = 0
 		f.wasLabeled = nil
 	}
-	return m.refreshRecords()
+	selected := f.screen.selected
+	cmd := m.refreshRecords()
+	if cmd == nil && !m.loading && f.gutter && selected > f.screen.from.item && len(f.screen.rows) > 0 {
+		if selected > f.screen.rows[len(f.screen.rows)-1].item {
+			// Shrinking the pane must not silently retarget the next copy.
+			f.from = recordPosition{item: selected}
+			return m.refreshRecords()
+		}
+		m.selectRecord(selected)
+	}
+	return cmd
 }
 
 func (m *Model) refreshRecords() tea.Cmd {
@@ -131,11 +145,24 @@ func (m *Model) refreshRecords() tea.Cmd {
 	if m.err == nil && f.from.item < len(f.items) {
 		var next recordScreen
 		next, m.err = m.renderRecords()
+		// An exact fit still returns to the shell without a marker. Once
+		// interactive, keep a stable gutter across screens and wrapped rows.
+		short := f.mode == recordPreview && len(f.screen.rows) == 0 && !m.more && next.end.item == len(f.items)
+		if m.err == nil && len(next.rows) > 0 && !short && !f.gutter && m.opts.IDField != "" {
+			for i := next.from.item; i <= next.rows[len(next.rows)-1].item; i++ {
+				if recordID(f.items[i], m.opts.IDField) != "" {
+					f.gutter = true
+					next, m.err = m.renderRecords()
+					break
+				}
+			}
+		}
 		if m.err == nil {
 			if len(f.screen.rows) == 0 {
 				f.firstScreenEnd = next.end
 			}
 			f.screen = next
+			m.selectRecord(next.from.item)
 			if f.wasLabeled == nil {
 				f.wasLabeled = make(map[int]bool)
 			}
@@ -176,7 +203,7 @@ func (m *Model) refreshRecords() tea.Cmd {
 
 func (m *Model) renderRecords() (recordScreen, error) {
 	f := &m.records
-	width, height := m.recordWidth(), m.recordHeight()
+	width, height := m.bodyWidth(), m.recordHeight()
 	s := recordScreen{recordRange: recordRange{from: f.from}}
 	// A regular screen has one pinned table header and one footer. A two-row
 	// terminal can still display one complete record row above the footer.
@@ -258,6 +285,9 @@ var recordKeys = viewport.DefaultKeyMap()
 func (m *Model) recordKey(msg tea.KeyPressMsg) tea.Cmd {
 	f := &m.records
 	s := &f.screen
+	if m.clipboard.stop != nil {
+		return nil
+	}
 	if msg.String() == "i" && f.mode == recordBrowser && m.inline == nil {
 		m.inline = &inlineList{}
 		if !m.loading {
@@ -266,6 +296,9 @@ func (m *Model) recordKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.inline != nil || m.loading || len(s.rows) == 0 {
 		return nil
+	}
+	if msg.String() == "c" {
+		return m.copyID()
 	}
 	var forward, page bool
 	step := 1
@@ -283,6 +316,20 @@ func (m *Model) recordKey(msg tea.KeyPressMsg) tea.Cmd {
 		step = max(1, len(s.rows)/2)
 	default:
 		return nil
+	}
+	// At a loaded page boundary, select all visible rows before fetching.
+	if f.gutter && !page && step == 1 && m.roomForRecords() {
+		switch {
+		case forward && (s.end.item == len(f.items) || s.selected > s.from.item):
+			if s.selected < s.rows[len(s.rows)-1].item {
+				m.selectRecord(s.selected + 1)
+				return nil
+			}
+			step = len(s.rows)
+		case !forward && s.selected > s.from.item:
+			m.selectRecord(s.selected - 1)
+			return nil
+		}
 	}
 	if forward {
 		return m.advanceRecords(page, step)
@@ -353,7 +400,7 @@ func (m *Model) backRecords(page bool, step int) tea.Cmd {
 			continue
 		}
 		f.from.item--
-		width := m.recordWidth()
+		width := m.bodyWidth()
 		// A table-eligible record can have appeared in a labeled screen beside
 		// an unfamiliar record. Step back into its actual previous layout.
 		labeled, seen := f.wasLabeled[f.from.item]
@@ -403,6 +450,14 @@ func (m *Model) roomForRecords() bool {
 // one right-edge cell) hands the first unread line to the full-screen browser.
 func (m *Model) recordWidth() int {
 	return max(1, m.window.Width-1)
+}
+
+func (m *Model) bodyWidth() int {
+	width := m.recordWidth()
+	if m.records.gutter && width >= 3 {
+		return width - 2
+	}
+	return width
 }
 
 func (m *Model) recordHeight() int {
@@ -477,7 +532,7 @@ func (m *Model) recordView() string {
 		if m.showRecordHint() {
 			footer = m.opts.Style.Note(m.opts.Hint) + "\n" + footer
 		}
-		return f.screen.content + "\n" + footer
+		return m.markedContent() + "\n" + footer
 	}
 	if m.loaded && !m.loading {
 		message := f.emptyMessage
@@ -510,6 +565,23 @@ func (m *Model) recordControls() (full, medium, short string) {
 		return "Resize terminal   q: quit", "Resize   q", "q"
 	}
 	end := !m.more && m.records.screen.end.item == len(m.records.items)
+	if m.canCopy() {
+		action := "c: copy ID"
+		if m.clipboard.notice != "" {
+			action = m.clipboard.notice
+		}
+		next := "Space: browse"
+		if browser {
+			next = "Space: more"
+		}
+		if end {
+			next = "End"
+		}
+		if browser {
+			return next + "   ↑↓: row   " + action + "   b: back   i: inline   q: quit", next + "  ↑↓  " + action + "  b  i  q", "↑↓ c b i q"
+		}
+		return next + "   ↑↓: row   " + action + "   b: back   q: quit", next + "  ↑↓  " + action + "  b  q", "↑↓ c b q"
+	}
 	switch {
 	case m.opts.Pager && end:
 		return "End   b: back   i: inline   q: quit", "End  b  i  q", "End b i q"
