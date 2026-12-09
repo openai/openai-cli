@@ -9,6 +9,7 @@ import (
 )
 
 type structuredTarget interface {
+	CompletionDeclaration() (CompletionSpec, bool)
 	inputPolicyFlag
 	setStructuredRaw(string) error
 	describeStructured(string)
@@ -167,7 +168,7 @@ func AddStructuredFlags(root *cli.Command) {
 				for _, alias := range flag.Names()[1:] {
 					aliases = append(aliases, alias+"-structured")
 				}
-				companion = &structuredFlag{Flag: &Flag[string]{Name: name, Aliases: aliases, InputPolicy: InputPolicyText, Usage: "Set --" + flag.Names()[0] + " from JSON or YAML, including @file or @-."}, target: target}
+				companion = &structuredFlag{Flag: &Flag[string]{Name: name, Aliases: aliases, InputPolicy: InputPolicyText, Completion: structuredCompletion(target), Usage: "Set --" + flag.Names()[0] + " from JSON or YAML, including @file or @-."}, target: target}
 				companions[target] = companion
 				target.describeStructured(name)
 			}

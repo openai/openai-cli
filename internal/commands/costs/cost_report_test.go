@@ -15,7 +15,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/output/transform"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -27,6 +27,23 @@ func TestCostReportRegistration(t *testing.T) {
 	require.NotNil(t, report)
 	require.Equal(t, true, report.Metadata[admin.CredentialsRequiredMetadata])
 	require.NotNil(t, report.Metadata["help-content"])
+}
+
+func TestCostReportLongCellsDoNotWidenShortRows(t *testing.T) {
+	longLabel, shortLabel := strings.Repeat("storage ", 9)+"usage", "requests"
+	longCurrency := strings.Repeat("credit", 12)
+	report := costReport{GroupBy: transform.CostByLineItem, Rows: []transform.CostRow{
+		{Label: &longLabel, Currency: longCurrency, Amount: "1.25"},
+		{Label: &shortLabel, Currency: "usd", Amount: "2.50"},
+	}}
+	var out strings.Builder
+	require.NoError(t, writeCostReport(t.Context(), &out, "text", report))
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	require.Len(t, lines, 4)
+	require.Equal(t, longLabel+"  "+longCurrency+"  1.25", lines[2])
+	require.Equal(t, []string{shortLabel, "usd", "2.50"}, strings.Fields(lines[3]))
+	require.Equal(t, strings.Index(lines[1], "CURRENCY"), strings.Index(lines[3], "usd"))
+	require.LessOrEqual(t, len(lines[3]), 2*(32+2)+len("2.50"))
 }
 
 func TestCostReportWriterFailures(t *testing.T) {
@@ -111,7 +128,7 @@ func TestCostReportCancellationPreservesJoinedCauses(t *testing.T) {
 	}
 	root := &cli.Command{
 		Name: "openai", Writer: io.Discard, ErrWriter: io.Discard,
-		Flags:          []cli.Flag{&cli.StringFlag{Name: "base-url", Value: "http://127.0.0.1:1"}},
+		Flags:          []cli.Flag{&cli.StringFlag{Name: "base-url", Value: "https://example.invalid"}},
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 	}
 	Register(root, Options{

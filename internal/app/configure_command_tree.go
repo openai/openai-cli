@@ -22,7 +22,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -55,6 +55,8 @@ func ConfigureCommand(root *cli.Command) {
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
 	configureResponseAnswerOutput(root)
+	localcommands.ConfigureAsk(root)
+	configureSkillUse(root)
 	images.ConfigureResponseSaving(root, outputDiagnosticsAllowed)
 	configureModelsList(root)
 	images.ConfigureSaving(root, ImageSavingOptions())
@@ -77,7 +79,7 @@ func ConfigureCommand(root *cli.Command) {
 		}))
 	}
 	adminPolicy := registerAdminWorkflows(root)
-	admin.ConfigureProjectLifecycle(root)
+	admin.ConfigureProjectLifecycle(root, adminPolicy)
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)

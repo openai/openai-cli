@@ -17,7 +17,8 @@ import (
 	clioutput "github.com/openai/openai-cli/internal/output"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-cli/internal/terminal"
+	"github.com/openai/openai-go/v4"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -109,10 +110,16 @@ func WriteSpeech(response *http.Response, stdout io.Writer, outfile string) (boo
 	return true, "", opts.Render(ctx, stdout, iter)
 }
 
-// Preserve successful wire streams, including framing and bytes after DONE.
+// Preserve wire bytes and SSE framing in pipes, including bytes after DONE.
+// On a terminal, escape only the display copy; parse the original stream.
 // Failures retain bytes already read, then stop consuming the response using the
 // same failure and incomplete-result contract as formatted output.
 func copySpeechStream(ctx context.Context, destination io.Writer, source io.Reader) error {
+	if terminal.IsWriterTerminal(destination) {
+		display := jsonview.NewTerminalTextWriter(clioutput.Writer{Context: ctx, Sink: destination})
+		err := copySpeechStreamWithCompletion(ctx, display, source, false)
+		return errors.Join(err, display.Close())
+	}
 	return copySpeechStreamWithCompletion(ctx, destination, source, false)
 }
 

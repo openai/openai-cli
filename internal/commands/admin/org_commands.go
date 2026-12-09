@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -10,8 +11,8 @@ import (
 	"github.com/openai/openai-cli/internal/output"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -26,7 +27,7 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 		return
 	}
 	projectCommands := orgActions(projects, "list", "create")
-	orgProjectCreate(projectCommands.Command("create"))
+	orgProjectCreate(projectCommands.Command("create"), policy)
 	admin.Commands = append(admin.Commands, orgGroup("org", "Manage organization projects.", projectCommands))
 	org := orgGroup("org", "Manage project access, inspect keys, and report organization usage and costs.")
 	root.Commands = append(root.Commands, org)
@@ -43,9 +44,9 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 		orgGroup("groups", "Grant groups project roles.", orgAccessCommand("grant", policy)))
 	if keys := projects.Command("api-keys"); keys != nil && keys.Command("list") != nil {
 		inventory := orgActions(keys, "list")
-		inventory.Name, inventory.Usage = "keys", "Inspect project API keys and review stale keys."
+		inventory.Name, inventory.Usage = "keys", "Inspect project API keys, plan rotation, and review stale keys."
 		orgKeyList(inventory.Command("list"), policy)
-		inventory.Commands = append(inventory.Commands, keyCleanupCommand(policy, false))
+		inventory.Commands = append(inventory.Commands, keyCleanupCommand(policy, false), keyRotationCommand())
 		org.Commands = append(org.Commands, inventory)
 	}
 	for _, report := range []struct {
@@ -57,7 +58,15 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 		}
 	}
 	if audit := admin.Command("audit"); audit != nil {
-		org.Commands = append(org.Commands, commands.CloneResourceCommand(audit))
+		task := commands.CloneResourceCommand(audit)
+		if content, ok := task.Metadata["help-content"].(clihelp.Content); ok {
+			content.Examples = slices.Clone(content.Examples)
+			for i := range content.Examples {
+				content.Examples[i].Command = strings.Replace(content.Examples[i].Command, "admin audit", "org audit", 1)
+			}
+			task.Metadata["help-content"] = content
+		}
+		org.Commands = append(org.Commands, task)
 	}
 }
 
@@ -75,9 +84,21 @@ func orgGroup(name, usage string, children ...*cli.Command) *cli.Command {
 	return &cli.Command{Name: name, Usage: usage, HideHelpCommand: true, Suggest: true, Commands: children}
 }
 
-func orgProjectCreate(cmd *cli.Command) {
-	cmd.Metadata["org-project-create"] = true
-	cmd.UsageText = "openai admin org projects create NAME [--geography eu | --residency CONFIG] [FLAGS]"
+func orgProjectCreate(cmd *cli.Command, policy Options) {
+	cmd.Metadata["org-project-create"] = policy
+	cmd.Flags = append(cmd.Flags, orgActionFlags()...)
+	create := cmd.Action
+	cmd.Action = func(ctx context.Context, cmd *cli.Command) error {
+		if cmd.Bool("dry-run") {
+			return previewOrgProject(cmd, policy)
+		}
+		err := create(ctx, cmd)
+		if errors.Is(err, errOrgActionCanceled) {
+			return nil
+		}
+		return err
+	}
+	cmd.UsageText = "openai admin org projects create NAME [--geography eu | --residency CONFIG] [--dry-run | --yes] [FLAGS]"
 	cmd.Arguments = []cli.Argument{&cli.StringArg{Name: "project-name"}}
 	for i, flag := range cmd.Flags {
 		if name, ok := flag.(*requestflag.Flag[string]); ok && name.Name == "name" {
@@ -91,47 +112,62 @@ func orgProjectCreate(cmd *cli.Command) {
 		}
 	}
 	cmd.Metadata["help-content"] = clihelp.Content{
-		Description: "Provide a project name. --geography eu requests EU storage and processing. Your organization must be eligible.",
-		Examples:    []clihelp.Example{{Description: "Create a project in Europe:", Command: "admin org projects create production --geography eu"}},
+		Description: "Provide a project name. --geography eu requests EU storage and processing. Your organization must be eligible. " + orgActionHelp,
+		Examples:    orgActionExamples("Create a project in Europe:", "admin org projects create production --geography eu"),
 	}
+}
+
+// IsOrgProjectCreate identifies the task route without changing generated project commands.
+func IsOrgProjectCreate(cmd *cli.Command) bool {
+	_, ok := cmd.Metadata["org-project-create"].(Options)
+	return ok
 }
 
 // PrepareOrgProjectCreate translates shortcut operands after flag and stdin inputs have merged.
 // The literal positional name enters the body after file expansion.
 func PrepareOrgProjectCreate(cmd *cli.Command, resolved any) error {
-	if cmd.Metadata["org-project-create"] != true {
+	policy, ok := cmd.Metadata["org-project-create"].(Options)
+	if !ok {
 		return nil
 	}
+	plan, err := normalizeOrgProject(cmd, resolved)
+	if err != nil || !confirmOrgAction(cmd, policy) {
+		return err
+	}
+	return plan.present(cmd, policy)
+}
+
+func normalizeOrgProject(cmd *cli.Command, resolved any) (orgActionPlan, error) {
 	body, ok := resolved.(map[string]any)
 	if !ok || cmd.Args().Present() {
-		return &SetupError{message: "Provide one project name and a JSON or YAML object for additional request fields.", code: 3}
+		return orgActionPlan{}, &SetupError{message: "Provide one project name and a JSON or YAML object for additional request fields.", code: 3}
 	}
 	if name := cmd.StringArg("project-name"); name != "" {
 		if _, supplied := body["name"]; supplied {
-			return &SetupError{message: "Provide the project name once.", code: 3}
+			return orgActionPlan{}, &SetupError{message: "Provide the project name once.", code: 3}
 		}
 		body["name"] = name
 	}
 	name, ok := body["name"].(string)
 	if !ok || !projectSetupField(name) || containsAdminCredential(cmd, name) {
-		return &SetupError{message: "Provide a valid project name.", code: 3}
+		return orgActionPlan{}, &SetupError{message: "Provide a valid project name.", code: 3}
 	}
 	geography, piped := body["geography"]
 	if cmd.IsSet("geography") {
 		if piped {
-			return &SetupError{message: "Provide geography once, through --geography or the request body.", code: 3}
+			return orgActionPlan{}, &SetupError{message: "Provide geography once, through --geography or the request body.", code: 3}
 		}
 		geography = cmd.String("geography")
 	} else if !piped {
-		return nil
+		return projectActionPlan(name, body), nil
 	}
 	region, ok := geography.(string)
 	if _, hasResidency := body["residency"]; hasResidency || !ok || !strings.EqualFold(region, "eu") {
-		return &SetupError{message: "Use --geography eu or one explicit residency configuration.", code: 3}
+		return orgActionPlan{}, &SetupError{message: "Use --geography eu or one explicit residency configuration.", code: 3}
 	}
 	delete(body, "geography")
 	body["residency"] = "EU_STORAGE_PROCESSING"
-	return nil
+	return projectActionPlan(name, body), nil
 }
 
 func orgProjectFlag() cli.Flag {
@@ -188,18 +224,21 @@ func orgWorkflowClient(cmd *cli.Command, policy Options, overrides ...option.Req
 }
 
 func orgAccessCommand(action string, policy Options) *cli.Command {
+	resource, roleHelp := "members", "Choose member (default) or owner."
 	operand, usage, example := "email", "Invite a teammate as an organization reader with a project role.", "org members invite alice@example.com --project production"
 	if action == "grant" {
-		operand, usage, example = "group", "Grant a group a role in one project.", "org groups grant engineering --project production --role member"
+		resource, roleHelp = "groups", "Choose member (default), owner, or an exact project role name or ID."
+		operand, usage, example = "group", "Grant a group a role in one project. ID-shaped selectors match IDs only.", "org groups grant engineering --project production --role member"
 	}
 	return &cli.Command{
 		Name: action, Usage: usage, ArgsUsage: strings.ToUpper(operand), HideHelpCommand: true,
+		UsageText: "openai org " + resource + " " + action + " " + strings.ToUpper(operand) + " --project NAME_OR_ID [--role ROLE] [--dry-run | --yes]",
 		Arguments: []cli.Argument{&cli.StringArg{Name: operand, Required: true}},
-		Flags:     []cli.Flag{orgProjectFlag(), &cli.StringFlag{Name: "role", Usage: "Project role. Invitations accept member or owner. Grants also accept exact role names or IDs.", Value: "member", OnlyOnce: true}},
+		Flags:     append([]cli.Flag{orgProjectFlag(), &cli.StringFlag{Name: "role", Usage: roleHelp, Value: "member", OnlyOnce: true}}, orgActionFlags()...),
 		Metadata: map[string]any{
 			CredentialsRequiredMetadata:   true,
 			"completion-root-flag-values": map[string][]string{"format": projectSetupFormats},
-			"help-content":                clihelp.Content{Description: usage, Examples: []clihelp.Example{{Description: "Apply and verify project access:", Command: example}}},
+			"help-content":                clihelp.Content{Description: usage + " " + orgActionHelp, Examples: orgActionExamples("Apply and verify project access:", example)},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			return runOrgAccess(ctx, cmd, policy, action, cmd.StringArg(operand))
@@ -219,44 +258,100 @@ func runOrgAccess(ctx context.Context, cmd *cli.Command, policy Options, action,
 	if !slices.Contains(projectSetupFormats, mode) {
 		return &SetupError{message: "Use --format text, json, jsonl, yaml, raw, or pretty for project access.", code: 3}
 	}
-	ctx, stop := adminSetupSignalContext(ctx)
-	defer stop()
+	if action == "invite" {
+		if err := validateProjectInvite(operand, role); err != nil {
+			return err
+		}
+	}
+	plan := orgActionPlan{Action: action, Project: target, Role: role}
+	if action == "invite" {
+		plan.Email, plan.OrganizationRole = operand, "reader"
+	} else {
+		plan.Group = operand
+		if strings.HasPrefix(target, "proj_") && (strings.HasPrefix(role, "role_") || strings.HasPrefix(role, "role-api-project-")) && !projectSetupRoleID(cmd, target, role) {
+			return &SetupError{message: "Check the project role ID and its project scope.", code: 3}
+		}
+	}
+	if cmd.Bool("dry-run") {
+		return plan.present(cmd, policy)
+	}
 	org, err := orgWorkflowClient(cmd, policy, requestconfig.ConfirmedMutationOptions(cmd, false)...)
 	if err != nil {
 		return err
 	}
+	// A single signal context must span lookup and writes in scripts. In a
+	// terminal, leave the default interrupt handling active through approval
+	// so a blocked confirmation read also stops immediately.
+	interactive := confirmOrgAction(cmd, policy)
 	run := projectSetupRun{ctx: ctx, cmd: cmd, org: org}
-	project, err := resolveOrgProject(ctx, cmd, org, target)
+	if !interactive {
+		var stop func()
+		run.ctx, stop = adminSetupSignalContext(ctx)
+		defer stop()
+	}
+	if err := resolveOrgAccess(&run, plan); err != nil {
+		return err
+	}
+	if run.ctx.Err() != nil {
+		return projectSetupFailure(run.ctx, nil, "Canceled. No changes were sent.")
+	}
+	if interactive {
+		// Show the same IDs that the write and verification will use. Do not
+		// look up a name again after approval.
+		plan.Project = orgActionTarget(target, run.input.ProjectID)
+		if action == "grant" {
+			plan.Group = orgActionTarget(operand, run.input.GroupID)
+			plan.Role = orgActionTarget(role, run.input.GroupRoleID)
+		}
+		err := plan.present(cmd, policy)
+		if errors.Is(err, errOrgActionCanceled) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var stop func()
+		run.ctx, stop = adminSetupSignalContext(ctx)
+		defer stop()
+	}
+	if run.ctx.Err() != nil {
+		return projectSetupFailure(run.ctx, nil, "Canceled. No changes were sent.")
+	}
+	if action == "invite" {
+		err = run.invite()
+	} else {
+		err = run.group()
+	}
+	if err != nil {
+		return err
+	}
+	if interactive {
+		run.result.Verification = run.verificationSteps()
+	}
+	if err := writeProjectSetupReceipt(cmd, policy, format, mode, run.result.summary(), run.result); err != nil {
+		return &SetupError{message: "Access was verified, but the receipt could not be written. Inspect project " + run.input.ProjectID + " before retrying."}
+	}
+	return nil
+}
+
+func resolveOrgAccess(run *projectSetupRun, plan orgActionPlan) error {
+	ctx := run.ctx
+	project, err := resolveOrgProject(ctx, run.cmd, run.org, plan.Project)
 	if err != nil {
 		return err
 	}
 	run.result.ProjectID, run.input.ProjectID = project, project
-	if action == "invite" {
-		run.accessRecovery = projectSetupRecovery(cmd, "admin invites list")
-		run.input.Email, run.input.Role = operand, role
+	if plan.Action == "invite" {
+		run.accessRecovery = projectSetupRecovery(run.cmd, "admin invites list")
+		run.input.Email, run.input.Role = plan.Email, plan.Role
 		run.input.Invite, run.input.SendFirstInvite = true, true
-		if err := run.input.validate(cmd); err != nil {
-			return err
-		}
-		if err := run.invite(); err != nil {
-			return err
-		}
-	} else {
-		run.accessRecovery = projectSetupRecovery(cmd, "admin projects groups list --project-id "+project)
-		run.input.GroupID, err = resolveOrgGroup(ctx, cmd, org, operand)
-		if err != nil {
-			return err
-		}
-		run.input.GroupRoleID, err = resolveOrgProjectRole(ctx, cmd, org, project, role)
-		if err != nil {
-			return err
-		}
-		if err := run.group(); err != nil {
-			return err
-		}
+		return run.input.validate(run.cmd)
 	}
-	if err := writeProjectSetupReceipt(cmd, policy, format, mode, run.result.summary(), run.result); err != nil {
-		return &SetupError{message: "Access was verified, but the receipt could not be written. Inspect project " + project + " before retrying."}
+	run.accessRecovery = projectSetupRecovery(run.cmd, "admin projects groups list --project-id "+project)
+	run.input.GroupID, err = resolveOrgGroup(ctx, run.cmd, run.org, plan.Group)
+	if err != nil {
+		return err
 	}
-	return nil
+	run.input.GroupRoleID, err = resolveOrgProjectRole(ctx, run.cmd, run.org, project, plan.Role)
+	return err
 }

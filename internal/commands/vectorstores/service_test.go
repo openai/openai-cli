@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,7 +23,7 @@ import (
 func testService(t *testing.T, handler http.HandlerFunc) Service {
 	t.Helper()
 	t.Setenv("OPENAI_CUSTOM_HEADERS", "")
-	server := httptest.NewServer(handler)
+	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)
 	return NewService(openai.NewClient(
 		option.WithBaseURL(server.URL+"/"),

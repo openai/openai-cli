@@ -658,6 +658,7 @@
       "admin_audit-logs_list",
       "admin_organization_projects_users_roles_list",
       "admin_projects_list",
+      "ask",
       "audio:transcriptions_create",
       "audio_speak",
       "audio_speech_create",
@@ -668,6 +669,7 @@
       "files_create",
       "files_upload",
       "projects_users_roles_list",
+      "responses_ask",
       "speak",
       "transcribe",
       "translate"

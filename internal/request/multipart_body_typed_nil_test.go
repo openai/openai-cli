@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/apiform"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,7 +49,7 @@ func TestMultipartRequestOptionsRetryTypedNilReaderAsScalar(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":{"message":"retry me","type":"rate_limit_error"}}`)
 			return
 		}
-		_, _ = io.WriteString(w, `{"id":"video_123","object":"video","status":"queued"}`)
+		_, _ = io.WriteString(w, `{"id":"file_123","object":"file"}`)
 	}))
 	t.Cleanup(server.Close)
 
@@ -61,9 +61,10 @@ func TestMultipartRequestOptionsRetryTypedNilReaderAsScalar(t *testing.T) {
 	client := openai.NewClient(
 		option.WithAPIKey("test-key"),
 		option.WithBaseURL(server.URL+"/"),
+		option.WithUnsafeAllowHTTP(),
 	)
 
-	_, err = client.Videos.New(context.Background(), openai.VideoNewParams{}, options...)
+	_, err = client.Files.New(context.Background(), openai.FileNewParams{}, options...)
 	require.NoError(t, err)
 	require.Equal(t, int32(2), requestCount.Load())
 }
@@ -87,7 +88,7 @@ func TestMultipartRequestOptionsReplayTypedNilReaderAcrossRedirects(t *testing.T
 				assert.Empty(t, r.MultipartForm.File["file"])
 				assert.Positive(t, r.ContentLength)
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"id":"video_123","object":"video","status":"queued"}`)
+				_, _ = io.WriteString(w, `{"id":"file_123","object":"file"}`)
 			}))
 			t.Cleanup(server.Close)
 
@@ -99,9 +100,10 @@ func TestMultipartRequestOptionsReplayTypedNilReaderAcrossRedirects(t *testing.T
 			client := openai.NewClient(
 				option.WithAPIKey("test-key"),
 				option.WithBaseURL(server.URL+"/"),
+				option.WithUnsafeAllowHTTP(),
 			)
 
-			_, err = client.Videos.New(context.Background(), openai.VideoNewParams{}, options...)
+			_, err = client.Files.New(context.Background(), openai.FileNewParams{}, options...)
 			require.NoError(t, err)
 			require.Equal(t, int32(2), requestCount.Load())
 		})
@@ -138,6 +140,7 @@ func TestMultipartRequestOptionsKnownUploadAllowsTypedNilReaderField(t *testing.
 	client := openai.NewClient(
 		option.WithAPIKey("test-key"),
 		option.WithBaseURL(server.URL+"/"),
+		option.WithUnsafeAllowHTTP(),
 	)
 
 	_, err = client.Files.New(context.Background(), openai.FileNewParams{}, options...)

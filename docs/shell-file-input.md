@@ -1,6 +1,26 @@
 # Shell and file input
 
 Run `openai help piping` for examples.
+
+## Ask about text
+
+`openai ask` is a shortcut for `openai responses ask`. Both print the answer text by default.
+
+```sh
+openai ask "What is a vector store?"
+cat report.txt | openai responses ask "Summarize"
+openai vector-stores search vs_123 --query "returns" | openai ask "Summarize the return policy"
+```
+
+Replace `vs_123` with your vector store ID.
+Without a pipe, the prompt becomes the Responses input.
+With a pipe or redirected file, the CLI sends the text as input and the prompt as instructions.
+Only pipe text you intend to send to the API. Empty or invalid UTF-8 input fails locally.
+JSON, YAML, and `@` references stay literal. Use `responses create` for structured requests.
+Use `--stream=true` for incremental output or `--format json` for the full response.
+
+## Explicit input fields
+
 Use `@-` for one text field or `--file -` for a binary upload.
 
 ```sh
@@ -114,6 +134,23 @@ To download the default version or a specific version, use the Skill ID returned
 openai skills download skill_example -o default.zip
 openai skills download skill_example --version 2 -o v2.zip
 ```
+
+### Use an uploaded Skill
+
+Run `openai skills use` in a terminal with Hosted Shell access.
+Select a Skill and a version. Type the task. Press Tab to review it.
+The review starts on **Yes**. Press Enter to send, or press Esc to edit.
+To cancel, press Ctrl+C. Model and Hosted Shell charges may apply.
+
+Scripts can send a task directly without confirmation. Replace `skill_example` with your Skill ID.
+
+```sh
+printf '%s\n' 'Maya will send the draft by Friday.' | openai skills use --skill-id skill_example --version 2 --input @- --answer-only
+```
+
+Omit `--version` for the default version. Use `--version latest` for the newest version.
+The picker shows the answer followed by the selected Skill and version. Selection alone does not verify use.
+For the full response, replace `--answer-only` with `--format json` and inspect the shell calls.
 
 ### Windows shells
 
