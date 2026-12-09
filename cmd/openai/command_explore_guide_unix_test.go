@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMainExploreGuidedInput(t *testing.T) {
+func TestMainDispatchExploreGuidedInput(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("Python 3 is required for the Unix terminal test")
