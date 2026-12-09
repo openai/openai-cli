@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -29,6 +30,7 @@ func TestMainVectorStoreNames(t *testing.T) {
 		{name: "rename", args: []string{"update", "--store-name", "Support docs", "--name", "audio"}, method: "POST", target: path, body: `{"name":"audio"}`, response: second, want: second},
 		{name: "files", args: []string{"files", "list", "--name", "Support docs", "--filter", "completed"}, method: "GET", target: path + "/files", response: `{"data":[],"has_more":false}`, want: "[]"},
 		{name: "batch", args: []string{"file-batches", "retrieve", "--store-name", "Support docs", "--batch-id", "vsfb_one"}, method: "GET", target: path + "/file_batches/vsfb_one", response: `{"id":"vsfb_one"}`, want: `{"id":"vsfb_one"}`},
+		{name: "consistent list selector", args: []string{"list", "--store-name", "Support docs"}, want: "[" + second + "]"},
 		{name: "filtered list", args: []string{"list", "--name", "Support docs", "--max-items", "1"}, want: "[" + second + "]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -96,6 +98,7 @@ func TestMainVectorStoreNameFailures(t *testing.T) {
 		{"missing query", []string{"search", "--name", "Docs"}, "", 0},
 		{"repeated selector", []string{"retrieve", "--name", "Docs", "--store-name", "other"}, "", 0},
 		{"empty", []string{"retrieve", "--name", ""}, "", 0},
+		{"two list selectors", []string{"list", "--name", "Docs", "--store-name", "other"}, "", 0},
 		{"raw page", []string{"list", "--name", "Docs", "--format", "raw"}, "", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -120,6 +123,36 @@ func TestMainVectorStoreNameFailures(t *testing.T) {
 			assert.Empty(t, got.stdout)
 			assert.True(t, json.Valid([]byte(got.stderr)), got.stderr)
 			assert.Equal(t, tt.pages, calls.Load())
+		})
+	}
+}
+
+func TestMainVectorStoreSelectorHelp(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("local guidance made an unexpected request to %s", r.URL.Path)
+		w.WriteHeader(400)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"search", "--query", "returns"}, "--vector-store-id or --store-name"},
+		{[]string{"update", "--name", "audio"}, "--vector-store-id or --store-name"},
+		{[]string{"files", "retrieve", "--file-id", "file-a"}, "--vector-store-id or --store-name"},
+		{[]string{"update", "--help"}, "New name for the selected store"},
+		{[]string{"files", "retrieve", "--help"}, "Pass --store-name as a flag only"},
+		{[]string{"list", "--help"}, "--name, --store-name"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			got := runVectorStoreCommand(t, server, nil, append([]string{"vector-stores"}, tc.args...)...)
+			if tc.args[len(tc.args)-1] == "--help" {
+				require.Zero(t, got.code)
+				assert.Contains(t, strings.Join(strings.Fields(got.stdout), " "), tc.want)
+			} else {
+				require.NotZero(t, got.code)
+				assert.Contains(t, strings.Join(strings.Fields(got.stderr), " "), tc.want)
+			}
 		})
 	}
 }

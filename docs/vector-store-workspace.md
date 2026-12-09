@@ -54,11 +54,15 @@ Other sessions request clipboard access through OSC 52. Your terminal can declin
 
 ```sh
 openai vector-stores list --name headphones
+openai vector-stores retrieve --name headphones --transform id -r
 openai vector-stores manage --name headphones
 openai vector-stores search --name headphones --query "returns"
 openai vector-stores files list --name headphones
 openai vector-stores update --store-name headphones --name audio
 ```
+
+Use `retrieve --name headphones --transform id -r` to print just the ID of a unique match.
+Use `list --store-name headphones` to see all matches. The list command also accepts `--name`.
 
 A name lookup checks all store pages in the current project. It needs permission to list stores.
 Names must match exactly, including case. The list command shows all matches, subject to your pagination options.

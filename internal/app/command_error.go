@@ -182,6 +182,9 @@ func missingOptionsMessage(command *cli.Command, names []string) string {
 		if flag == "" {
 			return ""
 		}
+		if alt := clihelp.PathAlternative(command, name); alt != "" {
+			flag += " or --" + alt
+		}
 		// The multipart schema declares image as required. A JSON edit can
 		// instead satisfy the same requirement with the reference flag.
 		if name == "image" {

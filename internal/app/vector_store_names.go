@@ -9,6 +9,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/vectorstores"
 	requestconfig "github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/packages/pagination"
@@ -27,15 +28,19 @@ func configureVectorStoreNames(root *cli.Command) {
 		}
 		for _, cmd := range resource.Commands {
 			if resource.Name == "vector-stores" && cmd.Name == "list" {
-				cmd.Flags = append(cmd.Flags, &cli.StringFlag{Name: "name", OnlyOnce: true, Usage: "Show all stores with this exact name"})
+				cmd.Flags = append(cmd.Flags, &cli.StringFlag{Name: "name", Aliases: []string{"store-name"}, OnlyOnce: true, Usage: "Show all stores with this exact name"})
 				cmd.Action = filterStoreList(cmd.Action)
 				continue
 			}
 			if !slices.ContainsFunc(cmd.Flags, func(f cli.Flag) bool { return slices.Contains(f.Names(), "vector-store-id") }) {
 				continue
 			}
-			selector := vectorstores.NameFlag(resource.Name == "vector-stores" && cmd.Name == "update")
+			update := resource.Name == "vector-stores" && cmd.Name == "update"
+			selector := vectorstores.NameFlag(update)
 			for _, flag := range cmd.Flags {
+				if name, ok := flag.(*requestflag.Flag[*string]); update && ok && name.Name == "name" {
+					name.Usage = "New name for the selected store"
+				}
 				if path, ok := flag.(interface{ GetPathParam() string }); ok && path.GetPathParam() != "" && path.GetPathParam() != "vector_store_id" {
 					selector.Usage = "Select by exact, unique store name and pass --" + flag.Names()[0] + " explicitly"
 				}
