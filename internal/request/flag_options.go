@@ -18,10 +18,17 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// PathResolver supplies one required path parameter after validating other request inputs.
+type PathResolver struct {
+	Flag    string
+	Resolve func(context.Context, []option.RequestOption) error
+}
+
 // PreparationHooks keeps feature validation and multipart specialization with
 // assembly while shared request code owns input precedence and upload cleanup.
 type PreparationHooks struct {
 	InputContext       context.Context
+	ResolvePath        *PathResolver
 	DebugCapture       debugmiddleware.CaptureOptions
 	PreflightMultipart func(map[string]any) error
 	// VariantFields selects validation and binary-path declarations for a resolved request union.
@@ -159,9 +166,13 @@ func FlagOptions(
 	if missingFlags := requestflag.GetMissingRequiredFlags(fields, requestContents.Body); len(missingFlags) > 0 {
 		names := make([]string, 0, len(missingFlags))
 		for _, flag := range missingFlags {
-			names = append(names, flag.Names()[0])
+			if hooks.ResolvePath == nil || hooks.ResolvePath.Flag != flag.Names()[0] {
+				names = append(names, flag.Names()[0])
+			}
 		}
-		return nil, &MissingRequiredFlagsError{Names: names}
+		if len(names) > 0 {
+			return nil, &MissingRequiredFlagsError{Names: names}
+		}
 	}
 
 	if hooks.ValidateCredentials != nil {
@@ -238,6 +249,11 @@ func FlagOptions(
 	encoding := hooks.Encoding
 	if hooks.PrepareResolvedInputs != nil {
 		if err := hooks.PrepareResolvedInputs(requestContents); err != nil {
+			return nil, err
+		}
+	}
+	if hooks.ResolvePath != nil {
+		if err := hooks.ResolvePath.Resolve(ctx, headerOptions); err != nil {
 			return nil, err
 		}
 	}

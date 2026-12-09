@@ -191,7 +191,12 @@ func synopsisInputNote(command *cli.Command) string {
 		if key == "" && !input.IsBodyRoot() {
 			continue
 		}
-		names = append(names, "--"+flag.Names()[0])
+		label := "--" + flag.Names()[0]
+		alternatives, _ := command.Metadata["help-path-alternative"].(map[string]string)
+		if alt := alternatives[flag.Names()[0]]; alt != "" {
+			label += " or --" + alt
+		}
+		names = append(names, label)
 		if key != "" && !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}

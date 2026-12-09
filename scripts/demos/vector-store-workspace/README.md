@@ -67,6 +67,25 @@ They do not establish live API acceptance or graphical terminal appearance.
 Text assertions inspect newly emitted bytes, not an emulator's current viewport.
 Use separate rendered evidence for layout and font review.
 
+## Compare store shortcuts
+
+Use the same isolated preview API and a 120×18 terminal for both builds.
+Use synthetic stores named `shipping`, `headphones`, and `warranty`.
+The demo uses an owned PTY with `SSH_TTY=/dev/synthetic` to capture the clipboard request.
+Remove the OSC 52 sequence from recordings before replay.
+
+1. Run `openai vector-stores manage` against the preview API.
+2. Highlight `headphones`.
+3. Press `c`. Check that the clipboard request contains the full selected ID.
+4. Press `r`. Check that the editor shows the current name.
+5. Replace the name with `headphone returns`.
+6. Press Enter to focus **Save**.
+7. Press Enter to save.
+8. Check that the selected store keeps its ID and shows the new name.
+
+The previous build ignores both shortcuts. Stop its comparison after step 4.
+The candidate sends one update. The terminal decides whether to accept the clipboard request.
+
 ## Isolated local preview API
 
 `preview_api.py` provides session-local stores, files, batches, and seeded sample text.

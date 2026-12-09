@@ -36,6 +36,8 @@ type Service interface {
 	ListStores(context.Context, string) (StorePage, error)
 	GetStore(context.Context, string) (*openai.VectorStore, error)
 	CreateStore(context.Context, string) (*openai.VectorStore, error)
+	createConfiguredStore(context.Context, openai.VectorStoreNewParams) (*openai.VectorStore, error)
+	submitDuplicateBatch(context.Context, string, []duplicateFile) error
 	UpdateStore(context.Context, string, map[string]any) (*openai.VectorStore, error)
 	DeleteStore(context.Context, string) error
 	ListFiles(context.Context, string, string) (FilePage, error)
@@ -108,6 +110,9 @@ func (s *sdkService) ListStores(ctx context.Context, after string) (StorePage, e
 		}
 		last = store.ID
 	}
+	if cursor := page.JSON.ExtraFields["last_id"]; page.HasMore && cursor.Raw() != "" && gjson.Parse(cursor.Raw()).Str != last {
+		return StorePage{}, workspaceFailure("The store list returned an inconsistent cursor. Refresh stores to try again.", nil)
+	}
 	result.Next, err = nextCursor(after, last, page.HasMore)
 	return result, err
 }
@@ -124,8 +129,12 @@ func (s *sdkService) GetStore(ctx context.Context, id string) (*openai.VectorSto
 }
 
 func (s *sdkService) CreateStore(ctx context.Context, name string) (*openai.VectorStore, error) {
+	return s.createConfiguredStore(ctx, openai.VectorStoreNewParams{Name: openai.String(name)})
+}
+
+func (s *sdkService) createConfiguredStore(ctx context.Context, params openai.VectorStoreNewParams) (*openai.VectorStore, error) {
 	var attempt mutationAttempt
-	store, err := s.client.VectorStores.New(ctx, openai.VectorStoreNewParams{Name: openai.String(name)},
+	store, err := s.client.VectorStores.New(ctx, params,
 		option.WithMaxRetries(0), option.WithMiddleware(attempt.observe))
 	if err != nil {
 		return nil, attempt.failure(err)
@@ -155,6 +164,9 @@ func (s *sdkService) ListFiles(ctx context.Context, storeID, after string) (File
 			return result, workspaceFailure("The API returned an unexpected file. Refresh files to try again.", nil)
 		}
 		last = file.ID
+	}
+	if cursor := page.JSON.ExtraFields["last_id"]; page.HasMore && cursor.Raw() != "" && gjson.Parse(cursor.Raw()).Str != last {
+		return FilePage{}, workspaceFailure("The file list returned an inconsistent cursor. Refresh files to try again.", nil)
 	}
 	result.Next, err = nextCursor(after, last, page.HasMore)
 	return result, err

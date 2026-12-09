@@ -27,6 +27,15 @@ func (m *workspace) storeFooter() string {
 	if m.focus == storeFinderFocus {
 		return "Type to filter · " + tab + " · Esc exit"
 	}
+	if m.focus == 0 && len(m.stores) > 0 {
+		if m.bodyWidth() < 44 {
+			return "Tab actions · d duplicate · Esc exit · c copy ID · r rename"
+		}
+		if m.bodyWidth() < 60 {
+			return "Enter open · Tab actions · Esc exit · c copy ID · r rename · d duplicate"
+		}
+		return "↑↓ move · Tab actions · Enter open store · c copy ID · r rename · d duplicate · Esc exit"
+	}
 	if m.bodyWidth() < 40 {
 		return "Enter " + storePickerActions[m.focus].enter + " · Esc exit · ↕ move · " + tab
 	}
@@ -112,7 +121,9 @@ func (m *workspace) storeLines(lines []string, footer string) []string {
 		if spacer {
 			picker = append(picker, "")
 		}
-		if m.framed() {
+		if m.focus == 0 && len(items) > 0 && m.bodyWidth() < 44 {
+			picker = append(picker, m.muted().Render("↑↓ move · Enter open store"))
+		} else if m.framed() {
 			picker = append(picker, m.heading("Actions"))
 		} else {
 			picker = append(picker, m.divider())
