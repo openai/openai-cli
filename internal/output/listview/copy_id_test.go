@@ -54,7 +54,10 @@ func TestListCopyTargetsMarkedRecord(t *testing.T) {
 		expected := ansi.SetSystemClipboard("vs_second")
 		if pager {
 			require.NotNil(t, control)
-			require.Equal(t, tea.RawMsg{Msg: expected}, control())
+			// The private terminal tests verify the OSC 52 bytes. Simulate
+			// Tea's completion after it processes the raw write.
+			require.NotNil(t, m.clipboard.stop)
+			m.Update(copyResult{item: 1})
 			require.Empty(t, out.String())
 		} else {
 			require.Nil(t, control)
@@ -123,7 +126,7 @@ func TestListCopyCompletionAndQuit(t *testing.T) {
 		return copyResult{err: ctx.Err()}
 	}
 	require.NotNil(t, viewerKey(m, 'c'))
-	viewerKey(m, 'q')
+	viewerPress(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	require.NoError(t, m.Finish(nil, nil))
 }
 

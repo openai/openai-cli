@@ -323,7 +323,7 @@ def observe(config, navigation, server=None):
                     assert (b"\x1b[?1049h" in terminal.raw) == direct, "unexpected initial screen mode"
                     if config.get("copyID"):
                         assert "c: copy ID" in terminal.text(), terminal.text()
-                        terminal.send(b"\x1b[Bc")
+                        terminal.send(b"\x1b[Bcq" if config.get("quitAfterCopy") else b"\x1b[Bc")
                         expected = b"\x1b]52;c;" + base64.b64encode(config["copyID"].encode()) + b"\x07"
                         deadline = time.monotonic() + 3
                         while b"\x1b]52;c;" not in terminal.raw:
@@ -334,7 +334,8 @@ def observe(config, navigation, server=None):
                     if action == "inspect" and config["width"] < 40:
                         terminal.send(b" ")
                         terminal.wait("BQQD", timeout=5)
-                    terminal.send(b"q")
+                    if not config.get("quitAfterCopy"):
+                        terminal.send(b"q")
             navigation.finish(terminal, config["expected"])
             if action in ("discover", "inspect"):
                 text = terminal.text()

@@ -10,9 +10,10 @@ import (
 )
 
 type listClipboard struct {
-	write  func(context.Context, string) copyResult
-	stop   context.CancelFunc
-	notice string
+	write         func(context.Context, string) copyResult
+	stop          context.CancelFunc
+	notice        string
+	quitAfterCopy bool
 }
 
 type copyResult struct {
@@ -83,8 +84,25 @@ func (m *Model) copyID() tea.Cmd {
 }
 
 func (m *Model) finishCopy(result copyResult) tea.Cmd {
+	// In full screen, let Tea process the control before acknowledging the
+	// request. A quick q must not overtake the clipboard command.
+	if result.control != "" && m.records.mode == recordBrowser {
+		control := result.control
+		result.control = ""
+		return tea.Sequence(tea.Raw(control), func() tea.Msg { return result })
+	}
 	m.clipboard.stop()
 	m.clipboard.stop = nil
+	if result.control != "" {
+		// Tea's output goes to io.Discard during the inline preview.
+		if _, err := m.opts.Stdout.Write([]byte(result.control)); err != nil {
+			m.err = err
+			return m.quit()
+		}
+	}
+	if m.clipboard.quitAfterCopy {
+		return m.quit()
+	}
 	if result.item != m.records.screen.selected || !m.canCopy() {
 		return nil
 	}
@@ -95,14 +113,6 @@ func (m *Model) finishCopy(result copyResult) tea.Cmd {
 		m.clipboard.notice = "ID copied"
 	default:
 		m.clipboard.notice = "Copy requested"
-		if m.records.mode == recordBrowser {
-			return tea.Raw(result.control)
-		}
-		// Tea's output goes to io.Discard during the inline preview.
-		if _, err := m.opts.Stdout.Write([]byte(result.control)); err != nil {
-			m.err = err
-			return m.quit()
-		}
 	}
 	return nil
 }

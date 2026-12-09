@@ -18,6 +18,15 @@ type listOverview struct {
 	typedStatus bool
 }
 
+// ListIDField uses the resource identity declared by a list overview. Other
+// lists use the standard top-level id, regardless of their display order.
+func ListIDField(operation string) string {
+	if schema, ok := listOverviewFor(operation); ok {
+		return schema.columns[0].field
+	}
+	return "id"
+}
+
 // Keep the first column copyable. Only omit fields declared by the endpoint's
 // schema. Unknown fields and error details use the existing labeled view.
 func projectListOverview(ctx context.Context, operation string, items []gjson.Result) (ListTableProjection, bool, error) {

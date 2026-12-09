@@ -311,6 +311,10 @@ func (m *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c", "esc":
+			if msg.String() == "q" && m.clipboard.stop != nil {
+				m.clipboard.quitAfterCopy = true
+				return m, nil
+			}
 			m.pending = nil
 			if msg.String() == "ctrl+c" && m.opts.Interrupt != nil {
 				m.err = errors.Join(m.err, m.opts.Interrupt(context.Canceled))
