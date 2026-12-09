@@ -35,7 +35,6 @@ type commandPicker struct {
 	width, height   int
 	readWindowSize  func() (int, int, error)
 	result          Candidate
-	guide           bool
 	done            bool
 	title           string
 	enterAction     EnterAction
@@ -91,10 +90,6 @@ func (m *commandPicker) filter() {
 	m.selected = 0
 }
 
-func (m *commandPicker) canGuide() bool {
-	return m.enterAction == ShowHelp && len(m.matches) > 0 && m.candidates[m.matches[m.selected]].CanGuide
-}
-
 func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	if m.done {
 		return m, nil
@@ -111,11 +106,7 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		m.backgroundKnown = true
 		return m, nil
 	case tea.KeyPressMsg:
-		guide := msg.String() == "f3"
-		if guide && (msg.IsRepeat || m.confirmSetup || !m.canGuide()) {
-			return m, nil
-		}
-		if msg.String() == "enter" || guide {
+		if msg.String() == "enter" {
 			// Wait for the new frame before accepting a selection or setup confirmation.
 			if resize, ready := m.checkWindowSize(); !ready {
 				return m, resize
@@ -159,12 +150,11 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.selected++
 			}
 			return m, nil
-		case "enter", "f3":
+		case "enter":
 			if m.width < 40 || m.height < 12 || len(m.matches) == 0 {
 				return m, nil
 			}
 			m.result = m.candidates[m.matches[m.selected]]
-			m.guide = guide
 			m.done = true
 			return m, tea.Quit
 		}
@@ -375,20 +365,14 @@ func (m *commandPicker) View() (view tea.View) {
 	if combined := strings.Join(footer, muted.Render(" · ")); ansi.StringWidth(combined) <= width {
 		footer = []string{combined}
 	}
-	addHint := func(key, label string) {
-		hint := control.Render(key) + " " + muted.Render(label)
+	if m.setupPrompt != "" {
+		hint := control.Render("F2") + " " + muted.Render("shell setup")
 		last := len(footer) - 1
 		if combined := footer[last] + muted.Render(" · ") + hint; ansi.StringWidth(combined) <= width {
 			footer[last] = combined
 		} else {
 			footer = append(footer, hint)
 		}
-	}
-	if m.setupPrompt != "" {
-		addHint("F2", "shell setup")
-	}
-	if m.canGuide() {
-		addHint("F3", "guided input")
 	}
 	sizeAction := "expand"
 	if m.fullScreen {
@@ -551,7 +535,6 @@ const (
 type Selection struct {
 	Candidate
 	EnableInsertion bool
-	Guide           bool
 }
 
 // Pick runs the shared local selector. It returns data and never executes it.
@@ -584,46 +567,30 @@ func Pick(ctx context.Context, input, output *os.File, candidates []Candidate, t
 	m.setupPrompt = setupPrompt
 	m.fullScreen = fullScreen
 	m.color = os.Getenv("NO_COLOR") == "" && colorprofile.Detect(output, os.Environ()) >= colorprofile.ANSI256
-	err = RunPicker(ctx, m, input, output, width, height, m.cleanup)
+	programContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+	tracked := &pickerOutput{File: output, writer: output, cancel: cancel}
+	program := tea.NewProgram(m, tea.WithInput(input), tea.WithOutput(tracked), tea.WithContext(programContext), tea.WithWindowSize(width, height))
+	_, err = program.Run()
+	if err == nil && m.done {
+		// Graceful shutdown leaves the cursor at the bottom of the final
+		// blank frame. Return to its origin without clearing shell history.
+		cleanup := "\r"
+		if rows := m.closingRows(); rows > 1 {
+			cleanup += ansi.CursorUp(rows - 1)
+		}
+		_, _ = io.WriteString(tracked, cleanup+ansi.EraseScreenBelow)
+	}
+	if writeErr := tracked.failure(); writeErr != nil {
+		return Selection{}, writeErr
+	}
 	if err != nil {
 		return Selection{}, err
 	}
 	if !m.enableInsertion && m.result.Command == "" {
 		return Selection{}, ErrCanceled
 	}
-	return Selection{Candidate: m.result, EnableInsertion: m.enableInsertion, Guide: m.guide}, nil
-}
-
-// Graceful shutdown leaves the cursor at the bottom of the final blank
-// frame. Return to its origin without clearing shell history.
-func (m *commandPicker) cleanup() string {
-	if !m.done {
-		return ""
-	}
-	cleanup := "\r"
-	if rows := m.closingRows(); rows > 1 {
-		cleanup += ansi.CursorUp(rows - 1)
-	}
-	return cleanup + ansi.EraseScreenBelow
-}
-
-// RunPicker stops a foreground picker when its output fails. The caller
-// owns both terminal handles and can supply inline cleanup after a normal exit.
-func RunPicker(ctx context.Context, model tea.Model, input, output *os.File, width, height int, cleanup func() string) error {
-	programContext, cancel := context.WithCancel(ctx)
-	defer cancel()
-	tracked := &pickerOutput{File: output, writer: output, cancel: cancel}
-	program := tea.NewProgram(model, tea.WithInput(input), tea.WithOutput(tracked), tea.WithContext(programContext), tea.WithWindowSize(width, height))
-	_, err := program.Run()
-	if err == nil && cleanup != nil {
-		if text := cleanup(); text != "" {
-			_, _ = io.WriteString(tracked, text)
-		}
-	}
-	if writeErr := tracked.failure(); writeErr != nil {
-		return writeErr
-	}
-	return err
+	return Selection{Candidate: m.result, EnableInsertion: m.enableInsertion}, nil
 }
 
 // Bubble Tea does not propagate renderer write errors. Preserve those errors

@@ -38,65 +38,6 @@ func TestCommandPickerSearchSelectAndCancel(t *testing.T) {
 	}
 }
 
-func TestCommandPickerGuidedInputUsesSelectedStandaloneRoute(t *testing.T) {
-	candidates := []Candidate{{Command: "openai files --help"}, {Command: "openai files create", CanGuide: true}}
-	f3 := tea.KeyPressMsg{Code: tea.KeyF3}
-	for _, action := range []EnterAction{ShowHelp, StageCommand, FillPrompt} {
-		m := newCommandPicker(candidates, "Explore commands", action)
-		m.width, m.height = 80, 24
-		require.NotContains(t, ansi.Strip(m.View().Content), "F3")
-		m.Update(f3)
-		require.False(t, m.done)
-		m.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-		if action == ShowHelp {
-			require.Contains(t, ansi.Strip(m.View().Content), "F3 guided input")
-			m.Update(tea.KeyPressMsg{Code: tea.KeyF3, IsRepeat: true})
-			require.False(t, m.done)
-			m.Update(f3)
-			require.True(t, m.guide)
-		} else {
-			require.NotContains(t, ansi.Strip(m.View().Content), "F3")
-			m.Update(f3)
-			require.False(t, m.done)
-			m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			require.False(t, m.guide)
-		}
-		require.True(t, m.done)
-		require.Equal(t, candidates[1], m.result)
-	}
-}
-
-func TestCommandPickerGuideRequiresVisibleSelection(t *testing.T) {
-	m := newCommandPicker([]Candidate{{Command: "openai files create", CanGuide: true}}, "Explore commands", ShowHelp)
-	m.width, m.height = 80, 24
-	m.setupPrompt = "Update a synthetic profile"
-	f3 := tea.KeyPressMsg{Code: tea.KeyF3}
-	m.Update(tea.KeyPressMsg{Code: tea.KeyF2})
-	m.Update(f3)
-	require.True(t, m.confirmSetup)
-	require.False(t, m.done)
-	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	m.Update(tea.PasteMsg{Content: "missing"})
-	m.Update(f3)
-	require.False(t, m.done)
-	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
-	m.readWindowSize = func() (int, int, error) { return 0, 0, io.ErrClosedPipe }
-	m.Update(f3)
-	require.False(t, m.done)
-	m.readWindowSize = func() (int, int, error) { return 30, 8, nil }
-	_, resize := m.Update(f3)
-	require.NotNil(t, resize)
-	m.Update(resize())
-	m.Update(f3)
-	require.False(t, m.done)
-	m.readWindowSize = nil
-	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
-	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m.Update(f3)
-	require.True(t, m.done)
-	require.False(t, m.guide, "Enter must still show help")
-}
-
 func TestCommandPickerFullScreenPreservesSearchAndSelection(t *testing.T) {
 	m := newCommandPicker([]Candidate{{Command: "openai models list"}, {Command: "openai models retrieve"}}, "Explore commands", FillPrompt)
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -512,7 +453,6 @@ func TestCommandPickerResponsiveRenderBounds(t *testing.T) {
 		empty       bool
 	}{
 		{"short", "", []Candidate{{Command: "openai models list", Description: "List available models"}, {Command: "openai files list", Description: "List files"}}, false},
-		{"guided", "", []Candidate{{Command: "openai files create", CanGuide: true}, {Command: "openai models list", CanGuide: true}}, false},
 		{"wide", wideQuery, []Candidate{{Command: wideCommand, Description: wideQuery + " " + strings.Repeat("Unicode description 🦊 e\u0301 ", 50)}, {Command: wideCommand + " --format json", Description: wideQuery}}, false},
 		{"empty", "no-such-command", []Candidate{{Command: "openai models list", Description: "List models"}}, true},
 	}
@@ -522,9 +462,6 @@ func TestCommandPickerResponsiveRenderBounds(t *testing.T) {
 				for _, scenario := range scenarios {
 					t.Run(fmt.Sprintf("%dx%d/action=%s/%s", width, height, action, scenario.name), func(t *testing.T) {
 						m := newCommandPicker(scenario.candidates, "Explore commands", action)
-						if scenario.name == "guided" {
-							m.setupPrompt = "Update a synthetic profile"
-						}
 						m.Update(tea.WindowSizeMsg{Width: width, Height: height})
 						if scenario.query != "" {
 							m.Update(tea.PasteMsg{Content: scenario.query})
@@ -563,10 +500,6 @@ func TestCommandPickerResponsiveRenderBounds(t *testing.T) {
 							require.Equal(t, ansi.StringWidth(queryLine), view.Cursor.X)
 						}
 						require.Contains(t, plain, "Esc cancels")
-						if scenario.name == "guided" {
-							require.Contains(t, plain, "F2 shell setup")
-							require.Equal(t, action == ShowHelp, strings.Contains(plain, "F3 guided input"))
-						}
 						if scenario.empty {
 							require.Contains(t, plain, "No matching commands")
 							require.NotContains(t, plain, "Enter fills prompt")

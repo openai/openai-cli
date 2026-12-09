@@ -40,16 +40,12 @@ func Register(root *cli.Command) {
 		return
 	}
 	command := &cli.Command{
-		Name:      "explore",
-		Metadata:  map[string]any{localcommands.LocalUtilityMetadata: true, "help-command-section": "Local tools"},
-		Usage:     "Search commands offline or prepare a command with guided input.",
-		ArgsUsage: "[SEARCH_TERMS...]",
-		Description: "Pass search terms to print matching commands and examples, ranked by relevance. Search works offline and in pipes.\n\n" +
-			"Without search terms, type to search and use the arrow keys to select a command. Enter shows help in standalone search. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\n\n" +
-			"Press F3 when available, or run openai explore --guide files upload to fill in fields. Press Ctrl+R to review. Enter prints the command. Ctrl+S runs it.\n\n" +
-			"With shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
+		Name:        "explore",
+		Metadata:    map[string]any{localcommands.LocalUtilityMetadata: true, "help-command-section": "Local tools"},
+		Usage:       "Search local CLI commands and examples without running them.",
+		ArgsUsage:   "[SEARCH_TERMS...]",
+		Description: "Pass search terms to print matching commands and examples, ranked by relevance. Search works offline and in pipes.\n\nWithout search terms, browse commands alphabetically. Type to search. Arrow keys choose a command. Without shell integration, Enter shows its help. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
 		Flags: []cli.Flag{
-			&cli.BoolFlag{Name: "guide", Usage: "Fill in flags interactively for a command, then review it before printing or running it."},
 			&cli.BoolFlag{Name: "full-screen", Usage: "Start interactive search expanded to fill the terminal."},
 			&cli.BoolFlag{Name: "suggestions", Hidden: true},
 			&cli.BoolFlag{Name: "shell-integration", Hidden: true},
@@ -69,7 +65,6 @@ func Register(root *cli.Command) {
 		Examples: []clihelp.Example{
 			{Description: "Open interactive command search:", Command: "explore"},
 			{Description: "Find a command by describing the task:", Command: `explore "count tokens offline"`},
-			{Description: "Prepare a file upload without sending it:", Command: "explore --guide files upload"},
 		},
 	}
 	root.Commands = append(root.Commands, command)
@@ -150,12 +145,8 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 		return exploreFailure("Command search requires auto or text error output without transformations.", 2, nil)
 	}
 	integration := command.Bool("shell-integration")
-	guide := command.Bool("guide")
-	if guide && (command.Args().Len() == 0 || integration || command.Bool("suggestions") || command.IsSet("shell")) {
-		return exploreFailure("Use openai explore --guide with a command path, such as files upload.", 2, nil)
-	}
 	query := strings.Join(strings.Fields(strings.Join(command.Args().Slice(), " ")), " ")
-	if !guide && command.Bool("full-screen") && command.Args().Len() > 0 {
+	if command.Bool("full-screen") && command.Args().Len() > 0 {
 		return exploreFailure("Use --full-screen without search terms, then type in the interactive search field.", 2, nil)
 	}
 	if command.Args().Len() > 0 && (query == "" || integration || command.Bool("suggestions") || command.IsSet("shell")) {
@@ -180,7 +171,7 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 	if native == "" && !command.Bool("suggestions") {
 		return exploreFailure("Run Explore from Bash, zsh, Fish, or PowerShell 7 (pwsh) to get copyable commands for this executable.", 2, nil)
 	}
-	if !guide && query != "" {
+	if query != "" {
 		matches := commandsuggest.Search(exploreCandidates(root, native, bash, shell), query)
 		if err := ctx.Err(); err != nil {
 			return exploreFailure("Command search was interrupted.", 130, err)
@@ -207,9 +198,6 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 		(integration && !command.Bool("suggestions") && !term.IsTerminal(os.Stdin.Fd())) {
 		return exploreFailure("Run openai explore in an interactive terminal without pipes or redirection.", 2, nil)
 	}
-	if guide {
-		return runGuide(ctx, root, command.Args().Slice(), shell)
-	}
 	var candidates []commandsuggest.Candidate
 	title := "Explore commands"
 	if command.Bool("suggestions") {
@@ -228,11 +216,6 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 		}
 	} else {
 		candidates = exploreCandidates(root, native, bash, shell)
-		if !integration {
-			for i := range candidates {
-				candidates[i].CanGuide = canGuide(candidates[i].Route())
-			}
-		}
 	}
 	// Bubble Tea needs the actual Windows stdin handle for cancelable console reads.
 	// Standalone Explore has already verified that stdin belongs to a terminal.
@@ -265,9 +248,6 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 	output := root.Writer
 	if output == nil {
 		output = os.Stdout
-	}
-	if selected.Guide {
-		return runGuide(ctx, root, selected.RoutePath(), shell)
 	}
 	if selected.EnableInsertion {
 		return applyCommandInsertionSetup(ctx, output, format, setup.shell, "install", setup.targets)
