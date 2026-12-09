@@ -8,13 +8,13 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
-var adminOrganizationProjectsServiceAccountsAPIKeysCreate = cli.Command{
+var adminOrganizationProjectsServiceAccountsAPIKeysCreate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "create",
 	Usage:   "Creates an API key for a service account in the project.",
 	Suggest: true,
@@ -46,10 +46,33 @@ var adminOrganizationProjectsServiceAccountsAPIKeysCreate = cli.Command{
 			Usage:    "API key scopes.",
 			BodyPath: "scopes",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "spend-limit",
+			Usage:    "The monthly hard spend limit for the new API key.",
+			BodyPath: "spend_limit",
+		},
 	},
 	Action:          handleAdminOrganizationProjectsServiceAccountsAPIKeysCreate,
 	HideHelpCommand: true,
-}
+}, map[string][]requestflag.HasOuterFlag{
+	"spend-limit": {
+		&requestflag.InnerFlag[string]{
+			Name:       "spend-limit.currency",
+			Usage:      "The currency for the threshold amount. Currently, only `USD` is supported.",
+			InnerField: "currency",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "spend-limit.interval",
+			Usage:      "The time interval for evaluating spend against the threshold. Currently, only `month` is supported.",
+			InnerField: "interval",
+		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "spend-limit.threshold-amount",
+			Usage:      "The monthly hard spend limit amount, in USD cents.",
+			InnerField: "threshold_amount",
+		},
+	},
+})
 
 func handleAdminOrganizationProjectsServiceAccountsAPIKeysCreate(ctx context.Context, cmd *cli.Command) error {
 	client := openai.NewClient(getDefaultRequestOptions(cmd)...)

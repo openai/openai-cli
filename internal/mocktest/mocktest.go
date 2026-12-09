@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openai/openai-cli/internal/testutil/fileperms"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,15 +54,11 @@ func restoreNetwork(origClient, origDefault http.RoundTripper) {
 	http.DefaultClient.Transport, http.DefaultTransport = origClient, origDefault
 }
 
-// TestRunMockTestWithFlags runs a test against a mock server with the provided
-// CLI args and ensures it succeeds
 func TestRunMockTestWithFlags(t *testing.T, args ...string) {
 	t.Helper()
 	TestRunMockTestWithPipeAndFlags(t, nil, args...)
 }
 
-// TestRunMockTestWithPipeAndFlags runs a test against a mock server with the provided
-// data piped over stdin and CLI args and ensures it succeeds
 func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...string) {
 	t.Helper()
 	if testRetiredCommand(t, pipeData, args) {
@@ -70,7 +67,6 @@ func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...stri
 	origClient, origDefault := blockNetworkExceptMockServer()
 	defer restoreNetwork(origClient, origDefault)
 
-	// Check if mock server is running
 	conn, err := net.DialTimeout("tcp", mockServerURL.Host, 2*time.Second)
 	if err != nil {
 		require.Fail(t, "Mock server is not running on "+mockServerURL.Host+". Please start the mock server before running tests.")
@@ -84,6 +80,14 @@ func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...stri
 	binary, err := suiteCLI(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	// This generated example predates the CLI's explicit secret delivery flag.
+	// Keep exercising its API request without printing the generated secret.
+	for index, argument := range args {
+		if argument == "admin:organization:admin-api-keys" && index+1 < len(args) && args[index+1] == "create" {
+			args = append(args, "--secret-output", filepath.Join(fileperms.PrivateTempDir(t), "admin-key.json"))
+			break
+		}
 	}
 	args = append([]string{"--base-url", mockServerURL.String()}, args...)
 	t.Logf("Testing command: openai %s", strings.Join(args, " "))

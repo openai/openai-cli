@@ -2,6 +2,7 @@ package costs
 
 import (
 	"fmt"
+	"strings"
 	"time"
 	_ "time/tzdata" // Keep IANA date boundaries available on supported platforms.
 )
@@ -73,4 +74,24 @@ func costReportMidnight(value string, zone *time.Location) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("the Costs API reports whole UTC days; choose UTC or a date whose local midnight is midnight UTC")
 	}
 	return local, nil
+}
+
+func parseComparisonRange(value string, period costReportRange) (costReportRange, error) {
+	var from, to string
+	if value == "previous" {
+		start := period.StartTime - (period.EndTime - period.StartTime)
+		from = time.Unix(start, 0).UTC().Format(time.DateOnly)
+		to = period.From
+	} else {
+		var ok bool
+		from, to, ok = strings.Cut(value, "..")
+		if !ok {
+			return costReportRange{}, fmt.Errorf("--compare requires previous or YYYY-MM-DD..YYYY-MM-DD")
+		}
+	}
+	comparison, err := parseCostReportRange(from, to, period.Timezone)
+	if err != nil {
+		return costReportRange{}, fmt.Errorf("--compare: %w", err)
+	}
+	return comparison, nil
 }

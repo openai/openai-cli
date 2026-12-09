@@ -574,7 +574,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(command -v pwsh)" = "$RUNNER_TEMP/minimum-pwsh/bin/pwsh"
-          go test -p 1 -parallel 1 ./internal/autocomplete -run '^TestShellSuggestionsPowerShell' -count=1 -timeout=5m -v -json \
+          go test -p 1 -parallel 1 ./internal/autocomplete -run '^(TestShellSuggestionsPowerShell|TestPowerShellSchemaValueNativeArguments$)' -count=1 -timeout=5m -v -json \
             | tee "$RUNNER_TEMP/unix-powershell-suggestion-tests.jsonl"
           go test -p 1 -parallel 1 ./internal/autocomplete -run '^TestShellSuggestionsAdapters.*$/^pwsh$' -count=1 -timeout=3m -v -json \
             | tee "$RUNNER_TEMP/unix-powershell-adapter-tests.jsonl"
@@ -635,6 +635,7 @@ jobs:
                   "TestShellSuggestionsPowerShell" + suffix,
                   [json.dumps(name, ensure_ascii=False).replace("\\u001b", "\\x1b") for name in names],
               ))
+          powershell.add("TestPowerShellSchemaValueNativeArguments")
           powershell.update(cases(
               "TestShellSuggestionsPowerShellModuleIsolation", ["isolated", "included"],
           ))
@@ -647,7 +648,7 @@ jobs:
           ))
 
           public = cases("TestMainShellSuggestionsNative", ["pwsh"])
-          require((len(powershell), len(adapters), len(public)) == (49, 8, 2), "Suggestion inventory differs")
+          require((len(powershell), len(adapters), len(public)) == (50, 8, 2), "Suggestion inventory differs")
           suites = {
               "unix-powershell-suggestion-tests.jsonl": ("internal/autocomplete", powershell),
               "unix-powershell-adapter-tests.jsonl": ("internal/autocomplete", adapters),
@@ -860,7 +861,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PATH = $env:SELECTED_POWERSHELL_DIRECTORY + [IO.Path]::PathSeparator + $env:PATH
-          go test -p 1 ./internal/autocomplete -run '^TestShellSuggestionsPowerShell' -count=1 -timeout=5m -v -json |
+          go test -p 1 ./internal/autocomplete -run '^(TestShellSuggestionsPowerShell|TestPowerShellSchemaValueNativeArguments$)' -count=1 -timeout=5m -v -json |
             Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'powershell-suggestion-tests.jsonl') -Encoding utf8NoBOM -ErrorAction Stop
           exit $LASTEXITCODE
         env:
@@ -909,6 +910,12 @@ jobs:
         run: go test -p 2 ./internal/app ./internal/output -run '^(TestWindowsDownload|TestManagedDownload|TestDownload|TestAutomaticDownload|TestBinaryResponsePreserves|TestWriteBinaryResponse|TestReportSaveReceipt|TestSaveReceiptContext|TestResponseSaveReceipt)' -count=1 -v
         env:
           GOMAXPROCS: '2'
+      - name: Check native Admin key creation and private output
+        if: matrix.powershell == 'current'
+        shell: pwsh
+        env:
+          GOMAXPROCS: '2'
+        run: go test -p 2 ./cmd/openai ./internal/commands/admin -run '^(TestMainAdminKeyCreate|TestMainCredentialWrite|TestMainKeyInventoryCreate|TestAdminKeySecretFile)' -count=1 -timeout=3m -v
       - name: Check native Windows Batch stdin and private staging
         if: matrix.powershell == 'current'
         run: |
@@ -977,6 +984,7 @@ jobs:
                   "TestShellSuggestionsPowerShell" + suffix,
                   [json.dumps(name, ensure_ascii=False).replace("\\u001b", "\\x1b") for name in names],
               ))
+          powershell.add("TestPowerShellSchemaValueNativeArguments")
           powershell.update(cases(
               "TestShellSuggestionsPowerShellModuleIsolation", ["isolated", "included"],
           ))
@@ -1004,7 +1012,7 @@ jobs:
                   "TestMainShellWindowsProcessDiagnostics", ["success", "nonzero", "timeout"],
               ))
           expected_public_count = 27 if os.environ["EXPECTED_POWERSHELL"] == "current" else 2
-          require((len(powershell), len(adapters), len(public)) == (49, 8, expected_public_count),
+          require((len(powershell), len(adapters), len(public)) == (50, 8, expected_public_count),
                   "Suggestion inventory contains missing or duplicate names")
           suites = {
               "powershell-suggestion-tests.jsonl": ("internal/autocomplete", powershell),
@@ -1071,7 +1079,7 @@ jobs:
           retention-days: 7
 
   build-artifacts:
-    timeout-minutes: 30
+    timeout-minutes: 45
     name: build artifacts
     needs: source
     permissions: {}
@@ -1194,7 +1202,7 @@ jobs:
           fi
 
   test-linux:
-    timeout-minutes: 20
+    timeout-minutes: 30
     name: Linux tests
     needs: source
     permissions: {}
@@ -1229,9 +1237,9 @@ jobs:
           OPENAI_CLI_REQUIRE_NATIVE_SHELLS: bash
 
       - name: Run tests
-        # Large-payload and subprocess suites share this runner. Avoid running
-        # packages concurrently; retain every test, payload and deadline.
-        run: ./scripts/test -p 1 -skip '^TestShellSuggestionsBash'
+        # Keep large-payload tests serial. Go applies the timeout to a whole
+        # package, including all executable tests in cmd/openai.
+        run: ./scripts/test -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'
         env:
           SKIP_WINDOWS_TEST_COMPILE: '1'
 

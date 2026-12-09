@@ -5,8 +5,12 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
+	"strings"
+	"unicode"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/commands/skills"
 	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
@@ -18,6 +22,10 @@ import (
 )
 
 type responseAnswerOnlyKey struct{}
+
+type responseAnswerOptions struct {
+	requireVisibleText bool
+}
 
 func configureResponseAnswerOutput(root *cli.Command) {
 	resource := root.Command("responses")
@@ -44,12 +52,13 @@ func configureResponseAnswerOutput(root *cli.Command) {
 		case root.String("transform") != "", root.Bool("raw-output"), cmd.IsSet("max-items"):
 			return &localcommands.LocalError{Message: "--answer-only cannot be combined with --transform, --raw-output, or --max-items."}
 		}
-		return next(context.WithValue(ctx, responseAnswerOnlyKey{}, true), cmd)
+		opts := responseAnswerOptions{requireVisibleText: skills.FromPicker(cmd)}
+		return next(context.WithValue(ctx, responseAnswerOnlyKey{}, opts), cmd)
 	}
 }
 
 func responseAnswerOnly(ctx context.Context) bool {
-	enabled, _ := ctx.Value(responseAnswerOnlyKey{}).(bool)
+	_, enabled := ctx.Value(responseAnswerOnlyKey{}).(responseAnswerOptions)
 	return enabled
 }
 
@@ -69,6 +78,16 @@ func showOnlyResponseAnswer(value gjson.Result, opts ShowJSONOpts) error {
 	parts, err := transformers.ProjectResponseOutputText(opts.Context, value)
 	if err != nil {
 		return err
+	}
+	// A blank answer would leave only the picker's selection receipt. Preserve
+	// whitespace in scripted output and let refusals keep their own diagnostic.
+	options, _ := opts.Context.Value(responseAnswerOnlyKey{}).(responseAnswerOptions)
+	if options.requireVisibleText && !slices.ContainsFunc(parts, func(p readable.StreamPart) bool {
+		return p.Refusal || strings.IndexFunc(p.Text, func(r rune) bool {
+			return !unicode.IsSpace(r) && !unicode.In(r, unicode.Cf, unicode.Variation_Selector)
+		}) >= 0
+	}) {
+		parts = nil
 	}
 	writer := readable.NewAnswerStreamWriter(clioutput.Writer{Context: opts.Context, Sink: opts.Stdout})
 	if err := writeResponseAnswerParts(writer, parts); err != nil {

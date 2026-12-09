@@ -45,6 +45,10 @@ func TestProjectAPIKeyUpdateRequestContract(t *testing.T) {
 		// An explicit empty list selects All permissions; omission preserves restrictions.
 		{name: "all permissions JSON", stdin: `{"scopes":[]}`, wantJSON: `{"scopes":[]}`},
 		{name: "all permissions YAML", stdin: "scopes: []\n", wantJSON: `{"scopes":[]}`},
+		{name: "spend limit outer flag", flags: []string{"--spend-limit", `{"currency":"USD","interval":"month","threshold_amount":12345}`}, wantJSON: `{"spend_limit":{"currency":"USD","interval":"month","threshold_amount":12345}}`},
+		{name: "spend limit inner flags nested command", nested: true, flags: []string{"--spend-limit.currency", "USD", "--spend-limit.interval", "month", "--spend-limit.threshold-amount", "12345"}, wantJSON: `{"spend_limit":{"currency":"USD","interval":"month","threshold_amount":12345}}`},
+		{name: "clear spend limit flag", flags: []string{"--spend-limit", "null"}, wantJSON: `{"spend_limit":null}`},
+		{name: "clear spend limit JSON", stdin: `{"spend_limit":null}`, wantJSON: `{"spend_limit":null}`},
 		{name: "combined flags", flags: []string{"--expires-in-seconds", "60", "--scope", "api.files.read"}, wantJSON: `{"expires_in_seconds":60,"scopes":["api.files.read"]}`},
 	}
 	for _, test := range tests {

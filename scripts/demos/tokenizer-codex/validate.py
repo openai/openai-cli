@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Validate local utility transcripts and recorded process exit statuses."""
 
 import json
 import pathlib

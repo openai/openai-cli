@@ -23,11 +23,12 @@ import (
 	"github.com/openai/openai-cli/internal/readable"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-cli/internal/terminalimage"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 )
 
-// imagePickerOptions configures the interactive image settings.
 type imagePickerOptions struct {
+	connection    imagePickerConnection
+	editScope     string
 	accountModels func() tea.Cmd
 	Prompt        string
 	// Shell selects quoting for the displayed command, never execution.
@@ -41,12 +42,12 @@ type imagePickerOptions struct {
 	printCommand func(string) error
 }
 
-// imagePickerResult contains arguments for the existing images generate command.
 // The picker itself never makes API requests or writes image files.
 type imagePickerResult struct {
-	Args      []string
-	Canceled  bool
-	PrintOnly bool
+	connection imagePickerConnection
+	Args       []string
+	Canceled   bool
+	PrintOnly  bool
 	// ExitCode preserves external signal status after terminal cleanup.
 	ExitCode   int
 	settings   imagePickerSettings
@@ -70,6 +71,8 @@ func runImagePicker(parent context.Context, input, output *os.File, options imag
 	if err != nil {
 		return imagePickerResult{}, err
 	}
+	model.editContext = parent
+	defer model.stopAttachmentEditor()
 	initialSettings := model.settings
 	model.workspace = options.workspace != nil
 	defer model.cancelFolderWork()
@@ -270,14 +273,19 @@ func (w *imagePickerOutput) Err() error {
 }
 
 type imagePickerSettings struct {
+	editScope string
 	imageStudioOptions
+	editSources, editMarkup                                            string // NUL separates paths without a filename encoding assumption.
 	prompt, model, size, quality, background, format, count, outputDir string
 }
 
 type imagePicker struct {
+	connection        imagePickerConnection
 	accountModels     func() tea.Cmd
 	accountPending    bool
 	accountIDs        []string
+	editContext       context.Context
+	editSession       *attachmentSession
 	settings          imagePickerSettings
 	settingInput      forminput.Editor
 	linkedSize        string
@@ -315,6 +323,7 @@ type imagePickerRow struct {
 func newImagePicker(options imagePickerOptions) (*imagePicker, error) {
 	m := &imagePicker{
 		accountModels: options.accountModels,
+		connection:    options.connection,
 		settings:      imagePickerSettings{prompt: options.Prompt, model: defaultSavedImageModel, size: "1024x1024", quality: "auto", background: "auto", format: "png", count: "1"},
 		page:          "settings", focus: "prompt", color: true, dark: cliterminal.DarkBackground(os.Getenv("COLORFGBG")), profile: colorprofile.TrueColor,
 		draft: []rune(options.Prompt), cursor: len([]rune(options.Prompt)),
@@ -351,6 +360,22 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			m.result = imagePickerResult{Canceled: true}
 			return m, tea.Quit
 		}
+	}
+	if session, ok := message.(*attachmentSession); ok {
+		m.applyAttachmentEditor(session)
+		return m, nil
+	}
+	if m.editSession != nil {
+		switch event := message.(type) {
+		case tea.KeyPressMsg:
+			if event.String() == "esc" {
+				m.editSession.cancel()
+			}
+		case tea.WindowSizeMsg:
+			m.width, m.height = event.Width, event.Height
+			m.clampCommandOffset()
+		}
+		return m, nil
 	}
 	// Ignore queued keys and paste after submission; run the captured command once.
 	if len(m.result.Args) != 0 {
@@ -443,6 +468,10 @@ func (m *imagePicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		switch key {
+		case "f4":
+			if m.workspace {
+				return m, m.startAttachmentEditor()
+			}
 		case "ctrl+g":
 			return m, m.activate(imagePickerRow{id: "generate"})
 		case "ctrl+p":
@@ -699,6 +728,8 @@ func (m *imagePicker) apply(value string) {
 
 func (m *imagePicker) activate(row imagePickerRow) tea.Cmd {
 	switch row.id {
+	case "attachments":
+		return m.startAttachmentEditor()
 	case "folder", "folder-default", "folder-current", "folder-path", "folder-back":
 		return m.activateFolder(row.id)
 	case "choice":
@@ -726,16 +757,18 @@ func (m *imagePicker) activate(row imagePickerRow) tea.Cmd {
 		}
 	case "width", "height", "exact-model", "svg-model", "duration", "compression":
 		m.beginSetting(row.id)
-	case "model", "size", "quality", "background", "format", "count", "complexity", "template", "svg-effort", "frames", "moderation", "partials":
+	case "model", "size", "quality", "background", "format", "count", "complexity", "template", "svg-effort", "frames", "moderation", "partials", "fidelity":
 		m.returnPage, m.returnSelected = m.page, m.selected
 		m.choose(row.id)
 
 	case "more":
 		m.page, m.selected = "more", 0
 	case "generate", "print":
-		if row.id == "print" && cliterminal.ShellQuoter(m.shell) == nil {
-			m.setNote(imagePickerUnsupportedShell, imageWarning)
-			return nil
+		if row.id == "print" {
+			if why := m.connection.unavailable(m.shell); why != "" {
+				m.setNote(why, imageWarning)
+				return nil
+			}
 		}
 		if m.validPrompt() {
 			return m.submitWithFolder(row.id == "print")
@@ -757,6 +790,8 @@ func (m *imagePicker) selectCurrent(field string) {
 
 func (m *imagePicker) validPrompt() bool {
 	switch {
+	case m.settings.unsupportedMarkup():
+		m.setNote(studioMarkupModelNote, imageWarning)
 	case !m.settings.validStudioSize():
 		m.setNote("Adjust custom dimensions to the model’s size limits.", imageWarning)
 	case strings.TrimSpace(m.settings.prompt) == "":

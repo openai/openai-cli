@@ -30,15 +30,15 @@ func TestDestructiveConfirmationTerminal(t *testing.T) {
 		name, answer, command, prompt, response, result string
 		status, requests, exit                          int
 	}{
+		{"archive", "\n", "projects archive proj_demo", "Archive project proj_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
+		{"remove member", "\n", "projects users delete proj_demo user_demo", "Remove user user_demo from project proj_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"default", "\n", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"no", "n\n", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"EOF", "\x04", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"interrupt", "\x03", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 130},
 		{"yes", "y\n", "skills delete skill_demo", "Delete skill skill_demo?", `{"id":"skill_demo","deleted":true,"object":"skill.deleted"}`, "Deleted skill skill_demo.", 200, 1, 0},
 		{"nested", "YES\n", "vector-stores files delete --vector-store-id vs_test --file-id file_demo", "Remove file file_demo from vector store vs_test?", `{"id":"file_demo","deleted":true,"object":"vector_store.file.deleted"}`, "Removed file file_demo from vector store vs_test.", 200, 1, 0},
-		{"wrong thread", "y\n", "beta threads runs cancel thread_test run_demo", "Cancel run run_demo in thread thread_test?", `{"id":"run_demo","object":"thread.run","thread_id":"thread_other","status":"cancelled"}`, "The API did not confirm the request to cancel run run_demo in thread thread_test.", 200, 1, 0},
 		{"wrong vector store", "y\n", "vector-stores file-batches cancel vs_test batch_demo", "Cancel file batch batch_demo in vector store vs_test?", `{"id":"batch_demo","object":"vector_store.files_batch","vector_store_id":"vs_other","status":"in_progress"}`, "The API did not confirm the request to cancel file batch batch_demo in vector store vs_test.", 200, 1, 0},
-		{"matching thread", "y\n", "beta threads runs cancel thread_test run_demo", "Cancel run run_demo in thread thread_test?", `{"id":"run_demo","object":"thread.run","thread_id":"thread_test","status":"cancelled"}`, "Canceled run run_demo in thread thread_test.", 200, 1, 0},
 		{"queued", "y\n", "skills delete skill_demo", "Delete skill skill_demo?", `{"id":"skill_demo","deleted":true}`, "Request accepted to delete skill skill_demo.", 202, 1, 0},
 		{"failure", "y\n", "skills delete skill_demo", "Delete skill skill_demo?", `{"error":{"message":"Unavailable."}}`, "503", 503, 1, 1},
 	} {

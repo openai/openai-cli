@@ -54,6 +54,9 @@ func TestMainExploreRootHelpIntroducesOfflineSearch(t *testing.T) {
 			help := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url", "OPENAI_ADMIN_KEY="}, strings.Fields(admin)...)
 			require.Zero(t, help.code, "%+v", help)
 			require.Empty(t, help.stderr)
+			for _, route := range []string{"auth status", "org --help", "projects setup --help"} {
+				require.Contains(t, help.stdout, route)
+			}
 			require.Contains(t, help.stdout, "\nACCESS\n  admin-api-keys ")
 			require.Contains(t, help.stdout, "\nUSAGE AND SPENDING\n  limits ")
 		})
@@ -165,6 +168,8 @@ func TestMainExploreRanksCommandsForCommonTasks(t *testing.T) {
 		{"audio to text", "audio transcribe"},
 		{"upload a JSONL file", "files upload"},
 		{"upload a skill", "skills create --files ./demo-skill"},
+		{"use a skill", "skills use"},
+		{"run a skill", "skills use"},
 		{"upload a file for a future batch", "files upload"},
 		{"start a batch", "batches submit requests.jsonl"},
 	} {

@@ -38,7 +38,7 @@ func TestReadPipedInputPreservesRoutingAndProvenance(t *testing.T) {
 					contents := requestflag.ExtractRequestContents(command)
 					security := &StdinSecurity{enabled: untrusted}
 
-					consumed, err := ReadPipedInput(command, strings.NewReader(input), &contents, security, acceptBody)
+					consumed, err := ReadPipedInput(t.Context(), command, strings.NewReader(input), &contents, security, acceptBody)
 
 					require.NoError(t, err)
 					require.True(t, consumed)
@@ -97,8 +97,8 @@ func TestReadPipedInputPreservesBodyShapesAndErrors(t *testing.T) {
 		{"scalar", "true", "", true, true, true, ""},
 		{"null", "null", "", true, nil, true, ""},
 		{"bodyless array", `["synthetic"]`, "", false, map[string]any{}, true, ""},
-		{"scalar conflict", `["synthetic"]`, "synthetic-explicit", true, nil, true, "Cannot merge flags with a body that is not a map:"},
-		{"malformed", "{", "", true, nil, true, "Failed to parse piped data as YAML/JSON:"},
+		{"scalar conflict", `["synthetic"]`, "synthetic-explicit", true, nil, true, "cannot merge flags with a non-object request body"},
+		{"malformed", "{", "", true, nil, true, "invalid piped data: expected one YAML or JSON document"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			flag := &requestflag.Flag[string]{Name: "input", BodyPath: "input"}
@@ -109,11 +109,11 @@ func TestReadPipedInputPreservesBodyShapesAndErrors(t *testing.T) {
 			command := &cli.Command{Flags: []cli.Flag{flag}}
 			contents := requestflag.ExtractRequestContents(command)
 
-			consumed, err := ReadPipedInput(command, strings.NewReader(test.input), &contents, &StdinSecurity{}, test.acceptBody)
+			consumed, err := ReadPipedInput(t.Context(), command, strings.NewReader(test.input), &contents, &StdinSecurity{}, test.acceptBody)
 
 			require.Equal(t, test.wantConsumed, consumed)
 			if test.wantError != "" {
-				require.ErrorContains(t, err, test.wantError)
+				require.EqualError(t, err, test.wantError)
 				return
 			}
 			require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestReadPipedInputPreservesBorrowedReaderAndReadCause(t *testing.T) {
 			command := &cli.Command{}
 			contents := requestflag.RequestContents{Body: map[string]any{"existing": "synthetic"}}
 
-			consumed, err := ReadPipedInput(command, reader, &contents, &StdinSecurity{}, true)
+			consumed, err := ReadPipedInput(t.Context(), command, reader, &contents, &StdinSecurity{}, true)
 
 			require.False(t, reader.closed)
 			if fail {
@@ -178,7 +178,7 @@ func TestReadPipedInputPreservesAliasedObjectSiblings(t *testing.T) {
 				}
 				command := &cli.Command{Flags: []cli.Flag{outer, inner}}
 				contents := requestflag.ExtractRequestContents(command)
-				consumed, err := ReadPipedInput(command, strings.NewReader(input), &contents, &StdinSecurity{}, true)
+				consumed, err := ReadPipedInput(t.Context(), command, strings.NewReader(input), &contents, &StdinSecurity{}, true)
 				require.NoError(t, err)
 				require.True(t, consumed)
 				wantField := override
@@ -202,7 +202,7 @@ func TestReadPipedInputRejectsAdditionalDocuments(t *testing.T) {
 			"true\n---\nfalse\n",
 		} {
 			contents := requestflag.RequestContents{Body: map[string]any{"existing": "synthetic"}}
-			consumed, err := ReadPipedInput(&cli.Command{}, strings.NewReader(input), &contents, &StdinSecurity{}, acceptBody)
+			consumed, err := ReadPipedInput(t.Context(), &cli.Command{}, strings.NewReader(input), &contents, &StdinSecurity{}, acceptBody)
 			require.True(t, consumed)
 			require.ErrorContains(t, err, "piped data", "input=%q", input)
 			require.NotContains(t, err.Error(), "synthetic-private")

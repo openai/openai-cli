@@ -256,7 +256,7 @@ func testWindowsOutputTerminalLifecycle(t *testing.T, scenario string, quiet boo
 		}
 	} else if scenario == "explore-quit" {
 		observed, err := os.ReadFile(filepath.Join(home, "viewer-observed.json"))
-		if err != nil || !bytes.Contains(observed, []byte("synthetic-viewer-")) || !bytes.Contains(observed, []byte("q/enter")) {
+		if err != nil || !bytes.Contains(observed, []byte("synthetic-viewer-")) || !bytes.Contains(observed, []byte("q quit")) {
 			t.Fatalf("q did not follow an observed viewer: %q %v", observed, err)
 		}
 	} else {
@@ -307,7 +307,7 @@ func TestMainDispatchOutputWindowsTerminalChild(t *testing.T) {
 			deadline := time.Now().Add(7 * time.Second)
 			for time.Now().Before(deadline) {
 				screen, err := readOutputConsole(console)
-				if err == nil && strings.Contains(screen, "synthetic-viewer-") && strings.Contains(screen, "q/enter") {
+				if err == nil && strings.Contains(screen, "synthetic-viewer-") && strings.Contains(screen, "q quit") {
 					data, _ := json.Marshal(screen)
 					if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), "viewer-observed.json"), data, 0600); err != nil {
 						return

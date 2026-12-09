@@ -17,7 +17,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
-	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
 	filecommands "github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
@@ -29,33 +28,12 @@ import (
 	"github.com/openai/openai-cli/internal/readable"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
 // Temporary forwarding value for the generated runtime bridge.
 var OutputFormats = clioutput.Formats
-
-// ValidateBaseURL forwards scheme validation for the generated runtime bridge.
-func ValidateBaseURL(value, source string) error {
-	return requestconfig.ValidateBaseURL(value, source)
-}
-
-// GetDefaultRequestOptions keeps feature middleware composition with its current owner.
-func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
-	opts := requestconfig.DefaultOptions(cmd, Version, audio.CaptureText, captureSaveReceiptPolicy(cmd), webhooks.CaptureTestRequest)
-	if cmd.Metadata[listPagerMetadata] == true {
-		opts = append(opts, option.WithMiddleware(registeredListRequest))
-	}
-	if isDestructiveCommand(cmd) && interactiveDestruction(cmd) {
-		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, admin.IsCredentialWrite(cmd))...)
-		opts = append(opts, option.WithMiddleware(confirmDestructiveRequest(cmd)))
-	} else if admin.IsCredentialWrite(cmd) {
-		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
-	}
-	return append(opts, agentsRequestOptions(cmd)...)
-}
 
 func isTerminal(w io.Writer) bool { return terminal.IsWriterTerminal(w) }
 
@@ -182,7 +160,6 @@ func copyDownloadFile(file io.WriteCloser, source io.Reader) (err error) {
 // based on the Content-Disposition header or sniffing the MIME filetype of the response.
 func createDownloadFile(response *http.Response, data []byte) (*os.File, error) {
 	filename := "file"
-	// If the header provided an output filename, use that
 	disp := response.Header.Get("Content-Disposition")
 	_, params, err := mime.ParseMediaType(disp)
 	if err == nil {
@@ -206,7 +183,6 @@ func createDownloadFile(response *http.Response, data []byte) (*os.File, error) 
 		}
 	}
 
-	// If file already exists, create a unique filename using CreateTemp
 	ext := filepath.Ext(filename)
 	if ext == "" {
 		ext = guessExtension(data)
@@ -291,17 +267,16 @@ func formatJSONForOutput(res gjson.Result, opts ShowJSONOpts, destination io.Wri
 
 const warningExploreNotSupported = "Warning: Output format 'explore' not supported for non-terminal output; falling back to 'json'\n"
 
-// ShowJSONOpts configures how JSON output is displayed.
 type ShowJSONOpts struct {
 	Context        context.Context // request cancellation; defaults to context.Background()
 	Operation      string          // generated operation identifier; empty for error presentation
 	OutputKind     OutputKind      // response, page item, or stream event; unspecified for errors
-	ExplicitFormat bool            // true if the user explicitly passed --format
+	ExplicitFormat bool
 	Format         string          // output format (auto, text, explore, json, jsonl, pretty, raw, yaml)
 	RawOutput      bool            // like jq -r: print strings without JSON quotes
 	Stderr         io.Writer       // stderr for warnings; injectable for testing; defaults to os.Stderr
 	Stdout         io.Writer       // output destination; defaults to os.Stdout
-	Title          string          // display title
+	Title          string
 	Transform      string          // GJSON path to extract before displaying
 
 	// The caller cancels Context on signals, so the explorer must not also handle them.
@@ -320,7 +295,6 @@ func (o *ShowJSONOpts) setDefaults() {
 	}
 }
 
-// ShowJSON displays a single JSON result to the user.
 func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 	if list := currentRegisteredList(opts.Context); list != nil && opts.OutputKind != OutputStreamEvent {
 		return list.collectResponse(res, opts)
@@ -372,8 +346,12 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	}
 	if text, ok := audio.TextResult(opts.Context, opts.Operation, opts.OutputKind); ok {
 		if opts.Transform == "" && (strings.EqualFold(opts.Format, "raw") || opts.RawOutput) {
-			if opts.RawOutput && isTerminal(opts.Stdout) {
-				text = jsonview.SanitizeTerminalString(text)
+			if isTerminal(opts.Stdout) {
+				if opts.RawOutput {
+					text = jsonview.SanitizeTerminalString(text)
+				} else {
+					text = readable.Text(text)
+				}
 			}
 			_, err := (clioutput.Writer{Context: opts.Context, Sink: opts.Stdout}).WriteString(text)
 			return err
@@ -590,7 +568,6 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 		terminalHeight = 40
 	}
 
-	// Decide whether or not to use a pager based on whether it's a short output or a long output.
 	usePager := false
 	output := []byte{}
 	numberOfNewlines := 0

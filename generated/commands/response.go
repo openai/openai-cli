@@ -8,9 +8,9 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/responses"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -45,6 +45,11 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:     "conversation",
 			Usage:    "The conversation that this response belongs to. Items from this conversation are prepended to `input_items` for this response request.\nInput items and output items from this response are automatically added to this conversation after this response completes.\n",
 			BodyPath: "conversation",
+		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "image",
+			Usage:    "Request level image options.",
+			BodyPath: "image",
 		},
 		&requestflag.Flag[any]{
 			Name:     "include",
@@ -95,11 +100,6 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:     "previous-response-id",
 			Usage:    "The unique ID of the previous response to the model. Use this to\ncreate multi-turn conversations. Learn more about\n[conversation state](https://developers.openai.com/api/docs/guides/conversation-state). Cannot be used in conjunction with `conversation`.\n",
 			BodyPath: "previous_response_id",
-		},
-		&requestflag.Flag[map[string]any]{
-			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
-			BodyPath: "prompt",
 		},
 		&requestflag.Flag[*string]{
 			Name:     "prompt-cache-key",
@@ -233,6 +233,13 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			OuterIsArrayOfObjects: true,
 		},
 	},
+	"image": {
+		&requestflag.InnerFlag[string]{
+			Name:       "image.context-compression",
+			Usage:      "Controls image context optimization. Defaults to `auto`, which uses the model, transport, and input to select a policy. Use `enabled` to require compression support or `disabled` to turn it off.",
+			InnerField: "context_compression",
+		},
+	},
 	"moderation": {
 		&requestflag.InnerFlag[string]{
 			Name:       "moderation.model",
@@ -243,23 +250,6 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "moderation.policy",
 			Usage:      "The policy to apply to moderated response input and output.",
 			InnerField: "policy",
-		},
-	},
-	"prompt": {
-		&requestflag.InnerFlag[string]{
-			Name:       "prompt.id",
-			Usage:      "The unique identifier of the prompt template to use.",
-			InnerField: "id",
-		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "prompt.variables",
-			Usage:      "Optional map of values to substitute in for variables in your\nprompt. The substitution values can either be strings, or other\nResponse input types like images or files.\n",
-			InnerField: "variables",
-		},
-		&requestflag.InnerFlag[*string]{
-			Name:       "prompt.version",
-			Usage:      "Optional version of the prompt template.",
-			InnerField: "version",
 		},
 	},
 	"prompt-cache-options": {
@@ -412,6 +402,11 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 			Required: true,
 			BodyPath: "model",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "image",
+			Usage:    "Request level image options.",
+			BodyPath: "image",
+		},
 		&requestflag.Flag[any]{
 			Name:     "input",
 			Usage:    "Text, image, or file inputs to the model, used to generate a response",
@@ -451,6 +446,13 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 	Action:          handleResponsesCompact,
 	HideHelpCommand: true,
 }, map[string][]requestflag.HasOuterFlag{
+	"image": {
+		&requestflag.InnerFlag[string]{
+			Name:       "image.context-compression",
+			Usage:      "Controls image context optimization. Defaults to `auto`, which uses the model, transport, and input to select a policy. Use `enabled` to require compression support or `disabled` to turn it off.",
+			InnerField: "context_compression",
+		},
+	},
 	"prompt-cache-options": {
 		&requestflag.InnerFlag[string]{
 			Name:       "prompt-cache-options.mode",

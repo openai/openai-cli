@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 )
 
 // An organization invitation can cover several projects. Reuse only an
@@ -129,6 +129,11 @@ func (r *projectSetupRun) matchesInvite(invite *openai.Invite) (bool, error) {
 	if invite == nil || !strings.EqualFold(invite.Email, r.input.Email) {
 		return false, nil
 	}
+	// A fresh request can grant access to exactly one project. Previously
+	// issued invitations can legitimately include other projects.
+	if r.inviteAttempted && len(invite.Projects) != 1 {
+		return false, r.failure(nil, "The new invitation did not confirm access to exactly one project. Inspect the invitation before retrying.")
+	}
 	var role string
 	var found bool
 	for _, p := range invite.Projects {
@@ -152,7 +157,7 @@ func (r *projectSetupRun) resolveGroupRole() error {
 		return r.failure(resp, "Could not resolve the requested project role. No access changes were made.")
 	}
 	scopedID := r.input.GroupRoleID + "__api-project__" + r.result.ProjectID
-	if role == nil || !projectSetupID(r.cmd, role.ID) || (role.ID != r.input.GroupRoleID && (!role.PredefinedRole || role.ID != scopedID)) {
+	if role == nil || !projectSetupRoleID(r.cmd, r.result.ProjectID, role.ID) || (role.ID != r.input.GroupRoleID && (!role.PredefinedRole || role.ID != scopedID)) {
 		return r.failure(nil, "The project role lookup did not identify the requested role. No access changes were made.")
 	}
 	r.input.GroupRoleID = role.ID

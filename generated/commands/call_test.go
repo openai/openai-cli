@@ -25,7 +25,6 @@ func TestRealtimeCallsAccept(t *testing.T) {
 			"--model", "gpt-realtime",
 			"--output-modality", "text",
 			"--parallel-tool-calls=true",
-			"--prompt", "{id: id, variables: {foo: string}, version: version}",
 			"--reasoning", "{effort: minimal}",
 			"--tool-choice", "none",
 			"--tool", "{description: description, name: name, parameters: {}, type: function}",
@@ -54,9 +53,6 @@ func TestRealtimeCallsAccept(t *testing.T) {
 			"--model", "gpt-realtime",
 			"--output-modality", "text",
 			"--parallel-tool-calls=true",
-			"--prompt.id", "id",
-			"--prompt.variables", "{foo: string}",
-			"--prompt.version", "version",
 			"--reasoning.effort", "minimal",
 			"--tool-choice", "none",
 			"--tool", "{description: description, name: name, parameters: {}, type: function}",
@@ -107,11 +103,6 @@ func TestRealtimeCallsAccept(t *testing.T) {
 			"output_modalities:\n" +
 			"  - text\n" +
 			"parallel_tool_calls: true\n" +
-			"prompt:\n" +
-			"  id: id\n" +
-			"  variables:\n" +
-			"    foo: string\n" +
-			"  version: version\n" +
 			"reasoning:\n" +
 			"  effort: minimal\n" +
 			"tool_choice: none\n" +

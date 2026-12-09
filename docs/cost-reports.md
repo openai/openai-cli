@@ -1,6 +1,6 @@
-# Project cost reports
+# Cost reports
 
-`openai costs report` totals organization costs by project over an explicit date range.
+`openai costs report` totals organization costs by project or line item over a date range.
 It reads the public Costs API with your existing Admin key configuration.
 Set `OPENAI_ADMIN_KEY` through your normal secret manager or environment.
 An explicit `--admin-api-key` overrides `OPENAI_ADMIN_KEY`.
@@ -16,6 +16,7 @@ openai costs report --from 2026-10-01 --to 2026-10-08 --project-id proj_example
 openai --format json costs report --from 2026-10-01 --to 2026-10-08
 openai costs report --from 2026-10-01 --to 2026-10-08 --export csv > costs.csv
 openai costs report --since 30d --group-by project
+openai costs report --since 30d --group-by line-item --export csv
 ```
 
 Use an inclusive start date and an exclusive end date, both in `YYYY-MM-DD`.
@@ -26,38 +27,41 @@ A named timezone works only when both local midnights coincide with UTC midnight
 The CLI rejects a partial UTC day before sending a request.
 Use a start date after the Unix epoch. The API rejects a start timestamp of zero.
 
-`--group-by project` is the default and only report grouping.
+The default grouping is `--group-by project`.
+Use `--group-by line-item` to total costs by billing line item and currency.
 Repeat `--project-id` to filter several exact project IDs.
 These IDs are literal strings, not `@file` references.
 The root `--project` still sets the request header; it does not filter report rows.
 
 ## Output
 
-Text output uses complete project IDs and amounts without color or a pager.
+Text output shows the full project ID or line item, currency, and amount without color or a pager.
 Long rows can wrap in narrow terminals.
-Missing or null project IDs appear as `(unattributed)`.
-Empty project IDs remain separate and appear as `(empty project ID)`.
+Missing or null group values appear as `(unattributed)`.
+An empty string appears as `(empty project ID)` or `(empty line item)`.
 Empty reports say `No cost records.` They do not invent a currency or a zero total.
 
-JSON contains one document with these stable fields:
+The default JSON report contains one document with these fields.
 
 ```json
 {"from":"2026-10-01","to":"2026-10-08","timezone":"UTC","start_time":1790812800,"end_time":1791417600,"group_by":"project","rows":[{"project_id":"proj_example","currency":"usd","amount":"12.34"}]}
 ```
 
 `rows` always contains an array, including `[]` for empty reports.
-`project_id` is a string or `null`.
+Line-item reports set `group_by` to `"line-item"`. Each row contains `line_item`, `currency`, and `amount`.
+For example, `{"line_item":"Input tokens","currency":"usd","amount":"12.34"}`.
+The selected group field is a string or `null`.
 `amount` is an exact decimal string. It never passes through binary floating-point arithmetic.
 Trailing decimal zeros are removed. Amounts are not rounded to two decimal places.
 Negative amounts remain negative.
 Very large exponents use exact scientific notation, such as `1e1000000000`, without expanding their zeros.
-Each project and currency pair has a separate row.
+Each group and currency pair has a separate row.
 Currency identifiers retain the API's spelling; the command does not convert currencies.
-Rows sort by project ID and currency, with unattributed rows first.
+Rows sort by the selected group and currency, with unattributed rows first.
 New unrelated API fields do not change the report schema.
 The generated `openai admin organization usage costs` command still exposes the original API response and filters.
 
-CSV uses `project_id,currency,amount` headers and writes to stdout.
+CSV writes `project_id,currency,amount` or `line_item,currency,amount` to stdout.
 Use `--export csv` without `--format`; global `--format csv` remains unsupported.
 CSV quotes commas, quotes, and newlines.
 Formula-sensitive text cells receive an apostrophe prefix, including formulas after leading whitespace.
@@ -66,13 +70,30 @@ Direct terminal output escapes display controls in text cells.
 Redirected CSV preserves those characters after formula protection.
 Numeric amounts remain exact decimal text.
 Spreadsheet applications can round imported numbers. Use an exact decimal parser when consuming amounts.
-CSV represents both null and empty project IDs as empty cells; JSON preserves their distinction.
+CSV writes an empty cell for both null and empty group values. JSON preserves the distinction.
 Use JSON when exact textual identifiers must remain unchanged.
 
 The report supports `--format auto`, `text`, and `json`.
 It rejects `--transform`, `--raw-output`, and other output formats.
 It ignores stdin. Dates and filters come only from flags.
 Existing request headers, endpoint overrides, organization context, TLS, and Admin authentication remain available.
+
+## Compare two periods
+
+```sh
+openai costs report --since 30d --compare previous --group-by line-item
+openai costs report --from 2026-10-01 --to 2026-11-01 --compare 2026-09-01..2026-10-01 --format json
+```
+
+`previous` selects the preceding period with the same number of UTC days.
+Explicit comparison dates use the same timezone and exclusive end as the primary dates.
+Both requests use the same project filters and grouping.
+Each row includes the current amount, comparison amount, and change (current minus comparison).
+A group present in only one period has zero cost in the other period.
+The command never combines currencies.
+JSON includes `comparison_period` and adds `comparison_amount` and `change` to each row.
+CSV adds the same two columns. The single-period output keeps its existing fields.
+Both periods must finish successfully before the command prints any rows.
 
 ## Completion and failures
 
@@ -96,7 +117,7 @@ This limits each total's precision expansion. Overall memory still depends on re
 
 When this budget is exceeded, the error prints a runnable command to inspect raw Costs options.
 It also prints the report's converted `--start-time` and `--end-time` values.
-Use those values with `--group-by project_id --format raw` to inspect the original records.
+Use those dates with `--format raw` and the reported API grouping, `project_id` or `line_item`.
 Reapply the same project filters and request settings, including the endpoint, organization, credentials, headers, and TLS options.
 The error does not copy those settings into a command because they can contain secrets.
 Each generated Costs request returns one page.

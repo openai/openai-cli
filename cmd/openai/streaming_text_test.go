@@ -425,6 +425,30 @@ func TestMainStreamingFailureDiagnostics(t *testing.T) {
 	}
 }
 
+func TestMainResponsesStreamResultErrorData(t *testing.T) {
+	const partial = `{"type":"response.output_text.delta","item_id":"msg_demo","output_index":0,"content_index":0,"delta":"Partial answer","sequence_number":0}`
+	for _, tc := range []struct{ name, event, selector string }{
+		{"error", `{"type":"error","code":"server_error","message":"Synthetic failure","param":null,"sequence_number":1,"future":9007199254740993}`, "code"},
+		{"failed", `{"type":"response.failed","sequence_number":1,"response":{"status":"failed","error":{"code":"server_error","message":"Synthetic failure"}}}`, "response.error.code"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := streamingTextServer(t, []string{partial, tc.event})
+			args := append(streamingTextArgs("responses"), "--answer-only")
+			full := runReadableCommand(t, server, append(args, "--format-error", "json")...)
+			if full.code != 1 || full.stdout != "Partial answer\n" {
+				t.Fatalf("full event: exit=%d, stdout=%q, stderr=%q", full.code, full.stdout, full.stderr)
+			}
+			if !reflect.DeepEqual(decodeMainErrorObject(t, "json", full.stderr), decodeMainErrorObject(t, "json", tc.event)) {
+				t.Errorf("original event changed: %s", full.stderr)
+			}
+			selected := runReadableCommand(t, server, append(args, "--transform-error", tc.selector)...)
+			if selected.code != 1 || selected.stdout != full.stdout || strings.TrimSpace(selected.stderr) != `"server_error"` {
+				t.Errorf("selected field: exit=%d, stdout=%q, stderr=%q", selected.code, selected.stdout, selected.stderr)
+			}
+		})
+	}
+}
+
 func TestMainStreamingTextDistinguishesEarlyEOFAndEmptyCompletion(t *testing.T) {
 	for _, tc := range []struct {
 		name, command string
@@ -562,7 +586,7 @@ func TestMainDispatchResumedResponseRequiresCompletion(t *testing.T) {
 func TestMainStreamingTextLargeEvent(t *testing.T) {
 	// High memory use is intentional. Do not reduce the probe to accommodate
 	// new output caps. Leave envelope space below the SDK's existing 32 MiB
-	// SSE line limit, as in internal/payloadtest. Keep large cases sequential.
+	// SSE line limit, as in tests/largepayload. Keep large cases sequential.
 	text := strings.Repeat("x", (32<<20)-1024)
 	for _, tc := range []struct{ command, first, last, completed string }{
 		{"responses", `{"type":"response.output_text.delta","item_id":"msg_large","output_index":0,"content_index":0,"delta":"`, `"}`, `{"type":"response.completed","response":{"status":"completed","output":[]}}`},

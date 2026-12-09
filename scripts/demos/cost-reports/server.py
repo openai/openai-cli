@@ -12,13 +12,16 @@ import urllib.parse
 
 
 def main():
-    if len(sys.argv) != 4:
-        raise SystemExit("usage: server.py ADDRESS_FILE REQUEST_LOG FIXTURE_METADATA")
+    if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != "line-item"):
+        raise SystemExit("usage: server.py ADDRESS_FILE REQUEST_LOG FIXTURE_METADATA [line-item]")
+    field, first, second = "project_id", "proj_alpha", "proj_beta"
+    if len(sys.argv) == 5:
+        field, first, second = "line_item", "Input tokens", "Output tokens"
 
-    def result(project, value):
+    def result(label, value):
         return {
             "object": "organization.costs.result",
-            "project_id": project,
+            field: label,
             "amount": {"value": value, "currency": "usd"},
         }
 
@@ -33,12 +36,12 @@ def main():
         }, separators=(",", ":")).encode()
 
     pages = {
-        "": page([result("proj_beta", 4.56), result("proj_alpha", 10)], True, "page-two"),
-        "page-two": page([result("proj_alpha", 2.34)], False, None),
+        "": page([result(second, 4.56), result(first, 10)], True, "page-two"),
+        "page-two": page([result(first, 2.34)], False, None),
     }
     pathlib.Path(sys.argv[3]).write_text(json.dumps({
         "data": "synthetic only",
-        "expected_totals": {"proj_alpha": "12.34", "proj_beta": "4.56"},
+        "expected_totals": {first: "12.34", second: "4.56"},
         "currency": "usd",
         "pages": {cursor: {"bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
                   for cursor, body in pages.items()},
@@ -67,7 +70,7 @@ def main():
                         "the request must select the synthetic Admin credential"
                     expected = {
                         "start_time": ["1790812800"], "end_time": ["1791417600"],
-                        "bucket_width": ["1d"], "group_by[]": ["project_id"], "limit": ["180"],
+                        "bucket_width": ["1d"], "group_by[]": [field], "limit": ["180"],
                     }
                     cursor = query.pop("page", [""])
                     assert len(cursor) == 1 and cursor[0] in pages, "unexpected pagination cursor"

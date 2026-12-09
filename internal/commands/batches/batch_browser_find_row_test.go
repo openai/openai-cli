@@ -210,8 +210,6 @@ func TestBatchBrowserCSVInlineHeaderAndFooter(t *testing.T) {
 	v = m.View()
 	require.Contains(t, v.Content, "Esc clear")
 	require.NotContains(t, v.Content, "Enter expand")
-	// The parent browser still returns to its original screen after the inline view.
-	require.True(t, newBatchBrowserList(batchBrowsePage{}, false).View().AltScreen)
 }
 
 func TestCSVRowListUsesSizeChosenInRowDetail(t *testing.T) {

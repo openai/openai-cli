@@ -3,6 +3,8 @@ package batches
 import (
 	"context"
 	"os"
+
+	cliinput "github.com/openai/openai-cli/internal/input"
 )
 
 // Batch borrows process stdin. Parsing stays synchronous and retains the same
@@ -13,11 +15,5 @@ type batchRequestInput struct {
 }
 
 func (input batchRequestInput) Read(data []byte) (int, error) {
-	if len(data) == 0 {
-		return 0, nil
-	}
-	if err := input.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return readBatchRequestInput(input.ctx, input.file, data)
+	return cliinput.NewBorrowedFileReader(input.ctx, input.file).Read(data)
 }

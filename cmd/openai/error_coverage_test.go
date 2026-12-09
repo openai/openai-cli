@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -208,6 +209,10 @@ func buildErrorCoverageManifest(root *cli.Command) (errorCoverageManifest, error
 			entry.Class += "; terminal workspace"
 			entry.ActionContract = name
 		}
+		switch name {
+		case "admin admin-api-keys create", "admin organization admin-api-keys create", "admin:organization:admin-api-keys create":
+			entry.ActionContract = fixtureAdminCreateOperation
+		}
 		for _, flag := range command.Flags {
 			names := flag.Names()
 			if len(names) == 0 || names[0] == "" {
@@ -386,6 +391,39 @@ type errorCoverageCase struct {
 	Code       int
 	Message    string
 	Contracts  []string
+	Operation  string
+	ErrorCode  string
+	NextStep   string
+}
+
+func (test errorCoverageCase) forCommand(command errorCoverageCommand) errorCoverageCase {
+	if command.ActionContract != fixtureAdminCreateOperation {
+		return test
+	}
+	test.Operation = fixtureAdminCreateOperation
+	test.Code = 3
+	test.ErrorCode = "invalid_arguments"
+	test.Message = "Invalid Admin key creation options."
+	test.NextStep = "Check openai admin admin-api-keys create --help."
+	if test.Kind == "required-options" {
+		// Select a destination so the probe reaches required request input.
+		test.Args = append(test.Args, "--secret-output=stdout", "--format=json")
+		test.ErrorCode = "request_input_invalid"
+		test.Message = "Could not prepare the Admin key request."
+		test.NextStep = "Check the request input with openai admin admin-api-keys create --help."
+	}
+	return test
+}
+
+func (test errorCoverageCase) expectedError() map[string]any {
+	if test.Operation == "" {
+		return map[string]any{"message": test.Message}
+	}
+	return map[string]any{
+		"schema_version": float64(1), "command": test.Operation, "message": test.Message,
+		"code": test.ErrorCode, "operation": test.Operation, "outcome": "not_sent",
+		"http_status": nil, "targets": []any{}, "next_step": test.NextStep, "result": nil,
+	}
 }
 
 // Representative contracts come from declarations, never diagnostic prose.
@@ -490,11 +528,12 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 		invocation := strings.TrimSpace("openai " + path)
 		help := "\nOptions and examples: " + invocation + " --help"
 		add := func(kind, flag string, suffix []string, code int, message string, declarations ...errorCoverageFlag) {
-			cases = append(cases, errorCoverageCase{
+			test := errorCoverageCase{
 				Name: strings.TrimSpace(path + "/" + kind + "/" + flag), Kind: kind,
 				Args: append(slices.Clone(command.Path), suffix...), Code: code, Message: message,
 				Contracts: errorCoverageContracts(kind, command, flag, declarations...),
-			})
+			}
+			cases = append(cases, test.forCommand(command))
 		}
 		add("unknown-option", "", []string{"--" + private + "=synthetic-private-value\x1b[31m"}, 1, "An option is not recognized."+help)
 		if rootVersion && len(command.Path) != 0 && command.EffectiveNames["version"] == "" {
@@ -513,9 +552,10 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 				continue
 			}
 			aliasPath := append(slices.Clone(command.Path[:len(command.Path)-1]), alias)
-			cases = append(cases, errorCoverageCase{Name: strings.Join(aliasPath, " ") + "/command-alias", Kind: "command-alias",
+			test := errorCoverageCase{Name: strings.Join(aliasPath, " ") + "/command-alias", Kind: "command-alias",
 				Args: append(aliasPath, "--"+private), Code: 1, Message: "An option is not recognized." + help,
-				Contracts: append(errorCoverageContracts("command-alias", command, ""), "command-alias:"+alias)})
+				Contracts: append(errorCoverageContracts("command-alias", command, ""), "command-alias:"+alias)}
+			cases = append(cases, test.forCommand(command))
 		}
 		if command.HasChildren {
 			message := "Unknown command. Run openai help"
@@ -601,6 +641,8 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 		if len(required) == 0 {
 			required = requiredAfterInput
 			switch strings.Join(command.Path, " ") {
+			case "images edit":
+				required = []string{"--image or --reference", "--prompt"}
 			case "audio voices create", "audio:voices create":
 				// An empty request selects audio_sample. Voice preflight reports
 				// all branch requirements before generic shared-field checks.
@@ -630,9 +672,11 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 			if flag.Hidden && !flag.TakesValue {
 				message = "Invalid value for " + errorCoverageFlagSpelling(flag.Name) + "." + help
 			}
-			cases = append(cases, errorCoverageCase{Name: strings.Join(group.Representative, " ") + "/inherited-equivalence/" + spelling,
+			command := commands[strings.Join(group.Representative, " ")]
+			test := errorCoverageCase{Name: strings.Join(group.Representative, " ") + "/inherited-equivalence/" + spelling,
 				Kind: "inherited-equivalence", Args: append(slices.Clone(group.Representative), suffix), Code: 1, Message: message,
-				Contracts: errorCoverageContracts("inherited-equivalence", commands[strings.Join(group.Representative, " ")], spelling, flag)})
+				Contracts: errorCoverageContracts("inherited-equivalence", command, spelling, flag)}
+			cases = append(cases, test.forCommand(command))
 		}
 	}
 	sort.Slice(cases, func(i, j int) bool { return cases[i].Name < cases[j].Name })
@@ -869,8 +913,8 @@ func TestMainErrorCoverageAcrossCommandTree(t *testing.T) {
 					if err := json.Unmarshal([]byte(got.stderr), &payload); err != nil {
 						t.Fatalf("entire stderr is not one JSON error: %v; %q", err, got.stderr)
 					}
-					if len(payload) != 1 || payload["message"] != test.Message {
-						t.Fatalf("incomplete declared recovery: got %#v; want %q", payload, test.Message)
+					if expected := test.expectedError(); !reflect.DeepEqual(payload, expected) {
+						t.Fatalf("incomplete declared recovery: got %#v; want %#v", payload, expected)
 					}
 				})
 			}

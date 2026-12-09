@@ -28,7 +28,6 @@ type Painter struct {
 	done            chan struct{}
 }
 
-// NewPainter starts a painter that invokes onFailure when output fails.
 func NewPainter(output FrameOutput, onFailure context.CancelFunc) *Painter {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Painter{output: output, ctx: ctx, cancel: cancel, onFailure: onFailure,

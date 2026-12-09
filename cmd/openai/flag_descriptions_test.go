@@ -52,7 +52,6 @@ func TestMainGlobalFlagDescriptions(t *testing.T) {
 				require.True(t, found)
 				for _, group := range groups {
 					for _, flag := range group.flags {
-						// Root-local flags become inherited in the separate globals feature.
 						if flag == "--api-key" || flag == "--admin-api-key" || flag == "--webhook-secret" || flag == "--organization" || flag == "--project" {
 							continue
 						}
@@ -60,7 +59,6 @@ func TestMainGlobalFlagDescriptions(t *testing.T) {
 					}
 				}
 				require.Contains(t, index, "Run $ openai --help for details.")
-				// Execute the reference before checking the full global descriptions.
 				got = runMainDispatch(t, "bash", "openai", "--help")
 				require.Zero(t, got.code, got.stderr)
 				require.Empty(t, got.stderr)
@@ -75,7 +73,6 @@ func TestMainGlobalFlagDescriptions(t *testing.T) {
 				}
 				section, _, _ := strings.Cut(after, "\n  "+nextTitle+"\n")
 				for _, flag := range group.flags {
-					// These root-local request flags become inherited in the separate globals task.
 					if len(path) > 0 && (flag == "--api-key" || flag == "--admin-api-key" || flag == "--webhook-secret" || flag == "--organization" || flag == "--project") {
 						continue
 					}

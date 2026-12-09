@@ -18,8 +18,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/audiohistory"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -74,7 +74,7 @@ func checkAudioGenerationPreservesLiteralEditorValuesAndRestoresFlags(t *testing
 						if attempt == 0 {
 							return failure
 						}
-						client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("sk-fake-audio-request"), option.WithMaxRetries(0))
+						client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("sk-fake-audio-request"), option.WithMaxRetries(0))
 						response, err := client.Audio.Speech.New(requestContext, openai.AudioSpeechNewParams{}, options...)
 						if err != nil {
 							return err
@@ -145,7 +145,7 @@ func TestAudioGenerationCatalogCompatibility(t *testing.T) {
 
 func checkAudioGenerationSendsSelectedRequestSettings(t *testing.T, buildRequestOptions func(*cli.Command) ([]option.RequestOption, error)) {
 	base := audioDefaultSettings()
-	base.Model = "gpt-4o-mini-tts" // Exercise every legacy Speech API format and speed.
+	base.Model = "gpt-4o-mini-tts"
 	base.Input = "Synthetic selected settings"
 	var selections []audiohistory.Settings
 	for _, model := range []string{"gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-03-20", "gpt-4o-mini-tts-2025-12-15", "tts-1", "tts-1-1106", "tts-1-hd", "tts-1-hd-1106"} {
@@ -186,7 +186,7 @@ func checkAudioGenerationSendsSelectedRequestSettings(t *testing.T, buildRequest
 				if err != nil {
 					return err
 				}
-				client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("sk-fake-audio-settings"), option.WithMaxRetries(0))
+				client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("sk-fake-audio-settings"), option.WithMaxRetries(0))
 				response, err := client.Audio.Speech.New(ctx, openai.AudioSpeechNewParams{}, options...)
 				if err != nil {
 					return err

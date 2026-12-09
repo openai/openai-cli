@@ -49,8 +49,7 @@ func withParsedMissingInputCommand(root *cli.Command, err error) error {
 // output. Calling it again after help setup covers newly added local commands
 // without wrapping existing actions or usage handlers twice.
 func ConfigureCommandErrors(root *cli.Command) {
-	// Let main present returned errors and exit, including errors from default
-	// actions installed later by the framework. Preserve any explicit handler.
+	// Run presents returned errors and selects the exit status, so it suppresses the default exit handler.
 	if root.ExitErrHandler == nil {
 		root.ExitErrHandler = func(context.Context, *cli.Command, error) {}
 	}
@@ -67,6 +66,16 @@ func ConfigureCommandErrors(root *cli.Command) {
 			if command.Action != nil {
 				next := command.Action
 				command.Action = func(ctx context.Context, command *cli.Command) error {
+					// Generated request actions pass the command to FlagOptions without a context.
+					old, nested := command.Metadata[requestInputContextKey]
+					command.Metadata[requestInputContextKey] = ctx
+					defer func() {
+						if nested {
+							command.Metadata[requestInputContextKey] = old
+						} else {
+							delete(command.Metadata, requestInputContextKey)
+						}
+					}()
 					return withCommandError(command, next(ctx, command))
 				}
 			}
@@ -172,6 +181,13 @@ func missingOptionsMessage(command *cli.Command, names []string) string {
 		flag := declaredErrorFlag(command, name)
 		if flag == "" {
 			return ""
+		}
+		// The multipart schema declares image as required. A JSON edit can
+		// instead satisfy the same requirement with the reference flag.
+		if name == "image" {
+			if images := command.Root().Command("images"); images != nil && images.Command("edit") == command {
+				flag += " or --reference"
+			}
 		}
 		flags = append(flags, flag)
 	}

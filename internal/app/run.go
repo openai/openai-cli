@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	requestconfig "github.com/openai/openai-cli/internal/request"
@@ -69,6 +70,7 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 		})
 	}
 	if err != nil {
+		err = sanitizeAdminKeyCreateError(app, err)
 		exitCode := 1
 
 		// Preserve custom exit codes through command-context wrappers.
@@ -132,5 +134,5 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		}
 	}()
-	return app.Run(ctx, args)
+	return app.Run(admin.WithRemovalPreviewIntent(ctx, args), args)
 }

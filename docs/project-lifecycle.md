@@ -78,6 +78,10 @@ Create a project with a name:
 openai admin projects create --name "Example application"
 ```
 
+The CLI does not automatically retry project creation after a failed request.
+The API can create a project even if the response never arrives.
+Run `openai projects list --max-items -1` before trying again. If you identify the new project, resume setup with its ID.
+
 Use the returned project ID to inspect its current state:
 
 ```sh
@@ -124,12 +128,16 @@ Use `retrieve` when you need a later read of the current project state.
 
 ## Archive a project
 
-Archive a project when you intend to stop using it:
+Check `openai admin projects archive --help` for `--dry-run` first.
+CLI v1.63.1 cannot preview an archive. If the flag is unavailable, stop.
+On supported versions, preview the project ID offline without an Admin key.
 
 ```sh
-openai admin projects archive --project-id proj_example
+openai admin projects archive --project-id proj_example --dry-run
 ```
 
+Remove `--dry-run` when you intend to archive this project.
+Pipes and CI can apply the change without prompting.
 Archived projects cannot be used or updated.
 Archive does not delete the project. Do not treat archive as confirmation that project data was erased.
 See the [archive reference](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/projects/methods/archive).
@@ -163,7 +171,7 @@ Keep the same credentials, organization, base URL, and custom headers during fol
 Explicit `--admin-api-key`, `--organization`, `--project`, `--base-url`, and `--header` options remain available.
 Prefer environment-based credentials to avoid exposing secrets in process arguments or shell history.
 `--admin-api-key` overrides `OPENAI_ADMIN_KEY`; `--organization` and `--project` override their corresponding environment settings.
-Custom headers can override matching request headers. Review [request header behavior](../README.md#request-headers) when using overrides.
+Custom headers can override matching request headers. Review [request header behavior](cli-reference.md#request-headers) when using overrides.
 
 ## Use explicit output formats in scripts
 

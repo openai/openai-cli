@@ -196,8 +196,7 @@ func TestMainHelpFullReferencePreservesEveryFlag(t *testing.T) {
 	}
 }
 
-// Exercise every declared action through the executable, including future API
-// additions. A short command can still have a flag with several pages of prose.
+// A short command can still have a flag with several pages of prose.
 func checkActionOverview(t *testing.T, path []string) {
 	t.Helper()
 	argv := append(append([]string{"openai"}, path...), "--help")
@@ -286,7 +285,7 @@ func TestMainHelpFullReferenceNullableDefaults(t *testing.T) {
 		path              []string
 		flag, wantDefault string
 	}{
-		{[]string{"beta:assistants", "create"}, "--description=TEXT", ""},
+		{[]string{"vector-stores", "update"}, "--name=TEXT", ""},
 		{[]string{"images", "generate"}, "--output-format=FORMAT", "Default: png"},
 	} {
 		t.Run(strings.Join(tc.path, "/"), func(t *testing.T) {

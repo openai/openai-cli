@@ -22,6 +22,7 @@ func TestResponsesCreate(t *testing.T) {
 			"--background-options", "{completion_window: soonest, continuation_id: continuation_id}",
 			"--context-management", "[{type: type, compact_threshold: 1000}]",
 			"--conversation", "string",
+			"--image", "{context_compression: auto}",
 			"--include", "[file_search_call.results]",
 			"--input", "string",
 			"--instructions", "instructions",
@@ -32,7 +33,6 @@ func TestResponsesCreate(t *testing.T) {
 			"--moderation", "{model: model, policy: {input: {mode: score}, output: {mode: score}}}",
 			"--parallel-tool-calls=true",
 			"--previous-response-id", "previous_response_id",
-			"--prompt", "{id: id, variables: {foo: string}, version: version}",
 			"--prompt-cache-key", "prompt-cache-key-1234",
 			"--prompt-cache-options", "{comparison_response_id: resp_123, mode: implicit, prewarm: true, ttl: 30m}",
 			"--prompt-cache-retention", "in_memory",
@@ -71,6 +71,7 @@ func TestResponsesCreate(t *testing.T) {
 			"--context-management.type", "type",
 			"--context-management.compact-threshold", "1000",
 			"--conversation", "string",
+			"--image.context-compression", "auto",
 			"--include", "[file_search_call.results]",
 			"--input", "string",
 			"--instructions", "instructions",
@@ -82,9 +83,6 @@ func TestResponsesCreate(t *testing.T) {
 			"--moderation.policy", "{input: {mode: score}, output: {mode: score}}",
 			"--parallel-tool-calls=true",
 			"--previous-response-id", "previous_response_id",
-			"--prompt.id", "id",
-			"--prompt.variables", "{foo: string}",
-			"--prompt.version", "version",
 			"--prompt-cache-key", "prompt-cache-key-1234",
 			"--prompt-cache-options.comparison-response-id", "resp_123",
 			"--prompt-cache-options.mode", "implicit",
@@ -126,6 +124,8 @@ func TestResponsesCreate(t *testing.T) {
 			"  - type: type\n" +
 			"    compact_threshold: 1000\n" +
 			"conversation: string\n" +
+			"image:\n" +
+			"  context_compression: auto\n" +
 			"include:\n" +
 			"  - file_search_call.results\n" +
 			"input: string\n" +
@@ -144,11 +144,6 @@ func TestResponsesCreate(t *testing.T) {
 			"      mode: score\n" +
 			"parallel_tool_calls: true\n" +
 			"previous_response_id: previous_response_id\n" +
-			"prompt:\n" +
-			"  id: id\n" +
-			"  variables:\n" +
-			"    foo: string\n" +
-			"  version: version\n" +
 			"prompt_cache_key: prompt-cache-key-1234\n" +
 			"prompt_cache_options:\n" +
 			"  comparison_response_id: resp_123\n" +
@@ -250,6 +245,7 @@ func TestResponsesCompact(t *testing.T) {
 			"--admin-api-key", "string",
 			"responses", "compact",
 			"--model", "gpt-6-astra",
+			"--image", "{context_compression: auto}",
 			"--input", "string",
 			"--instructions", "instructions",
 			"--previous-response-id", "resp_123",
@@ -271,6 +267,7 @@ func TestResponsesCompact(t *testing.T) {
 			"--admin-api-key", "string",
 			"responses", "compact",
 			"--model", "gpt-6-astra",
+			"--image.context-compression", "auto",
 			"--input", "string",
 			"--instructions", "instructions",
 			"--previous-response-id", "resp_123",
@@ -286,6 +283,8 @@ func TestResponsesCompact(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"model: gpt-6-astra\n" +
+			"image:\n" +
+			"  context_compression: auto\n" +
 			"input: string\n" +
 			"instructions: instructions\n" +
 			"previous_response_id: resp_123\n" +

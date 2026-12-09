@@ -51,7 +51,6 @@ type codexInstructions struct {
 	Destinations  []codexDestination  `json:"destinations"`
 }
 
-// Register adds the local Codex guide to the command tree.
 func Register(root *cli.Command) {
 	root.Commands = append(root.Commands, codexCommand(terminal.OpenBrowser))
 }

@@ -7,7 +7,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -15,7 +15,6 @@ import (
 // RequestOptions prepares a generated request using assembly-owned hooks.
 type RequestOptions func(*cli.Command, apiquery.NestedQueryFormat, apiquery.ArrayQueryFormat, requestconfig.BodyContentType, bool, ...func([]byte)) ([]option.RequestOption, error)
 
-// ModelOptions connects image model discovery to application request and output policy.
 type ModelOptions struct {
 	RequestOptions        RequestOptions
 	DefaultRequestOptions func(*cli.Command) []option.RequestOption
@@ -33,7 +32,6 @@ type SavingOptions struct {
 	ShowError             func(*cli.Command, error, io.Writer) error
 }
 
-// PreviewOptions connects local previews to receipt and error presentation.
 type PreviewOptions struct {
 	Receipt          func(context.Context, string) error
 	SuggestedReceipt func(context.Context, *cli.Command, string, []string) error

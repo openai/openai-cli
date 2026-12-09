@@ -1,6 +1,10 @@
 package images
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/openai/openai-cli/internal/terminal"
+)
 
 func (s imagePickerSettings) args() []string {
 	prompt := s.prompt
@@ -14,6 +18,15 @@ func (s imagePickerSettings) args() []string {
 	args := []string{"images", "generate", "--model", s.model, "--size", s.size,
 		"--quality", s.quality, "--output-format", s.format, "--background", s.background, "--count", s.count}
 	args = s.appendStudioArgs(args)
+	if edit := s.attachments(); len(edit.sources) != 0 {
+		args[1] = "edit"
+		for _, path := range edit.sources {
+			args = append(args, "--image", path)
+		}
+		if edit.markup != "" {
+			args = append(args, "--markup", edit.markup)
+		}
+	}
 	if s.outputDir != "" {
 		args = append(args, "--output-dir", s.outputDir)
 	}
@@ -21,3 +34,29 @@ func (s imagePickerSettings) args() []string {
 }
 
 const imagePickerUnsupportedShell = "Use Bash, zsh or fish; PowerShell 7 needs UTF-8 arguments."
+
+type imagePickerConnection struct {
+	args    []string
+	private bool
+}
+
+func (p imagePickerConnection) unavailable(shell string) string {
+	if p.private {
+		return "The command uses private connection options. Run it in this session."
+	}
+	if terminal.ShellQuoter(shell) == nil {
+		return imagePickerUnsupportedShell
+	}
+	return ""
+}
+
+func (p imagePickerConnection) display(args []string, shell string) (command, unavailable string) {
+	if why := p.unavailable(shell); why != "" {
+		return "", why
+	}
+	command = terminal.FormatCommand(append(p.args[:len(p.args):len(p.args)], args...), shell)
+	if command == "" {
+		return "", imagePickerUnsupportedShell
+	}
+	return command, ""
+}

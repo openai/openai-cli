@@ -45,6 +45,7 @@ covering the change. Available local checks:
 
 ```sh
 go test ./internal/...
+go test ./tests/largepayload
 go test ./... -run '^$'
 go mod verify
 ./scripts/lint

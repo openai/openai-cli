@@ -12,12 +12,34 @@ import (
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"github.com/urfave/cli/v3"
 )
 
 const apiAuthenticationKeyURL = "https://platform.openai.com/settings/organization/api-keys"
 const apiAuthenticationIPAllowlistURL = "https://developers.openai.com/api/docs/guides/ip-allowlist"
+
+// Recovery topics contain only local, fixed arguments. Never copy request overrides
+// into a new shell command, even for read-only diagnostics.
+func apiRecoveryStep(root *cli.Command, surface apiErrorSurface, output []io.Writer, label, topic string) string {
+	if surface == workspaceError {
+		return ""
+	}
+	prefix := label + ": "
+	return "\n" + apiRecoveryInstruction(root, output, topic, prefix, prefix)
+}
+
+func apiRecoveryInstruction(command *cli.Command, output []io.Writer, topic, prefix, manualPrefix string) string {
+	native := clihelp.RecoveryInvocation(command.Root(), terminal.ParentShell(context.Background()))
+	if native == "" {
+		return manualPrefix + "use the same executable with " + topic + "."
+	}
+	step := prefix + clihelp.SuggestedCommandPath(command, output, native+" "+topic)
+	if native == "go run ./cmd/openai" {
+		step += "\nRun this command from the CLI repository root."
+	}
+	return step
+}
 
 // Human guidance names configuration sources, never their values. The existing
 // presenter retains status, request IDs, structured data and error identity.
@@ -39,18 +61,13 @@ func readableAPIAuthenticationMessage(root *cli.Command, failure error, apierr *
 		}
 		return strings.Join(lines, "\n")
 	}
-	if message := readableAPIAccessPermissionMessage(root, failure, apierr); message != "" {
+	if message := readablePermissionRecovery(root, failure, apierr, surface, output...); message != "" {
 		return message
 	}
 	credential, override := apiAuthenticationCredentialSource(root, flag, variable, label)
 	emptyFlag := root.IsSet(flag) && root.Count(flag) > 0 && root.String(flag) == ""
 	setupGuidance := func(prefix string) string {
-		topic := keySetupTopic(admin)
-		native, _ := clihelp.ShellInvocations(root, clihelp.DisplayInvocation(root), terminal.ParentShell(context.Background()))
-		if native == "" {
-			return "For key setup, use the same executable with " + topic + "."
-		}
-		return prefix + clihelp.SuggestedCommand(root, output, native+" "+topic)
+		return apiRecoveryInstruction(root, output, keySetupTopic(admin), prefix, "For key setup, ")
 	}
 	if custom {
 		message := "Authentication failed for the custom API address.\n" + credential

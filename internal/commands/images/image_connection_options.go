@@ -9,6 +9,9 @@ import (
 
 // A copied command inherits the environment, but loses connection options supplied on the command line.
 func imageConnectionOverride(root *cli.Command, name string) bool {
+	if name == "profile" {
+		return request.HasProfileSelection(root)
+	}
 	if root.Count(name) == 0 {
 		return false
 	}

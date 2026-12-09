@@ -50,6 +50,15 @@ func NewSuggestedTextTo(out, destination io.Writer, command *cli.Command) *Sugge
 	return &SuggestedText{Writer: out, destination: destination, command: command}
 }
 
+// TerminalErrorOutput reports whether this diagnostic goes to a user's terminal.
+func TerminalErrorOutput(outputs []io.Writer) bool {
+	if len(outputs) == 0 {
+		return false
+	}
+	p, ok := outputs[0].(*SuggestedText)
+	return ok && welcomeTerminal(p.destination)
+}
+
 // WriteText escapes text before rendering trusted insertion links.
 func (p *SuggestedText) WriteText(text string) error {
 	text = readable.Text(text)

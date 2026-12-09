@@ -1,7 +1,7 @@
 package requestflag
 
 import (
-	"fmt"
+	"errors"
 	"testing"
 
 	"github.com/goccy/go-yaml"
@@ -99,13 +99,14 @@ func TestStdinCollectionUnsetAndValidation(t *testing.T) {
 	require.NoError(t, ApplyStdinDataToFlags(command, map[string]any{}))
 	require.False(t, flag.IsSet())
 	require.Empty(t, ExtractRequestContents(command).Queries)
+	validationErr := errors.New("only one element")
 	flag.Validator = func(values []string) error {
 		if len(values) > 1 {
-			return fmt.Errorf("only one element")
+			return validationErr
 		}
 		return nil
 	}
-	require.ErrorContains(t, ApplyStdinDataToFlags(command, map[string]any{"include": []any{"a", "b"}}), "only one element")
+	require.ErrorIs(t, ApplyStdinDataToFlags(command, map[string]any{"include": []any{"a", "b"}}), validationErr)
 	require.False(t, flag.IsSet())
 	require.Equal(t, []string{"default"}, flag.Get())
 	require.Zero(t, flag.Count())

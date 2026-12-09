@@ -19,10 +19,11 @@ import (
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-cli/internal/terminalimage"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"github.com/urfave/cli/v3"
 )
 
@@ -38,6 +39,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			strings.EqualFold(os.Getenv("TERM"), "dumb") || !imagePickerRequested(command) {
 			return next(ctx, command)
 		}
+		scope, _ := imageHistoryFor(command)
 		lookupCtx, cancelLookup := context.WithCancel(ctx)
 		defer cancelLookup()
 		var accountModels func() tea.Cmd
@@ -81,7 +83,11 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			defer func() { resultErr = errors.Join(resultErr, closeWorkspaceOutput()) }()
 			workspace := &imagePickerWorkspace{out: out, root: command.Root(), context: workspaceCtx, iterm: iterm}
 			defer func() { resultErr = errors.Join(resultErr, workspace.close()) }()
-			result, err := runImagePickerSession(workspaceCtx, os.Stdin, out, imagePickerOptions{accountModels: accountModels, workspace: workspace, printCommand: func(text string) error {
+			var connection imagePickerConnection
+			if request.HasProfileSelection(command.Root()) {
+				connection.args, connection.private = request.NextCommandOptions(command.Root())
+			}
+			result, err := runImagePickerSession(workspaceCtx, os.Stdin, out, imagePickerOptions{connection: connection, editScope: scope.scope, accountModels: accountModels, workspace: workspace, printCommand: func(text string) error {
 				return commandsuggest.WriteLine(command, out, text)
 			}, generate: func(requestCtx context.Context, result *imagePickerResult) error {
 				return runImagePickerAction(requestCtx, command, result.Args, next)
@@ -99,6 +105,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			return nil
 		}
 		return runImagePickerDrafts(ctx, command, next, os.Stderr, func(options imagePickerOptions) (imagePickerResult, error) {
+			options.editScope = scope.scope
 			options.accountModels = accountModels
 			return runImagePickerSession(ctx, os.Stdin, out, options)
 		})
@@ -278,7 +285,44 @@ func imagePickerRecoverableRequest(err error) bool {
 }
 
 func runImagePickerAction(ctx context.Context, command *cli.Command, args []string, next cli.ActionFunc) error {
+	if len(args) >= 2 && args[1] == "edit" {
+		group := command.Root().Command("images")
+		if group == nil || group.Command("edit") == nil {
+			return errors.New("the image edit command is unavailable")
+		}
+		edit := group.Command("edit")
+		// Keep the parsed invocation's root, inherited options and empty arguments.
+		// The sibling supplies the registered edit action and its field declarations.
+		invocation := *command
+		invocation.Name, invocation.Flags = edit.Name, edit.Flags
+		invocation.Metadata = make(map[string]any)
+		command, next = &invocation, edit.Action
+	}
 	for i := 2; i < len(args); i += 2 {
+		if args[i] == "--image" {
+			var paths []string
+			for i+1 < len(args) && args[i] == "--image" {
+				paths = append(paths, args[i+1])
+				i += 2
+			}
+			i -= 2
+			for _, path := range paths {
+				if err := verifyImagePickerInput(path, false); err != nil {
+					return err
+				}
+			}
+			restore, err := setImagePickerSources(command, paths)
+			if err != nil {
+				return err
+			}
+			defer restore()
+			continue
+		}
+		if args[i] == "--markup" {
+			if err := verifyImagePickerInput(args[i+1], true); err != nil {
+				return err
+			}
+		}
 		restore, err := setImagePickerFlag(command, strings.TrimPrefix(args[i], "--"), args[i+1])
 		if err != nil {
 			return err
@@ -292,6 +336,27 @@ func runImagePickerAction(ctx context.Context, command *cli.Command, args []stri
 
 // Isolate selections from the shared command tree, including after a failed
 // action. A struct copy alone would still share the flag's parsed value.
+func setImagePickerSources(command *cli.Command, paths []string) (func(), error) {
+	for _, candidate := range command.Flags {
+		flag, ok := candidate.(*requestflag.Flag[[]string])
+		if !ok || flag.Name != "image" {
+			continue
+		}
+		original, replacement := *flag, *flag
+		if err := replacement.PreParse(); err != nil {
+			return nil, err
+		}
+		for _, path := range paths {
+			if err := replacement.Set("image", path); err != nil {
+				return nil, err
+			}
+		}
+		*flag = replacement
+		return func() { *flag = original }, nil
+	}
+	return nil, errors.New("the image edit command has no local source field")
+}
+
 func setImagePickerFlag(command *cli.Command, name, value string) (func(), error) {
 	for _, candidate := range command.Flags {
 		if !slices.Contains(candidate.Names(), name) {

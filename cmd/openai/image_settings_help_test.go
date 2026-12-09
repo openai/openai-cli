@@ -25,6 +25,7 @@ func TestMainImageSettingsHelpScope(t *testing.T) {
 			short := runMainDispatchWithEnv(t, "bash", env, "openai", "images", operation, "--help")
 			require.Zero(t, short.code, short.stderr)
 			require.Empty(t, short.stderr)
+			require.Equal(t, 1, strings.Count(short.stdout, "$ openai images "), "compact help leads with one example")
 			if operation == "create-variation" {
 				require.NotContains(t, short.stdout, "\nCOMMON FLAGS\n")
 				require.Contains(t, short.stdout, "\nFULL REFERENCE\n")
@@ -55,7 +56,6 @@ func TestMainImageSettingsHelpScope(t *testing.T) {
 			require.NotEmpty(t, description, "preserve the detailed command guidance")
 			name := helpSection(full.stdout, "NAME", "SYNOPSIS")
 			require.LessOrEqual(t, len(strings.Fields(name)), 30, "keep NAME concise; preserve detail in DESCRIPTION")
-			require.Equal(t, 1, strings.Count(full.stdout, "--prompt \""), "lead with one useful example")
 			text := strings.Join(strings.Fields(full.stdout), " ")
 			require.Contains(t, full.stdout, "--name=NAME")
 			require.Contains(t, full.stdout, "--output-dir=DIRECTORY")
@@ -72,9 +72,7 @@ func TestMainImageSettingsHelpScope(t *testing.T) {
 				for _, want := range []string{"existing folder", "--format json", "without saving", "Saving default when model and response-format are omitted", "Explicit models retain API defaults", "Positive values enable streaming when saving", "When saving, only the final image is kept", "Use --format json for API events", "--max-items or use -1"} {
 					require.Contains(t, text, want)
 				}
-				if operation == "edit" {
-					require.NotRegexp(t, `(?m)^\s+--moderation(?:[=,\s]|$)`, full.stdout)
-				}
+				require.Regexp(t, `(?m)^\s+--moderation(?:[=,\s]|$)`, full.stdout)
 			}
 		})
 	}

@@ -53,10 +53,11 @@ type workflowJob struct {
 	Outputs     map[string]string `yaml:"outputs"`
 	Permissions map[string]string `yaml:"permissions"`
 	Steps       []workflowStep    `yaml:"steps"`
-	Timeout     int               `yaml:"timeout-minutes"`
+	Timeout     string            `yaml:"timeout-minutes"`
 }
 
 type workflowStep struct {
+	Timeout         string         `yaml:"timeout-minutes"`
 	ContinueOnError bool           `yaml:"continue-on-error"`
 	If              string         `yaml:"if"`
 	Shell           string         `yaml:"shell"`
@@ -423,11 +424,18 @@ func TestPublisherVerifiesIsolatedInputsBeforeReceivingSecrets(t *testing.T) {
 		t.Fatal("publisher must preserve the trusted vulnerability scanner before checking out historical source")
 	}
 	tagIndex, tag := requireStep(t, job, "Ensure release tag is on main")
+	if checkoutIndex != 0 || tagIndex != 1 || strings.Contains(tag.Run, "git checkout") {
+		t.Fatal("the publisher must validate the tag immediately after checkout and keep main tooling until setup completes")
+	}
 	if !strings.Contains(tag.Run, `git merge-base --is-ancestor "$tag_sha" origin/main`) {
 		t.Fatal("publisher must independently verify the trusted release tag")
 	}
 	if tag.Env["EXPECTED_TAG_SHA"] != "${{ needs.release-inputs.outputs.tag-sha }}" || !strings.Contains(tag.Run, `test "$tag_sha" = "$EXPECTED_TAG_SHA"`) {
 		t.Fatal("publisher must reject isolated inputs generated from a different trusted tag revision")
+	}
+	sourceIndex, source := requireStep(t, job, "Check out verified release source")
+	if source.Env["EXPECTED_TAG_SHA"] != tag.Env["EXPECTED_TAG_SHA"] || !strings.Contains(source.Run, `git checkout --detach "$EXPECTED_TAG_SHA"`) || !strings.Contains(source.Run, `test "$(git rev-parse HEAD)" = "$EXPECTED_TAG_SHA"`) {
+		t.Fatal("publisher must check out the independently verified commit before scanning and packaging it")
 	}
 	scanIndex, scan := requireStep(t, job, "Check shipped CLI for reachable vulnerabilities")
 	if !strings.Contains(scan.Run, `"$RUNNER_TEMP/openai-cli-govulncheck" "$GITHUB_WORKSPACE"`) {
@@ -442,12 +450,26 @@ func TestPublisherVerifiesIsolatedInputsBeforeReceivingSecrets(t *testing.T) {
 	}
 	verifyIndex, _ := requireStep(t, job, "Verify isolated release inputs")
 	firstCredentialIndex, _ := requireStep(t, job, "Create release app token for this repo")
-	if !(checkoutIndex < verifiedBinaryIndex && verifiedBinaryIndex < setupIndex && setupIndex < preserveScannerIndex && preserveScannerIndex < tagIndex && tagIndex < scanIndex && scanIndex < downloadIndex && downloadIndex < verifyIndex && verifyIndex < firstCredentialIndex) {
-		t.Fatal("verified tooling, patched Go, preserved scanner, validated tag, vulnerability scan, and isolated artifacts must precede publishing credentials")
+	if !(tagIndex < verifiedBinaryIndex && verifiedBinaryIndex < setupIndex && setupIndex < preserveScannerIndex && preserveScannerIndex < sourceIndex && sourceIndex < scanIndex && scanIndex < downloadIndex && downloadIndex < verifyIndex && verifyIndex < firstCredentialIndex) {
+		t.Fatal("the publisher must validate the tag, prepare trusted tools, and check the release source and artifacts before receiving publishing credentials")
 	}
 	for index, step := range job.Steps[:firstCredentialIndex] {
 		if strings.Contains(fmt.Sprint(step.With, step.Env, step.Run), "secrets.") {
 			t.Fatalf("step %d (%q) receives privileged secrets before release-input validation", index, step.Name)
+		}
+	}
+}
+
+func TestReleaseToolingUsesTheDispatchedMainRevision(t *testing.T) {
+	jobs := readWorkflow(t, "publish-release.yml").Jobs
+	for _, name := range []string{"release-inputs", "goreleaser"} {
+		job := jobs[name]
+		if job.If != "github.ref == 'refs/heads/main' && github.repository == 'openai/openai-cli'" {
+			t.Fatalf("%s must accept only a main-branch dispatch in the public CLI repository", name)
+		}
+		_, checkout := requireStep(t, job, "Checkout")
+		if checkout.Uses != checkoutAction || checkout.With["persist-credentials"] != false || checkout.With["ref"] != "${{ github.workflow_sha }}" {
+			t.Fatalf("%s must check out the immutable main workflow revision without persisting credentials", name)
 		}
 	}
 }
@@ -771,8 +793,8 @@ func TestCISnapshotGeneratesInputsBeforeGoReleaser(t *testing.T) {
 	t.Parallel()
 
 	job := readWorkflow(t, "ci.yml").Jobs["build-artifacts"]
-	if job.Timeout != 30 {
-		t.Fatalf("CI artifact build timeout = %d minutes, want 30", job.Timeout)
+	if job.Timeout != "45" {
+		t.Fatalf("CI artifact build timeout = %s minutes, want 45", job.Timeout)
 	}
 	generateIndex, generate := requireStep(t, job, "Generate release inputs")
 	installerTestIndex, _ := requireStep(t, job, "Test verified GoReleaser installer")
@@ -1120,6 +1142,9 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		}
 	}
 	linux := jobs["test-linux"]
+	if linux.Timeout != "30" {
+		t.Fatalf("Linux test job timeout = %s minutes, want 30", linux.Timeout)
+	}
 	_, validator := requireStep(t, linux, "Check error audit validator")
 	bashIndex, bash := requireStep(t, linux, "Check native Bash executable suggestions")
 	launcherIndex, launcher := requireStep(t, linux, "Check test launcher failure handling")
@@ -1140,7 +1165,7 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		t.Fatal("required native shells must be scoped to the dedicated Bash step")
 	}
 	_, suiteCPUOverride := tests.Env["GOMAXPROCS"]
-	if linux.If != "" || linux.ContinueOnError || tests.If != "" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != "./scripts/test -p 1 -skip '^TestShellSuggestionsBash'" {
+	if linux.If != "" || linux.ContinueOnError || tests.If != "" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != "./scripts/test -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'" {
 		t.Fatalf("Linux tests must exclude only the dedicated Bash roots and preserve Windows compile separation: %+v", tests)
 	}
 	windows := jobs["test-windows-compile"]
@@ -1180,5 +1205,19 @@ func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
 		if step.Uses == "./.github/actions/setup-go" {
 			t.Error("artifact build uses shared setup-go cache, want dedicated artifact cache only")
 		}
+	}
+}
+
+func TestIntelHelpCompilationBudgets(t *testing.T) {
+	job := readWorkflow(t, "help-compatibility.yml").Jobs["help"]
+	if job.Timeout != "${{ matrix.os == 'macos-15-intel' && 30 || 15 }}" {
+		t.Fatalf("unexpected native help job timeout: %q", job.Timeout)
+	}
+	_, step := requireStep(t, job, "Test native portable command contracts")
+	if step.Timeout != "${{ matrix.os == 'macos-15-intel' && 20 || 10 }}" {
+		t.Fatalf("unexpected native command step timeout: %q", step.Timeout)
+	}
+	if !strings.Contains(step.Run, "-timeout=5m") || step.ContinueOnError {
+		t.Fatal("native command tests must retain their runtime deadline and remain required")
 	}
 }

@@ -125,6 +125,8 @@ func configureImageHelpContent(root *cli.Command) {
 	if images == nil {
 		return
 	}
+	const editInputs = "Supply a prompt. Choose --image for local files or --reference for a file ID, HTTPS URL, or JSON reference. " +
+		"Piped JSON/YAML accepts image for local files or images for references."
 	const formats = "This local command supports --format auto or text only."
 	const selection = "It cannot use --transform or --raw-output."
 	const localOutput = formats + "\n" + selection
@@ -146,14 +148,18 @@ func configureImageHelpContent(root *cli.Command) {
 			Examples: []clihelp.Example{{Description: "Generate and save an image:", Command: `images generate --prompt "A tiny cat" --name cat`}},
 		},
 		"edit": {
+			InputNote: editInputs,
 			CompactNote: "Edits save to ~/Downloads/gpt-images/ and preserve your source image. " +
-				"For API data without saving, use --format json without --name or --output-dir.",
+				"For API data without saving, use --format json without --name or --output-dir.\n\n" + editInputs,
 			Description: "Replace photo.png with your image's path and the prompt with your changes.\n" +
 				"Keeps your original. Saves to ~/Downloads/gpt-images/.\n" +
 				"Use --output-dir to choose an existing folder.\n" +
 				"For API data without saving, use --format json without --name or --output-dir.\n" +
 				"Size and quality choices depend on the model.",
-			Examples: []clihelp.Example{{Description: "Edit and save an image:", Command: `images edit --image "photo.png" --prompt "Make the sky purple" --name purple-sky`}},
+			Examples: []clihelp.Example{
+				{Description: "Edit and save an image:", Command: `images edit --image "photo.png" --prompt "Make the sky purple" --name purple-sky`},
+				{Description: "Edit an uploaded image:", Command: `images edit --reference file-demo --prompt "Make the sky purple"`},
+			},
 		},
 		"create-variation": {
 			InputNote:   "Use images edit to create a new variation.",
@@ -376,6 +382,12 @@ func describePaginationFlags(command *cli.Command) {
 
 func configureHelpGroups(root *cli.Command) {
 	batchCommands := root.Command("batches")
+	responses := root.Command("responses")
+	if videos := root.Command("videos"); videos != nil {
+		if list := videos.Command("list"); list != nil {
+			list.Usage = "List project videos (legacy endpoint). " + legacyVideosRetirementNotice
+		}
+	}
 	if models := root.Command("models"); models != nil {
 		if list := models.Command("list"); list != nil {
 			setCompleteHelpContent(list, clihelp.Content{
@@ -393,12 +405,13 @@ func configureHelpGroups(root *cli.Command) {
 	groups := []clihelp.FlagGroup{
 		{Title: "Authentication", Names: []string{"api-key", "admin-api-key", "webhook-secret", "mtls-client-cert-file", "mtls-client-key-file"}, Owner: root},
 		{Title: "Output", Names: []string{"format", "format-error", "transform", "transform-error", "raw-output", "quiet", "verbose"}, Owner: root},
-		{Title: "Request options", Names: []string{"organization", "project", "base-url", "header"}, Owner: root},
+		{Title: "Request options", Names: []string{"organization", "project", "profile", "base-url", "header"}, Owner: root},
 		{Title: "Troubleshooting", Names: []string{"debug", debugBodyFlag, debugSSEFlag, debugEventTimingFlag, debugMaxBytesFlag, debugMaxEventsFlag}, Owner: root},
 	}
 	labels := []clihelp.FlagLabel{
 		{Owner: root, Names: []string{"api-key", "admin-api-key"}, Label: "KEY"},
 		{Owner: root, Names: []string{"organization", "project"}, Label: "ID"},
+		{Owner: root, Names: []string{"profile"}, Label: "NAME"},
 		{Owner: root, Names: []string{"webhook-secret"}, Label: "SECRET"},
 		{Owner: root, Names: []string{"header"}, Label: "'NAME: VALUE'"},
 		{Owner: root, Names: []string{debugMaxBytesFlag}, Label: "BYTES"},
@@ -490,6 +503,16 @@ func configureHelpGroups(root *cli.Command) {
 		}
 		command.Metadata["help-flag-groups"] = sections
 		commandLabels := append([]clihelp.FlagLabel(nil), labels...)
+		if responses != nil && (command == responses.Command("create") || command == responses.Command("compact")) {
+			for _, flag := range command.Flags {
+				if options, ok := flag.(*requestflag.Flag[map[string]any]); ok && options.Name == "image" {
+					commandLabels = append(commandLabels, clihelp.FlagLabel{Owner: command, Names: []string{"image"}, Label: "JSON"})
+					options.HideDefault = true
+					options.Usage = `Pass --image '{"context_compression":"enabled"}' or set --image.context-compression to auto, enabled, or disabled.`
+					break
+				}
+			}
+		}
 		if batchCommands != nil && (command == batchCommands.Command("create") || command == batchCommands.Command("submit")) {
 			commandLabels = append(commandLabels, clihelp.FlagLabel{
 				Owner: command, Names: []string{"metadata", "output-expires-after"}, Label: "JSON",

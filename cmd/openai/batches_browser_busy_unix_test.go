@@ -192,7 +192,6 @@ try:
         shown('Review batch', 'requests.jsonl', 'Enter submits one batch')
         if (Path(config['work'])/'entered').exists():
             raise AssertionError('the browser started a request before confirmation')
-        # Test Enter and the retained Ctrl+S shortcut against active HTTP requests.
         terminal.send(b'\r' if config['phase'] == 'upload' else b'\x13')
     wait(lambda text: (Path(config['work'])/'entered').exists() and 'Ctrl+C' in text)
     shown('Loading uploaded input files' if config['phase'] == 'list' else 'Creating batch')

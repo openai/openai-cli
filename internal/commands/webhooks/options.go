@@ -6,7 +6,7 @@ import (
 	"io"
 
 	"github.com/openai/openai-cli/internal/output"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -20,7 +20,6 @@ type CommandOptions struct {
 	ReadableTransportFailure func(*cli.Command, error) (string, bool)
 }
 
-// ResultOptions describes one selected readable result and its optional diagnostics.
 type ResultOptions struct {
 	output.ReadableOptions
 	WriteHint func(context.Context, io.Writer, string) error

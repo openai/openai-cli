@@ -64,24 +64,25 @@ type Flag[
 		string | float64 | int64 | bool |
 		*string | *float64 | *int64 | *bool | *DateTimeValue | *DateValue | *TimeValue,
 ] struct {
-	InputPolicy InputPolicy          // schema policy for one flag operand
-	Name        string               // name of the flag
-	Category    string               // category of the flag, if any
-	DefaultText string               // default text of the flag for usage purposes
-	HideDefault bool                 // whether to hide the default value in output
-	Usage       string               // usage string for help output
-	Sources     cli.ValueSourceChain // sources to load flag value from
-	Required    bool                 // whether the flag is required or not
-	Hidden      bool                 // whether to hide the flag in help output
-	Default     T                    // default value for this flag if not set by from any source
-	Aliases     []string             // aliases that are allowed for this flag
-	Validator   func(T) error        // custom function to validate this flag value
+	Completion  CompletionSpec
+	InputPolicy InputPolicy
+	Name        string
+	Category    string
+	DefaultText string
+	HideDefault bool
+	Usage       string
+	Sources     cli.ValueSourceChain
+	Required    bool
+	Hidden      bool
+	Default     T
+	Aliases     []string
+	Validator   func(T) error
 
-	QueryPath  string // location in the request query string to put this flag's value
-	HeaderPath string // location in the request header to put this flag's value
-	BodyPath   string // location in the request body to put this flag's value
-	BodyRoot   bool   // if true, then use this value as the entire request body
-	PathParam  string // name of the URL path parameter this flag's value maps to
+	QueryPath  string
+	HeaderPath string
+	BodyPath   string
+	BodyRoot   bool // if true, then use this value as the entire request body
+	PathParam  string
 
 	// Const, when true, marks this flag as a constant. The flag's Default value is used as the fixed value
 	// and always included in the request (IsSet returns true). The user can still see and override the flag,
@@ -98,18 +99,16 @@ type Flag[
 	// input. Values keyed by any alias are translated to the canonical API name before being sent.
 	DataAliases []string
 
-	// unexported fields for internal use
-	count           int       // number of times the flag has been set
-	hasBeenSet      bool      // whether the flag has been set from env or file
-	applied         bool      // whether the flag has been applied to a flag set already
-	value           cli.Value // value representing this flag's value
-	structured      bool      // the explicit structured alternative was used
+	count           int
+	hasBeenSet      bool
+	applied         bool
+	value           cli.Value
+	structured      bool // the explicit structured alternative was used
 	legacyInput     bool
 	structuredInput *InputValue
 	innerSet        bool // at least one nested flag was applied
 }
 
-// Type assertions to verify we implement the relevant urfave/cli interfaces
 var _ cli.CategorizableFlag = (*Flag[any])(nil)
 
 // InRequest interface for flags that should be included in HTTP requests
@@ -203,8 +202,7 @@ func applyStdinDataToFlags(cmd *cli.Command, data map[string]any, onSet func(cli
 			continue
 		}
 
-		// Try each request location in turn, checking the canonical path key and all aliases.
-		// Body params are excluded: they are already handled by the maps.Copy merge in flagOptions.
+		// Check the canonical path key and all aliases. The request body is merged separately.
 		for _, path := range []string{inReq.GetQueryPath(), inReq.GetHeaderPath(), inReq.GetPathParam()} {
 			if path == "" {
 				continue
@@ -294,14 +292,12 @@ func GetMissingRequiredFlags(cmd *cli.Command, body any) []cli.Flag {
 	return missing
 }
 
-// Implementation of the cli.Flag interface
-var _ cli.Flag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.Flag = (*Flag[any])(nil)
 
 func (f *Flag[T]) PreParse() error {
 	newVal := f.Default
 	f.value = &cliValue[T]{newVal}
 
-	// Validate the given default or values set from external sources as well
 	if f.Validator != nil {
 		if err := f.Validator(f.value.Get().(T)); err != nil {
 			return err
@@ -338,7 +334,6 @@ func (f *Flag[T]) Set(name string, val string) error {
 	if !f.legacyInput && f.InputPolicy.preservesText() && f.innerSet {
 		return fmt.Errorf("cannot combine --%s with nested --%s flags", f.Name, f.Name)
 	}
-	// Initialize flag if needed
 	if !f.applied {
 		if err := f.PreParse(); err != nil {
 			return err
@@ -353,7 +348,6 @@ func (f *Flag[T]) Set(name string, val string) error {
 	if f.count == 1 && f.value != nil {
 		typ := reflect.TypeOf(f.Default)
 		if typ != nil && typ.Kind() == reflect.Slice {
-			// Create a new empty slice of the same type and set it
 			emptySlice := reflect.MakeSlice(typ, 0, 0).Interface()
 			f.value = &cliValue[T]{emptySlice.(T)}
 		}
@@ -405,8 +399,7 @@ func (f *Flag[T]) Names() []string {
 	return cli.FlagNames(f.Name, f.Aliases)
 }
 
-// Implementation for the cli.VisibleFlag interface
-var _ cli.VisibleFlag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.VisibleFlag = (*Flag[any])(nil)
 
 func (f *Flag[T]) IsVisible() bool {
 	return !f.Hidden
@@ -420,8 +413,7 @@ func (f *Flag[T]) SetCategory(c string) {
 	f.Category = c
 }
 
-// Implementation for the cli.RequiredFlag interface
-var _ cli.RequiredFlag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.RequiredFlag = (*Flag[any])(nil)
 
 func (f *Flag[T]) IsRequired() bool {
 	// Const flags are always auto-set, so never required from the user.
@@ -448,8 +440,7 @@ func (f *Flag[T]) IsRequiredAsFlagOrStdin() bool {
 	return f.Required
 }
 
-// Implementation for the cli.DocGenerationFlag interface
-var _ cli.DocGenerationFlag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.DocGenerationFlag = (*Flag[any])(nil)
 
 func (f *Flag[T]) TakesValue() bool {
 	var t T
@@ -479,7 +470,6 @@ func (f *Flag[T]) GetDefaultText() string {
 	return (&cliValue[T]{f.Default}).String()
 }
 
-// GetEnvVars returns the env vars for this flag
 func (f *Flag[T]) GetEnvVars() []string {
 	return f.Sources.EnvKeys()
 }
@@ -509,7 +499,6 @@ func (f *Flag[T]) TypeName() string {
 		ty = ty.Elem()
 	}
 
-	// Get base type name with special handling for built-in types
 	getTypeName := func(t reflect.Type) string {
 		switch t.Kind() {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
@@ -551,8 +540,7 @@ func (f *Flag[T]) TypeName() string {
 	}
 }
 
-// Implementation for the cli.DocGenerationMultiValueFlag interface
-var _ cli.DocGenerationMultiValueFlag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.DocGenerationMultiValueFlag = (*Flag[any])(nil)
 
 func (f *Flag[T]) IsMultiValueFlag() bool {
 	if reflect.TypeOf(f.Default) == nil {
@@ -569,22 +557,18 @@ func (f *Flag[T]) IsBoolFlag() bool {
 	return isBool
 }
 
-// Implementation for the cli.Countable interface
-var _ cli.Countable = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.Countable = (*Flag[any])(nil)
 
 func (f *Flag[T]) Count() int {
 	return f.count
 }
 
-// Implementation for the cli.LocalFlag interface
-var _ cli.LocalFlag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
+var _ cli.LocalFlag = (*Flag[any])(nil)
 
 func (f Flag[T]) IsLocal() bool {
-	// By default, all request flags are local, i.e. can be provided at any part of the CLI command.
 	return true
 }
 
-// cliValue is a generic implementation of cli.Value for common types
 type cliValue[
 	T []any | []map[string]any | []DateTimeValue | []DateValue | []TimeValue | []string | []float64 |
 		[]int64 | []bool | any | map[string]any | DateTimeValue | DateValue | TimeValue | string |
@@ -746,7 +730,6 @@ func allowAsLiteralString(s string) bool {
 	return true
 }
 
-// Parse the input string and set result as the cliValue's value
 func (c *cliValue[T]) Set(value string) error {
 	valueType := reflect.TypeOf(c.value)
 	// When setting slice values, we append to the existing values
@@ -766,7 +749,6 @@ func (c *cliValue[T]) Set(value string) error {
 		case reflect.Bool:
 			singleElem, err = parseCLIArg[bool](value)
 		default:
-			// Check for special types by name
 			switch elemType.Name() {
 			case "DateTimeValue":
 				singleElem, err = parseCLIArg[DateTimeValue](value)
@@ -792,21 +774,16 @@ func (c *cliValue[T]) Set(value string) error {
 			return err
 		}
 
-		// Append the new element to the slice
 		sliceValue := reflect.ValueOf(c.value)
 		if !sliceValue.IsValid() || sliceValue.IsNil() {
-			// Create a new slice if the current one is nil
 			sliceValue = reflect.MakeSlice(valueType, 0, 1)
 		}
 
-		// Append the new element
 		newElem := reflect.ValueOf(singleElem)
 		sliceValue = reflect.Append(sliceValue, newElem)
 
-		// Set the updated slice back to c.value
 		c.value = sliceValue.Interface().(T)
 	} else {
-		// For non-slice types, simply parse and set the value
 		if parsedValue, err := parseCLIArg[T](value); err != nil {
 			return err
 		} else {
@@ -825,7 +802,6 @@ func (c *cliValue[T]) String() string {
 	switch v := any(c.value).(type) {
 	case string, int, int64, float64, bool, DateTimeValue, DateValue, TimeValue,
 		[]string, []int, []int64, []float64, []bool, []DateTimeValue, []DateValue, []TimeValue:
-		// For basic types, use standard string representation
 		return fmt.Sprintf("%v", v)
 
 	case *string, *int64, *float64, *bool, *DateTimeValue, *DateValue, *TimeValue:
@@ -838,10 +814,8 @@ func (c *cliValue[T]) String() string {
 		return fmt.Sprintf("%v", rv.Elem().Interface())
 
 	default:
-		// For complex types, convert to YAML
 		yamlBytes, err := yaml.MarshalWithOptions(c.value, yaml.Flow(true))
 		if err != nil {
-			// Fall back to standard format if YAML conversion fails
 			return fmt.Sprintf("%v", c.value)
 		}
 		return string(yamlBytes)
@@ -853,12 +827,10 @@ func (c *cliValue[T]) IsBoolFlag() bool {
 	return ok
 }
 
-// Time-related value types
 type DateValue string
 type DateTimeValue string
 type TimeValue string
 
-// String methods for time-related types
 func (d DateValue) String() string {
 	return string(d)
 }
@@ -871,7 +843,6 @@ func (t TimeValue) String() string {
 	return string(t)
 }
 
-// parseTimeWithFormats attempts to parse a string using multiple formats
 func parseTimeWithFormats(s string, formats []string) (time.Time, error) {
 	var lastErr error
 	for _, format := range formats {
@@ -884,7 +855,6 @@ func parseTimeWithFormats(s string, formats []string) (time.Time, error) {
 	return time.Time{}, lastErr
 }
 
-// Parse methods for time-related types
 func (d *DateValue) Parse(s string) error {
 	formats := []string{
 		"2006-01-02",
@@ -1017,7 +987,6 @@ func (c *cliValue[T]) SetInnerField(field string, val any) {
 
 		sliceLen := flagValReflect.Len()
 		if sliceLen > 0 {
-			// Check if the last element already has the InnerField
 			lastElement, isObject := flagValReflect.Index(sliceLen - 1).Interface().(map[string]any)
 			if isObject {
 				if _, hasInnerField := lastElement[field]; !hasInnerField {
@@ -1025,14 +994,12 @@ func (c *cliValue[T]) SetInnerField(field string, val any) {
 						lastElement = make(map[string]any)
 						flagValReflect.Index(sliceLen - 1).Set(reflect.ValueOf(lastElement))
 					}
-					// Last element doesn't have the field, set it
 					lastElement[field] = val
 					return
 				}
 			}
 		}
 
-		// Create a new map and append it to the slice
 		newMap := map[string]any{field: val}
 		switch sliceVal := any(c.value).(type) {
 		case []map[string]any:

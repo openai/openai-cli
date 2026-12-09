@@ -8,8 +8,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/realtime"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/realtime"
 	"github.com/urfave/cli/v3"
 )
 
@@ -67,11 +67,6 @@ var realtimeCallsAccept = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "parallel_tool_calls",
 		},
 		&requestflag.Flag[map[string]any]{
-			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
-			BodyPath: "prompt",
-		},
-		&requestflag.Flag[map[string]any]{
 			Name:     "reasoning",
 			Usage:    "Configuration for reasoning-capable Realtime models such as `gpt-realtime-2`.\n",
 			BodyPath: "reasoning",
@@ -109,23 +104,6 @@ var realtimeCallsAccept = requestflag.WithInnerFlags(cli.Command{
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "audio.output",
 			InnerField: "output",
-		},
-	},
-	"prompt": {
-		&requestflag.InnerFlag[string]{
-			Name:       "prompt.id",
-			Usage:      "The unique identifier of the prompt template to use.",
-			InnerField: "id",
-		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "prompt.variables",
-			Usage:      "Optional map of values to substitute in for variables in your\nprompt. The substitution values can either be strings, or other\nResponse input types like images or files.\n",
-			InnerField: "variables",
-		},
-		&requestflag.InnerFlag[*string]{
-			Name:       "prompt.version",
-			Usage:      "Optional version of the prompt template.",
-			InnerField: "version",
 		},
 	},
 	"reasoning": {

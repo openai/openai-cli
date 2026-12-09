@@ -232,6 +232,9 @@ func (w *imagePickerWorkspace) scroll(delta int) {
 
 func (w *imagePickerWorkspace) progress(m *imagePicker) string {
 	label := "Generating image"
+	if m.settings.editSources != "" {
+		label = "Editing image"
+	}
 	if w.stage == clioutput.LoadingSaving {
 		label = "Saving image"
 	}

@@ -1,11 +1,15 @@
 package admin
 
 import (
+	"context"
+	"io"
 	"net/url"
 	"os"
 	"strings"
 
+	"github.com/openai/openai-cli/internal/clihelp"
 	requestconfig "github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/urfave/cli/v3"
 )
 
@@ -16,18 +20,28 @@ type CredentialsError struct{ invocation string }
 const CredentialsRequiredMetadata = requestconfig.AdminCredentialsRequiredMetadata
 
 func (err *CredentialsError) Error() string {
+	return err.ReadableMessage(nil)
+}
+
+func (err *CredentialsError) ReadableMessage(command *cli.Command, output ...io.Writer) string {
 	invocation := err.invocation
 	if invocation == "" {
 		invocation = "openai"
+	}
+	if command != nil && len(output) != 0 {
+		invocation = clihelp.RecoveryInvocation(command.Root(), terminal.ParentShell(context.Background()))
+		if invocation == "" {
+			return "Admin API key required. Use the same executable with help setup admin for instructions."
+		}
 	}
 	return `Admin API key required.
 A project API key cannot run organization admin commands.
 
 To enter a key securely and verify access, run:
-  ` + invocation + ` setup admin
+  ` + clihelp.SuggestedCommand(command, output, invocation+" setup admin") + `
 
 For key creation and manual setup instructions, run:
-  ` + invocation + ` help setup admin`
+  ` + clihelp.SuggestedCommand(command, output, invocation+" help setup admin")
 }
 
 // ConfigureCredentials marks canonical generated operations before subgroup cloning. Request setup

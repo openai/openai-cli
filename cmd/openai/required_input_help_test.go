@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -101,7 +102,7 @@ func TestMainHandwrittenRequiredInputShowsCommandHelp(t *testing.T) {
 		{"suggestion status without detectable shell", "Choose Bash 4.3+", []string{"@completion"}, []string{"--suggestions-status"}, 2},
 		{"suggestions prerequisite", "--suggestions-double-tab requires --suggestions", []string{"@completion"}, []string{"zsh", "--suggestions-double-tab"}, 1},
 		{"click adapter shell", "Specify zsh for --suggestions-click.", []string{"@completion"}, []string{"--suggestions", "--suggestions-click"}, 1},
-		{"API key update fields", "provide at least one of --scope or --expires-in-seconds",
+		{"API key update fields", "provide at least one of --scope or --expires-in-seconds (scopes or expires_in_seconds in JSON/YAML input), or use --spend-limit (spend_limit in JSON/YAML input)",
 			[]string{"admin", "organization", "projects", "api-keys", "update"}, []string{"proj_fixture", "key_fixture"}, 1},
 		{"provider-specific key fields", "Required external-key fields not set: --external-id, --kms-arn, --role-arn",
 			[]string{"admin", "organization", "external-keys", "create"}, []string{"--type", "aws", "--name", "fixture", "--purpose", "encryption"}, 1},
@@ -257,13 +258,9 @@ func TestMainStreamingMissingInputShowsCommandHelp(t *testing.T) {
 			if structured.code != 1 || structured.stdout != got.stdout {
 				t.Fatalf("structured error changed stream exit or output: %+v", structured)
 			}
-			if tc.name == "SDK error envelope" {
-				event, _ := value["error"].(map[string]any)
-				if event["code"] != "missing_required_parameter" || event["message"] != "private-fixture" {
-					t.Fatalf("structured SDK event changed: %+v", value)
-				}
-			} else if message, _ := value["message"].(string); !strings.HasSuffix(message, "\nOutput may be incomplete.") {
-				t.Fatalf("structured result error changed: %+v", value)
+			want := decodeMainErrorObject(t, "json", tc.event)
+			if !reflect.DeepEqual(value, want) {
+				t.Fatalf("structured error changed the original stream event: got %#v, want %#v", value, want)
 			}
 		})
 	}
@@ -340,7 +337,6 @@ func TestMainResponsesRequiredInputPreservesRequestSources(t *testing.T) {
 		{"piped YAML", "model: pipe-model\ninput: fixture\n", "model", "pipe-model", nil},
 		{"named request file", "", "model", "file-model", []string{"--request-file", path}},
 		{"request file stdin", `{"model":"stdin-model"}`, "model", "stdin-model", []string{"--request-file", "-"}},
-		{"saved prompt without model", "", "prompt", "fixture-prompt", []string{"--prompt.id", "fixture-prompt"}},
 		{"continuation without model", "", "previous_response_id", "resp_fixture", []string{"--previous-response-id", "resp_fixture"}},
 		{"custom endpoint accepts empty request", "", "", "", nil},
 	} {

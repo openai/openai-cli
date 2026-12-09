@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Parse the captured CLI bytes and check the complete comparison."""
 
 import json
 import pathlib

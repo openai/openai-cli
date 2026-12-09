@@ -11,6 +11,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/readable"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
+	"github.com/tidwall/gjson"
 )
 
 // The generated snippets carry request data only. The language's SDK resolves
@@ -104,6 +105,14 @@ func writeHistoryRecipe(out io.Writer, entry imageHistoryEntry, language string)
 					for _, p := range paths {
 						escaped := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(p)
 						fields = append(fields, curlField{"-F", field + "=@\"" + escaped + "\""})
+					}
+				case "svg":
+					svg := gjson.ParseBytes(entry.Request[key])
+					if model := svg.Get("model"); model.Type == gjson.String {
+						fields = append(fields, curlField{"--form-string", "svg[model]=" + model.String()})
+					}
+					if effort := svg.Get("reasoning.effort"); effort.Type == gjson.String || effort.Raw == "null" {
+						fields = append(fields, curlField{"--form-string", "svg[reasoning][effort]=" + effort.String()})
 					}
 				default:
 					fields = append(fields, curlField{"--form-string", key + "=" + imageHistoryString(entry.Request, key)})

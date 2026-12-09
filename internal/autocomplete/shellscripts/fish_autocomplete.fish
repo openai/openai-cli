@@ -71,7 +71,7 @@ function ____APPNAME___fish_autocomplete
         # Keep a finished JSON argument intact in that case.
         set backend_current (string unescape -- "$current" | string collect)
     end
-    set -l completions (env OPENAI_CLI_COMPLETION_JSON_CWD="$PWD" COMPLETION_STYLE=fish OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 $cmd __complete -- $args "$backend_current" 2>/dev/null)
+    set -l completions (env OPENAI_CLI_COMPLETION_JSON_CWD="$PWD" OPENAI_CLI_COMPLETION_SCHEMA_VALUES=1 COMPLETION_STYLE=fish OPENAI_CLI_COMPLETION_DESCRIPTIONS=1 OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 $cmd __complete -- $args "$backend_current" 2>/dev/null)
     set -l exit_code $status
 
     if test $exit_code -eq 13
@@ -96,7 +96,15 @@ function ____APPNAME___fish_autocomplete
     set -l file_part "$current"
     set -l force_file_completion 0
 
-    if test $exit_code -ne 10; and test $exit_code -ne 12; and string match -gqr '^(?<before>.*)@(?<protocol>file://|data://)?(?<file_part>.*)$' -- $current
+    if test $exit_code -eq 14
+        # Fish expands a leading tilde after it inserts an unquoted candidate.
+        if string match -q '~*' -- $completions
+            return
+        end
+        printf '%s\n' $completions
+        return
+    end
+    if test $exit_code -ne 10; and test $exit_code -ne 12; and test $exit_code -ne 15; and string match -gqr '^(?<before>.*)@(?<protocol>file://|data://)?(?<file_part>.*)$' -- $current
         set prefix "$before@$protocol"
         if string match -qr '[\'"]' -- "$before"
             # A quote can start before the @. Ask the tokenizer which closing
@@ -118,7 +126,7 @@ function ____APPNAME___fish_autocomplete
         end
     else
         switch $exit_code
-            case 10 12
+            case 10 12 15
                 # The backend returns a prefix only for an assigned file flag.
                 set -l assignment "$completions"
                 set -l value "$current"
@@ -127,6 +135,9 @@ function ____APPNAME___fish_autocomplete
                 end
                 if test $exit_code -eq 12
                     printf '%s-\tRead the request from the command before |\n' "$assignment"
+                end
+                if test $exit_code -eq 15
+                    printf '%s-\tWrite to standard output\n' "$assignment"
                 end
                 # Fish treats leading --name= specially, even for file values.
                 set -l literal_prefix ""
@@ -138,7 +149,7 @@ function ____APPNAME___fish_autocomplete
                     if test -n "$literal_prefix"
                         set path (string sub -s 3 -- "$path")
                     end
-                    if test $exit_code -eq 12; and string match -qr '^-(\t|$)' -- "$path"
+                    if contains $exit_code 12 15; and string match -qr '^-(\t|$)' -- "$path"
                         continue
                     end
                     printf '%s%s\n' "$assignment" "$path"
@@ -147,7 +158,6 @@ function ____APPNAME___fish_autocomplete
                 # No completion
                 return 0
             case 0
-                # Use returned completions
                 for completion in $completions
                     echo $completion
                 end

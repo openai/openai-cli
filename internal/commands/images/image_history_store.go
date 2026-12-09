@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openai/openai-cli/internal/request"
+
 	"github.com/urfave/cli/v3"
 )
 
@@ -67,14 +69,24 @@ func imageHistoryFor(command *cli.Command) (imageHistoryStore, error) {
 	if base == "" {
 		base = "https://api.openai.com/v1"
 	}
+	organization := value("organization", "OPENAI_ORG_ID")
 	project := value("project", "OPENAI_PROJECT_ID")
+	// Preserve the scope of existing histories. Include saved fields only when they select this request.
+	if selection, ok := request.ConfiguredProjectContext(root); ok {
+		if strings.HasPrefix(selection.Organization.Source, "profile:") {
+			organization = selection.Organization.Value
+		}
+		if strings.HasPrefix(selection.Project.Source, "profile:") {
+			project = selection.Project.Value
+		}
+	}
 	// Do not write credentials, headers, endpoint URLs or project IDs into metadata.
 	// Without an explicit project, a rotated key starts a new local scope.
 	fallback := ""
 	if project == "" {
 		fallback = value("api-key", "OPENAI_API_KEY")
 	}
-	scope, _ := json.Marshal([]any{strings.TrimRight(base, "/"), value("organization", "OPENAI_ORG_ID"), project, fallback, root.StringSlice("header"), os.Getenv("OPENAI_CUSTOM_HEADERS")})
+	scope, _ := json.Marshal([]any{strings.TrimRight(base, "/"), organization, project, fallback, root.StringSlice("header"), os.Getenv("OPENAI_CUSTOM_HEADERS")})
 	digest := sha256.Sum256(scope)
 	return imageHistoryStore{filepath.Join(directory, "openai"), hex.EncodeToString(digest[:])}, nil
 }

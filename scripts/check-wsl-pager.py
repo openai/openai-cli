@@ -31,8 +31,10 @@ import urllib.error
 import urllib.request
 
 
-# Use the kernel.org Ubuntu mirror: the Canonical origin repeatedly stalls in CI.
+# Prefer the mirror because the Canonical origin can stall in CI.
+# Use the origin for the one transport retry if the mirror is unreachable.
 IMAGE_URL = "https://mirrors.edge.kernel.org/ubuntu-releases/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl"
+IMAGE_FALLBACK_URL = "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl"
 # Canonical SHA256SUMS and Microsoft/WSL f72a0e04 DistributionInfo.json agree.
 IMAGE_SHA256 = "bb415d824822c4b878125729af451a5d18fb13d1cf5cbed9a7393ad64ac6039e"
 IMAGE_LIMIT = 512 * 1024 * 1024
@@ -401,7 +403,9 @@ class Commands:
 
 class HTTPSOnly(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, newurl):
-        if not newurl.startswith("https://mirrors.edge.kernel.org/ubuntu-releases/"):
+        # Only the downloader can switch sources. The origin must serve the pinned file directly.
+        mirror = "https://mirrors.edge.kernel.org/ubuntu-releases/"
+        if not request.full_url.startswith(mirror) or not newurl.startswith(mirror):
             raise RuntimeError("Unexpected Ubuntu image redirect")
         return super().redirect_request(request, fp, code, message, headers, newurl)
 
@@ -416,7 +420,7 @@ def retryable_image_transport(error):
              isinstance(reason, OSError) and reason.errno in unreachable))
 
 
-def open_image(opener, deadline, attempts):
+def open_image(opener, url, deadline, attempts):
     started = time.monotonic()
     remaining = deadline - started
     if STOP or remaining <= 0:
@@ -424,7 +428,7 @@ def open_image(opener, deadline, attempts):
     attempt = {"number": len(attempts) + 1, "outcome": "opening"}
     attempts.append(attempt)
     try:
-        response = opener.open(IMAGE_URL, timeout=min(10, remaining))
+        response = opener.open(url, timeout=min(10, remaining))
     except Exception as error:
         reason = error.reason if isinstance(error, urllib.error.URLError) else error
         attempt.update(outcome="failed", error_type=type(error).__name__,
@@ -460,7 +464,8 @@ def download_image(path, deadline, attempts=None, *, staged_image=None):
             try:
                 if staged_image is None:
                     try:
-                        source = open_image(opener, end, attempts)
+                        url = IMAGE_URL if index == 0 else IMAGE_FALLBACK_URL
+                        source = open_image(opener, url, end, attempts)
                     except Exception as error:
                         if retryable_image_transport(error):
                             retry_error = error
@@ -603,7 +608,7 @@ def load_command_cases():
     excluded = set(PROCESS_CASES) | {ROOT, "TestMainDispatchProcess", "TestMainWrappedExitCodeProcess",
                                       "TestRequestConfigurationChildEnvironment"}
     selected = set()
-    for package, roots, names in (("custom", 4, 9), ("images", 6, 62), ("process", 65, 578), ("app", 2, 12)):
+    for package, roots, names in (("custom", 4, 9), ("images", 6, 62), ("process", 65, 589), ("app", 2, 12)):
         cases = suites[package]
         if not isinstance(cases, dict) or len(cases) != roots:
             raise RuntimeError("Invalid WSL command-contract root inventory")

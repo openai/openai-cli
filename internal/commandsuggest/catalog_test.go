@@ -46,6 +46,34 @@ func TestCatalogUsesCurrentDefinitionsWithoutActions(t *testing.T) {
 	require.False(t, called)
 }
 
+func TestCatalogSelectionKeepsHelpSeparateFromShellText(t *testing.T) {
+	list := &cli.Command{Name: "list", Aliases: []string{"ls"}}
+	files := &cli.Command{Name: "files", Commands: []*cli.Command{list}}
+	root := &cli.Command{Name: "openai", Commands: []*cli.Command{files}}
+	const invocation = "'/a b/openai'"
+	examples := func(owner *cli.Command, _ string) []Candidate {
+		switch owner {
+		case files:
+			return []Candidate{Example(invocation, `files ls --output "some file"`, "")}
+		case list:
+			return []Candidate{Example(invocation, "--format json files list", "")}
+		}
+		return nil
+	}
+	catalog := Catalog(root, invocation, nil, fixtureHelp, (*cli.Command).VisibleCommands, examples)
+	require.Len(t, catalog, 4)
+	for _, entry := range catalog {
+		want := list
+		if entry.Command == invocation+" files --help" {
+			want = files
+		}
+		require.Same(t, want, entry.HelpCommand(root), entry.Command)
+	}
+	recent, err := ReadCandidates(strings.NewReader("openai files list\n"))
+	require.NoError(t, err)
+	require.Nil(t, recent[0].HelpCommand(root))
+}
+
 func TestCatalogRanksTaskPhrasesOnInstalledRoutes(t *testing.T) {
 	root := &cli.Command{Name: "openai", Commands: []*cli.Command{
 		{Name: "read", Commands: []*cli.Command{{Name: "aloud"}}},
@@ -123,7 +151,7 @@ func TestBrowseUsesCommandNamesAndPreservesRecentOrder(t *testing.T) {
 		return nil
 	}
 	catalog := Catalog(root, native, nil, fixtureHelp, (*cli.Command).VisibleCommands, examples)
-	picker := newCommandPicker(catalog, "Explore commands", false)
+	picker := newCommandPicker(catalog, "Explore commands", ShowHelp)
 	var commands []string
 	for _, i := range picker.matches {
 		commands = append(commands, catalog[i].Command)
@@ -135,5 +163,5 @@ func TestBrowseUsesCommandNamesAndPreservesRecentOrder(t *testing.T) {
 
 	recent, err := ReadCandidates(strings.NewReader("openai zebra\nopenai apple\n"))
 	require.NoError(t, err)
-	require.Equal(t, []int{0, 1}, newCommandPicker(recent, "Recent commands", true).matches)
+	require.Equal(t, []int{0, 1}, newCommandPicker(recent, "Recent commands", FillPrompt).matches)
 }

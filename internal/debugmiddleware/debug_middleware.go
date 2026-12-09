@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// For the time being these type definitions are duplicated here so that we can
-// test this file in a non-generated context.
+// These aliases match the Go SDK middleware signatures and keep production
+// imports within the standard library.
 type (
 	Middleware     = func(*http.Request, MiddlewareNext) (*http.Response, error)
 	MiddlewareNext = func(*http.Request) (*http.Response, error)
@@ -31,7 +31,6 @@ var sensitiveHeaders = []string{
 	"set-cookie",
 }
 
-// RequestLogger is a middleware that logs HTTP requests and responses.
 type RequestLogger struct {
 	logger           interface{ Printf(string, ...any) } // field for testability; usually log.Default()
 	sensitiveHeaders []string                            // field for testability; usually sensitiveHeaders
@@ -151,6 +150,8 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 // redactResponse clones the response and redacts sensitive headers for logging.
 func (m *RequestLogger) redactResponse(resp *http.Response) *http.Response {
 	redacted := *resp
+	// DumpResponse derives the standard reason from StatusCode when Status is empty.
+	redacted.Status = ""
 	redacted.Header = m.redactResponseHeaders(resp.Header)
 	redacted.Trailer = m.redactResponseHeaders(resp.Trailer)
 

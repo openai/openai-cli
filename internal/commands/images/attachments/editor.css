@@ -1,0 +1,104 @@
+:root {
+  color-scheme: light dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  max-width: 1280px;
+  margin: auto;
+  padding: 16px 24px;
+}
+header,
+#tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+header {
+  justify-content: space-between;
+  border-bottom: 1px solid GrayText;
+  margin-bottom: 1rem;
+}
+h1 {
+  font-size: 1.4rem;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(12rem, 17rem) 1fr;
+  gap: 1.5rem;
+}
+section,
+aside {
+  min-width: 0;
+}
+button,
+select,
+input {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  padding: 0.32rem 0.65rem;
+}
+button:disabled {
+  cursor: default;
+}
+.primary {
+  font-weight: 650;
+}
+aside p,
+#hint,
+#status {
+  font-size: 0.9rem;
+}
+.file-label {
+  display: grid;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+input[type='file'] {
+  max-width: 100%;
+}
+ol {
+  padding-left: 1.7rem;
+}
+li {
+  padding: 0.12rem;
+}
+li button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+li button[aria-pressed='true'] {
+  outline: 2px solid Highlight;
+}
+.surface {
+  display: grid;
+  place-items: center;
+  min-height: 12rem;
+  background: repeating-conic-gradient(#838383 0 25%, #a0a0a0 0 50%) 0 0/20px
+    20px;
+}
+canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  touch-action: none;
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 660px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  body {
+    padding: 0.65rem;
+  }
+}

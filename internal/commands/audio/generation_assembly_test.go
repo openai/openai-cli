@@ -12,7 +12,7 @@ import (
 	appconfig "github.com/openai/openai-cli/internal/app"
 	"github.com/openai/openai-cli/internal/commands/audio"
 	"github.com/openai/openai-cli/internal/modeldefaults"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -45,7 +45,6 @@ func TestFreshSpeakComposerRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// Use a fresh command tree and the generated endpoint handler.
 	generated := commands.Command.Command("audio:speech").Command("create")
 	command := &cli.Command{
 		Name: "create", Flags: generated.Flags,

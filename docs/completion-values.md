@@ -16,7 +16,21 @@ Zsh leaves completion unchanged after a quoted command alias. Leave command alia
 Bash also leaves input unchanged when a suggested insertion names a local directory.
 Type the intended value explicitly in that case. File completion still includes directories.
 
-Type a prefix, then press Tab:
+## Admin commands and profiles
+
+Type `openai org keys list --owner-project-access ` and press Tab to see the available filters.
+Project setup suggests residency, tool names, roles, and model permission modes.
+Cost comparisons suggest `previous`. The API checks whether the selected organization supports a region.
+
+Use Tab after the global `--profile` flag or after `profile get`, `set`, `activate`, or `delete`.
+The CLI reads saved names locally. It never sends a request or suggests profile values.
+It omits names requiring shell quoting, detected credentials, and profiles with legacy endpoints.
+Type the full name explicitly when you need one of these profiles.
+The completion installer still treats its own `--profile` as a shell configuration path.
+
+## Examples
+
+Type a prefix, then press Tab.
 
 ```text
 openai --format j<Tab>
@@ -29,7 +43,12 @@ openai responses create --model gpt-6.2<Tab>
 gpt-6.2-astra  gpt-6.2-sol
 ```
 
-Suggestions cover these existing flags:
+When the API schema declares a set of choices, the CLI can suggest them for that command.
+For example, a CLI built with schema completion suggests `24h` after `openai batches create --completion-window 2`.
+It suggests `flex` after `openai responses create --service-tier fl`.
+Reload the completion script to use these suggestions. You can still enter a value manually.
+
+The CLI also provides these command-specific suggestions:
 
 - `--format` and `--format-error` suggest the CLI's supported output formats.
 - Local Codex, tokenizer, image preview, and image preference commands suggest their supported `--format` values.

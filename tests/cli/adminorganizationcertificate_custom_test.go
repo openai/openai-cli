@@ -26,7 +26,6 @@ func TestAdminOrganizationCertificatesCreatePEM(t *testing.T) {
 	})
 
 	t.Run("piping data", func(t *testing.T) {
-		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"certificate: |\n" +
 			"  " + strings.ReplaceAll(testCertificatePEM, "\n", "\n  ") + "\n" +

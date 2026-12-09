@@ -295,7 +295,7 @@
       "chat",
       "chat_completions",
       "audio",
-      "beta_threads_runs",
+      "beta_responses",
       "containers_files",
       "skills_versions"
     ],

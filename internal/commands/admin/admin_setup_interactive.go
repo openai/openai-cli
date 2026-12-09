@@ -16,8 +16,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -77,7 +77,6 @@ func (err *SetupError) ExitCode() int {
 	return 1
 }
 
-// RegisterSetup installs the secure interactive admin setup command.
 func RegisterSetup(root *cli.Command, policy Options) {
 	setup := root.Command("setup")
 	if setup == nil {

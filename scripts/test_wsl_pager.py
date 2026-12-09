@@ -305,9 +305,14 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(redirected.full_url, allowed)
         for url in ("http://mirrors.edge.kernel.org/ubuntu-releases/image.wsl",
                     "https://mirrors.edge.kernel.org.attacker.example/ubuntu-releases/image.wsl",
+                    pilot.IMAGE_FALLBACK_URL,
                     "https://attacker.example/image.wsl"):
             with self.subTest(url=url), self.assertRaisesRegex(RuntimeError, "Unexpected Ubuntu image redirect"):
                 handler.redirect_request(request, None, 302, "Found", {}, url)
+
+        origin = pilot.urllib.request.Request(pilot.IMAGE_FALLBACK_URL)
+        with self.assertRaisesRegex(RuntimeError, "Unexpected Ubuntu image redirect"):
+            handler.redirect_request(origin, None, 302, "Found", {}, pilot.IMAGE_URL)
 
     def test_staged_image_is_verified_without_network(self):
         data = b"synthetic staged Ubuntu image"
@@ -419,7 +424,7 @@ class CommandContractTests(unittest.TestCase):
         self.assertEqual(set(suites), {"custom", "images", "process", "app"})
         self.assertEqual((len(suites["custom"]), len(self.names(suites["custom"]))), (4, 9))
         self.assertEqual((len(suites["images"]), len(self.names(suites["images"]))), (6, 62))
-        self.assertEqual((len(suites["process"]), len(self.names(suites["process"]))), (65, 578))
+        self.assertEqual((len(suites["process"]), len(self.names(suites["process"]))), (65, 589))
         self.assertEqual((len(suites["app"]), len(self.names(suites["app"]))), (2, 12))
         self.assertEqual(set(suites["app"]), {"TestRequestConfigurationRestoresEnvironment",
                                              "TestRequestConfigurationLeavesOtherEnvironmentCasesUnchanged"})
@@ -774,8 +779,10 @@ class DownloadRetryTests(unittest.TestCase):
                 self.path.unlink()
                 self.assertTrue(response.closed)
                 self.assertEqual(opener.open.call_count, 2)
+                self.assertEqual([call.args[0] for call in opener.open.call_args_list], [
+                    pilot.IMAGE_URL, "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl",
+                ])
                 for call in opener.open.call_args_list:
-                    self.assertEqual(call.args, (pilot.IMAGE_URL,))
                     self.assertEqual(call.kwargs, {"timeout": 10})
                 sleep.assert_called_once_with(1)
                 self.assertEqual([a["outcome"] for a in attempts], ["failed", "opened"])
@@ -853,7 +860,17 @@ class DownloadRetryTests(unittest.TestCase):
                 self.assertTrue(second.closed)
                 self.assertEqual(opener.open.call_count, 2)
                 self.assertEqual([a["outcome"] for a in attempts], ["body_failed", "opened"])
+                self.assertEqual(opener.open.call_args_list[1].args[0], pilot.IMAGE_FALLBACK_URL)
                 sleep.assert_called_once_with(1)
+
+    def test_fallback_must_match_the_same_checksum(self):
+        opener = Mock()
+        opener.open.side_effect = [TimeoutError(), self.Response(b"wrong image")]
+        with patch.object(pilot.urllib.request, "build_opener", return_value=opener), \
+                patch.object(pilot.time, "sleep"), \
+                self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+            pilot.download_image(self.path, time.monotonic() + 100)
+        self.assertEqual(opener.open.call_count, 2)
 
     def test_startup_and_body_share_one_retry(self):
         for phases in (("open", "body"), ("body", "body"), ("body", "open")):
@@ -1059,7 +1076,7 @@ class DownloadRetryTests(unittest.TestCase):
                 attempts = []
                 with patch.object(pilot.time, "monotonic", side_effect=lambda: clock[0]):
                     with self.assertRaisesRegex(RuntimeError, "stopped or timed out"):
-                        pilot.open_image(opener, 100.0, attempts)
+                        pilot.open_image(opener, pilot.IMAGE_URL, 100.0, attempts)
                 opener.open.assert_called_once()
                 self.assertTrue(response.closed)
                 self.assertEqual(attempts[0]["outcome"], "rejected_late_or_stopped")

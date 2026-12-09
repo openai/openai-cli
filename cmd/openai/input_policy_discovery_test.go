@@ -17,11 +17,6 @@ func TestMainInputPolicyHelpClassifiesOperands(t *testing.T) {
 			present: []string{"--input-structured", "--instructions-structured", "--previous-response-id-structured"},
 			absent:  []string{"--max-output-tokens-structured", "--tool-choice-structured", "--metadata-structured"},
 		},
-		{
-			path:    []string{"beta", "threads", "runs", "create"},
-			present: []string{"--additional-message.content-structured", "--instructions-structured"},
-			absent:  []string{"--additional-message-structured", "--additional-message.attachments-structured", "--additional-message.role-structured"},
-		},
 	} {
 		t.Run(strings.Join(tc.path, "/"), func(t *testing.T) {
 			args := append([]string{"openai", "help", "--all"}, tc.path...)

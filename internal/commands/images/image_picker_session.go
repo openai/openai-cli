@@ -49,8 +49,15 @@ func runImagePickerSession(ctx context.Context, input, output *os.File, options 
 	if stateErr != nil {
 		path = ""
 	}
+	bindEditScope := func(result *imagePickerResult) {
+		result.settings.editScope = ""
+		if result.settings.editSources != "" {
+			result.settings.editScope = options.editScope
+		}
+	}
 	if generate := options.generate; generate != nil {
 		options.generate = func(requestCtx context.Context, result *imagePickerResult) error {
+			bindEditScope(result)
 			if err := finishImagePickerSelection(requestCtx, output, diagnostics, path, result); err != nil {
 				return err
 			}
@@ -58,6 +65,7 @@ func runImagePickerSession(ctx context.Context, input, output *os.File, options 
 		}
 	}
 	result, err := runImagePicker(ctx, input, output, options)
+	bindEditScope(&result)
 	if err != nil || result.Canceled {
 		if result.changed {
 			result.draftSaved = saveImagePickerExitDraft(ctx, diagnostics, path, result.settings)
@@ -73,6 +81,11 @@ func runImagePickerSession(ctx context.Context, input, output *os.File, options 
 
 func restoreImagePickerDraft(options imagePickerOptions, settings imagePickerSettings) imagePickerOptions {
 	if options.initial != nil {
+		return options
+	}
+	if settings.editSources != "" && (options.editScope == "" || settings.editScope != options.editScope) {
+		options.initialNote = "This edit draft belongs to another connection. Choose attachments for this session."
+		options.initialTone = imageWarning
 		return options
 	}
 	options.initial = &settings
@@ -109,10 +122,10 @@ func finishImagePickerSelection(ctx context.Context, output, diagnostics io.Writ
 	if result.Canceled || len(result.Args) < 4 || (len(result.Args)-2)%2 != 0 {
 		return fmt.Errorf("no image request was selected")
 	}
-	command := cliterminal.FormatCommand(result.Args, result.shell)
+	command, why := result.connection.display(result.Args, result.shell)
 	if command == "" {
 		if result.PrintOnly {
-			return imageSavingFailure(imagePickerUnsupportedShell, nil)
+			return imageSavingFailure(why, nil)
 		}
 	} else if result.PrintOnly || result.workspace == nil {
 		printCommand := func(text string) error { _, err := fmt.Fprintln(output, text); return err }

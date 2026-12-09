@@ -10,8 +10,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// This entire file is mostly taken from urfave/cli/v3's source, with the exception of SuggestCommand which is
-// modified for a nicer error message and stricter matching, and its helpers suggestionThreshold and WithinOneEdit.
+// Portions of this file come from urfave/cli/v3.
 
 // jaroDistance is the measure of similarity between two strings. It returns a
 // value between 0 and 1, where 1 indicates identical strings and 0 indicates
@@ -99,24 +98,14 @@ func jaroWinkler(a, b string) float64 {
 	return jaroDist + 0.1*prefixMatch*(1.0-jaroDist)
 }
 
-// suggestionThreshold is the minimum jaro-winkler similarity required before we
-// will print a spelling suggestion. Below this, the closest match is too
-// dissimilar to be a useful guess, so we stay silent rather than mislead.
-// 0.7 matches the boostThreshold used by jaroWinkler above — the prefix boost
-// only kicks in past that, so it's a natural "plausibly the same word" cutoff.
-// Names within one edit of the input are exempt; see SuggestCommand.
-const suggestionThreshold = 0.7
+// Multi-edit guesses need a strong match. Short names require one edit or the
+// familiar ls abbreviation for list.
+const suggestionThreshold = 0.85
 
 // WithinOneEdit uses the same bounded matcher as command search.
 func WithinOneEdit(a, b string) bool { return commandsuggest.WithinOneEdit(a, b) }
 
-// SuggestCommand takes a list of commands and a provided string to suggest a
-// command name, ignoring case. A name within one edit of the input is always
-// suggested and outranks every other name, because jaro-winkler undervalues
-// typos in short names ("rn" for "run") and misranks long names that share a
-// prefix. Otherwise the closest name must exceed suggestionThreshold. Returns an
-// empty string when no command is sufficiently similar; the upstream urfave/cli
-// error formatter omits the suggestion clause in that case.
+// Jaro-Winkler undervalues typos in short names and can favor long names with a shared prefix.
 func SuggestCommand(commands []*cli.Command, provided string) string {
 	target := suggestCommandTarget(commands, provided)
 	if target == nil {
@@ -135,22 +124,31 @@ func suggestCommandTarget(commands []*cli.Command, provided string) *cli.Command
 	if provided == "" {
 		return nil
 	}
-	// An exact 7/10 jaro score computes as 0.7000000000000001, so allow for
-	// float error before counting the threshold as passed.
 	distance := suggestionThreshold + 1e-9
 	var target *cli.Command
+	ambiguous := false
 	for _, command := range commands {
 		for _, name := range command.Names() {
 			name = strings.ToLower(name)
 			newDistance := jaroWinkler(name, provided)
 			if WithinOneEdit(name, provided) {
 				newDistance++ // outranks every name further away
+			} else if provided == "ls" && name == "list" {
+				newDistance = 1 // Recognize the same abbreviation as command search.
+			} else if min(len(name), len(provided)) <= 3 {
+				continue
 			}
 			if newDistance > distance {
 				distance = newDistance
 				target = command
+				ambiguous = false
+			} else if newDistance == distance && target != command {
+				ambiguous = true
 			}
 		}
+	}
+	if ambiguous {
+		return nil
 	}
 	return target
 }

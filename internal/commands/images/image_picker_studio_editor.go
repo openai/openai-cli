@@ -200,7 +200,7 @@ func (m *imagePicker) studioActions(width int) string {
 		// The value editor owns the keyboard until the user accepts or cancels.
 		return ""
 	}
-	generate, command := "Generate", "View command"
+	generate, command := m.settings.actionLabel(), "View command"
 	disabled := m.generating || m.folder.busy == "submit" || m.folder.busy == "select"
 	label := func(text string, index int) string {
 		if disabled {
@@ -254,7 +254,7 @@ func (m *imagePicker) studioHints(g imageStudioGeometry, multiple, scrollable bo
 		keys = append(keys, [2]string{"Tab", "Complete"}, [2]string{"Esc", "Back"})
 	case m.focus == "command":
 		keys = append(keys, [2]string{"Tab", "Pane"}, [2]string{"Esc", "Back"})
-		if cliterminal.ShellQuoter(m.shell) != nil {
+		if m.connection.unavailable(m.shell) == "" {
 			keys = append(keys, [2]string{"Ctrl+P", "Print"})
 		}
 		if len(m.commandLines(g.editorWidth-2)) > g.editorRows-1 {

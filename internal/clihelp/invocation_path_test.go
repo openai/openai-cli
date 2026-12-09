@@ -7,6 +7,9 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+
+	"github.com/openai/openai-cli/internal/terminal"
+	"github.com/urfave/cli/v3"
 )
 
 func TestHelpInvocationUsesSameExecutableOnPath(t *testing.T) {
@@ -26,6 +29,26 @@ func TestHelpInvocationUsesSameExecutableOnPath(t *testing.T) {
 	t.Setenv("PATH", directory)
 	if got := Invocation("openai", []string{executable}); got != "openai" {
 		t.Fatalf("installed invocation = %q; want openai", got)
+	}
+	root := &cli.Command{Name: "openai"}
+	if _, _, err := Configure(root, []string{executable}); err != nil {
+		t.Fatal(err)
+	}
+	for shell, want := range map[string]string{
+		"bash": terminal.ShellQuote(filepath.ToSlash(executable)),
+		"zsh":  terminal.ShellQuote(filepath.ToSlash(executable)),
+		"fish": terminal.FishQuote(executable),
+		"pwsh": "& " + terminal.PowerShellQuote(executable),
+	} {
+		if got := RecoveryInvocation(root, shell); got != want {
+			t.Errorf("%s recovery = %q; want %q", shell, got, want)
+		}
+	}
+	if _, _, err := Configure(root, []string{"openai"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := RecoveryInvocation(root, "bash"); got != "openai" {
+		t.Errorf("bare recovery = %q; want openai", got)
 	}
 	t.Chdir(directory)
 	if got := Invocation("openai", []string{"." + string(filepath.Separator) + name}); got != "openai" {

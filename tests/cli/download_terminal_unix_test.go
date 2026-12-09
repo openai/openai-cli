@@ -36,7 +36,6 @@ func TestDownloadCLITerminalOutput(t *testing.T) {
 		{"skills", "/skills/skill_synthetic/content", []string{"skills:content", "retrieve", "skill_synthetic"}},
 		{"skill versions", "/skills/skill_synthetic/versions/version_1/content", []string{"skills:versions:content", "retrieve", "--skill-id", "skill_synthetic", "--version", "version_1"}},
 		{"audio", "/audio/speech", []string{"audio:speech", "create", "--input", "synthetic", "--model", "tts-1", "--voice", "alloy"}},
-		{"videos", "/videos/video_synthetic/content", []string{"videos", "download-content", "video_synthetic"}},
 		{"recordings", "/live/sessions/session_synthetic/content", []string{"live:sessions", "download-recording", "session_synthetic"}},
 	} {
 		t.Run(endpoint.name, func(t *testing.T) {

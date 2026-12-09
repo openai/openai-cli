@@ -497,6 +497,25 @@ func globalFlagIndex(flags []cli.Flag, width int) string {
 }
 
 var examples = map[string][]Example{
+	"org": {
+		{"List projects", "admin org projects list"},
+		{"Compare spending by project", "org costs report --since 30d --compare previous"},
+		{"Check project access, keys, and spend alerts", "org audit --health"},
+	},
+	"org projects": {
+		{"List projects", "admin org projects list"},
+		{"Check available creation options", "admin org projects create --help"},
+		{"Preview setup with a tool disabled", "org projects bootstrap --name Reports --disable-tool mcp --dry-run"},
+	},
+	"org keys": {
+		{"List keys by project name", "org keys list --project Reports"},
+		{"See how to preview stale keys", "org keys cleanup --help"},
+	},
+	"admin": {
+		{"Show the active organization and project:", "auth status"},
+		{"Find workflows for access, keys, health, and spending:", "org --help"},
+		{"Preview project limits and permissions:", "projects setup --help"},
+	},
 	"images": {{"Generate an image:", `images generate --prompt "A tiny orange robot"`}},
 	"models list": {
 		{"List available models:", "models list"},

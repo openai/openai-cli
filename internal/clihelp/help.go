@@ -102,7 +102,8 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 	if root.Metadata == nil {
 		root.Metadata = map[string]any{}
 	}
-	invocation, needsQuote := resolveInvocation(root.Name, args)
+	invocation, needsQuote, explicitPath := resolveInvocation(root.Name, args)
+	root.Metadata["help-recovery-path"] = explicitPath
 	// The usage header identifies the program. Runnable examples still use the
 	// resolved invocation so an explicit path cannot refer to another install.
 	delete(root.Metadata, "help-display-invocation")
@@ -150,7 +151,7 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 					cli.HelpPrinter(command.Root().Writer, setupHelp, command)
 					return nil
 				},
-			}, pipingGuide()},
+			}, pipingGuide(), permissionsGuide()},
 		})
 		requestSetup := root.Before
 		root.Before = func(ctx context.Context, command *cli.Command) (context.Context, error) {
@@ -510,14 +511,29 @@ func ShellInvocations(root *cli.Command, invocation, shell string) (native, bash
 	if name == "" {
 		return native, filepath.ToSlash(invocation)
 	}
-	bash = terminal.ShellQuote(filepath.ToSlash(name))
+	return quoteShellPath(name, native, shell)
+}
+
+// RecoveryInvocation preserves an explicitly invoked path even when ordinary help
+// abbreviates that installation to openai. A shell function can shadow the bare name.
+func RecoveryInvocation(root *cli.Command, shell string) string {
+	if path, _ := root.Metadata["help-recovery-path"].(string); path != "" {
+		native, _ := quoteShellPath(path, quoteInvocation(path, ""), shell)
+		return native
+	}
+	native, _ := ShellInvocations(root, DisplayInvocation(root), shell)
+	return native
+}
+
+func quoteShellPath(name, native, shell string) (string, string) {
+	bash := terminal.ShellQuote(filepath.ToSlash(name))
 	switch shell {
 	case "bash", "zsh":
 		native = bash
 	case "pwsh":
-		native = "& " + quote(name)
+		native = "& " + terminal.PowerShellQuote(name)
 	case "fish":
-		native = quote(name)
+		native = terminal.FishQuote(name)
 	}
 	return native, bash
 }
@@ -538,12 +554,17 @@ func fullReferenceCommand(command *cli.Command, invocation, path string) string 
 	if native == "" || !ShellSafeCommandPath(command) {
 		return ""
 	}
+	return strings.TrimSpace(native + " help --all " + shellHelpTopic(path, shell))
+}
+
+func shellHelpTopic(path, shell string) string {
 	if path == "@completion" {
-		path = completionTopic(shell)
-	} else if path == "@manpages" {
-		path = `"@manpages"`
+		return completionTopic(shell)
 	}
-	return strings.TrimSpace(native + " help --all " + path)
+	if path == "@manpages" {
+		return `"@manpages"`
+	}
+	return path
 }
 
 func legacyHelpNotice(command *cli.Command) string {
@@ -660,7 +681,7 @@ func quoteNativeInvocation(ctx context.Context, name, defaultInvocation string) 
 // Invocation returns a copyable executable name for help examples without
 // interpreting argv as shell syntax or displaying terminal controls.
 func Invocation(fallback string, args []string) string {
-	name, needsQuote := resolveInvocation(fallback, args)
+	name, needsQuote, _ := resolveInvocation(fallback, args)
 	if unsafeHelpLauncher(name) {
 		return fallback
 	}
@@ -670,13 +691,13 @@ func Invocation(fallback string, args []string) string {
 	return name
 }
 
-func resolveInvocation(fallback string, args []string) (string, bool) {
+func resolveInvocation(fallback string, args []string) (string, bool, string) {
 	if len(args) == 0 || args[0] == "" {
-		return fallback, false
+		return fallback, false, ""
 	}
 	name := args[0]
 	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return fallback, false
+		return fallback, false, ""
 	}
 	if base := strings.TrimSuffix(filepath.Base(name), ".exe"); base != fallback {
 		// Preview builds can have different names. Trust that spelling only
@@ -684,7 +705,7 @@ func resolveInvocation(fallback string, args []string) (string, bool) {
 		// bare names so shell builtins and keywords cannot intercept them.
 		running, err := os.Executable()
 		if err != nil {
-			return fallback, false
+			return fallback, false, ""
 		}
 		if filepath.Base(name) == name {
 			name, err = exec.LookPath(name)
@@ -693,7 +714,7 @@ func resolveInvocation(fallback string, args []string) (string, bool) {
 			}
 		}
 		if err != nil || !sameExecutable(name, running) {
-			return fallback, false
+			return fallback, false, ""
 		}
 	}
 	// go run uses either a temporary executable or a cached executable under
@@ -704,9 +725,9 @@ func resolveInvocation(fallback string, args []string) (string, bool) {
 	temporaryGoRun := filepath.Base(dir) == "exe" && strings.HasPrefix(filepath.Base(filepath.Dir(dir)), "b") && strings.Contains(filepath.ToSlash(name), "/go-build")
 	if temporaryGoRun || cachedGoRun {
 		if _, err := os.Stat("cmd/" + fallback + "/main.go"); err == nil {
-			return "go run ./cmd/" + fallback, false
+			return "go run ./cmd/" + fallback, false, ""
 		}
-		return fallback, false
+		return fallback, false, ""
 	}
 	// Installed commands need no directory prefix when PATH selects this same
 	// executable. Keep the invoked path for local builds or other installations.
@@ -714,7 +735,10 @@ func resolveInvocation(fallback string, args []string) (string, bool) {
 	// when execerrdot=0, which does not match PowerShell's command lookup.
 	if installed, err := exec.LookPath(fallback); err == nil && filepath.IsAbs(installed) &&
 		sameExecutable(name, installed) && !hasPowerShellScriptOnPath(fallback) {
-		return fallback, false
+		if filepath.Base(name) != name && !unsafeHelpLauncher(name) {
+			return fallback, false, name
+		}
+		return fallback, false, ""
 	}
 	// PowerShell can supply an absolute argv[0] even for .\openai.exe. When
 	// already in the executable's folder, use the relative form accepted by
@@ -731,7 +755,7 @@ func resolveInvocation(fallback string, args []string) (string, bool) {
 	needsQuoting := strings.IndexFunc(name, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._:-", r) || runtime.GOOS == "windows" && r == '\\')
 	}) >= 0
-	return name, needsQuoting
+	return name, needsQuoting, ""
 }
 
 func hasPowerShellScriptOnPath(name string) bool {

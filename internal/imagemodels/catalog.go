@@ -2,7 +2,7 @@
 // metadata visibility without downloading the full account model catalog.
 package imagemodels
 
-import "github.com/openai/openai-go/v3"
+import "github.com/openai/openai-go/v4"
 
 // Entry is a model name supported by the SDK's ImageModel enum. The catalog is
 // maintained alongside SDK updates; it is not an exhaustive account inventory.

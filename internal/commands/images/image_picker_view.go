@@ -354,18 +354,18 @@ func (m *imagePicker) footer(width int, keyStyle, muted lipgloss.Style) []string
 	if m.generating {
 		return []string{keyStyle.Render("[Ctrl+C]") + " " + muted.Render("Cancel generation"), muted.Render("Your prompt and settings stay here.")}
 	}
-	primary := [][2]string{{"↑↓", "Move"}, {"Enter", "Select"}, {"Ctrl+G", "Generate"}}
+	primary := [][2]string{{"↑↓", "Move"}, {"Enter", "Select"}, {"Ctrl+G", m.settings.actionLabel()}}
 	secondary := [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}}
 	enter := "Select"
 	switch m.focus {
 	case "prompt":
-		enter = "Generate"
+		enter = m.settings.actionLabel()
 		primary = [][2]string{{"Enter", enter}, {"↓", "Settings"}, {"Alt+Enter", "New line"}}
-		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", "Generate"}}
+		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", m.settings.actionLabel()}}
 	case "command":
-		enter = "Generate"
+		enter = m.settings.actionLabel()
 		primary = [][2]string{{"Enter", enter}, {"↑↓", "Scroll"}}
-		if cliterminal.ShellQuoter(m.shell) != nil {
+		if m.connection.unavailable(m.shell) == "" {
 			primary = append(primary, [2]string{"Ctrl+P", "Print command"})
 		}
 	case "path":
@@ -379,7 +379,7 @@ func (m *imagePicker) footer(width int, keyStyle, muted lipgloss.Style) []string
 	case "images":
 		enter = "Expand images"
 		primary = [][2]string{{"Enter", enter}, {"↑↓", "Select"}}
-		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", "Generate"}}
+		secondary = [][2]string{{"Tab", "Switch"}, {"Ctrl+C", "Quit"}, {"Ctrl+G", m.settings.actionLabel()}}
 	}
 	if m.viewHeight() < 12 && !m.workspace {
 		return []string{imagePickerShortcutLine([][2]string{{"Enter", enter}, {"Ctrl+C", "Quit"}}, width, keyStyle, muted)}
@@ -429,11 +429,19 @@ func (m *imagePicker) commandViewport(width, height int) ([]string, int, int) {
 	return lines[start:min(len(lines), start+height)], start, len(lines)
 }
 
-func (m *imagePicker) commandLines(width int) []string {
-	command := cliterminal.FormatCommand(m.settings.args(), m.shell)
-	if command == "" {
-		command = imagePickerUnsupportedShell
+func (m *imagePicker) commandText() string {
+	if m.settings.unsupportedMarkup() {
+		return studioMarkupModelNote
 	}
+	command, why := m.connection.display(m.settings.args(), m.shell)
+	if why != "" {
+		return why
+	}
+	return command
+}
+
+func (m *imagePicker) commandLines(width int) []string {
+	command := m.commandText()
 	var lines []string
 	var line strings.Builder
 	used, width := 0, max(1, width)

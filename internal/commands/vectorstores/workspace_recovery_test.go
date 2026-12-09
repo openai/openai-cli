@@ -12,7 +12,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -62,7 +62,7 @@ func TestWorkspaceBatchCursorDoesNotLeakIntoStoreFiles(t *testing.T) {
 	require.Equal(t, []string{""}, ordinaryCursors)
 	modelComplete(t, m, modelKey(m, tea.KeyEnter))
 	require.Equal(t, "file_store_first", m.fileNext)
-	for range 3 { // Upload, refresh, then load the next page.
+	for range 3 {
 		modelKey(m, tea.KeyTab)
 	}
 	require.Contains(t, m.View().Content, "› Load more files")

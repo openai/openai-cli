@@ -2,6 +2,7 @@ package requestflag
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"unicode/utf8"
@@ -19,7 +20,7 @@ func UnmarshalYAMLOrJSON(data []byte, v any) error {
 	// Windows tools may prefix either format with a UTF-8 byte order mark.
 	data = bytes.TrimPrefix(data, utf8BOM)
 	if json.Valid(data) {
-		return unmarshalJSONNumbers(data, v)
+		return unmarshalJSONNumbers(context.Background(), data, v)
 	}
 	return yaml.Unmarshal(data, v)
 }
@@ -27,6 +28,13 @@ func UnmarshalYAMLOrJSON(data []byte, v any) error {
 // UnmarshalRequestObject requires exactly one object for an explicit request file.
 // Parser errors can quote private data from the input document.
 func UnmarshalRequestObject(data []byte) (map[string]any, error) {
+	return UnmarshalRequestObjectContext(context.Background(), data)
+}
+
+func UnmarshalRequestObjectContext(ctx context.Context, data []byte) (map[string]any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	invalid := errors.New("--request-file requires one JSON or YAML object")
 	if !utf8.Valid(data) {
 		return nil, invalid
@@ -34,18 +42,29 @@ func UnmarshalRequestObject(data []byte) (map[string]any, error) {
 	data = bytes.TrimPrefix(data, utf8BOM)
 	if json.Valid(data) {
 		var object map[string]any
-		if err := unmarshalJSONNumbers(data, &object); err != nil || object == nil {
+		err := unmarshalJSONNumbers(ctx, data, &object)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || object == nil {
 			return nil, invalid
 		}
 		return object, nil
 	}
 	// The stream decoder skips empty YAML documents. Count them before decoding.
 	file, err := parser.ParseBytes(data, 0)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil || len(file.Docs) != 1 || file.Docs[0].Body == nil {
 		return nil, invalid
 	}
 	var object map[string]any
-	if err := yaml.NodeToValue(file.Docs[0].Body, &object); err != nil || object == nil {
+	err = yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNodeContext(ctx, file.Docs[0].Body, &object)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil || object == nil {
 		return nil, invalid
 	}
 	return object, nil
@@ -58,21 +77,27 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // before decoding: encoding/json otherwise silently keeps the last value,
 // unlike the YAML decoder. Use JSON tokens so numeric range and escaped keys
 // are interpreted by the same decoder that supplies the request value.
-func unmarshalJSONNumbers(data []byte, v any) error {
+func unmarshalJSONNumbers(ctx context.Context, data []byte, v any) error {
 	if !utf8.Valid(data) {
 		return errors.New("invalid UTF-8 in JSON input")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	if err := checkJSONKeys(decoder); err != nil {
+	if err := checkJSONKeys(ctx, decoder); err != nil {
 		return err
 	}
 	decoder = json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return decoder.Decode(v)
 }
 
-func checkJSONKeys(decoder *json.Decoder) error {
+func checkJSONKeys(ctx context.Context, decoder *json.Decoder) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -90,13 +115,13 @@ func checkJSONKeys(decoder *json.Decoder) error {
 				return errors.New("duplicate key in JSON input")
 			}
 			keys[name] = struct{}{}
-			if err := checkJSONKeys(decoder); err != nil {
+			if err := checkJSONKeys(ctx, decoder); err != nil {
 				return err
 			}
 		}
 	case json.Delim('['):
 		for decoder.More() {
-			if err := checkJSONKeys(decoder); err != nil {
+			if err := checkJSONKeys(ctx, decoder); err != nil {
 				return err
 			}
 		}

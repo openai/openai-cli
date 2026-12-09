@@ -2,13 +2,13 @@ package request
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 
 	"github.com/openai/openai-cli/internal/apiform"
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -47,7 +47,6 @@ func EncodeOptions(
 		ArrayFormat:  arrayFormat,
 	}
 
-	// Add query parameters:
 	if values, err := apiquery.MarshalWithSettings(contents.Queries, querySettings); err != nil {
 		return nil, err
 	} else {
@@ -63,7 +62,6 @@ func EncodeOptions(
 		}
 	}
 
-	// Add header parameters
 	headerSettings := apiquery.QuerySettings{
 		NestedFormat: apiquery.NestedQueryFormatDots,
 		ArrayFormat:  apiquery.ArrayQueryFormatRepeat,
@@ -90,7 +88,7 @@ func EncodeOptions(
 		// For multipart/form-encoded, we need a map structure
 		bodyMap, ok := contents.Body.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("Cannot send a non-map value to a form-encoded endpoint: %v\n", contents.Body)
+			return nil, errors.New("form-encoded requests require an object")
 		}
 		if hooks.PrepareMultipart != nil {
 			if err := hooks.PrepareMultipart(bodyMap); err != nil {
@@ -145,7 +143,7 @@ func EncodeOptions(
 		} else if bodyStr, ok := contents.Body.(string); ok {
 			options = append(options, option.WithRequestBody("application/octet-stream", []byte(bodyStr)))
 		} else {
-			return nil, fmt.Errorf("Unsupported body for application/octet-stream: %v", contents.Body)
+			return nil, errors.New("unsupported body for application/octet-stream")
 		}
 
 	default:

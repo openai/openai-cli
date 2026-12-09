@@ -49,7 +49,7 @@ func commandSubgroupBrowseCases() []struct{ path, child string } {
 		{"admin organization projects", "service-accounts"},
 		{"admin organization projects service-accounts", "api-keys"},
 		{"chat", "completions"}, {"chat completions", "messages"},
-		{"audio", "transcribe"}, {"beta threads runs", "steps"},
+		{"audio", "transcribe"}, {"beta responses", "input-items"},
 		{"containers files", "content"}, {"skills versions", "content"},
 	}
 }
@@ -143,11 +143,10 @@ func TestMainCommandSubgroupsHelpAndCompletion(t *testing.T) {
 func TestMainCommandSubgroupsLegacyPrefixCompletion(t *testing.T) {
 	summaries := map[string]string{
 		"audio":                         "Generate speech, transcribe audio, translate live, and create voices.",
+		"auth":                          "Inspect authentication configuration locally",
 		"audio:transcriptions":          "Convert audio to text.",
 		"audio:translations":            "Translate supported audio to English text.",
 		"admin:organization:audit-logs": "List organization actions and configuration changes.",
-		"beta:threads:runs":             "Create and manage runs on a beta thread.",
-		"beta:threads:runs:steps":       "Inspect the steps of a beta thread run.",
 	}
 	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
 		t.Run(style, func(t *testing.T) {
@@ -160,9 +159,9 @@ func TestMainCommandSubgroupsLegacyPrefixCompletion(t *testing.T) {
 				{[]string{"audio", ":", "t"}, "audio:transcriptions\naudio:translations\n", "transcriptions\ntranslations\n", 0},
 				{[]string{"admin:organization:audit"}, "admin:organization:audit-logs\n", "audit-logs\n", 0},
 				{[]string{"admin", ":", "organization", ":", "audit"}, "admin:organization:audit-logs\n", "audit-logs\n", 0},
-				{[]string{"beta:threads:r"}, "beta:threads:runs\nbeta:threads:runs:steps\n", "runs\nruns:steps\n", 0},
+				{[]string{"beta:threads:r"}, "", "", 0},
 				{[]string{"audio:unknown"}, "", "", 0},
-				{[]string{"au"}, "audio\n", "audio\n", 0},
+				{[]string{"au"}, "audio\nauth\n", "audio\nauth\n", 0},
 				{[]string{"__"}, "", "", 0},
 				{[]string{"@comp"}, "", "", 0},
 				{[]string{"--format", "audio:t"}, "", "", 11},
@@ -243,9 +242,9 @@ func TestMainCommandSubgroupsPreserveAudioAndErrors(t *testing.T) {
 			t.Fatalf("audio error context changed: %+v", failure)
 		}
 	}
-	for _, command := range [][]string{{"beta:threads:runs", "retrieve"}, {"beta", "threads", "runs", "retrieve"}} {
+	for _, command := range [][]string{{"containers:files", "retrieve"}, {"containers", "files", "retrieve"}} {
 		got := runMainDispatch(t, "bash", append([]string{"openai"}, command...)...)
-		if got.code == 0 || got.stdout != "" || !strings.Contains(got.stderr, "thread-id") || !strings.Contains(got.stderr, "run-id") {
+		if got.code == 0 || got.stdout != "" || !strings.Contains(got.stderr, "container-id") || !strings.Contains(got.stderr, "file-id") {
 			t.Fatalf("required flags no longer fail: %+v", got)
 		}
 	}

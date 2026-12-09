@@ -34,10 +34,10 @@ type commandPicker struct {
 	selected        int
 	width, height   int
 	readWindowSize  func() (int, int, error)
-	result          string
+	result          Candidate
 	done            bool
 	title           string
-	integration     bool
+	enterAction     EnterAction
 	setupPrompt     string
 	confirmSetup    bool
 	enableInsertion bool
@@ -46,8 +46,8 @@ type commandPicker struct {
 	fullScreen      bool
 }
 
-func newCommandPicker(candidates []Candidate, title string, integration bool) *commandPicker {
-	m := &commandPicker{candidates: candidates, search: newSearchIndex(candidates), title: title, integration: integration, dark: true}
+func newCommandPicker(candidates []Candidate, title string, enterAction EnterAction) *commandPicker {
+	m := &commandPicker{candidates: candidates, search: newSearchIndex(candidates), title: title, enterAction: enterAction, dark: true}
 	m.filter()
 	return m
 }
@@ -154,7 +154,7 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			if m.width < 40 || m.height < 12 || len(m.matches) == 0 {
 				return m, nil
 			}
-			m.result = m.candidates[m.matches[m.selected]].Command
+			m.result = m.candidates[m.matches[m.selected]]
 			m.done = true
 			return m, tea.Quit
 		}
@@ -358,11 +358,7 @@ func (m *commandPicker) View() (view tea.View) {
 		muted = muted.Foreground(lipgloss.Color(secondary))
 		frame = frame.BorderForeground(lipgloss.Color(edge))
 	}
-	action := "selects"
-	if m.integration {
-		action = "fills prompt"
-	}
-	footer := []string{control.Render("↑↓") + " " + muted.Render("choose · ") + control.Render("Enter") + " " + muted.Render(action), control.Render("Esc") + " " + muted.Render("cancels")}
+	footer := []string{control.Render("↑↓") + " " + muted.Render("choose · ") + control.Render("Enter") + " " + muted.Render(string(m.enterAction)), control.Render("Esc") + " " + muted.Render("cancels")}
 	if len(m.matches) == 0 {
 		footer = []string{muted.Render("Edit your search · ") + control.Render("Esc") + " " + muted.Render("cancels")}
 	}
@@ -527,15 +523,23 @@ func (m *commandPicker) closingRows() int {
 	return min(3, max(1, m.height))
 }
 
-// Selection describes the user's explicit picker action.
+// EnterAction describes the selection behavior of the foreground picker.
+type EnterAction string
+
+const (
+	ShowHelp     EnterAction = "shows help"
+	FillPrompt   EnterAction = "fills prompt"
+	StageCommand EnterAction = "stages command"
+)
+
 type Selection struct {
-	Command         string
+	Candidate
 	EnableInsertion bool
 }
 
 // Pick runs the shared local selector. It returns data and never executes it.
 // Input and output belong to the foreground terminal, separate from data pipes.
-func Pick(ctx context.Context, input, output *os.File, candidates []Candidate, title string, integration bool, setupPrompt string, fullScreen bool) (Selection, error) {
+func Pick(ctx context.Context, input, output *os.File, candidates []Candidate, title string, enterAction EnterAction, setupPrompt string, fullScreen bool) (Selection, error) {
 	if err := ctx.Err(); err != nil {
 		return Selection{}, err
 	}
@@ -554,9 +558,9 @@ func Pick(ctx context.Context, input, output *os.File, candidates []Candidate, t
 	if err != nil {
 		return Selection{}, errors.New("could not read terminal size")
 	}
-	m := newCommandPicker(candidates, title, integration)
+	m := newCommandPicker(candidates, title, enterAction)
 	if runtime.GOOS == "windows" {
-		// The separate console input handle does not receive Bubble Tea resize messages.
+		// Windows console resize events may not reach the picker's input handle.
 		m.readWindowSize = func() (int, int, error) { return term.GetSize(output.Fd()) }
 	}
 	m.width, m.height = width, height
@@ -583,10 +587,10 @@ func Pick(ctx context.Context, input, output *os.File, candidates []Candidate, t
 	if err != nil {
 		return Selection{}, err
 	}
-	if !m.enableInsertion && m.result == "" {
+	if !m.enableInsertion && m.result.Command == "" {
 		return Selection{}, ErrCanceled
 	}
-	return Selection{Command: m.result, EnableInsertion: m.enableInsertion}, nil
+	return Selection{Candidate: m.result, EnableInsertion: m.enableInsertion}, nil
 }
 
 // Bubble Tea does not propagate renderer write errors. Preserve those errors

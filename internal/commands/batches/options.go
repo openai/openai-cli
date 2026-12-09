@@ -7,8 +7,8 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -62,7 +62,6 @@ type workflow struct {
 	browserOutput io.Writer
 }
 
-// Configure registers local batch workflows around the generated commands.
 func Configure(root *cli.Command, options Options) {
 	(workflow{options: options}).configureBatchCommands(root)
 }

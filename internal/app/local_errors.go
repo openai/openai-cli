@@ -68,6 +68,11 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	var debugCaptureFailure *debugCaptureOptionError
 	var adminCredentialsFailure *admin.CredentialsError
 	var adminSetupFailure *admin.SetupError
+	var projectContextFailure *requestconfig.ProjectContextError
+	var profileCommit interface {
+		error
+		CommittedProfileChange()
+	}
 	var utilityFailure *localcommands.LocalError
 	var downloadFailure *clioutput.DownloadSaveError
 	var receiptFailure *clioutput.ReceiptError
@@ -85,11 +90,15 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	credentialWriteResponseFailed := human && errors.As(failure, &credentialWriteResponseFailure)
 	responseRecovery := ""
 	if human && errors.As(failure, &spendResponseFailure) {
-		responseRecovery = readableSpendMutationFailure(root, command)
+		responseRecovery = readableSpendMutationFailure(root, command, output...)
 	} else if human && errors.As(failure, &spendPresentationFailure) {
-		responseRecovery = readableSpendMutationRecovery(root, command, true)
+		responseRecovery = readableSpendMutationRecovery(root, command, true, output...)
 	}
 	switch {
+	case errors.Is(failure, requestconfig.ErrInvalidPipedInputBudget):
+		return requestconfig.ErrInvalidPipedInputBudget.Error() + "."
+	case errors.Is(failure, requestconfig.ErrPipedInputTooLarge):
+		return "The piped request exceeds its byte limit. Reduce the input or set OPENAI_MAX_PIPED_INPUT_BYTES to a larger value."
 	case errors.As(failure, &limitsFailure):
 		return limitsFailure.Error()
 	case errors.As(failure, &structuredInputFailure):
@@ -106,6 +115,8 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return receiptFailure.Error()
 	case errors.As(failure, &webhookCanceled):
 		return webhookCanceled.Error()
+	case errors.As(failure, &profileCommit):
+		return profileCommit.Error()
 	case errors.Is(failure, context.Canceled):
 		if errors.As(failure, &imageFailure) && imageFailure.PreserveOnCancel() {
 			return imageFailure.ReadableMessage(root, output...)
@@ -115,6 +126,8 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return debugCaptureFailure.Error()
 	case errors.As(failure, &webhookFailure):
 		return webhookFailure.Error()
+	case errors.As(failure, &projectContextFailure):
+		return projectContextFailure.Error()
 	case errors.As(failure, &utilityFailure):
 		return utilityFailure.Error()
 	case errors.As(failure, &helpPagerFailure):
@@ -180,10 +193,10 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	case errors.As(failure, &helpTopicFailure):
 		return clihelp.RecoveryAt(helpTopicFailure.Parent, helpTopicFailure.Topic, helpTopicFailure.Remaining, true, output...)
 	case errors.As(failure, &adminCredentialsFailure):
-		return adminCredentialsFailure.Error()
+		return adminCredentialsFailure.ReadableMessage(root, output...)
 	case errors.As(failure, &inputFailure), errors.As(failure, &pathError):
 		if inputFailure != nil {
-			return inputFileErrorMessage(root, failure)
+			return inputFileErrorMessage(root, failure, clihelp.TerminalErrorOutput(output))
 		}
 		switch {
 		case errors.Is(pathError, os.ErrNotExist):
@@ -208,7 +221,7 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		if admin.IsCredentialWrite(command) && (!errors.As(failure, &connectionError) || connectionError.Op != "dial") {
 			return credentialWriteRecovery
 		}
-		if message := readableSpendMutationFailure(root, command); message != "" {
+		if message := readableSpendMutationFailure(root, command, output...); message != "" {
 			return message
 		}
 	}
@@ -221,7 +234,11 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	}
 	// The usage buffer is deliberately not a fallback: it repeats raw values.
 	if len(output) != 0 {
-		return parserErrorGuidance(command, "The CLI could not identify why this command failed.", output...) +
+		const unknown = "The CLI could not identify why this command failed."
+		if clihelp.TerminalErrorOutput(output) {
+			return unknown + " " + clihelp.OptionHelp(command, output) + " If the problem continues, report the command name and CLI version at https://github.com/openai/openai-cli/issues."
+		}
+		return parserErrorGuidance(command, unknown, output...) +
 			"\nIf the problem continues, report the command name and CLI version at https://github.com/openai/openai-cli/issues."
 	}
 	// Structured output keeps its existing fallback payload.
@@ -253,6 +270,7 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 		"cannot read from stdin: stdin is already being used for the request body",
 		"cannot read from stdin: stdin was already consumed by piped YAML/JSON input",
 		"Setup help takes no additional arguments.",
+		"Permission help takes no additional arguments.",
 		"Use either a positional upload path or --file, not both.",
 		"The upload path must not be empty.",
 		"--suggestions-double-tab requires --suggestions",
@@ -334,9 +352,9 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 				}
 				message := "Invalid value for " + flag + "."
 				if expected := parserFlagExpectedType(command, name); expected != "" {
-					message += " Expected " + expected + "."
+					return parserErrorGuidance(command, message+" Expected "+expected+".", output...)
 				}
-				return parserErrorGuidance(command, message, output...)
+				return parserErrorFallback(command, message, output...)
 			}
 		}
 	}
@@ -363,7 +381,7 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 	}
 	switch {
 	case strings.HasPrefix(message, "Unexpected extra arguments: "):
-		return parserErrorGuidance(command, "Unexpected extra arguments.", output...)
+		return parserErrorFallback(command, "Unexpected extra arguments.", output...)
 	case strings.HasPrefix(message, "no shell provided for completion command. available shells are "):
 		return "Choose a shell for completion: " + clihelp.SuggestedCommand(command, output, "openai @completion bash") + " (or fish, pwsh, zsh)."
 	case strings.HasPrefix(message, "unknown shell ") && strings.Contains(message, ", available shells are "):
@@ -374,29 +392,42 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 	case strings.HasPrefix(message, "flag provided but not defined: -"):
 		name := strings.TrimPrefix(message, "flag provided but not defined: -")
 		message := "An option is not recognized."
+		if clihelp.TerminalErrorOutput(output) {
+			message = "Unknown option."
+		}
 		if flag := unavailableParserFlag(command, name); flag != "" {
 			message = "The " + flag + " option is not available for this command."
 		}
 		if suggestion := suggestParserFlag(command, name); suggestion != "" {
-			message += " Try " + suggestion + " instead."
+			return parserErrorGuidance(command, message+" Try "+suggestion+" instead.", output...)
 		}
-		return parserErrorGuidance(command, message, output...)
+		return parserErrorFallback(command, message, output...)
 	case strings.HasPrefix(message, "No help topic for '"):
 		return clihelp.RecoveryMessage(command, output...)
 	case strings.HasPrefix(message, "Unknown help topic "):
 		return "Unknown help topic. Run " + clihelp.SuggestedCommand(command, output, "openai help") + " to see commands."
-	case strings.HasPrefix(message, "Failed to parse piped data as YAML/JSON:\n"):
+	case message == "invalid piped data: expected one YAML or JSON document":
 		return "Could not parse piped input as YAML or JSON. Check the input's syntax."
-	case strings.HasPrefix(message, "Cannot merge flags with a body that is not a map:"),
-		strings.HasPrefix(message, "Cannot send a non-map value to a form-encoded endpoint:"):
+	case message == "cannot merge flags with a non-object request body", message == "form-encoded requests require an object":
 		return "The request body must be a JSON or YAML object. Check the piped input and request flags."
-	case strings.HasPrefix(message, "Unsupported body for application/octet-stream:"):
+	case message == "unsupported body for application/octet-stream":
 		return "The request body is not supported for this binary endpoint. Check the command's input options with --help."
 	}
 	return ""
 }
 
+// A specific correction is sufficient in a terminal. Redirected diagnostics retain their help reference.
 func parserErrorGuidance(command *cli.Command, message string, output ...io.Writer) string {
+	if clihelp.TerminalErrorOutput(output) {
+		return message
+	}
+	return parserErrorFallback(command, message, output...)
+}
+
+func parserErrorFallback(command *cli.Command, message string, output ...io.Writer) string {
+	if clihelp.TerminalErrorOutput(output) {
+		return message + " " + clihelp.OptionHelp(command, output)
+	}
 	invocation := "openai"
 	if command != nil {
 		invocation = clihelp.DisplayInvocation(command.Root())
@@ -404,7 +435,8 @@ func parserErrorGuidance(command *cli.Command, message string, output ...io.Writ
 			invocation += " " + strings.Join(path[1:], " ")
 		}
 	}
-	return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, invocation+" --help")
+	run := clihelp.SuggestedCommandPath(command, output, invocation+" --help")
+	return message + "\nOptions and examples: " + run
 }
 
 // These flags match the parser's current scope, including inherited flags and

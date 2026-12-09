@@ -8,22 +8,24 @@ import (
 	"strings"
 
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
 type projectSetupResult struct {
-	ProjectID    string `json:"project_id"`
-	Name         string `json:"name,omitempty"`
-	Residency    string `json:"residency,omitempty"`
-	UserID       string `json:"user_id,omitempty"`
-	Email        string `json:"email,omitempty"`
-	Role         string `json:"role,omitempty"`
-	InviteID     string `json:"invite_id,omitempty"`
-	InviteStatus string `json:"invite_status,omitempty"`
-	GroupID      string `json:"group_id,omitempty"`
-	GroupRoleID  string `json:"group_role_id,omitempty"`
+	Verification []string              `json:"verification,omitempty"`
+	Settings     *projectSetupSettings `json:"settings,omitempty"`
+	ProjectID    string                `json:"project_id"`
+	Name         string                `json:"name,omitempty"`
+	Residency    string                `json:"residency,omitempty"`
+	UserID       string                `json:"user_id,omitempty"`
+	Email        string                `json:"email,omitempty"`
+	Role         string                `json:"role,omitempty"`
+	InviteID     string                `json:"invite_id,omitempty"`
+	InviteStatus string                `json:"invite_status,omitempty"`
+	GroupID      string                `json:"group_id,omitempty"`
+	GroupRoleID  string                `json:"group_role_id,omitempty"`
 }
 
 func (r projectSetupResult) summary() string {
@@ -31,6 +33,7 @@ func (r projectSetupResult) summary() string {
 	if r.Residency != "" {
 		lines = append(lines, "Residency: "+r.Residency)
 	}
+	lines = append(lines, r.Settings.lines()...)
 	if r.UserID != "" {
 		lines = append(lines, fmt.Sprintf("Verified %s (%s) as %s.", r.Email, r.UserID, r.Role))
 	}
@@ -39,6 +42,14 @@ func (r projectSetupResult) summary() string {
 	}
 	if r.GroupID != "" {
 		lines = append(lines, fmt.Sprintf("Verified group %s has project role %s.", r.GroupID, r.GroupRoleID))
+	}
+	if len(r.Verification) > 1 && strings.HasPrefix(r.Verification[0], setupRecoveryPrefix) {
+		lines = append(lines, "Verify with the same credentials and connection options")
+		for _, step := range r.Verification {
+			lines = append(lines, "  "+strings.TrimPrefix(step, setupRecoveryPrefix))
+		}
+	} else {
+		lines = append(lines, r.Verification...)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -50,6 +61,7 @@ type projectSetupRun struct {
 	input           projectSetupInput
 	result          projectSetupResult
 	inviteAttempted bool
+	accessRecovery  string
 }
 
 func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, in projectSetupInput) (projectSetupResult, error) {
@@ -59,6 +71,9 @@ func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, 
 	}
 	run := projectSetupRun{ctx: ctx, cmd: cmd, org: openai.NewClient(opts...).Admin.Organization, input: in}
 	if err := run.project(); err != nil {
+		return run.result, err
+	}
+	if err := run.applySettings(); err != nil {
 		return run.result, err
 	}
 	if in.GroupID != "" {
@@ -79,7 +94,41 @@ func executeProjectSetup(ctx context.Context, cmd *cli.Command, policy Options, 
 	if in.GroupID != "" {
 		err = run.group()
 	}
+	if err == nil {
+		run.result.Verification = run.verificationSteps()
+	}
 	return run.result, err
+}
+
+func (r *projectSetupRun) verificationSteps() []string {
+	id := " --project-id " + r.result.ProjectID
+	var steps []string
+	add := func(s string) { steps = append(steps, projectSetupRecovery(r.cmd, s)) }
+	add("projects retrieve" + id)
+	if s := r.result.Settings; s != nil {
+		if s.MonthlySpendLimitCents != nil {
+			add("admin projects spend-limit retrieve" + id)
+		}
+		if s.ModelPermissionMode != "" {
+			add("admin projects model-permissions retrieve" + id)
+		}
+		if len(s.HostedTools) > 0 {
+			add("admin projects hosted-tool-permissions retrieve" + id)
+		}
+		if len(s.RateLimits) > 0 {
+			add("projects rate-limits list" + id)
+		}
+	}
+	if r.result.UserID != "" {
+		add("admin projects users retrieve" + id + " --user-id " + r.result.UserID)
+	}
+	if r.result.InviteID != "" {
+		add("admin invites retrieve --invite-id " + r.result.InviteID)
+	}
+	if r.result.GroupID != "" {
+		add("org access explain --project " + r.result.ProjectID + " --group-id " + r.result.GroupID)
+	}
+	return steps
 }
 
 func (r *projectSetupRun) project() error {
@@ -90,14 +139,16 @@ func (r *projectSetupRun) project() error {
 	if in.ProjectID != "" {
 		project, err = r.org.Projects.Get(r.ctx, in.ProjectID, option.WithResponseInto(&resp))
 	} else {
-		project, err = r.org.Projects.New(r.ctx, openai.AdminOrganizationProjectNewParams{Name: in.Name, Residency: openai.ProjectResidency(in.Residency)}, option.WithResponseInto(&resp))
+		params := openai.AdminOrganizationProjectNewParams{Name: in.Name, Residency: openai.ProjectResidency(in.Residency)}
+		// Setup disables SDK retries and redirects. Also prevent retries by its HTTP transport.
+		project, err = r.org.Projects.New(r.ctx, params, option.WithResponseInto(&resp), option.WithMiddleware(requestconfig.WithoutBodyReplay))
 	}
 	failure := "Could not confirm the target project. Check the project list before retrying. " + projectSetupRecovery(r.cmd, "projects list")
 	if err != nil || !projectSetupHTTPSuccess(resp) {
 		return projectSetupFailure(r.ctx, resp, failure)
 	}
 	if project == nil || !projectSetupID(r.cmd, project.ID) || (in.ProjectID != "" && project.ID != in.ProjectID) ||
-		(in.Name != "" && project.Name != "" && project.Name != in.Name) || project.Object != "organization.project" || project.Status != "active" {
+		(in.Name != "" && (!project.JSON.Name.Valid() || project.Name != in.Name)) || project.Object != "organization.project" || project.Status != "active" {
 		return &SetupError{message: failure}
 	}
 	r.result.ProjectID = project.ID
@@ -115,6 +166,9 @@ func (r *projectSetupRun) project() error {
 }
 
 func (r *projectSetupRun) failure(resp *http.Response, msg string) error {
+	if r.accessRecovery != "" {
+		return projectSetupFailure(r.ctx, resp, msg+" "+r.accessRecovery)
+	}
 	if r.inviteAttempted {
 		msg += " Omit --send-first-invite when resuming."
 	}
@@ -141,7 +195,7 @@ func (r *projectSetupRun) currentMember() (bool, error) {
 	checked, err := r.org.Projects.Users.Get(r.ctx, r.result.ProjectID, userID, option.WithResponseInto(&resp))
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
 		if r.input.SendFirstInvite {
-			return false, r.failure(nil, "This teammate already belongs to the organization. Omit both invitation flags to add project access.")
+			return false, r.failure(nil, "This teammate already belongs to the organization. Use projects setup with --project-id and --email to add existing members.")
 		}
 		return false, nil
 	}
@@ -211,10 +265,12 @@ func projectSetupID(cmd *cli.Command, id string) bool {
 
 // A copied command cannot recover explicit credentials and connection flags. In
 // that case, give just the subcommand to use with the same global options.
+const setupRecoveryPrefix = "With the same credentials and connection options, run the subcommand: "
+
 func projectSetupRecovery(cmd *cli.Command, subcommand string) string {
 	options, omit := requestconfig.NextCommandOptions(cmd.Root())
 	if omit || len(options) != 0 {
-		return "With the same credentials and connection options, run the subcommand: " + subcommand
+		return setupRecoveryPrefix + subcommand
 	}
 	return "Run: openai " + subcommand
 }

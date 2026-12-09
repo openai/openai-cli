@@ -25,7 +25,8 @@ func TestCompletionHelpTopicsFollowCommandTree(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{[]string{"help", ""}, []string{"responses", "setup", "piping"}},
+		{[]string{"help", ""}, []string{"responses", "setup", "piping", "permissions"}},
+		{[]string{"help", "per"}, []string{"permissions"}},
 		{[]string{"help", "pip"}, []string{"piping"}},
 		{[]string{"help", "piping", "--for"}, []string{"--format"}},
 		{[]string{"help", "responses", ""}, []string{"create", "input-items"}},

@@ -13,7 +13,7 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
-	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v4"
 )
 
 type workspaceWorkers struct {
@@ -1001,7 +1001,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 	switch msg.kind {
 	case "stores":
 		if !m.storesLoaded && m.focus == 2 {
-			m.focus = 0 // Open the first store after a successful retry.
+			m.focus = 0
 		}
 		m.storesLoaded = true
 		if msg.reset {

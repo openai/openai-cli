@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -39,6 +40,14 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 			continue
 		}
 		registerImageSavingFlags(command)
+		if name == "edit" {
+			registerImageEditFlags(command)
+			command.UsageText = "openai images edit [--image=PATH | --reference=SOURCE]... [--prompt=TEXT] [FLAGS]"
+			command.Flags = append(command.Flags, &editReferenceFlag{&requestflag.Flag[[]map[string]any]{
+				Name: "reference", BodyPath: "images", InputPolicy: requestflag.InputPolicyTyped,
+				Usage: `Edit an image from a file ID, HTTPS URL, or reference object such as '{"file_id":"file-example"}'. Repeat for multiple sources.`,
+			}})
+		}
 		if name == "generate" {
 			command.Description = imageGenerationSavingHelp
 			command.CustomHelpTemplate = imageGenerationQuickHelp
@@ -56,6 +65,39 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 	}
 }
 
+// Supply only the settings missing from older generated edit commands.
+func registerImageEditFlags(command *cli.Command) {
+	if !imageCommandHasFlag(command, "moderation") {
+		command.Flags = append(command.Flags, &requestflag.Flag[string]{
+			Name: "moderation", BodyPath: "moderation", Default: "auto", InputPolicy: requestflag.InputPolicyText,
+			Usage: "Use `auto` for standard content filtering or `low` for less restrictive filtering.",
+		})
+	}
+	if imageCommandHasFlag(command, "svg") {
+		return
+	}
+	svg := &requestflag.Flag[map[string]any]{
+		Name: "svg", BodyPath: "svg", InputPolicy: requestflag.InputPolicyTyped,
+		Usage: "Set the SVG author model and reasoning for projects with SVG model selection enabled.",
+	}
+	command.Flags = append(command.Flags, svg,
+		&requestflag.InnerFlag[string]{
+			Name: "svg.model", InnerField: "model", OuterFlag: svg, InputPolicy: requestflag.InputPolicyText,
+			Usage: "Choose the SVG author model when your project has SVG model selection enabled.",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name: "svg.reasoning", InnerField: "reasoning", OuterFlag: svg, InputPolicy: requestflag.InputPolicyTyped,
+			Usage: "Set reasoning options for the SVG author model.",
+		},
+	)
+}
+
+func imageCommandHasFlag(command *cli.Command, name string) bool {
+	return slices.ContainsFunc(command.Flags, func(flag cli.Flag) bool {
+		return slices.Contains(flag.Names(), name)
+	})
+}
+
 func registerImageSavingFlags(command *cli.Command) {
 	command.Flags = append(command.Flags,
 		&cli.StringFlag{Name: "output-dir", Usage: "Save images in an existing `DIRECTORY`", DefaultText: "~/Downloads/gpt-images/"},
@@ -64,6 +106,10 @@ func registerImageSavingFlags(command *cli.Command) {
 	)
 	for _, flag := range command.Flags {
 		switch flag := flag.(type) {
+		case *requestflag.Flag[map[string]any]:
+			if flag.Name == "svg" {
+				flag.Usage = strings.Replace(flag.Usage, " SVG edits are not supported.", "", 1)
+			}
 		case *requestflag.Flag[*int64]:
 			if flag.Name == "n" {
 				flag.Aliases = append(flag.Aliases, "count")
@@ -129,6 +175,7 @@ func imageSavingWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 		var streaming bool
 		var warnPreference bool
 		var err error
+		var jsonBody gjson.Result
 		bodyType := requestconfig.ApplicationJSON
 		if command.Name != "generate" {
 			if command.Args().Len() != 0 {
@@ -145,15 +192,15 @@ func imageSavingWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 			}()
 			command.Metadata[imageMultipartMetadata] = state
 			defer delete(command.Metadata, imageMultipartMetadata)
-			options, err = opts.RequestOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, bodyType, false)
+			options, err = opts.RequestOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, bodyType, false,
+				func(raw []byte) { jsonBody = gjson.ParseBytes(raw) })
 			plan, streaming = state.plan, state.streaming
 		} else {
-			var body gjson.Result
 			options, err = opts.RequestOptions(command, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, bodyType, false,
-				func(raw []byte) { body = gjson.ParseBytes(raw) })
-			if err == nil {
-				plan, streaming, err = prepareImageSaving(ctx, command, body)
-			}
+				func(raw []byte) { jsonBody = gjson.ParseBytes(raw) })
+		}
+		if err == nil && (bodyType == requestconfig.ApplicationJSON || jsonBody.Exists()) {
+			plan, streaming, err = prepareImageSaving(ctx, command, jsonBody)
 			if err == nil && plan != nil {
 				options = append(options, plan.options...)
 			}
@@ -261,7 +308,6 @@ func savedImagePresentation(ctx context.Context) (imagePresentation, bool) {
 	return presentation, ok && presentation.plan != nil
 }
 
-// ShowSavedResponse handles a response selected by application routing.
 func ShowSavedResponse(ctx context.Context, res []byte) (bool, error) {
 	presentation, ok := savedImagePresentation(ctx)
 	if !ok {

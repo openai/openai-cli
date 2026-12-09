@@ -2,15 +2,91 @@ package output
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
+	"github.com/goccy/go-yaml"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestTerminalJSONPreservesValuesAndPipedBytes(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	const original = "{\"key\u200e\":\"עברית\u0085\"}"
+	for _, format := range []string{"raw", "json", "jsonl"} {
+		for _, terminal := range []bool{false, true} {
+			data, err := FormatJSON(gjson.Parse(original), FormatOptions{Format: format}, io.Discard, terminal)
+			require.NoError(t, err)
+			var decoded map[string]string
+			require.NoError(t, json.Unmarshal(data, &decoded))
+			require.Equal(t, map[string]string{"key\u200e": "עברית\u0085"}, decoded)
+			if terminal {
+				require.Contains(t, string(data), `key\u200e`)
+				require.Contains(t, string(data), `עברית\u0085`)
+			} else {
+				require.Contains(t, string(data), "key\u200e")
+				require.Contains(t, string(data), "עברית\u0085")
+			}
+		}
+	}
+}
+
+func TestTerminalYAMLPreservesComplexStringValues(t *testing.T) {
+	cases := []string{
+		`{"true":"false","17":"123","key\u200e":["plain\u200e","quoted: value\u200e","block\nstring\u200e","literal\\u200e","😀"],"number":9007199254740993}`,
+		`["first",{"multiline\nkey\u200e":"sentence with Hebrew עברית","punctuation: \u200e":"\ud83d\ude00"}]`,
+	}
+	for _, original := range cases {
+		res := gjson.Parse(original)
+		opts := FormatOptions{Format: "yaml"}
+		format := func(terminal bool) []byte {
+			data, err := FormatJSON(res, opts, io.Discard, terminal)
+			require.NoError(t, err)
+			return data
+		}
+		pipe, display := format(false), format(true)
+		require.Contains(t, string(pipe), "\u200e")
+		require.NotContains(t, string(display), "\u200e")
+		require.NotContains(t, string(display), `\ud83d`)
+		require.Contains(t, string(display), "😀")
+		decoded, err := yaml.YAMLToJSON(display)
+		require.NoError(t, err)
+		require.JSONEq(t, original, string(decoded))
+		if strings.Contains(original, "9007199254740993") {
+			require.Contains(t, string(decoded), "9007199254740993")
+		}
+	}
+	for _, terminal := range []bool{false, true} {
+		data, err := FormatJSON(gjson.Parse(`{"sample":"normal text"}`), FormatOptions{Format: "yaml"}, io.Discard, terminal)
+		require.NoError(t, err)
+		require.Equal(t, "sample: normal text\n", string(data))
+	}
+}
+
+func TestTerminalYAMLFlowEscapesNonPrintableKeysAndValues(t *testing.T) {
+	const source = `{"trigger":"mark\u200e","key\ufffe":"value\uffff","key\uffff":"value\ufffe","literal":"\\uffff","boundaries":"\u0000\u001f\u007f\u0080\u0085\u009f\u00a0\ud83d\ude00"}`
+	want := `{
+  "trigger": "mark\u200e",
+  "key\ufffe": "value\uffff",
+  "key\uffff": "value\ufffe",
+  "literal": "\\uffff",
+  "boundaries": "\u0000\u001f\u007f\u0080\u0085\u009f` + "\u00a0😀" + `"
+}
+`
+	data, err := FormatJSON(gjson.Parse(source), FormatOptions{Format: "yaml"}, io.Discard, true)
+	require.NoError(t, err)
+	require.Equal(t, want, string(data))
+	require.True(t, utf8.Valid(data))
+	var before, after map[string]string
+	require.NoError(t, json.Unmarshal([]byte(source), &before))
+	require.NoError(t, yaml.Unmarshal(data, &after))
+	require.Equal(t, before, after)
+}
 
 func TestFormatJSON(t *testing.T) {
 	t.Parallel()
@@ -48,7 +124,6 @@ func TestFormatJSON(t *testing.T) {
 		res := gjson.Parse(`{"id":"abc123"}`)
 		formatted, err := FormatJSON(res, FormatOptions{Format: "raw", Transform: "missing"}, os.Stdout, term.IsTerminal(os.Stdout.Fd()))
 		require.NoError(t, err)
-		// Transform path doesn't exist, so original result is returned
 		require.Equal(t, `{"id":"abc123"}`+"\n", string(formatted))
 	})
 

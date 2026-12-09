@@ -41,6 +41,8 @@ function jsonGet(media) {
 }
 
 async function main() {
+  const startup = spawnSync(process.execPath, [path.join(__dirname, 'startup.test.cjs')], { stdio: 'inherit' });
+  assert.equal(startup.status, 0, 'Daemon startup and cleanup must succeed');
   const publication = spawnSync(process.execPath, [path.join(__dirname, 'publication.test.cjs')], { stdio: 'inherit' });
   assert.equal(publication.status, 0, 'Concurrent publication must succeed');
   fs.mkdirSync(path.join(fixture, 'scripts/steady'), { recursive: true });

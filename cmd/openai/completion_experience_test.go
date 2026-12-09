@@ -38,7 +38,7 @@ func TestMainCompletionSetupHelp(t *testing.T) {
 		first = got.stdout
 	}
 	topic := completionTestTopic()
-	for _, text := range []string{"openai explore", "Select a command and press Enter.", "copy it to your prompt", "openai help --all " + topic} {
+	for _, text := range []string{"openai explore", "Select a command and press Enter.", "Enter shows help for the selected command", "openai help --all " + topic} {
 		if !strings.Contains(first, text) {
 			t.Errorf("missing %q in %s", text, first)
 		}
@@ -112,7 +112,7 @@ func TestMainCompletionStaysLocalWithInvalidRequestConfiguration(t *testing.T) {
 }
 
 func TestMainCompletionDescriptionsStayInOneRecord(t *testing.T) {
-	want := map[string]bool{"create": true, "retrieve": true, "delete": true, "cancel": true, "compact": true, "input-items": true, "input-tokens": true}
+	want := map[string]bool{"create": true, "retrieve": true, "delete": true, "cancel": true, "compact": true, "ask": true, "input-items": true, "input-tokens": true}
 	for _, style := range []string{"zsh", "fish"} {
 		got := runMainDispatch(t, style, mainCompletionArgs(style, "responses", "")...)
 		if got.code != 0 || got.stderr != "" {

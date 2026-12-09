@@ -13,8 +13,8 @@ import (
 
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -392,6 +392,9 @@ func batchBrowserReview(cmd *cli.Command, draft *batchBrowserDraft, snapshot os.
 			project = values[len(values)-1]
 		}
 	}
+	if selection, ok := requestconfig.ConfiguredProjectContext(root); ok {
+		project = selection.Project.Value
+	}
 	if project == "" {
 		project = "Key's default project"
 	}
@@ -443,6 +446,13 @@ func batchBrowserReview(cmd *cli.Command, draft *batchBrowserDraft, snapshot os.
 	lines = append(lines, "", "Project: "+project, "Connection: "+connection,
 		"", "Creating a batch can incur API charges.", "Leaving the browser does not cancel the remote batch.")
 	if shell := filepath.Base(os.Getenv("SHELL")); terminal.ShellQuoter(shell) != nil && (draft.csv == nil || draft.inputID != "") {
+		if requestconfig.HasProfileSelection(root) {
+			opts, omit := requestconfig.NextCommandOptions(root)
+			if omit {
+				return lines
+			}
+			args = append(opts, args...)
+		}
 		lines = append(lines, "", "Command arguments (reuse this session's connection settings):", terminal.FormatCommand(args, shell))
 	}
 	return lines

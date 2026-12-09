@@ -8,8 +8,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -100,11 +100,6 @@ var betaResponsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:     "previous-response-id",
 			Usage:    "The unique ID of the previous response to the model. Use this to\ncreate multi-turn conversations. Learn more about\n[conversation state](https://developers.openai.com/api/docs/guides/conversation-state). Cannot be used in conjunction with `conversation`.\n",
 			BodyPath: "previous_response_id",
-		},
-		&requestflag.Flag[map[string]any]{
-			Name:     "prompt",
-			Usage:    "Reference to a prompt template and its variables.\n\nThis field is deprecated in favor of\n[prompts in application code](https://developers.openai.com/api/docs/guides/prompting/migrate-from-prompt-object).\nOpenAI scheduled the shutdown of saved prompts for November 30, 2026.\n",
-			BodyPath: "prompt",
 		},
 		&requestflag.Flag[*string]{
 			Name:     "prompt-cache-key",
@@ -264,23 +259,6 @@ var betaResponsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "multi-agent.max-concurrent-subagents",
 			Usage:      "`max_concurrent_subagents` sets the maximum number of subagents that can be active simultaneously across the entire agent tree. It includes all descendants—children, grandchildren, and deeper subagents—but excludes the root agent.\nThe API does not impose a fixed upper bound on this setting. The default is `3`, which is recommended for most workloads. Multi-agent runs also have no fixed limit on tree depth or the total number of subagents created during a run.",
 			InnerField: "max_concurrent_subagents",
-		},
-	},
-	"prompt": {
-		&requestflag.InnerFlag[string]{
-			Name:       "prompt.id",
-			Usage:      "The unique identifier of the prompt template to use.",
-			InnerField: "id",
-		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "prompt.variables",
-			Usage:      "Optional map of values to substitute in for variables in your\nprompt. The substitution values can either be strings, or other\nResponse input types like images or files.\n",
-			InnerField: "variables",
-		},
-		&requestflag.InnerFlag[*string]{
-			Name:       "prompt.version",
-			Usage:      "Optional version of the prompt template.",
-			InnerField: "version",
 		},
 	},
 	"prompt-cache-options": {

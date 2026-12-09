@@ -397,7 +397,6 @@ func TestExploreFallback(t *testing.T) {
 	})
 }
 
-// sliceIterator is a simple iterator over a slice for testing.
 type sliceIterator[T any] struct {
 	index int
 	items []T
@@ -418,7 +417,6 @@ func (it *sliceIterator[T]) Err() error {
 
 var _ jsonview.Iterator[any] = (*sliceIterator[any])(nil)
 
-// captureShowJSONIterator runs ShowJSONIterator and captures the output written to a file.
 func captureShowJSONIterator[T any](t *testing.T, iter jsonview.Iterator[T], format, transform string, itemsToDisplay int64) string {
 	t.Helper()
 

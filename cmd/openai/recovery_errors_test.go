@@ -17,6 +17,12 @@ func TestMainRecoveryCommandSuggestions(t *testing.T) {
 		args []string
 		want string
 	}{
+		{"login guidance", []string{"auth", "login"}, "This CLI uses an API key. Open the setup guide with\n  openai help setup"},
+		{"login shorthand", []string{"login"}, "This CLI uses an API key. Open the setup guide with\n  openai help setup"},
+		{"auth help", []string{"help", "auth", "login"}, "This CLI uses an API key. Open the setup guide with\n  openai help setup"},
+		{"auth private operand", []string{"auth", "login", "synthetic-private-value"}, "This CLI uses an API key. Open the setup guide with\n  openai help setup"},
+		{"unknown auth command", []string{"auth", "xyz"}, "Unknown command. Run openai help auth to see commands."},
+		{"login outside auth", []string{"models", "login"}, "Unknown command. Run openai help models to see commands."},
 		{"root suffix", []string{"modles", "list"}, "Unknown command. Run this help command to check the spelling.\n  openai help models list\nEdit your original command and run it again with the same options and arguments."},
 		{"nested suffix", []string{"audio", "transcriptons", "create"}, "Unknown command. Run this help command to check the spelling.\n  openai help audio transcriptions create\nEdit your original command and run it again with the same options and arguments."},
 		{"nested operation", []string{"files", "lsit"}, "Unknown command. Run this help command to check the spelling.\n  openai help files list\nEdit your original command and run it again with the same options and arguments."},

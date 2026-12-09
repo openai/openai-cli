@@ -1,5 +1,4 @@
 #!/bin/bash
-# Reuse the image-saving fixture and shared real-PTY capture/render lifecycle.
 set -euo pipefail
 if [ "$#" -ne 5 ]; then
   echo 'usage: record-image-saving-recovery.sh BEFORE_BINARY AFTER_BINARY BEFORE_SHA AFTER_SHA OUTPUT_DIR' >&2

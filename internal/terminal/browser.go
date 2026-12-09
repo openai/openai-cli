@@ -1,4 +1,3 @@
-// Package terminal contains shared terminal behavior and platform adapters.
 package terminal
 
 import (

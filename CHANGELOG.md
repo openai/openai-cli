@@ -1,5 +1,67 @@
 # Changelog
 
+## [1.63.1](https://github.com/openai/openai-cli/compare/v1.63.0...v1.63.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **api:** use Go SDK v4 and preserve local HTTP support ([#914](https://github.com/openai/openai-cli/issues/914)) ([46641a1](https://github.com/openai/openai-cli/commit/46641a1904d170a6ec939499a503c71eb7651d4a))
+
+## [1.63.0](https://github.com/openai/openai-cli/compare/v1.62.0...v1.63.0) (2026-12-07)
+
+
+### Features
+
+* **images:** support --moderation on image edits ([#916](https://github.com/openai/openai-cli/issues/916)) ([f940f99](https://github.com/openai/openai-cli/commit/f940f9998ae476f13e4749e6bae4feef67cd7ca4))
+
+
+### Bug Fixes
+
+* bump github.com/charmbracelet/x/ansi from 0.11.10 to 0.12.0 in the charmbracelet group across 1 directory ([#909](https://github.com/openai/openai-cli/issues/909)) ([effbb2d](https://github.com/openai/openai-cli/commit/effbb2d935bdabfeac0bcdaa29da0ef7173dcf32))
+* bump golang.org/x/net from 0.62.0 to 0.63.0 in the golang-x group across 1 directory ([#910](https://github.com/openai/openai-cli/issues/910)) ([4799fb7](https://github.com/openai/openai-cli/commit/4799fb7f1cc42cc25c23534370e565ef8bf264b4))
+* bump the codeql group across 1 directory with 2 updates ([#912](https://github.com/openai/openai-cli/issues/912)) ([2b9f6fc](https://github.com/openai/openai-cli/commit/2b9f6fc8033daa87a2685349cf8eb48694acb300))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#911](https://github.com/openai/openai-cli/issues/911)) ([3cadfa7](https://github.com/openai/openai-cli/commit/3cadfa754461bc297aeeef99480c8a4a08082f56))
+
+## [1.62.0](https://github.com/openai/openai-cli/compare/v1.61.0...v1.62.0) (2026-12-07)
+
+
+### Features
+
+* **api:** support image context compression for Responses ([#901](https://github.com/openai/openai-cli/issues/901)) ([145016d](https://github.com/openai/openai-cli/commit/145016de93d3768c70924515af39f21fc6ef897f))
+
+
+### Bug Fixes
+
+* **api:** remove commands for retired APIs ([#903](https://github.com/openai/openai-cli/issues/903)) ([3119247](https://github.com/openai/openai-cli/commit/3119247b11c33c3f818640a654ad5a1067070172))
+
+## [1.61.0](https://github.com/openai/openai-cli/compare/v1.60.0...v1.61.0) (2026-12-05)
+
+
+### Features
+
+* **admin:** manage organization profiles and settings ([#891](https://github.com/openai/openai-cli/issues/891)) ([009478a](https://github.com/openai/openai-cli/commit/009478ac46321c109ddb9237bcf5b4c8682daf7f))
+
+
+### Bug Fixes
+
+* preserve streaming error details and correct API recovery commands ([03a7bbc](https://github.com/openai/openai-cli/commit/03a7bbcd6e619123774b663aa99ebbf4246b1a39))
+
+## [1.60.0](https://github.com/openai/openai-cli/compare/v1.59.0...v1.60.0) (2026-12-03)
+
+
+### Features
+
+* **api:** support monthly spend limits on project API keys ([#881](https://github.com/openai/openai-cli/issues/881)) ([a6a1492](https://github.com/openai/openai-cli/commit/a6a149234e357ad11651b7cced153b337f64f0f6))
+* **images:** edit images by URL or file ID and annotate local images in Studio ([69a6ea5](https://github.com/openai/openai-cli/commit/69a6ea5fa1e88d259196378b75c89c79e8581637))
+* **images:** restore saved image settings, compare results, and export recipes from local history ([2f55d84](https://github.com/openai/openai-cli/commit/2f55d843288b842cf75e769ef558c05b7d6bb8ee))
+
+
+### Bug Fixes
+
+* **ci:** refresh reviewed realtime translation guidance ([#883](https://github.com/openai/openai-cli/issues/883)) ([2e95079](https://github.com/openai/openai-cli/commit/2e95079c252513e68a1f9f357cfb5bfe496afc7f))
+* **images:** save SVG output from image edits ([#885](https://github.com/openai/openai-cli/issues/885)) ([a07963a](https://github.com/openai/openai-cli/commit/a07963adc8f4cdc415369b1f04a8e9760aca6dc9))
+* open the highlighted explorer row with Enter ([#856](https://github.com/openai/openai-cli/issues/856)) ([238e822](https://github.com/openai/openai-cli/commit/238e8222d499e3d2bcb0085bac8640ea8b68ea02))
+
 ## [1.59.0](https://github.com/openai/openai-cli/compare/v1.58.5...v1.59.0) (2026-12-02)
 
 

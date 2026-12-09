@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -55,7 +56,6 @@ func runMainDispatchWithEnv(t *testing.T, style string, env []string, argv ...st
 	return runMainDispatchWithStdin(t, style, env, nil, argv...)
 }
 
-// runMainDispatchWithStdin connects stdin to the given file when it is not nil.
 func runMainDispatchWithStdin(t *testing.T, style string, env []string, stdin *os.File, argv ...string) mainDispatchResult {
 	t.Helper()
 	binary, err := os.Executable()
@@ -66,6 +66,16 @@ func runMainDispatchWithStdin(t *testing.T, style string, env []string, stdin *o
 	defer cancel()
 	args := append([]string{"-test.run=^TestMainDispatchProcess$", "--"}, argv...)
 	child := exec.CommandContext(ctx, binary, args...)
+	home := ""
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		if key == "HOME" || key == "USERPROFILE" {
+			home = value
+		}
+	}
+	if home == "" {
+		home = t.TempDir()
+	}
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
 		name = strings.ToUpper(name)
@@ -74,7 +84,9 @@ func runMainDispatchWithStdin(t *testing.T, style string, env []string, stdin *o
 		}
 	}
 	child.Env = append(child.Env, "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "COMPLETION_STYLE="+style,
-		"OPENAI_BASE_URL=http://127.0.0.1:1")
+		"OPENAI_BASE_URL=http://127.0.0.1:1", "HOME="+home, "USERPROFILE="+home,
+		"XDG_CONFIG_HOME=", "APPDATA="+filepath.Join(home, "AppData", "Roaming"),
+		"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
 	child.Env = append(child.Env, env...)
 	if stdin != nil {
 		child.Stdin = stdin

@@ -51,6 +51,7 @@ below describes the current layout as the migration proceeds.
   `scripts/generate-tokenizer-unicode.go`; the handwritten tokenizer stays in
   `internal/tokenizer/`.
 - `tests/cli/` contains handwritten command and request contracts.
+- `tests/largepayload/` exercises the CLI with large JSON responses and streaming events.
 - `internal/commands/codex/` owns the complete Codex guide, presentation, and tests.
 - `internal/commands/tokenize/` owns tokenizer commands, the live editor, preview
   workers, native input handling, and their tests; `internal/tokenizer/` remains
@@ -202,7 +203,7 @@ accept a handwritten patch.
   lockfile changes or bypass Go's module integrity protections.
 - Review `scripts/bootstrap`, `scripts/mock`, and the pinned Steady source and Deno
   runtime before executing install hooks or downloading tooling.
-  Preserve the existing hourly `github.com/openai/openai-go/v3` updater; do not
+  Preserve the existing hourly `github.com/openai/openai-go/v4` updater; do not
   introduce conflicting dependency update or release automation.
 - Pin third-party GitHub Actions to reviewed full commit SHAs and grant each
   workflow job only its required permissions. Default to
@@ -266,6 +267,7 @@ Run focused, offline checks before considering live or release-sensitive work:
 
 ```sh
 go test ./internal/...
+go test ./tests/largepayload
 go test ./... -run '^$'
 go mod verify
 ./scripts/lint

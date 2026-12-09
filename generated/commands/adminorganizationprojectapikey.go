@@ -8,8 +8,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -34,9 +34,9 @@ var adminOrganizationProjectsAPIKeysRetrieve = cli.Command{
 	HideHelpCommand: true,
 }
 
-var adminOrganizationProjectsAPIKeysUpdate = cli.Command{
+var adminOrganizationProjectsAPIKeysUpdate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "update",
-	Usage:   "Updates the scopes and/or expiration of an existing API key in the project,\nincluding a service-account-owned key. Requires permission to write project API\nkeys.",
+	Usage:   "Updates the scopes, expiration, or monthly hard spend limit of an existing\nproject API key, including keys owned by service accounts. Requires permission\nto write project API keys.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -59,10 +59,33 @@ var adminOrganizationProjectsAPIKeysUpdate = cli.Command{
 			Usage:    `Replace the API key scope restrictions. Omit to leave scopes unchanged. An empty array removes key restrictions (All permissions), subject to the owner's effective permissions. Use ["api.all.read"] for read-only access. Scopes do not change the owner's roles or grant administrative permissions.`,
 			BodyPath: "scopes",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "spend-limit",
+			Usage:    "The monthly hard spend limit for this API key. Set to `null` to remove the limit.",
+			BodyPath: "spend_limit",
+		},
 	},
 	Action:          handleAdminOrganizationProjectsAPIKeysUpdate,
 	HideHelpCommand: true,
-}
+}, map[string][]requestflag.HasOuterFlag{
+	"spend-limit": {
+		&requestflag.InnerFlag[string]{
+			Name:       "spend-limit.currency",
+			Usage:      "The currency for the threshold amount. Currently, only `USD` is supported.",
+			InnerField: "currency",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "spend-limit.interval",
+			Usage:      "The time interval for evaluating spend against the threshold. Currently, only `month` is supported.",
+			InnerField: "interval",
+		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "spend-limit.threshold-amount",
+			Usage:      "The monthly hard spend limit amount, in USD cents.",
+			InnerField: "threshold_amount",
+		},
+	},
+})
 
 var adminOrganizationProjectsAPIKeysList = cli.Command{
 	Name:    "list",

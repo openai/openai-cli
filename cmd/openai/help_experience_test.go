@@ -75,7 +75,7 @@ func TestMainHelpExperienceUnknownTopicUsesParent(t *testing.T) {
 }
 
 func TestMainHelpExperienceCompleteMixedGroups(t *testing.T) {
-	for _, path := range [][]string{{"admin", "organization"}, {"admin", "organization", "projects"}, {"beta", "threads", "runs"}} {
+	for _, path := range [][]string{{"admin", "organization"}, {"admin", "organization", "projects"}, {"beta", "responses"}} {
 		group := commands.Command
 		for _, part := range path {
 			group = group.Command(part)

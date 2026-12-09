@@ -11,7 +11,7 @@ import (
 type projectAPIKeyUpdateError struct{}
 
 func (*projectAPIKeyUpdateError) Error() string {
-	return "provide at least one of --scope or --expires-in-seconds (scopes or expires_in_seconds in JSON/YAML input)"
+	return "provide at least one of --scope or --expires-in-seconds (scopes or expires_in_seconds in JSON/YAML input), or use --spend-limit (spend_limit in JSON/YAML input)"
 }
 
 // Validate the merged body so flags and JSON/YAML input follow the same rule.
@@ -21,7 +21,9 @@ func validateProjectAPIKeyUpdate(command *cli.Command, body []byte) error {
 	if command.Name != "update" || localcommands.ResourceName(command) != "admin:organization:projects:api-keys" {
 		return nil
 	}
-	if !gjson.GetBytes(body, "scopes").Exists() && !gjson.GetBytes(body, "expires_in_seconds").Exists() {
+	if !gjson.GetBytes(body, "scopes").Exists() &&
+		!gjson.GetBytes(body, "expires_in_seconds").Exists() &&
+		!gjson.GetBytes(body, "spend_limit").Exists() {
 		return clihelp.MissingInput(&projectAPIKeyUpdateError{})
 	}
 	return nil

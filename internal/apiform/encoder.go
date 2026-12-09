@@ -25,7 +25,6 @@ func formatFloat(f float64, bitSize int) (string, error) {
 	return strconv.FormatFloat(f, 'f', -1, bitSize), nil
 }
 
-// Marshal encodes a value as multipart form data using default settings
 func Marshal(value any, writer *multipart.Writer) error {
 	e := &encoder{
 		format: FormatRepeat,
@@ -33,7 +32,6 @@ func Marshal(value any, writer *multipart.Writer) error {
 	return e.marshal(value, writer)
 }
 
-// MarshalWithSettings encodes a value with custom array format
 func MarshalWithSettings(value any, writer *multipart.Writer, arrayFormat FormFormat) error {
 	e := &encoder{
 		format: arrayFormat,
@@ -249,18 +247,15 @@ func (e *encoder) encodeReader(key string, val reflect.Value, writer *multipart.
 		return nil
 	}
 
-	// Set defaults
 	filename := "anonymous_file"
 	contentType := "application/octet-stream"
 
-	// Get filename if available
 	if named, ok := reader.(interface{ Filename() string }); ok {
 		filename = named.Filename()
 	} else if named, ok := reader.(interface{ Name() string }); ok {
 		filename = multipartBaseName(named.Name())
 	}
 
-	// Get content type if available
 	if typed, ok := reader.(interface{ ContentType() string }); ok {
 		contentType = typed.ContentType()
 	}
@@ -305,7 +300,6 @@ func (e *encoder) encodeMap(key string, val reflect.Value, writer *multipart.Wri
 		return pairs[i].key < pairs[j].key
 	})
 
-	// Process sorted pairs
 	for _, p := range pairs {
 		if err := e.encodeValue(e.mapKey(key, p.key), p.value, writer); err != nil {
 			return err

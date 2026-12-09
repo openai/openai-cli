@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,13 @@ func projectSetupServer(t *testing.T, steps []projectSetupStep, authorization st
 		}
 		step := steps[index]
 		assert.Equal(t, step.method, r.Method)
-		assert.Equal(t, step.path, r.URL.Path)
+		path, query, checkQuery := strings.Cut(step.path, "?")
+		assert.Equal(t, path, r.URL.Path)
+		if checkQuery {
+			want, err := url.ParseQuery(query)
+			assert.NoError(t, err)
+			assert.Equal(t, want, r.URL.Query())
+		}
 		assert.Equal(t, authorization, r.Header.Get("Authorization"))
 		data, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)

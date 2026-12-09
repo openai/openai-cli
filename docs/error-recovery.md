@@ -4,10 +4,20 @@ Command errors go to stderr and keep their failing exit status.
 Readable API errors lead with guidance. The HTTP status and available request ID appear below it.
 For a missing API key, the CLI prints the setup command for the executable you launched.
 The setup guide shows how to set `OPENAI_API_KEY`. Admin commands use `OPENAI_ADMIN_KEY`.
+For a rejected or mismatched project, `openai --help --project` shows the project option and its environment variable.
+For a permission error, `openai help permissions` explains how to check the endpoint, credential, and role.
+An invite to a missing or archived project points to the invite's project input.
+Missing file, batch, vector store, and admin project lookups show a command for listing those resources.
+When the source launcher prints a Go recovery command, run it from the CLI repository root.
+When you supply an executable path, the API recovery command keeps that path.
+Custom endpoints can return OAuth-style errors. Use `--format-error json` to inspect their structured fields.
+For an unsupported HTTP operation, `openai --help --base-url` shows how to select the API endpoint.
+For an unavailable model, `openai help models list` shows how to list accessible model IDs.
+Use the original connection and project settings when you run that list.
 For a temporary server error, you can repeat a read. Check a write's result before repeating it.
 An unfamiliar HTTP error includes the available information to share with the API provider.
 For an unknown local failure, the CLI shows help for the command you ran and explains how to report it.
-The CLI suggests help for the corrected command but never runs it.
+The CLI prints spelling suggestions without running the corrected command.
 The shell must first find the `openai` executable.
 For example, `opneai images generate` fails inside the shell before the CLI starts.
 Correct the executable name to `openai`; keep the remaining arguments unchanged.
@@ -15,43 +25,36 @@ Optional shell integration is described below.
 
 ```text
 $ openai model list
-Unknown command. Run this help command to check the spelling.
-  openai help models list
-Edit your original command and run it again with the same options and arguments.
+Unknown command. Try 'models list'.
 
-$ openai help modles list
-Unknown help topic. Run this help command to check the spelling.
-  openai help models list
+$ openai models xyz
+Unknown command. Run 'openai help models' to see available commands.
+
+$ openai help audio transcriptons create
+Unknown help topic. Try 'openai help audio transcriptions create'.
 
 $ openai models list --max-itmes 2
-An option is not recognized. Try --max-items instead.
-Options and examples: openai models list --help
-
-$ openai models list --file missing.txt
-The --file option is not available for this command.
-Options and examples: openai models list --help
+Unknown option. Try --max-items instead.
 
 $ openai files list --limit banana
 Invalid value for --limit. Expected an integer, such as 1.
-Options and examples: openai files list --help
 
 $ openai files upload missing.txt --purpose user_data
-Could not open the file for --file. Check the path and permissions.
+File not found. Check the path for --file.
 
 $ openai uploads parts create --upload-id upload_demo --data missing.bin
-Could not open the file for --data. Check the path and permissions.
+File not found. Check the path for --data.
+
+$ openai auth login
+This CLI uses an API key. Run 'openai help setup' for setup instructions.
 ```
 
-A help suggestion can retain declared subcommands after the corrected command.
-To run the operation, correct only its spelling in your original command.
-Keep the original options and arguments, including project and endpoint overrides.
-Suggestions omit these private values.
-They stop before any remaining argument that is not a declared subcommand.
-It never repeats option values, private paths, credentials, or request contents.
+Terminal spelling errors use plain text on one line. Change only the spelling in your original command.
+The suggestion can include recognized subcommands. Keep your original options and arguments, including project and endpoint settings.
+Spelling suggestions omit operand and option values.
+When the CLI cannot identify a correction, it points to help for the current command or group.
 
 If an option belongs to another public command, the error identifies that option.
-It links to help for the current command without guessing a different command.
-Existing suggestions for similar options in the current command remain available.
 
 Numeric type errors include an example value showing the expected syntax.
 The option's help describes its purpose and constraints.

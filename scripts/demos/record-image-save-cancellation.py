@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render retained presenter diagnostics; never run the CLI or send a signal.
+"""Render retained presenter diagnostics without running the CLI.
 
 Recipe (requires existing agg and ffmpeg installations):
   python3 scripts/demos/record-image-save-cancellation.py --packet RETAINED_PACKET \

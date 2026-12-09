@@ -60,6 +60,26 @@ func TestMainPipingHelpExamplesRunAsPrinted(t *testing.T) {
 			home := t.TempDir()
 			directory := t.TempDir()
 			invocation := terminal.ShellQuoter(shell.name)(filepath.Join(work, binary))
+			if shell.name == "bash" || shell.name == "zsh" {
+				t.Run("ask", func(t *testing.T) {
+					help := runNativeShell(t, shell, directory, home, "invalid-for-requests", invocation+" help piping")
+					require.Zero(t, help.code, help.stderr)
+					var pipeline string
+					for line := range strings.SplitSeq(help.stdout, "\n") {
+						if strings.Contains(line, " ask 'Translate to Spanish'") {
+							pipeline = strings.TrimPrefix(strings.TrimSpace(line), "$ ")
+						}
+					}
+					require.NotEmpty(t, pipeline)
+					server, requests := globalFlagsServer(t, answerOnlyResponse)
+					got := runNativeShell(t, shell, directory, home, server.URL, pipeline)
+					require.Zero(t, got.code, got.stderr)
+					require.Equal(t, "Hello!\n\nNext paragraph.\n", got.stdout)
+					req := globalFlagsOneRequest(t, requests)
+					require.Equal(t, "/responses", req.path)
+					require.JSONEq(t, `{"input":"hello","instructions":"Translate to Spanish"}`, string(req.body))
+				})
+			}
 			if shell.name == "pwsh" {
 				invocation = "& " + invocation
 			}

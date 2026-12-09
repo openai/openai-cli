@@ -96,7 +96,6 @@ func formatJSONArray(result gjson.Result, indent, width int) string {
 		// otherwise it starts with a newline and goes below the numbering.
 		itemWidth := width
 		if isSingleLine(item, indent+1) {
-			// Add right-padding:
 			numbering += strings.Repeat(" ", numberWidth-lipgloss.Width(number))
 			itemWidth = width - lipgloss.Width(numbering)
 		}
@@ -137,7 +136,7 @@ func getIndent(indent int) string {
 
 func RenderJSON(title string, json gjson.Result) string {
 	width, _, err := term.GetSize(os.Stdout.Fd())
-	if err != nil {
+	if err != nil || width <= 0 {
 		width = 80
 	}
 	width -= containerStyle.GetBorderLeftSize() + containerStyle.GetBorderRightSize() +

@@ -185,8 +185,8 @@ func TestZshCompletionRespectsCursor(t *testing.T) {
 		{"assigned nonfile value", []string{"--format=assets/lo"}, 2, 1, ""},
 		{"spaced file value", []string{"--file", "two words", "models", "list"}, 3, 0, "files\n"},
 		{"explicit file prefix", []string{"--format", "@candidate-", "models", "list"}, 3, 0, "prefix:*@\nfiles\n"},
-		{"file URL prefix", []string{"--format", "@file://candidate-", "models", "list"}, 3, 0, "prefix:*file://\nfiles\n"},
-		{"data URL prefix", []string{"--format", "@data://candidate-", "models", "list"}, 3, 0, "prefix:*data://\nfiles\n"},
+		{"file URL prefix", []string{"--format", "@file://candidate-", "models", "list"}, 3, 0, "prefix:*@file://\nfiles\n"},
+		{"data URL prefix", []string{"--format", "@data://candidate-", "models", "list"}, 3, 0, "prefix:*@data://\nfiles\n"},
 		{"mid-line non-file value", []string{"--format", "json", "models", "list"}, 3, 1, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

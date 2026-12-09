@@ -241,8 +241,12 @@ func TestConfigureHelpPreservesImageGuidance(t *testing.T) {
 				t.Errorf("%s help lost %q: %s", command.Name, want, content.Description)
 			}
 		}
-		if command.Name != "models" && len(content.Examples) != 1 {
-			t.Errorf("%s help needs one example, got %d", command.Name, len(content.Examples))
+		wantExamples := 1
+		if command.Name == "edit" {
+			wantExamples = 2
+		}
+		if got := len(content.Examples); command.Name != "models" && got != wantExamples {
+			t.Errorf("%s help has %d examples, want %d", command.Name, got, wantExamples)
 		}
 	}
 	for _, name := range []string{"on", "off"} {
