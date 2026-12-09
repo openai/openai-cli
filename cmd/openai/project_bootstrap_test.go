@@ -51,11 +51,16 @@ func TestMainProjectBootstrapRateLimitVerification(t *testing.T) {
 }
 
 func TestMainProjectSetupRateLimitHelp(t *testing.T) {
-	const command = "openai help --all projects rate-limits update"
+	const args = "help --all projects rate-limits update"
+	const hint = "run the same executable with " + args
 	setup := runMainDispatchWithEnv(t, "bash", nil, "openai", "projects", "setup", "--help")
 	require.Zero(t, setup.code)
-	require.Contains(t, strings.Join(strings.Fields(setup.stdout), " "), command)
-	update := runMainDispatchWithEnv(t, "bash", nil, strings.Fields(command)...)
+	require.Contains(t, strings.Join(strings.Fields(setup.stdout), " "), hint)
+	invalid := runMainDispatchWithEnv(t, "bash", nil, "openai", "projects", "setup", "--name", "Demo",
+		"--rate-limit", "model.one:unknown=1", "--dry-run")
+	require.Equal(t, 3, invalid.code)
+	require.Contains(t, strings.Join(strings.Fields(invalid.stderr), " "), hint)
+	update := runMainDispatchWithEnv(t, "bash", nil, append([]string{"openai"}, strings.Fields(args)...)...)
 	require.Zero(t, update.code)
 	require.Contains(t, update.stdout, "--max-tokens-per-1-day")
 	require.Contains(t, update.stdout, "--batch-1-day-max-input-tokens")
