@@ -50,6 +50,17 @@ func TestMainProjectBootstrapRateLimitVerification(t *testing.T) {
 	}
 }
 
+func TestMainProjectSetupRateLimitHelp(t *testing.T) {
+	const command = "openai help --all projects rate-limits update"
+	setup := runMainDispatchWithEnv(t, "bash", nil, "openai", "projects", "setup", "--help")
+	require.Zero(t, setup.code)
+	require.Contains(t, strings.Join(strings.Fields(setup.stdout), " "), command)
+	update := runMainDispatchWithEnv(t, "bash", nil, strings.Fields(command)...)
+	require.Zero(t, update.code)
+	require.Contains(t, update.stdout, "--max-tokens-per-1-day")
+	require.Contains(t, update.stdout, "--batch-1-day-max-input-tokens")
+}
+
 func TestMainProjectBootstrapDailyTokens(t *testing.T) {
 	const path = "/organization/projects/proj_created/rate_limits"
 	const row = `{"id":"rl-one","object":"project.rate_limit","model":"model.one","batch_1_day_max_input_tokens":80`
