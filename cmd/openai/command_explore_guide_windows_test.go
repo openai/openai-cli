@@ -4,8 +4,11 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
-	"unsafe"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-cli/internal/testutil/console"
@@ -39,28 +42,54 @@ func TestMainDispatchExploreWindowsGuidePrint(t *testing.T) {
 			send(uint16(ch-'a'+'A'), uint16(ch), 0)
 		}
 		wait("> demo")
-
-		// Resize only the viewport. Windows does not always deliver a buffer
-		// resize event for this change. The draft must survive both transitions.
-		var info windows.ConsoleScreenBufferInfo
-		if err := windows.GetConsoleScreenBufferInfo(windows.Handle(output.Fd()), &info); err != nil {
-			t.Fatal(err)
-		}
-		resize := func(rect windows.SmallRect) {
-			t.Helper()
-			setWindow := windows.NewLazySystemDLL("kernel32.dll").NewProc("SetConsoleWindowInfo")
-			if ok, _, err := setWindow.Call(output.Fd(), 1, uintptr(unsafe.Pointer(&rect))); ok == 0 {
-				t.Fatal(err)
-			}
-		}
-		small := info.Window
-		small.Bottom = small.Top + 10
-		resize(small)
-		wait("Resize to 40")
-		resize(info.Window)
-		wait("> demo")
 		send('R', 18, 0x8) // Ctrl+R
 		wait("Ctrl+S run")
 		send(13, 13, 0) // Enter prints the reviewed command.
+	})
+}
+
+// A classic console handle can resize the main screen while the CLI is on
+// the alternate screen. Resize the terminal itself, as a terminal host does.
+func TestMainDispatchExploreWindowsGuideResize(t *testing.T) {
+	adminConsoleTestWorker(t, t.Name(), "", func(t *testing.T) {
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := startWindowsPTY(t, executable,
+			[]string{"-test.run=^TestMainDispatchProcess$", "--", "openai", "explore", "--guide", "files", "get"},
+			[]string{"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_BASE_URL=http://127.0.0.1:1", "OPENAI_CLI_NO_UPDATE_CHECK=1", "OPENAI_CLI_NO_AUTO_UPDATE=1"})
+		// Observe only fresh output after each interaction. Old frames cannot
+		// satisfy the checks for a restored form or a retained value.
+		wait := func(start int, marker string) {
+			t.Helper()
+			deadline := time.Now().Add(10 * time.Second)
+			for !strings.Contains(ansi.Strip(session.capture.text()[start:]), marker) {
+				if time.Now().After(deadline) {
+					t.Fatalf("guide did not render %q", marker)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		resize := func(size windows.Coord, marker string) {
+			t.Helper()
+			start := len(session.capture.text())
+			if err := windows.ResizePseudoConsole(session.console, size); err != nil {
+				t.Fatal(err)
+			}
+			wait(start, marker)
+		}
+		wait(0, "Ctrl+R review")
+		start := len(session.capture.text())
+		session.write(t, "file ID", "demo")
+		wait(start, "demo")
+		resize(windows.Coord{X: 30, Y: 8}, "Resize to 40")
+		resize(windows.Coord{X: 120, Y: 40}, "Ctrl+R review")
+		start = len(session.capture.text())
+		session.write(t, "review", "\x12")
+		wait(start, "--file-id demo")
+		wait(start, "Ctrl+S run")
+		session.write(t, "print", "\r")
+		session.finish(t)
 	})
 }
