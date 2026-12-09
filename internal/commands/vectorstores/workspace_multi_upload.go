@@ -154,7 +154,7 @@ func (m *workspace) uploadReviewLines(lines []string) ([]string, string) {
 	if n == 1 {
 		title = "Upload 1 file for indexing"
 	}
-	footer := "↑↓ review · Enter upload · Esc back"
+	footer := "↑↓ review · y upload · Esc back"
 	if m.paused {
 		title = fmt.Sprintf("%d of %d uploaded to Files", len(m.uploadedIDs), n)
 		footer = "↑↓ review · r resume · Esc back"

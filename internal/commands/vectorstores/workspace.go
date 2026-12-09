@@ -430,14 +430,16 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.focus = (m.focus + delta + m.focusCount()) % m.focusCount()
 			}
 			return m, m.syncFocus()
+		case "y":
+			// Enter opens review. A different key keeps legacy Enter repeats from confirming.
+			if m.page == "upload-review" && !m.paused && !msg.IsRepeat {
+				return m, m.continueUploads()
+			}
 		case "r":
 			if m.page == "upload-review" && m.canResumeUploads() && !msg.IsRepeat {
 				return m, m.continueUploads()
 			}
 		case "enter":
-			if m.page == "upload-review" && msg.IsRepeat {
-				return m, nil
-			}
 			if m.retryNeedsInput || !m.lastMutation.IsZero() && time.Since(m.lastMutation) < 750*time.Millisecond {
 				return m, nil
 			}
@@ -713,10 +715,6 @@ func (m *workspace) activate() tea.Cmd {
 		m.batchIndex = m.selected
 		m.batch = m.uploadBatches[m.batchIndex]
 		return m.enter("batch")
-	case "upload-review":
-		if !m.paused {
-			return m.continueUploads()
-		}
 	case "browse":
 		switch m.focus {
 		case 3:

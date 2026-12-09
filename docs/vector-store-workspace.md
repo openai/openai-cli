@@ -43,7 +43,7 @@ Ctrl+C exits and restores the terminal.
 2. Choose **Browse files**.
 3. Press Space on each file you want to include. Space also removes a selection.
 4. Press Enter on a file to review all selected paths.
-5. Press Enter again to upload the selection.
+5. Press `y` to upload the selection.
 6. If you see **Indexing batches**, choose a batch.
 7. Choose **Batch files** to check indexing progress for each file.
 
