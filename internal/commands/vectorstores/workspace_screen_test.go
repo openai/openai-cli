@@ -111,6 +111,32 @@ func TestExpandedStartupWaitsForAlternateScreenReport(t *testing.T) {
 	require.Empty(t, probe.pending)
 }
 
+type screenQueueProbe struct{ controls, frame string }
+
+func (p *screenQueueProbe) Control(data string) { p.controls += data }
+func (p *screenQueueProbe) Frame(data string)   { p.frame = data }
+
+func TestAppleWorkspaceCoalescedStartupRestoresFullScreen(t *testing.T) {
+	t.Setenv("TERM_PROGRAM", "Apple_Terminal")
+	t.Setenv("KITTY_WINDOW_ID", "")
+	pending := &screenQueueProbe{}
+	m := modelForTest(t, modelService{})
+	m.width, m.height, m.fullScreen = 100, 25, true
+	p := workspaceInline{model: m, painter: pending}
+	p.Init()
+	require.Contains(t, pending.controls+pending.frame, ansi.RequestCursorPositionReport)
+	// Let startup time out before the painter drains the wrap probe.
+	p.start()
+	p.paintFrame("expanded", m.width)
+	require.Contains(t, pending.controls, ansi.SetModeAltScreenSaveCursor)
+
+	screen := workspaceScreenOutput{FrameOutput: &screenWriteProbe{}}
+	_, err := screen.WriteContext(t.Context(), []byte(pending.controls+pending.frame))
+	require.NoError(t, err)
+	require.Contains(t, p.close(screen.mayBeAlternate), ansi.ResetModeAltScreenSaveCursor)
+	require.NotContains(t, pending.controls+pending.frame, ansi.RequestCursorPositionReport)
+}
+
 func TestWorkspaceStartupModeQueries(t *testing.T) {
 	for _, tc := range []struct {
 		name, program, kitty string
@@ -131,9 +157,11 @@ func TestWorkspaceStartupModeQueries(t *testing.T) {
 			require.Contains(t, probe.control, ansi.SetModeBracketedPaste)
 			require.Contains(t, probe.control, ansi.RequestBackgroundColor)
 			if tc.apple {
-				require.NotContains(t, probe.control, ansi.RequestModeAutoWrap)
-				require.NotContains(t, probe.control, ansi.RequestModeAltScreenSaveCursor)
-				require.Contains(t, probe.control, ansi.RequestCursorPositionReport)
+				startup := probe.control + probe.pending
+				require.NotContains(t, startup, ansi.RequestModeAutoWrap)
+				require.NotContains(t, startup, ansi.RequestModeAltScreenSaveCursor)
+				require.Contains(t, probe.pending, ansi.RequestCursorPositionReport)
+				require.NotContains(t, probe.control, "\r")
 			} else {
 				require.Contains(t, probe.control, ansi.RequestModeAutoWrap)
 				require.Contains(t, probe.control, ansi.RequestModeAltScreenSaveCursor)
@@ -168,7 +196,7 @@ func TestAppleWorkspaceWrapping(t *testing.T) {
 			p := workspaceInline{model: m, painter: probe}
 			p.Init()
 			require.NotContains(t, probe.control, ansi.RequestBackgroundColor)
-			require.Equal(t, tc.width >= 3, strings.Contains(probe.control, ansi.RequestCursorPositionReport))
+			require.Equal(t, tc.width >= 3, strings.Contains(probe.pending, ansi.RequestCursorPositionReport))
 			p.Update(tea.ModeReportMsg{Mode: ansi.ModeAutoWrap, Value: ansi.ModeReset})
 			require.False(t, p.started)
 			m.width = tc.width
