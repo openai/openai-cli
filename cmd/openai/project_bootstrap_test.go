@@ -50,6 +50,43 @@ func TestMainProjectBootstrapRateLimitVerification(t *testing.T) {
 	}
 }
 
+func TestMainProjectBootstrapDailyTokens(t *testing.T) {
+	const path = "/organization/projects/proj_created/rate_limits"
+	const row = `{"id":"rl-one","object":"project.rate_limit","model":"model.one","batch_1_day_max_input_tokens":80`
+	const before = row + `,"max_tokens_per_1_day":50}`
+	const after = row + `,"max_tokens_per_1_day":0}`
+	list := func(record string) projectSetupStep {
+		return projectSetupStep{"GET", path, "", 200, `{"data":[` + record + `],"has_more":false}`}
+	}
+	update := projectSetupStep{"POST", path + "/rl-one", `{"max_tokens_per_1_day":0}`, 200, after}
+	for _, tc := range []struct {
+		name      string
+		steps     []projectSetupStep
+		wantError string
+	}{
+		{"set_zero", []projectSetupStep{list(before), update, list(after)}, ""},
+		{"already_zero", []projectSetupStep{list(after)}, ""},
+		{"batch_only", []projectSetupStep{list(row + "}")}, "did not report a numeric value"},
+		{"failed_verification", []projectSetupStep{list(before), update, list(before)}, "Could not verify the model rate limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			steps := append([]projectSetupStep{{"GET", "/organization/projects/proj_created", "", 200, setupProject}}, tc.steps...)
+			server := projectSetupServer(t, steps, "Bearer "+setupAdminKey)
+			got := runProjectSetup(t, server, t.TempDir(), setupAdminKey,
+				"--project-id", "proj_created", "--rate-limit", "model.one:max_tokens_per_1_day=0", "--yes", "--format", "json")
+			if tc.wantError != "" {
+				require.NotZero(t, got.code)
+				require.Contains(t, got.stderr, tc.wantError)
+				return
+			}
+			require.Zero(t, got.code, "%+v", got)
+			var result struct{ Settings json.RawMessage }
+			require.NoError(t, json.Unmarshal([]byte(got.stdout), &result))
+			require.JSONEq(t, `{"rate_limits":{"model.one":{"max_tokens_per_1_day":0}}}`, string(result.Settings))
+		})
+	}
+}
+
 func TestMainProjectSetupVerificationCommandsExist(t *testing.T) {
 	for _, cmd := range []string{"org projects bootstrap", "projects retrieve", "admin projects spend-limit retrieve", "admin projects model-permissions retrieve", "admin projects hosted-tool-permissions retrieve", "projects rate-limits list", "admin projects users retrieve", "admin invites retrieve", "org access explain"} {
 		args := append([]string{"openai"}, strings.Fields(cmd)...)
