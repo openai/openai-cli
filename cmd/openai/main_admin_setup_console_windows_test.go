@@ -141,6 +141,11 @@ func adminConsoleTestWorker(t *testing.T, testName, observerPackage string, runC
 	t.Helper()
 	if os.Getenv("OPENAI_ADMIN_CONSOLE_WORKER") == "1" {
 		adminConsoleWorkerGate(t)
+		if observerPackage == "" {
+			// Public dispatch probes use the current test executable directly.
+			runCases(t)
+			return
+		}
 		// Compile inside the owned job so watchdog cleanup also owns Go children.
 		buildContext, cancelBuild := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer cancelBuild()
@@ -935,6 +940,19 @@ func adminConsoleStart(t *testing.T, executable, testName string, extra []string
 	t.Helper()
 	listener, nonce := adminConsoleListen(t)
 	defer listener.Close()
+	extra = append(extra, "OPENAI_ADMIN_CONSOLE_CONTROL="+listener.Addr().String(), "OPENAI_ADMIN_CONSOLE_NONCE="+nonce)
+	session := startWindowsPTY(t, executable, []string{"-test.run=^" + testName + "$", "-test.v"}, extra)
+	session.nonce = nonce
+	session.connection = adminConsoleAccept(t, listener, nonce)
+	// Accept consumes hello while preserving all of its sanitized evidence.
+	session.hello = session.connection.hello
+	return session
+}
+
+// startWindowsPTY owns the terminal and drains output for both public CLI
+// probes and observers that additionally use a private control connection.
+func startWindowsPTY(t *testing.T, executable string, args, extra []string) *adminConsoleSession {
+	t.Helper()
 	inputRead, inputWrite, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -946,7 +964,7 @@ func adminConsoleStart(t *testing.T, executable, testName string, extra []string
 		t.Fatal(err)
 	}
 	defer outputWrite.Close()
-	session := &adminConsoleSession{input: inputWrite, output: outputRead, nonce: nonce, drained: make(chan error, 1)}
+	session := &adminConsoleSession{input: inputWrite, output: outputRead, drained: make(chan error, 1)}
 	t.Cleanup(func() { session.finish(t) })
 	go func() { _, err := io.Copy(&session.capture, outputRead); session.drained <- err }()
 	if err := windows.CreatePseudoConsole(windows.Coord{X: 120, Y: 40}, windows.Handle(inputRead.Fd()), windows.Handle(outputWrite.Fd()), 0, &session.console); err != nil {
@@ -969,12 +987,11 @@ func adminConsoleStart(t *testing.T, executable, testName string, extra []string
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{executable, "-test.run=^" + testName + "$", "-test.v"}))
+	command, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{executable}, args...)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	environment := append(adminConsoleEnvironment(t.TempDir()), extra...)
-	environment = append(environment, "OPENAI_ADMIN_CONSOLE_CONTROL="+listener.Addr().String(), "OPENAI_ADMIN_CONSOLE_NONCE="+nonce)
 	sort.Slice(environment, func(i, j int) bool { return strings.ToUpper(environment[i]) < strings.ToUpper(environment[j]) })
 	block := utf16.Encode([]rune(strings.Join(environment, "\x00") + "\x00\x00"))
 	var information windows.ProcessInformation
@@ -992,9 +1009,6 @@ func adminConsoleStart(t *testing.T, executable, testName string, extra []string
 	}
 	inputRead.Close()
 	outputWrite.Close()
-	session.connection = adminConsoleAccept(t, listener, nonce)
-	// Accept consumes hello while preserving all of its sanitized evidence.
-	session.hello = session.connection.hello
 	return session
 }
 
