@@ -73,7 +73,7 @@ func resolveOrgResource[T any](ctx context.Context, cmd *cli.Command, resource, 
 			}
 			seenRows[entry.id] = entry
 			id := entry.id
-			if !entry.eligible || (id != target && entry.name != target) {
+			if !entry.eligible || (id != target && (idOnly || entry.name != target)) {
 				continue
 			}
 			if !validID(cmd, id) || !auditResourceID(id) {

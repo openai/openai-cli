@@ -35,6 +35,8 @@ Confirm the returned project ID and residency with `openai admin projects retrie
 If creation loses its response, list projects before issuing another create command.
 The access commands match project and group names exactly. Use an ID when multiple names match.
 Values starting with `proj_` select projects by ID. If a project name starts with `proj_`, use its actual ID.
+Group IDs include 32 hexadecimal digits and values starting with `group_`, `TenantGroup_`, `ttngrp_`, or `tenantgrp_`.
+If a group name has one of these forms, use the group's actual ID.
 An invitation grants the organization reader role and the requested project role after acceptance.
 The grant command verifies the requested project role. The `member` and `owner` shortcuts select predefined project roles.
 A leaf command's `--project` selects the target. A global `--project` before `org` sets the request header.
