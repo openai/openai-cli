@@ -155,6 +155,22 @@ Structured formats, transformations, and raw output are unavailable for command 
 Command search also requires auto or text error output without error transformations.
 The existing `--format explore` JSON viewer remains separate.
 
+## Fill in flags interactively
+
+Run `openai explore --guide files upload` in a terminal.
+In standalone Explore, **F3** opens the same form for the selected command when available.
+
+The form reads flags and simple arguments from the installed command. Required flags appear first with an asterisk.
+Use **Tab** or **Shift+Tab** to move between fields. Type a value or press **Ctrl+T** to cycle through available suggestions.
+Press **Ctrl+N** to add another value for a repeatable flag. **Ctrl+U** clears the current value.
+Leave optional flags blank to use the command's defaults.
+
+Press **Ctrl+R** to review the command. **Enter** prints it without running it.
+**Ctrl+S** runs the command with its usual validation and confirmations. This can send requests or change data.
+Press **Esc** to return to the form or **Ctrl+C** to cancel.
+
+Use the regular command for complex positional arguments, piped input, or credentials.
+
 ## Experimental click insertion in Kitty with zsh
 
 The optional Kitty adapter fills the active zsh command line when you open a suggestion link.

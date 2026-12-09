@@ -130,6 +130,11 @@ type structuredFlag struct {
 	target structuredTarget
 }
 
+// StructuredTargetName identifies the literal flag that this companion supplies.
+func (f *structuredFlag) StructuredTargetName() string {
+	return strings.TrimSuffix(f.Name, "-structured")
+}
+
 func (f *structuredFlag) Set(_ string, raw string) error {
 	if err := f.target.setStructuredRaw(raw); err != nil {
 		return err

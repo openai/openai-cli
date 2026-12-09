@@ -38,8 +38,12 @@ func TestCatalogUsesCurrentDefinitionsWithoutActions(t *testing.T) {
 	require.Equal(t, "models", got[0].path)
 	require.Equal(t, "openai models list", got[1].Command)
 	require.Equal(t, "models list", got[1].path)
+	require.Same(t, root.Command("models").Command("list"), got[1].Route())
+	require.Equal(t, []string{"models", "list"}, got[1].RoutePath())
 	require.Equal(t, "List available models", got[1].Description)
 	require.Equal(t, "openai models list --format json", got[2].Command)
+	require.Nil(t, got[2].Route())
+	require.Empty(t, got[2].RoutePath())
 	require.Equal(t, "Print JSON", got[2].Description)
 	root.Commands = append(root.Commands, &cli.Command{Name: "future"})
 	require.Equal(t, "openai future", Catalog(root, "openai", nil, fixtureHelp, children, examples)[3].Command)
@@ -72,6 +76,7 @@ func TestCatalogSelectionKeepsHelpSeparateFromShellText(t *testing.T) {
 	recent, err := ReadCandidates(strings.NewReader("openai files list\n"))
 	require.NoError(t, err)
 	require.Nil(t, recent[0].HelpCommand(root))
+	require.Nil(t, recent[0].Route())
 }
 
 func TestCatalogRanksTaskPhrasesOnInstalledRoutes(t *testing.T) {

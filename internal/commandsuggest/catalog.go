@@ -16,6 +16,7 @@ import (
 type Candidate struct {
 	Command     string
 	Description string
+	CanGuide    bool
 	// Only installed routes contribute a command path and flags to search.
 	path         string
 	taskPhrases  []TaskPhrase
@@ -26,6 +27,13 @@ type Candidate struct {
 	commandText string
 	browseKey   string
 }
+
+// Route returns the installed command for a catalog row. Examples and
+// shell-provided suggestions have no route of their own.
+func (c Candidate) Route() *cli.Command { return c.definition }
+
+// RoutePath returns the canonical command names without the executable or example arguments.
+func (c Candidate) RoutePath() []string { return strings.Fields(c.path) }
 
 // Example keeps the exact shell invocation for selection and its arguments for discovery.
 func Example(invocation, command, description string) Candidate {
