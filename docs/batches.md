@@ -336,6 +336,12 @@ An unknown future status prints the response and exits nonzero.
 Ordinary retrieve retains its existing HTTP-success exit behavior, regardless of batch status.
 `--wait=false` also retains ordinary retrieval.
 Ctrl+C and SIGTERM stop local work. Neither cancels the remote batch.
+
+A launcher exiting does not necessarily stop its CLI child; the child may continue
+local work. Behavior depends on the OS, terminal and supervisor.
+Use the supervisor's process-control mechanism to stop the child or its owned
+process group, then retrieve the batch's state before resuming.
+
 Inside the interactive explorer, `q` or keyboard Ctrl+C closes the view and retains the batch outcome.
 The wait deadline also stops the explorer.
 Terminal restoration gets up to 200 ms of cleanup time.
