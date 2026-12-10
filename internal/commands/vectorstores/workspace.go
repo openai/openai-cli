@@ -349,6 +349,27 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quit {
 		return m, nil
 	}
+	if key, ok := message.(tea.KeyPressMsg); ok && (key.String() == "ctrl+c" || key.Keystroke() == "ctrl+c") {
+		m.quit, m.exitCode = true, 130
+		if m.cancel != nil {
+			m.cancel()
+		}
+		return m, tea.Quit
+	}
+	if msg, ok := message.(workMessage); ok && msg.kind == "copy-id" {
+		m.finishStoreCopy(msg)
+		if m.clipboard.quitAfterCopy {
+			if msg.err != nil {
+				m.lastErr = errors.Join(m.lastErr, workspaceFailure("Could not copy the store ID.", nil))
+			}
+			return m, m.quitNormally()
+		}
+		return m, nil
+	}
+	// Do not start another action after the user requests exit.
+	if m.clipboard.quitAfterCopy {
+		return m, nil
+	}
 	// Some terminal protocols include printable text alongside a modified key.
 	// Handle zoom before the store finder can consume that text.
 	if key, ok := message.(tea.KeyPressMsg); ok && key.Keystroke() == zoomKey {
@@ -371,10 +392,6 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case workMessage:
-		if msg.kind == "copy-id" {
-			m.finishStoreCopy(msg)
-			return m, nil
-		}
 		if msg.id != m.seq {
 			return m, nil
 		}
@@ -395,13 +412,6 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				}()
 			}
 		}
-		if key == "ctrl+c" || msg.Keystroke() == "ctrl+c" {
-			m.quit, m.exitCode = true, 130
-			if m.cancel != nil {
-				m.cancel()
-			}
-			return m, tea.Quit
-		}
 		if m.busy {
 			if key == "esc" {
 				m.cancelling = true
@@ -416,8 +426,7 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if key == "q" && !m.editing() {
-			m.quit = true
-			return m, tea.Quit
+			return m, m.quitNormally()
 		}
 		if key == "esc" {
 			return m, m.back()
@@ -544,6 +553,15 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *workspace) quitNormally() tea.Cmd {
+	if m.clipboard.pending {
+		m.clipboard.quitAfterCopy = true
+		return nil
+	}
+	m.quit = true
+	return tea.Quit
+}
+
 func (m *workspace) back() tea.Cmd {
 	switch m.page {
 	case "passage":
@@ -584,8 +602,7 @@ func (m *workspace) back() tea.Cmd {
 	case "attach-options":
 		return m.enter(m.optionsBack)
 	case "stores":
-		m.quit = true
-		return tea.Quit
+		return m.quitNormally()
 	case "upload-review":
 		if len(m.uploadBatches) > 0 {
 			return m.finishBatches("Confirmed batches only.\nCheck store files before retrying.")

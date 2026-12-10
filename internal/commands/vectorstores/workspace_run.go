@@ -71,7 +71,7 @@ func runWorkspace(parent context.Context, service Service, errorMessage func(err
 	painter := cliterminal.NewPainter(screen, cancel)
 	defer painter.Stop()
 	model := newWorkspace(ctx, service, errorMessage)
-	model.clipboard.write = cliterminal.ClipboardWriter(painter.Control)
+	model.clipboard.write = storeClipboardWriter(terminal)
 	model.fullScreen = start.fullScreen
 	if start.store != nil {
 		model.directOpen = true

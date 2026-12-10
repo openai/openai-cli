@@ -3,8 +3,10 @@ package vectorstores
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -160,4 +162,130 @@ func TestStoreRenameShortcutRespectsExpiredStore(t *testing.T) {
 	modelComplete(t, m, modelKey(m, 'r'))
 	require.Equal(t, "stores", m.page)
 	require.Contains(t, m.note, "read-only")
+}
+
+func TestStoreCopyBeforeNormalExit(t *testing.T) {
+	for _, exit := range []rune{'q', tea.KeyEscape} {
+		t.Run(tea.KeyPressMsg{Code: exit}.String(), func(t *testing.T) {
+			m := modelForTest(t, modelService{})
+			m.stores = []openai.VectorStore{{ID: "vs_other"}, {ID: "vs_selected"}}
+			modelKey(m, tea.KeyDown)
+			started, release := make(chan struct{}), make(chan struct{})
+			var writes []string
+			m.clipboard.write = func(ctx context.Context, id string) (bool, error) {
+				close(started)
+				select {
+				case <-ctx.Done():
+					return false, ctx.Err()
+				case <-release:
+					writes = append(writes, id)
+					return true, nil
+				}
+			}
+			copyCmd := modelKey(m, 'c')
+			require.NotNil(t, copyCmd)
+			done := make(chan tea.Msg, 1)
+			go func() { done <- copyCmd() }()
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("copy never started")
+			}
+			require.Nil(t, modelKey(m, exit), "normal exit must wait for the pending write")
+			require.False(t, m.quit)
+			require.Nil(t, modelKey(m, 'c'))
+			require.Nil(t, modelKey(m, tea.KeyEnter))
+			close(release)
+			select {
+			case msg := <-done:
+				require.Equal(t, []string{"vs_selected"}, writes)
+				_, quit := m.Update(msg)
+				require.True(t, m.quit)
+				require.IsType(t, tea.QuitMsg{}, quit())
+			case <-time.After(5 * time.Second):
+				t.Fatal("copy never finished")
+			}
+		})
+	}
+}
+
+type storeCopyOutput func(context.Context, []byte) (int, error)
+
+func (f storeCopyOutput) WriteContext(ctx context.Context, data []byte) (int, error) {
+	return f(ctx, data)
+}
+
+func TestStoreCopyTerminalAcknowledgement(t *testing.T) {
+	t.Setenv("SSH_TTY", "/dev/synthetic")
+	m := modelForTest(t, modelService{})
+	m.stores = []openai.VectorStore{{ID: "vs_selected"}}
+	var controls []string
+	m.clipboard.write = storeClipboardWriter(storeCopyOutput(func(ctx context.Context, data []byte) (int, error) {
+		controls = append(controls, string(data))
+		return len(data), nil
+	}))
+	// Both keys can arrive before the command even starts.
+	cmd := modelKey(m, 'c')
+	require.Nil(t, modelKey(m, 'q'))
+	quit := modelComplete(t, m, cmd)
+	require.Equal(t, []string{ansi.SetSystemClipboard("vs_selected")}, controls)
+	require.IsType(t, tea.QuitMsg{}, quit())
+	require.NoError(t, m.lastErr)
+	require.Contains(t, m.clipboard.notice, "requested")
+}
+
+func TestStoreCopyBlockedOutput(t *testing.T) {
+	t.Setenv("SSH_TTY", "/dev/synthetic")
+	for _, mode := range []string{"interrupt", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			m := newWorkspace(ctx, modelService{}, nil)
+			t.Cleanup(func() { m.shutdown(cancel) })
+			m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			m.stores = []openai.VectorStore{{ID: "vs_selected"}}
+			started := make(chan struct{})
+			m.clipboard.write = storeClipboardWriter(storeCopyOutput(func(ctx context.Context, data []byte) (int, error) {
+				close(started)
+				<-ctx.Done()
+				return 0, ctx.Err()
+			}))
+			cmd := modelKey(m, 'c')
+			require.NotNil(t, cmd)
+			done := make(chan tea.Msg, 1)
+			go func() { done <- cmd() }()
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("terminal write never started")
+			}
+			require.Nil(t, modelKey(m, 'q'))
+			if mode == "interrupt" {
+				_, quit := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+				require.IsType(t, tea.QuitMsg{}, quit())
+				require.Equal(t, 130, m.exitCode)
+				m.shutdown(cancel)
+				require.ErrorIs(t, (<-done).(workMessage).err, context.Canceled)
+				return
+			}
+			select {
+			case msg := <-done:
+				require.ErrorIs(t, msg.(workMessage).err, context.DeadlineExceeded)
+				_, quit := m.Update(msg)
+				require.IsType(t, tea.QuitMsg{}, quit())
+				require.ErrorContains(t, m.lastErr, "Could not copy the store ID.")
+			case <-time.After(5 * time.Second):
+				t.Fatal("normal exit did not bound the clipboard wait")
+			}
+		})
+	}
+}
+
+func TestStoreCopyTerminalShortWrite(t *testing.T) {
+	t.Setenv("SSH_TTY", "/dev/synthetic")
+	write := storeClipboardWriter(storeCopyOutput(func(_ context.Context, data []byte) (int, error) {
+		return len(data) - 1, nil
+	}))
+	confirmed, err := write(t.Context(), "vs_selected")
+	require.False(t, confirmed)
+	require.ErrorIs(t, err, io.ErrShortWrite)
 }

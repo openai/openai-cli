@@ -2,15 +2,37 @@ package vectorstores
 
 import (
 	"context"
+	"io"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v4"
 )
 
 type storeClipboard struct {
-	write   func(context.Context, string) (bool, error)
-	pending bool
-	notice  string
+	write         func(context.Context, string) (bool, error)
+	pending       bool
+	quitAfterCopy bool
+	notice        string
+}
+
+// Output serializes writes with the painter and acknowledges the complete
+// control. Queuing it on the painter would let Stop discard a pending copy.
+func storeClipboardWriter(output terminal.FrameOutput) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, id string) (bool, error) {
+		var control string
+		write := terminal.ClipboardWriter(func(s string) { control = s })
+		confirmed, err := write(ctx, id)
+		if err != nil || control == "" {
+			return confirmed, err
+		}
+		n, err := output.WriteContext(ctx, []byte(control))
+		if err == nil && n != len(control) {
+			err = io.ErrShortWrite
+		}
+		return false, err
+	}
 }
 
 // Never use a previously opened store while navigating the filtered picker.
@@ -49,6 +71,8 @@ func (m *workspace) copyStoreID(id string) tea.Cmd {
 	m.clipboard.pending = true
 	write, seq := m.clipboard.write, m.seq
 	return m.workers.command(m.ctx, func(ctx context.Context) workMessage {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
 		confirmed, err := write(ctx, id)
 		return workMessage{kind: "copy-id", id: seq, copiedID: id, confirmed: confirmed, err: err}
 	})
