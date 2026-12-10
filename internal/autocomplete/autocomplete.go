@@ -489,6 +489,9 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 
 	if isFlag(current) && !literal {
 		for _, flag := range flags {
+			if !clihelp.SuggestFlag(cmd, flag) {
+				continue
+			}
 			if vf, ok := flag.(cli.VisibleFlag); ok && !vf.IsVisible() {
 				continue
 			}

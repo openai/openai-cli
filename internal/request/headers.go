@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/requestflag"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -49,4 +50,13 @@ func Headers(cmd *cli.Command) (http.Header, error) {
 		headers.Set(name, strings.Trim(value, " \t"))
 	}
 	return headers, nil
+}
+
+// HeaderOptions applies the last literal value after all inherited defaults.
+func HeaderOptions(headers http.Header) []option.RequestOption {
+	opts := make([]option.RequestOption, 0, len(headers))
+	for name, values := range headers {
+		opts = append(opts, option.WithHeader(name, values[0]))
+	}
+	return opts
 }

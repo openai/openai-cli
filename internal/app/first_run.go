@@ -9,24 +9,25 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// Classify local auth, profile, and audio routes before launching the optional setup worker.
+// Classify local routes before launching the optional setup worker.
 // Read declarations without running parser callbacks or retaining the command tree.
 func skipFirstRunSetup(root *cli.Command, args []string) bool {
 	if root == nil || len(args) < 2 {
 		return false
 	}
 	auth, audio, profile := root.Command("auth"), root.Command("audio"), root.Command("profile")
+	doctor := root.Command("doctor")
 	// Help normalization resolves legacy switches and operands after "--".
-	// Use its selected command for auth help and keep the ordinary audio policy.
+	// Use its selected command for local help and keep the ordinary audio policy.
 	if selected, ok := root.Metadata["help-selected-command"].(*cli.Command); ok {
-		for _, group := range []*cli.Command{auth, profile} {
+		for _, group := range []*cli.Command{auth, profile, doctor} {
 			if group != nil && selected != nil && (selected == group || group.Command(selected.Name) == selected) {
 				return true
 			}
 		}
-		auth, profile = nil, nil
+		auth, profile, doctor = nil, nil, nil
 	}
-	if auth == nil && audio == nil && profile == nil {
+	if auth == nil && audio == nil && profile == nil && doctor == nil {
 		return false
 	}
 	current := root
@@ -81,8 +82,8 @@ func skipFirstRunSetup(root *cli.Command, args []string) bool {
 		if child == nil {
 			return false
 		}
-		// Keep auth errors offline even when a boolean flag has an invalid value.
-		if current == root && (child == auth || child == profile) {
+		// Skip setup even when a boolean flag has an invalid value.
+		if current == root && (child == auth || child == profile || child == doctor) {
 			return true
 		}
 		if invalidBool || (current == root && child != audio) {

@@ -18,6 +18,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
+	"github.com/openai/openai-cli/internal/commands/auth"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/commands/models"
@@ -245,6 +246,58 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	return "The command could not be completed. Check your arguments with --help."
 }
 
+// A rejected global flag can stop parsing before dispatch. Skip declared
+// flag values in the normalized arguments so a value cannot select doctor.
+func prepareDoctorDiagnostic(root *cli.Command, args []string, failure error) {
+	doctor := root.Command("doctor")
+	command := commandErrorContext(root, failure)
+	if doctor == nil || (command != root && command != doctor) {
+		return
+	}
+	if command == root {
+		i := 1
+		for ; i < len(args); i++ {
+			arg := strings.TrimSpace(args[i])
+			if arg == "--" {
+				i++
+				break
+			}
+			if !strings.HasPrefix(arg, "-") {
+				break
+			}
+			name, _, assigned := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+			flag, ok := declaredErrorFlagDefinition(root, name).(cli.DocGenerationFlag)
+			if !ok {
+				return
+			}
+			if flag.TakesValue() && !assigned {
+				i++
+			}
+		}
+		if i >= len(args) || root.Command(args[i]) != doctor {
+			return
+		}
+		root.Metadata["doctor-diagnostic"] = true
+	}
+	// The parser may never have reached a credential option. In that case
+	// omit the executable path rather than retaining or re-parsing its value.
+	for _, arg := range args {
+		name, _, _ := strings.Cut(strings.TrimSpace(arg), "=")
+		if !strings.HasPrefix(name, "-") {
+			continue
+		}
+		switch strings.TrimLeft(name, "-") {
+		case "api-key", "admin-api-key", "webhook-secret", "header", "H", "base-url":
+			root.Metadata["doctor-omit-error-path"] = true
+			return
+		}
+	}
+}
+
+func isDoctorDiagnostic(command *cli.Command) bool {
+	return command != nil && (command == command.Root().Command("doctor") || command.Metadata["doctor-diagnostic"] == true)
+}
+
 func knownLocalError(command *cli.Command, message string, output ...io.Writer) string {
 	switch message {
 	case "PowerShell uses normal Tab completion. Type openai images generate and press Enter to open the image picker.":
@@ -327,6 +380,9 @@ func knownLocalError(command *cli.Command, message string, output ...io.Writer) 
 				}
 				if flag == "--base-url" && (reason == flag+requestconfig.BaseURLHTTPSRequired || reason == flag+requestconfig.BaseURLHostRequired) {
 					return parserErrorGuidance(command, reason+".", output...)
+				}
+				if flag == "--format" && isDoctorDiagnostic(command) {
+					return auth.DoctorFormatGuidance
 				}
 				if flag == "--format" || flag == "--format-error" {
 					return "Invalid output format. Choose one of: " + strings.Join(OutputFormats, ", ") + "."
@@ -425,6 +481,17 @@ func parserErrorGuidance(command *cli.Command, message string, output ...io.Writ
 }
 
 func parserErrorFallback(command *cli.Command, message string, output ...io.Writer) string {
+	if isDoctorDiagnostic(command) {
+		root := command.Root()
+		var help string
+		if root.Metadata["doctor-omit-error-path"] != true {
+			help = auth.DoctorHelpCommand(context.Background(), root)
+		}
+		if help == "" {
+			return message + " Use the same executable with doctor --help."
+		}
+		return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, help)
+	}
 	if clihelp.TerminalErrorOutput(output) {
 		return message + " " + clihelp.OptionHelp(command, output)
 	}
