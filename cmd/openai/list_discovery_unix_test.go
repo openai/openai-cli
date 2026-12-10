@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -229,8 +230,19 @@ func TestMainListPagerSummarizesEncodedMedia(t *testing.T) {
 	}
 }
 
-// New routes get an ordinary scalar record automatically. Supply a schema fixture
-// only for routes with intentional resource-specific headings or envelopes.
+// Discovery supplies parent_synthetic for each required path argument.
+// Every registered API list must also exercise its real response schema.
+var listDiscoveryPaths = func() map[string]bool {
+	paths := make(map[string]bool, len(listSchemaCases))
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	for _, tc := range listSchemaCases {
+		path, _, _ := strings.Cut(tc.path, "?")
+		paths["/v1"+param.ReplaceAllString(path, "parent_synthetic")] = true
+	}
+	return paths
+}()
+
+// Give the terminal observer a predictable ID and one distinctive heading.
 func listTableFixture(path, id string) (record, heading string) {
 	switch path {
 	case "/v1/files":
@@ -251,10 +263,13 @@ func listTableFixture(path, id string) (record, heading string) {
 		return fmt.Sprintf(`{"id":%q,"object":"organization.admin_api_key","name":"Fixture"}`, id), "ADMIN KEY ID"
 	}
 	switch {
+	case strings.HasSuffix(path, "/health/alert_rules"):
+		return fmt.Sprintf(`{"id":%q,"object":"health.alert_rule","name":"Fixture","enabled":false,"version":1,"condition":{"type":"prompt_cache_hit_rate","threshold":0.5},"filters":{},"notifications":{"webhook":{"enabled":true},"email":{"enabled":false}}}`, id), "ENABLED"
 	case strings.HasSuffix(path, "/roles"):
 		return fmt.Sprintf(roleCatalogFixture, id, "Fixture"), "PERMISSIONS"
 	case strings.HasSuffix(path, "/api_keys"):
-		return fmt.Sprintf(`{"id":%q,"object":"organization.project.api_key","name":"Fixture"}`, id), "KEY ID"
+		key := projectKeyFixture(id, "Build key", "user", "Avery")
+		return strings.TrimSuffix(key, "}") + `,"status":"active","deleted_at":null,"spend_limit":null}`, "KEY STATUS"
 	case strings.HasSuffix(path, "/service_accounts"):
 		return fmt.Sprintf(`{"id":%q,"object":"organization.project.service_account","name":"Fixture","role":"member"}`, id), "ACCOUNT ID"
 	default:
@@ -277,6 +292,9 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
 			return
 		}
+		if action == "discover" && !listDiscoveryPaths[r.URL.Path] {
+			t.Errorf("add a list schema case for %s", r.URL.Path)
+		}
 		if action == "discover" && r.URL.Path != "/v1/models" {
 			query := r.URL.Query()
 			if query.Has("limit") != pageLimit || pageLimit && query.Get("limit") != "6" {
@@ -295,6 +313,10 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 			var records []string
 			for n := 1; n <= 6; n++ {
 				record, header := listTableFixture(r.URL.Path, fmt.Sprintf("item_synthetic_%d", n))
+				// Only one row receives new metadata. It must not change the whole page to labels.
+				if n == 2 {
+					record = strings.TrimSuffix(record, "}") + `,"extra_flag":true}`
+				}
 				heading.Store(header)
 				records = append(records, record)
 			}
@@ -330,4 +352,37 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 	}
 	require.Equal(t, int32(requests), calls.Load(), "GET requests for %v", args)
 	return screen
+}
+
+// When every record gets new metadata, a full scalar table can outgrow the
+// terminal even though the compact user table still fits.
+func TestMainSparseListWidthFallback(t *testing.T) {
+	const page = `{"object":"list","data":[
+		{"object":"organization.user","id":"user_abc","added_at":1711471533,"created":1701111000,"is_service_account":true,"name":null,"email":null,"role":null,"extra_flag":true},
+		{"object":"organization.user","id":"user_xyz","added_at":1711471534,"created":1701111001,"is_service_account":false,"name":null,"email":null,"role":null,"extra_flag":false}
+	],"has_more":false}`
+	for _, width := range []int{80, 120} {
+		for _, flag := range []string{"", "--pager", "--browse=false"} {
+			t.Run(fmt.Sprintf("%d/%s", width, flag), func(t *testing.T) {
+				server, requests := globalFlagsServer(t, page)
+				args := []string{"openai", "admin", "users", "list"}
+				if flag != "" {
+					args = append(args, flag)
+				}
+				action := "discover"
+				if flag == "--browse=false" {
+					action = "print-return"
+				}
+				screen := runResourceListObserver(t, map[string]any{
+					"endpoint": server.URL, "home": t.TempDir(), "args": args, "mode": "populated",
+					"action": action, "expected": 0, "width": width, "height": 30,
+				})
+				require.Regexp(t, `ID +NAME +EMAIL +ROLE`, screen)
+				require.Contains(t, screen, "user_abc")
+				require.Contains(t, screen, "user_xyz")
+				require.NotContains(t, screen, "Object:")
+				require.Equal(t, "/v1/organization/users", globalFlagsOneRequest(t, requests).path)
+			})
+		}
+	}
 }

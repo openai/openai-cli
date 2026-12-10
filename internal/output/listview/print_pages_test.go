@@ -86,3 +86,30 @@ func TestPrintedPagesRestartTablesWhenColumnsChange(t *testing.T) {
 	require.NoError(t, err)
 	require.Regexp(t, `(?s)ID +NAME\na +Build.*ID +NAME +REGION\nb +Deploy +west.*keep this.*ID +NAME\nd +Test`, out.String())
 }
+
+func TestPrintedSparsePagesRetainCompactHeading(t *testing.T) {
+	for _, width := range []int{80, 120} {
+		var out strings.Builder
+		opts := Options{Context: t.Context(), Stdout: &out, PrintOnly: true,
+			ProjectPrintTable: func(items []gjson.Result) (transform.ListTableProjection, error) {
+				return transform.ProjectRecordTable(t.Context(), "(resource) containers > (method) list", items)
+			},
+			RenderRecordLabels: func(item gjson.Result, _ bool) (string, error) { return item.Raw, nil },
+		}
+		ids := []string{"cntr_first", "cntr_second", "cntr_third"}
+		next := 0
+		err := printPages(opts, width, func() (Page, error) {
+			reference := strings.Repeat("r", 150)
+			if next == 2 {
+				reference = "west" // This page fits in full, even after a compact page.
+			}
+			row := gjson.Parse(`{"id":"` + ids[next] + `","name":null,"external_reference":"` + reference + `"}`)
+			next++
+			return Page{Items: []gjson.Result{row}, More: next < len(ids)}, nil
+		})
+		require.NoError(t, err)
+		require.Equal(t, 1, strings.Count(out.String(), "STATUS"), "width %d", width)
+		require.Regexp(t, `EXTERNAL REFERENCE\ncntr_third +null +west`, out.String())
+		require.Regexp(t, `(?s)ID +NAME +STATUS\ncntr_first +- +-\ncntr_second +- +-\n`, out.String())
+	}
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 	clioutput "github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
 )
 
@@ -81,19 +82,28 @@ func (t *printedTable) render(opts Options, page Page, width int) (content strin
 		if err != nil {
 			return "", false, err
 		}
-		if t.hasTable {
-			content, fits := t.layout.Render(projection.Headers, projection.Rows, width, projection.ProtectedColumn, projection.FullValues)
-			if fits {
-				return content, true, nil
+		// Try a fresh heading for the full table before reusing a compact
+		// layout. Earlier pages in scrollback cannot be reformatted.
+		content, fits := renderColumns(projection, func(p transform.ListTableProjection) (string, bool) {
+			if t.hasTable {
+				if rows, ok := t.layout.Render(p.Headers, p.Rows, width, p.ProtectedColumn, p.FullValues); ok {
+					continuation = true
+					return rows, true
+				}
 			}
-		}
-		// A new optional column or a longer ID may need a fresh heading.
-		// Earlier pages have already reached scrollback and cannot be reformatted.
-		t.layout = readable.ListTableLayout{}
-		content, fits := t.layout.Render(projection.Headers, projection.Rows, width, projection.ProtectedColumn, projection.FullValues)
+			var next readable.ListTableLayout
+			rows, ok := next.Render(p.Headers, p.Rows, width, p.ProtectedColumn, p.FullValues)
+			if ok {
+				t.layout = next
+			}
+			return rows, ok
+		})
 		if fits {
 			t.hasTable = true
-			return opts.Style.Table(content), false, nil
+			if !continuation {
+				content = opts.Style.Table(content)
+			}
+			return content, continuation, nil
 		}
 	}
 	t.hasTable = false

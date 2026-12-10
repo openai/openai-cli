@@ -9,6 +9,7 @@ import (
 func projectInventoryTable(ctx context.Context, resource string, items []gjson.Result) (ListTableProjection, error) {
 	var object string
 	var headers, fields []string
+	var showKeyStatus bool
 	switch resource {
 	case adminAPIKeyResource:
 		object = "organization.admin_api_key"
@@ -17,7 +18,17 @@ func projectInventoryTable(ctx context.Context, resource string, items []gjson.R
 	case projectAPIKeyResource:
 		object = "organization.project.api_key"
 		headers = []string{"NAME", "OWNER", "MASKED KEY", "KEY ID"}
-		fields = []string{"object", "id", "name", "owner", "redacted_value", "created_at", "expires_at", "last_used_at", "owner_project_access"}
+		fields = []string{"object", "id", "name", "owner", "redacted_value", "created_at", "expires_at", "last_used_at", "owner_project_access", "status", "deleted_at", "spend_limit"}
+		for _, item := range items {
+			if err := ctx.Err(); err != nil {
+				return ListTableProjection{}, err
+			}
+			if item.Get("status").Exists() {
+				showKeyStatus = true
+				headers = []string{"NAME", "OWNER", "MASKED KEY", "KEY STATUS", "KEY ID"}
+				break
+			}
+		}
 	case projectServiceAccountResource:
 		object = "organization.project.service_account"
 		headers = []string{"NAME", "ROLE", "ACCOUNT ID"}
@@ -27,7 +38,7 @@ func projectInventoryTable(ctx context.Context, resource string, items []gjson.R
 	}
 	table := ListTableProjection{Headers: headers, ProtectedColumn: len(headers) - 1}
 	for _, item := range items {
-		record, err := knownResourceFields(ctx, item, fields, nil)
+		record, err := tableResourceFields(ctx, item, fields, nil)
 		if err != nil || record["object"].Str != object || record["id"].Type != gjson.String ||
 			record["id"].Str == "" || !optionalInventoryString(record["name"]) ||
 			!inventoryTimestamps(record, "created_at", "expires_at", "last_used_at") {
@@ -46,11 +57,19 @@ func projectInventoryTable(ctx context.Context, resource string, items []gjson.R
 			continue
 		}
 		mask := record["redacted_value"]
-		if !optionalInventoryString(mask) || !optionalInventoryString(record["owner_project_access"]) {
+		if !optionalInventoryString(mask) {
 			return ListTableProjection{}, ctx.Err()
 		}
 		ownerLabel := adminKeyOwnerLabel
 		if resource == projectAPIKeyResource {
+			// An active credential alone is not evidence the owner has access.
+			if access := record["owner_project_access"]; access.Exists() && access.Str != "active" {
+				return ListTableProjection{}, ctx.Err()
+			}
+			// Keep revocation times and configured spending limits visible in detail.
+			if record["deleted_at"].Type != gjson.Null || record["spend_limit"].Type != gjson.Null {
+				return ListTableProjection{}, ctx.Err()
+			}
 			ownerLabel = projectKeyOwnerLabel
 		}
 		owner, ok, err := ownerLabel(ctx, record["owner"])
@@ -61,7 +80,18 @@ func projectInventoryTable(ctx context.Context, resource string, items []gjson.R
 		if mask.Type == gjson.String {
 			masked = keyInventoryMask
 		}
-		table.Rows = append(table.Rows, []string{name, owner, masked, id})
+		if showKeyStatus {
+			label := "-"
+			if status := record["status"]; status.Exists() {
+				if status.Str != "active" && status.Str != "inactive" {
+					return ListTableProjection{}, ctx.Err()
+				}
+				label = status.Str
+			}
+			table.Rows = append(table.Rows, []string{name, owner, masked, label, id})
+		} else {
+			table.Rows = append(table.Rows, []string{name, owner, masked, id})
+		}
 	}
 	return table, ctx.Err()
 }

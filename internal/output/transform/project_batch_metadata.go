@@ -11,7 +11,7 @@ import (
 )
 
 // projectBatchMetadata retains Batch details and formats dates only for readable output.
-func projectBatchMetadata(ctx context.Context, value gjson.Result) (gjson.Result, bool, error) {
+func projectBatchMetadata(ctx context.Context, value gjson.Result, table bool) (gjson.Result, bool, error) {
 	status := value.Get("status")
 	if status.Exists() && status.Type != gjson.Null {
 		switch status.Str {
@@ -48,7 +48,7 @@ func projectBatchMetadata(ctx context.Context, value gjson.Result) (gjson.Result
 	})
 	fields := append([]string{"id", "status"}, lifecycle...)
 	fields = append(fields, strings.Fields("completion_window request_counts input_file_id output_file_id error_file_id errors endpoint model expires_at usage metadata")...)
-	summary, omitted, err := summarizeResourceFields(ctx, value, fields, []string{"object"})
+	summary, omitted, err := selectResourceFields(ctx, value, fields, []string{"object"}, resourceFieldPresent, table)
 	if err != nil || !summary.Exists() {
 		return summary, omitted, err
 	}

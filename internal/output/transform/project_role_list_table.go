@@ -17,7 +17,7 @@ func projectRoleListTable(ctx context.Context, items []gjson.Result, assignments
 		table.Headers = append(table.Headers, "SOURCES")
 	}
 	for _, item := range items {
-		values, err := knownResourceFields(ctx, item, fields, details)
+		values, err := tableResourceFields(ctx, item, fields, details)
 		if err != nil {
 			return ListTableProjection{}, err
 		}

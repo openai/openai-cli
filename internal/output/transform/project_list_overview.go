@@ -2,6 +2,7 @@ package transform
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -16,6 +17,7 @@ type listOverview struct {
 	details     string
 	diagnostic  string
 	typedStatus bool
+	validate    func(context.Context, map[string]gjson.Result) bool
 }
 
 // ListIDField uses the resource identity declared by a list overview. Other
@@ -27,8 +29,8 @@ func ListIDField(operation string) string {
 	return "id"
 }
 
-// Keep the first column copyable. Only omit fields declared by the endpoint's
-// schema. Unknown fields and error details use the existing labeled view.
+// Keep the first column copyable. Leave unfamiliar nested data and
+// diagnostics in detail, even if the other rows could use the overview.
 func projectListOverview(ctx context.Context, operation string, items []gjson.Result) (ListTableProjection, bool, error) {
 	schema, ok := listOverviewFor(operation)
 	if !ok {
@@ -44,17 +46,25 @@ func projectListOverview(ctx context.Context, operation string, items []gjson.Re
 	if schema.diagnostic != "" {
 		details = append(details, schema.diagnostic)
 	}
+	sparse := true
 	for _, item := range items {
-		record, err := knownResourceFields(ctx, item, fields, details)
+		record, err := tableResourceFields(ctx, item, fields, details)
 		if err != nil {
 			return ListTableProjection{}, true, err
 		}
 		if record == nil {
-			// The existing renderer can still show scalar extensions in full.
-			return ListTableProjection{}, false, nil
+			return ListTableProjection{}, true, nil
 		}
+		if record[schema.diagnostic].Type != gjson.Null {
+			return ListTableProjection{}, true, nil
+		}
+		// A sparse row must not force populated rows out of their overview.
+		sparse = sparse && sparseOverview(record, fields, details)
 		id := record[fields[0]]
-		if id.Type != gjson.String || id.Str == "" || record[schema.diagnostic].Type != gjson.Null {
+		if id.Type != gjson.String || id.Str == "" {
+			return ListTableProjection{}, true, ctx.Err()
+		}
+		if schema.validate != nil && !schema.validate(ctx, record) {
 			return ListTableProjection{}, true, ctx.Err()
 		}
 		row := make([]string, 0, len(fields))
@@ -79,7 +89,80 @@ func projectListOverview(ctx context.Context, operation string, items []gjson.Re
 		}
 		table.Rows = append(table.Rows, row)
 	}
+	// Use all scalar columns if the overview would show only IDs.
+	// Known nested records can still use the overview.
+	if sparse && len(items) > 0 {
+		full, err := projectDynamicListTable(ctx, operation, items)
+		if err != nil {
+			return ListTableProjection{}, true, err
+		}
+		if len(full.Headers) > 0 {
+			full.Compact = &table
+			return full, true, nil
+		}
+	}
 	return table, true, ctx.Err()
+}
+
+func sparseOverview(record map[string]gjson.Result, fields, details []string) bool {
+	// Preserve nullable schema fields. Only prefer a dynamic table when
+	// the row has something else to display in place of missing columns.
+	for _, field := range fields[1:] {
+		value := record[field]
+		if value.Type != gjson.Null && (value.Type != gjson.String || strings.TrimSpace(value.Str) != "") {
+			return false
+		}
+	}
+	for key := range record {
+		if !slices.Contains(fields, key) && !slices.Contains(details, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// A role alone can be misleading when the account has lost access.
+func validUserOverview(ctx context.Context, record map[string]gjson.Result) bool {
+	user := record["user"]
+	if user.Type == gjson.Null {
+		return true
+	}
+	if !user.IsObject() {
+		return false
+	}
+	fields, err := knownResourceFields(ctx, user, strings.Fields("object id name email picture enabled banned banned_at"), nil)
+	if err != nil || fields == nil {
+		return false
+	}
+	enabled, banned := fields["enabled"].Type, fields["banned"].Type
+	return (enabled == gjson.Null || enabled == gjson.True) &&
+		(banned == gjson.Null || banned == gjson.False) && fields["banned_at"].Type == gjson.Null
+}
+
+// Keep unfamiliar settings and diagnostics in the labeled health rule view.
+func validAlertRuleOverview(ctx context.Context, record map[string]gjson.Result) bool {
+	if record["object"].Str != "health.alert_rule" || record["version"].Type != gjson.Number {
+		return false
+	}
+	if state := record["enabled"].Type; state != gjson.True && state != gjson.False {
+		return false
+	}
+	settings := func(value gjson.Result, fields string) map[string]gjson.Result {
+		if !value.IsObject() {
+			return nil
+		}
+		values, _ := knownResourceFields(ctx, value, strings.Fields(fields), nil)
+		return values
+	}
+	condition := settings(record["condition"], "type threshold window_seconds status_class status_codes metric consecutive_minutes source_tier")
+	if condition["type"].Str == "" || condition["threshold"].Type != gjson.Number {
+		return false
+	}
+	notifications := settings(record["notifications"], "webhook email")
+	return notifications != nil &&
+		settings(record["filters"], "project_ids models service_tiers observability_tags") != nil &&
+		settings(notifications["webhook"], "enabled") != nil &&
+		settings(notifications["email"], "enabled org_owners project_owners addresses") != nil
 }
 
 func listOverviewFor(operation string) (listOverview, bool) {
@@ -89,6 +172,22 @@ func listOverviewFor(operation string) (listOverview, bool) {
 		return listOverview{
 			columns: []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"active", "ACTIVE"}},
 			details: "object created_at certificate_details",
+		}, true
+	case "(resource) admin.organization.groups > (method) list":
+		return listOverview{
+			columns: []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"group_type", "GROUP TYPE"}, {"is_scim_managed", "IS SCIM MANAGED"}},
+			details: "object created_at",
+		}, true
+	case "(resource) admin.organization.groups.users > (method) list":
+		return listOverview{
+			columns: []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"email", "EMAIL"}},
+		}, true
+	case "(resource) admin.organization.health.alert_rules > (method) list",
+		"(resource) admin.organization.projects.health.alert_rules > (method) list":
+		return listOverview{
+			columns:  []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"enabled", "ENABLED"}, {"version", "VERSION"}},
+			details:  "object organization_id created_at updated_at condition filters notifications",
+			validate: validAlertRuleOverview,
 		}, true
 	case "(resource) admin.organization.invites > (method) list":
 		return listOverview{
@@ -113,13 +212,19 @@ func listOverviewFor(operation string) (listOverview, bool) {
 		}, true
 	case "(resource) admin.organization.users > (method) list":
 		return listOverview{
-			columns: []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"email", "EMAIL"}, {"role", "ROLE"}},
-			details: "object added_at is_default created user is_service_account is_scale_tier_authorized_purchaser is_scim_managed api_key_last_used_at technical_level developer_persona projects",
+			columns:  []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"email", "EMAIL"}, {"role", "ROLE"}},
+			details:  "object added_at is_default created user is_service_account is_scale_tier_authorized_purchaser is_scim_managed api_key_last_used_at technical_level developer_persona projects",
+			validate: validUserOverview,
 		}, true
 	case "(resource) admin.organization.projects.users > (method) list":
 		return listOverview{
 			columns: []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"email", "EMAIL"}, {"role", "ROLE"}},
 			details: "object added_at",
+		}, true
+	case "(resource) audio.voice_consents > (method) list":
+		return listOverview{
+			columns: []listOverviewColumn{{"id", "ID"}, {"name", "NAME"}, {"language", "LANGUAGE"}},
+			details: "object created_at",
 		}, true
 	case "(resource) beta.chatkit.threads > (method) list":
 		return listOverview{
