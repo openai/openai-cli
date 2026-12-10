@@ -54,6 +54,7 @@ func listViewerOptions(opts ShowJSONOpts) listview.Options {
 			return renderListNavigationPage(opts, items, width, diagnostics, style)
 		},
 	}
+	result.IDField = transformers.ListIDField(opts.Operation)
 	result.Singular, result.Plural = listRangeNames(opts.Operation, opts.Title)
 	result.ProjectPrintTable = func(items []gjson.Result) (transformers.ListTableProjection, error) {
 		return projectNavigationTable(opts, items)

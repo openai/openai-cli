@@ -65,7 +65,12 @@ CI, piped input, and redirected output retain their existing behavior.
 Standard list commands now browse by default when both input and output are terminals.
 In v1.51.5, only Files, Batches, Models, and organization Projects browsed by default.
 Other list commands, including `openai webhooks list` and `openai skills list`, printed all requested rows and returned.
-Use `--pager` to open the full-screen viewer immediately.
+Use `--pager` to open the full-screen viewer immediately, even for short lists.
+
+For example, run `openai vector-stores list --pager`.
+Use the arrow keys to move the `>` marker to a store.
+Press `c` to copy its ID.
+Remote terminals can decline clipboard requests.
 
 This is a breaking change for terminal-attached scripts and shell chains.
 If more results remain, the list waits for keyboard input before the next command runs.
@@ -82,7 +87,8 @@ Complete results that fit return to the shell. Longer results show a footer, suc
 
 | Key | Action |
 | --- | --- |
-| ↓ or ↑ | Scroll one row. |
+| ↓ or ↑ | Scroll one row or move the marker on the last screen. |
+| c | Copy the marked record’s ID when available. |
 | Space | Open the full-screen view at the next unread row, then advance one screen at a time. |
 | b | Return to the previous screen. |
 | i | Leave the full-screen viewer, print all loaded rows in order, and continue in the terminal. |

@@ -59,6 +59,11 @@ Reserve `list`, `ls`, and `list-*` names and aliases for read-only list actions.
 Command assembly automatically selects the shared list viewer for those actions.
 Pass the command context through the standard response or iterator output path. Nested commands inherit the same interactive and piped behavior.
 
+The shared browser enables `c` automatically for records with a usable top-level string `id`.
+List overview schemas declare the resource identifier in their first column, such as `group_id` for project groups.
+Never infer an identifier from a rendered cell, nested object, or parent ID.
+The future-command tests exercise ID copying through standard response and SDK iterator paths.
+
 Ordinary list records inherit table columns from their scalar fields, including optional fields.
 The terminal shows missing cells as `-` and explicit JSON nulls as `null`.
 Resource-specific projections can safely summarize nested owners or apply stronger redaction.

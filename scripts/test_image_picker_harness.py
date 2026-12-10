@@ -254,6 +254,12 @@ class TerminalReceiverTest(unittest.TestCase):
         raw = b'abcde\x1b[2DX\x1b[CY'
         self.assertEqual(picker.screen(raw, width=5, height=2), b'abXdY\n')
 
+    def test_list_footer_back_uses_tab_and_delete_character(self):
+        # A terminal can reuse the first digit of the old range on Back.
+        raw = 'Models 17–32 of 101    Space: more\r\t–16 \x1b[P'.encode()
+        self.assertEqual(picker.screen(raw, width=80, height=1),
+                         'Models 1–16 of 101    Space: more'.encode())
+
     def test_reverse_index_scrolls_only_the_selected_region(self):
         raw = (paint('TOP', 'one', 'two', 'three', 'BOTTOM')
                + b'\x1b[2;4r\x1b[2;1H\x1bM'
