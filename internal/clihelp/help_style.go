@@ -69,7 +69,7 @@ func (bg helpBackground) textColors() (accent, muted string) {
 	case lightBackground:
 		return "#3159BC", "#606B80"
 	default:
-		return "", ""
+		return terminal.FallbackThemeBlue, ""
 	}
 }
 
