@@ -35,6 +35,16 @@ func NewFieldStyle(profile colorprofile.Profile, hint string) Style {
 	return Style{profile: profile, accent: lipgloss.NewStyle().Bold(true)}
 }
 
+// NewHeadingStyle uses the historical help accent when the background hint is unknown.
+// On unhinted light terminals, this fallback may have lower contrast.
+func NewHeadingStyle(profile colorprofile.Profile, hint string) Style {
+	style := NewFieldStyle(profile, hint)
+	if _, known := terminal.BackgroundHint(hint); !known {
+		style.accent = NewStyle(profile, true).accent
+	}
+	return style
+}
+
 // Table colors only the header of a nonempty table, preserving every data row.
 func (s Style) Table(content string) string {
 	header, rest, found := strings.Cut(content, "\n")
