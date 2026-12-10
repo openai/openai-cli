@@ -22,7 +22,7 @@ func writeDoctorReport(ctx context.Context, writer io.Writer, format string, rep
 		return json.NewEncoder(out).Encode(report)
 	}
 	if file, ok := writer.(*os.File); ok && cliterminal.AutomaticPresentation(format, term.IsTerminal(file.Fd()), os.Getenv) {
-		style := listview.NewFieldStyle(cliterminal.ColorProfile(file, os.Environ(), true), os.Getenv("COLORFGBG"))
+		style := listview.NewHeadingStyle(cliterminal.ColorProfile(file, os.Environ(), true), os.Getenv("COLORFGBG"))
 		width, _, err := term.GetSize(file.Fd())
 		if err != nil || width <= 0 {
 			width = 80

@@ -467,7 +467,7 @@ func TestDoctorTerminalEmphasisHierarchy(t *testing.T) {
 	report := doctorReport{Offline: true, Sources: doctorSources{BaseURL: doctorSource{Source: "default"}}, Checks: []doctorCheck{{Name: "configuration", Status: "ok"}}}
 	report.addMissingCredential("openai")
 	for _, width := range []int{24, 80} {
-		for _, style := range []listview.Style{listview.NewFieldStyle(colorprofile.ANSI256, ""), listview.NewStyle(colorprofile.ANSI256, true)} {
+		for _, style := range []listview.Style{listview.NewHeadingStyle(colorprofile.ANSI256, ""), listview.NewStyle(colorprofile.ANSI256, true)} {
 			view := renderDoctorTerminal(report, style, width)
 			require.Contains(t, view, style.Label("Local doctor"))
 			require.Contains(t, view, style.Label("Sources"))
@@ -478,4 +478,16 @@ func TestDoctorTerminalEmphasisHierarchy(t *testing.T) {
 			require.Contains(t, view, "  Profile: ")
 		}
 	}
+}
+
+func TestDoctorTerminalUnknownHintHeadings(t *testing.T) {
+	report := doctorReport{Offline: true, Sources: doctorSources{BaseURL: doctorSource{Source: "default"}}, Checks: []doctorCheck{{Name: "configuration", Status: "ok"}}}
+	report.addMissingCredential("openai")
+	view := renderDoctorTerminal(report, listview.NewHeadingStyle(colorprofile.TrueColor, ""), 80)
+	for _, heading := range []string{"Local doctor", "Sources", "Set up your API key"} {
+		require.Contains(t, view, "\x1b[38;2;138;168;255m"+heading+"\x1b[m")
+	}
+	require.NotContains(t, view, "\x1b[38;2;138;168;255mConfiguration")
+	require.Contains(t, view, "Configuration")
+	require.Equal(t, renderDoctorTerminal(report, listview.Style{}, 80), ansi.Strip(view))
 }
