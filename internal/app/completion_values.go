@@ -118,6 +118,7 @@ func configureCompletionValues(root *cli.Command) {
 		command.Metadata["completion-root-flag-values"] = overrides
 	}
 	formats(root.Command("codex"), "auto", "text", "json")
+	formats(root.Command("doctor"), "auto", "text", "json")
 	if auth := root.Command("auth"); auth != nil {
 		formats(auth.Command("status"), "auto", "text", "json")
 	}

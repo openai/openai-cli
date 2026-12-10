@@ -62,10 +62,7 @@ func FlagOptions(
 	if err != nil {
 		return nil, err
 	}
-	headerOptions := make([]option.RequestOption, 0, len(headers))
-	for name, values := range headers {
-		headerOptions = append(headerOptions, option.WithHeader(name, values[0]))
-	}
+	headerOptions := HeaderOptions(headers)
 
 	stdinSecurity, err := NewStdinSecurity()
 	if err != nil {

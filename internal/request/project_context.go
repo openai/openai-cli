@@ -144,6 +144,17 @@ func ConfiguredProjectContext(root *cli.Command) (ProjectContext, bool) {
 	return selection, configured
 }
 
+// ValidateProjectContext checks only saved fields that remain effective after overrides.
+// Credentials may have changed since the profile was saved.
+func ValidateProjectContext(selection ProjectContext, secrets []string) error {
+	for _, field := range []ContextValue{selection.Organization, selection.Project} {
+		if field.Source == "profile:"+selection.Profile && ContainsCredential(field.Value, secrets) {
+			return &ProjectContextError{message: "A saved organization or project contains a credential. Use profile set to replace the value, or --profile= to bypass saved settings."}
+		}
+	}
+	return nil
+}
+
 // Resolve once after flag parsing. All requests within a command use the same selected profile.
 func ConfigureProjectContext(ctx context.Context, root *cli.Command) error {
 	delete(root.Metadata, projectContextMetadata)
@@ -157,12 +168,8 @@ func ConfigureProjectContext(ctx context.Context, root *cli.Command) error {
 	}
 	selection := ResolveProjectContext(root, os.LookupEnv, literal, EnvironmentHeaders(os.Getenv("OPENAI_CUSTOM_HEADERS")), name, values)
 	if name != "" {
-		// The current credentials may differ from those present when the profile was saved.
-		secrets := ConfiguredCredentials(root, os.LookupEnv)
-		for _, field := range []ContextValue{selection.Organization, selection.Project} {
-			if field.Source == "profile:"+name && ContainsCredential(field.Value, secrets) {
-				return &ProjectContextError{message: "A saved organization or project contains a credential. Use profile set to replace the value, or --profile= to bypass saved settings."}
-			}
+		if err := ValidateProjectContext(selection, ConfiguredCredentials(root, os.LookupEnv)); err != nil {
+			return err
 		}
 	}
 	root.Metadata[projectContextMetadata] = selection

@@ -46,6 +46,7 @@ func ConfigureCommand(root *cli.Command) {
 	requestconfig.ConfigureRootFlags(root)
 	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
 	auth.Register(root)
+	auth.RegisterDoctor(root, GetDefaultRequestOptions)
 	auth.RegisterProfiles(root)
 	// Batch workflows preserve positional path inputs and need the same help annotations.
 	configureBatchCommands(root)

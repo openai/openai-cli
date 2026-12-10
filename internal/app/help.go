@@ -270,6 +270,30 @@ func setBriefFlagDescriptions(command *cli.Command, descriptions map[string]stri
 func configureLocalHelpContent(root *cli.Command) {
 	const formats = "Local output supports --format auto, text, or json."
 	const selection = "It does not support --transform or --raw-output."
+	if doctor := root.Command("doctor"); doctor != nil {
+		setCompleteHelpContent(doctor, clihelp.Content{
+			CompactNote: "Doctor runs offline by default. Check that you trust the base URL before using --online.",
+			Description: doctor.Description,
+			Examples: []clihelp.Example{
+				{Description: "Get the offline report as JSON.", Command: "doctor --format json"},
+				{Description: "Check direct TCP access without sending credentials.", Command: "doctor --network"},
+				{Description: "Test model listing with your API credential.", Command: "doctor --online"},
+			},
+		})
+		doctor.Metadata["help-flag-usages"] = []clihelp.FlagUsage{
+			{Owner: doctor, Names: []string{"network"},
+				Brief: "Try a direct TCP connection to the API host and port. No HTTP, authentication, or service health checks."},
+			{Owner: doctor, Names: []string{"online"},
+				Brief: "Send GET /models to the configured base URL with your API credential. This tests only model listing."},
+			{Owner: root, Names: []string{"debug"}, Usage: "Doctor suppresses HTTP debug logs to protect credentials and endpoint details."},
+			{Owner: root, Names: []string{"format"}, Brief: "auto, text, or json (default: auto)",
+				Usage: "Use --format auto, text, or json. Auto adapts to your terminal. Text always prints one line per check. " +
+					"With --format json, errors use JSON on stderr unless you set --format-error."},
+			{Owner: root, Names: []string{"format-error"}, Usage: "Choose the stderr format from " + strings.Join(OutputFormats, ", ") + ". " +
+				"With --format json, errors use JSON unless you set --format-error."},
+			{Owner: root, Names: []string{"transform", "raw-output"}, Usage: "Doctor does not support --transform or --raw-output.", Unsupported: true},
+		}
+	}
 	localFlags := map[string]string{
 		"format": formats, "transform": selection, "raw-output": selection,
 		"format-error": "", "transform-error": "",
