@@ -98,3 +98,7 @@ func BackgroundHint(hint string) (dark, known bool) {
 		return false, false
 	}
 }
+
+// FallbackThemeBlue is the original dark-theme help accent for terminals
+// without a background hint. Contrast depends on the terminal theme.
+const FallbackThemeBlue = "#8AA8FF"
