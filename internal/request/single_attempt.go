@@ -125,7 +125,7 @@ type nonReplayableTransport struct {
 
 func (transport nonReplayableTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if transport.confirmed && request.Method == http.MethodPost && (request.Body == nil || request.Body == http.NoBody) {
-		return postOnSingleConnection(transport.Transport, request)
+		return roundTripOnSingleConnection(transport.Transport, request)
 	}
 	// Leave GetBody on the original request for the HTTP client's redirect policy.
 	return WithoutBodyReplay(request, transport.Transport.RoundTrip)
@@ -145,7 +145,7 @@ func WithoutBodyReplay(request *http.Request, next option.MiddlewareNext) (*http
 
 // A single ClientConn has no transport retry loop. Keeping the POST body as-is
 // also preserves Content-Length: 0 on servers that negotiate HTTP/1.1.
-func postOnSingleConnection(transport *http.Transport, req *http.Request) (*http.Response, error) {
+func roundTripOnSingleConnection(transport *http.Transport, req *http.Request) (*http.Response, error) {
 	if transport.Proxy != nil {
 		// NewClientConn only knows the address. Select the proxy with the actual request.
 		proxy, err := transport.Proxy(req)

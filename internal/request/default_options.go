@@ -84,12 +84,7 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	// Endpoint request fields named project do not select the request context.
 	root := cmd.Root()
 	if selection, configured := ConfiguredProjectContext(root); configured {
-		if selection.Organization.Source != "unset" {
-			opts = append(opts, option.WithOrganization(selection.Organization.Value))
-		}
-		if selection.Project.Source != "unset" {
-			opts = append(opts, option.WithProject(selection.Project.Value))
-		}
+		opts = append(opts, ProjectContextOptions(selection)...)
 	} else {
 		if cmd.IsSet("organization") {
 			opts = append(opts, option.WithOrganization(cmd.String("organization")))
@@ -109,6 +104,18 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 		opts = append(opts, option.WithHTTPClient(httpClient))
 	} else if usesLoopbackHTTP(cmd) {
 		opts = append(opts, option.WithUnsafeAllowHTTP())
+	}
+	return opts
+}
+
+// ProjectContextOptions applies an already resolved snapshot without reloading saved profiles.
+func ProjectContextOptions(selection ProjectContext) []option.RequestOption {
+	var opts []option.RequestOption
+	if selection.Organization.Source != "unset" {
+		opts = append(opts, option.WithOrganization(selection.Organization.Value))
+	}
+	if selection.Project.Source != "unset" {
+		opts = append(opts, option.WithProject(selection.Project.Value))
 	}
 	return opts
 }

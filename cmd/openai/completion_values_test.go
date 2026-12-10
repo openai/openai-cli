@@ -36,6 +36,8 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 			{"org cost comparison", []string{"org", "costs", "report", "--compare", ""}, []string{"previous"}},
 			{"org costs formats", []string{"org", "costs", "report", "--format", ""}, []string{"auto", "text", "json"}},
 			{"auth status formats", []string{"auth", "status", "--format", ""}, []string{"auto", "text", "json"}},
+			{"doctor formats", []string{"doctor", "--format", ""}, []string{"auto", "text", "json"}},
+			{"doctor error formats", []string{"doctor", "--format-error", ""}, []string{"auto", "text", "explore", "json", "jsonl", "pretty", "raw", "yaml"}},
 			{"all formats", []string{"--format", ""}, []string{"auto", "text", "explore", "json", "jsonl", "pretty", "raw", "yaml"}},
 			{"format prefix", []string{"--format", "j"}, []string{"json", "jsonl"}},
 			{"error format prefix", []string{"--format-error", "j"}, []string{"json", "jsonl"}},

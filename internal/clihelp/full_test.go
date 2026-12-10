@@ -66,6 +66,30 @@ func TestFlagAliasesWrapWithoutSplittingValues(t *testing.T) {
 	}
 }
 
+func TestGlobalFlagIndexSeparatesUnsupportedAliases(t *testing.T) {
+	raw := &cli.BoolFlag{Name: "raw-output", Aliases: []string{"r"}}
+	root := &cli.Command{Flags: []cli.Flag{&cli.StringFlag{Name: "format"}, raw}}
+	leaf := &cli.Command{Writer: &bytes.Buffer{}, Metadata: map[string]any{
+		"help-flag-usages": []FlagUsage{{Owner: root, Names: []string{"r"}, Unsupported: true}},
+	}}
+	for _, width := range []int{18, 40, 80} {
+		index := globalFlagIndex(leaf, root.Flags, width)
+		if got := strings.Join(strings.Fields(index), " "); got != "--format Unsupported for this command --raw-output, -r" {
+			t.Fatalf("width %d: unexpected flag groups: %s", width, index)
+		}
+		for line := range strings.SplitSeq(index, "\n") {
+			if ansi.StringWidth(line) > width {
+				t.Fatalf("width %d: index line too wide: %q", width, line)
+			}
+		}
+	}
+	// A different declaration with the same names must retain its normal listing.
+	shadow := &cli.BoolFlag{Name: "raw-output", Aliases: []string{"r"}}
+	if got := globalFlagIndex(leaf, []cli.Flag{shadow}, 80); got != "  --raw-output, -r\n" {
+		t.Fatalf("unsupported marker leaked to another flag: %q", got)
+	}
+}
+
 func TestCommonFlagRowsKeepAllRequiredInputs(t *testing.T) {
 	command := &cli.Command{Name: "create"}
 	for _, name := range []string{"project", "model", "file", "format", "type", "region"} {

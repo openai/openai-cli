@@ -71,6 +71,7 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 	}
 	if err != nil {
 		err = sanitizeAdminKeyCreateError(app, err)
+		prepareDoctorDiagnostic(app, args, err)
 		exitCode := 1
 
 		// Preserve custom exit codes through command-context wrappers.
@@ -108,7 +109,9 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			return ctx, nil
 		}
 		localUtility := IsLocalUtilityCommand(command)
-		if explicitURL := command.Root().String("base-url"); !localUtility && explicitURL != "" {
+		doctor := app.Command("doctor")
+		onlineDoctor := doctor != nil && app.Command(app.Args().First()) == doctor && doctor.Bool("online")
+		if explicitURL := command.Root().String("base-url"); (!localUtility || onlineDoctor) && explicitURL != "" {
 			// The SDK parses environment defaults before applying explicit options.
 			if _, parseErr := url.Parse(baseURL); baseURLSet && parseErr != nil {
 				if err := os.Setenv("OPENAI_BASE_URL", explicitURL); err != nil {
