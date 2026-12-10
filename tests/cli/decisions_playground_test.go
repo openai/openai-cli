@@ -25,8 +25,10 @@ func TestDecisionsPlaygroundRecipe(t *testing.T) {
 	require.True(t, found, "recipe JSON example must have a closing fence")
 
 	// Match the Playground export shape with a synthetic one-pixel PNG.
+	// The numeric field is a synthetic serialization probe, not a documented API parameter.
 	const imageBody = `{
 		"model":"gpt-6-luna",
+		"temperature":0.12345678901234567890123,
 		"input":[{"role":"user","content":[
 			{"type":"input_text","text":"Check this sample."},
 			{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg=="}
@@ -116,6 +118,9 @@ func TestDecisionsPlaygroundRecipe(t *testing.T) {
 			select {
 			case got := <-requests:
 				require.JSONEq(t, test.body, got)
+				if test.name == "Playground image export" {
+					require.Contains(t, got, "0.12345678901234567890123")
+				}
 			default:
 				t.Fatal("CLI sent no request")
 			}
