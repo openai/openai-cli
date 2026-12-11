@@ -1,6 +1,7 @@
 package transform
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,5 +36,42 @@ func TestProjectListOverview(t *testing.T) {
 				require.Zero(t, table.ProtectedColumn)
 			}
 		})
+	}
+}
+
+func TestListOverviewSparseRows(t *testing.T) {
+	const users = "(resource) admin.organization.users > (method) list"
+	full := gjson.Parse(`{"object":"organization.user","id":"user_first","name":"Avery","email":"avery@example.test","role":"owner","added_at":1}`)
+	sparse := gjson.Parse(`{"object":"organization.user","id":"user_next","name":null,"email":null,"role":"reader","added_at":1,"revision":2}`)
+	nested := gjson.Parse(`{"object":"organization.user","id":"user_last","added_at":1,"projects":{"object":"list","data":[]}}`)
+	for _, items := range [][]gjson.Result{{sparse}, {sparse, full, nested}, {nested, full, sparse}} {
+		table, err := ProjectListTable(t.Context(), users, items)
+		require.NoError(t, err)
+		require.Equal(t, []string{"ID", "NAME", "EMAIL", "ROLE"}, table.Headers)
+		require.Contains(t, table.Rows, []string{"user_next", "-", "-", "reader"})
+		require.False(t, table.FullValues)
+	}
+	for _, name := range []string{`null`, `""`, `"  "`} {
+		item := gjson.Parse(`{"id":"cntr_id","name":` + name + `,"new_field":"preserve"}`)
+		table, err := ProjectListTable(t.Context(), "(resource) containers > (method) list", []gjson.Result{item})
+		require.NoError(t, err)
+		require.Contains(t, table.Headers, "NEW FIELD")
+		require.Contains(t, table.Rows[0], "preserve")
+	}
+}
+
+func TestAlertRuleOverviewKeepsDiagnostics(t *testing.T) {
+	const operation = "(resource) admin.organization.health.alert_rules > (method) list"
+	const rule = `{"object":"health.alert_rule","id":"rule_id","enabled":false,"version":0,"condition":{"type":"prompt_cache_hit_rate","threshold":0.2},"filters":{"models":[]},"notifications":{"webhook":{"enabled":true},"email":{"enabled":false}}}`
+	table, err := ProjectListTable(t.Context(), operation, []gjson.Result{gjson.Parse(rule)})
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"rule_id", "-", "false", "0"}}, table.Rows)
+	for _, field := range []string{"condition", "filters", "notifications", "email", "webhook"} {
+		prefix := `"` + field + `":{`
+		broken := strings.Replace(rule, prefix, prefix+`"error":"preserve",`, 1)
+		require.True(t, gjson.Valid(broken))
+		page, err := ProjectListTable(t.Context(), operation, []gjson.Result{gjson.Parse(rule), gjson.Parse(broken)})
+		require.NoError(t, err)
+		require.Empty(t, page.Headers, field)
 	}
 }

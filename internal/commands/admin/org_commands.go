@@ -187,7 +187,7 @@ func orgKeyList(cmd *cli.Command, policy Options) {
 	}
 	cmd.Flags = append(cmd.Flags, orgProjectFlag())
 	cmd.Metadata["help-content"] = clihelp.Content{
-		Description: "Select a project by exact name or ID. Visibility follows the Admin API. Use --owner-project-access any to request all enabled keys.",
+		Description: "Select a project by exact name or ID. KEY STATUS shows whether the key is active. Use --owner-project-access any to include owners who have lost access.",
 		Examples:    []clihelp.Example{{Description: "Inspect a project's keys:", Command: "org keys list --project production"}},
 	}
 	action := cmd.Action

@@ -135,6 +135,9 @@ func newResourceListFixture(t *testing.T, route resourceListRoute, mode string) 
 					item["name"], item["group_type"], item["is_scim_managed"] = "Synthetic group", "scim", true
 				}
 				if mode == "unfamiliar" {
+					item["unfamiliar"] = map[string]string{"detail": "retain-synthetic-detail"}
+				}
+				if mode == "metadata" && number == 2 {
 					item["unfamiliar"] = "retain-synthetic-detail"
 				}
 				if mode == "missing-cursor" && route.object == "skill" {
@@ -143,7 +146,7 @@ func newResourceListFixture(t *testing.T, route resourceListRoute, mode string) 
 				items = append(items, item)
 			}
 		}
-		more := request == 1 && mode != "complete" && mode != "empty" && mode != "unfamiliar"
+		more := request == 1 && mode != "complete" && mode != "empty" && mode != "unfamiliar" && mode != "metadata"
 		envelope := map[string]any{"object": "list", "data": items, "has_more": more, "first_id": "item_001", "last_id": nextCursor}
 		if route.object == "group" && mode != "missing-cursor" {
 			envelope["next"] = nextCursor
@@ -201,6 +204,21 @@ func TestMainResourceListActivationJSONAliases(t *testing.T) {
 				require.Equal(t, route.object, row["object"])
 			}
 			fixture.assertCursors(t, route, 2)
+		})
+	}
+}
+
+func TestMainResourceListActivationMetadata(t *testing.T) {
+	files := resourceListRoutes[0]
+	for _, format := range []string{"auto", "text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			fixture := newResourceListFixture(t, files, "metadata")
+			got := runMainDispatchWithEnv(t, "bash", []string{
+				"OPENAI_BASE_URL=" + fixture.server.URL + "/v1", "OPENAI_API_KEY=sk-fake-resource-list",
+			}, resourceListArgs(files, "--format", format)...)
+			require.Equal(t, 0, got.code, got.stderr)
+			require.Equal(t, 1, strings.Count(got.stdout, "retain-synthetic-detail"))
+			fixture.assertCursors(t, files, 1)
 		})
 	}
 }

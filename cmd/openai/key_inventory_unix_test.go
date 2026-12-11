@@ -124,7 +124,10 @@ func TestMainProjectInventoryTables(t *testing.T) {
 		if keys {
 			id1, id2 = "key_fixture_001", "key_fixture_002"
 			first, second = projectKeyFixture(id1, "Build key", "user", "Avery"), projectKeyFixture(id2, "Deploy key", "service_account", "CI bot")
-			header = `NAME *OWNER *MASKED KEY *KEY ID · proj_inventory`
+			// Current responses include credential status independently of owner access.
+			first = strings.TrimSuffix(first, "}") + `,"status":"active","deleted_at":null,"spend_limit":null}`
+			second = strings.TrimSuffix(second, "}") + `,"status":"inactive","deleted_at":null,"expires_at":1710000000}`
+			header = `NAME *OWNER *MASKED KEY *KEY STATUS *KEY ID · proj_inventory`
 		}
 		for _, route := range resource.routes {
 			t.Run(strings.Join(route, " "), func(t *testing.T) {
@@ -157,8 +160,8 @@ func TestMainProjectInventoryTables(t *testing.T) {
 					require.Equal(t, 1, strings.Count(screen, id))
 				}
 				if keys {
-					require.Regexp(t, `Build key +Avery +\[redacted\] +key_fixture_001`, screen)
-					require.Regexp(t, `Deploy key +CI bot +\[redacted\] +key_fixture_002`, screen)
+					require.Regexp(t, `Build key +Avery +\[redacted\] +active +key_fixture_001`, screen)
+					require.Regexp(t, `Deploy key +CI bot +\[redacted\] +inactive +key_fixture_002`, screen)
 					require.NotContains(t, screen, "fixture-preview")
 				}
 				require.Len(t, cursors, 2)
@@ -182,6 +185,8 @@ func TestMainProjectKeyTableFallback(t *testing.T) {
 		table, preview     bool
 	}{
 		{"automatic", "discover", key, nil, 80, true, false},
+		{"status alone", "discover", strings.TrimSuffix(key, "}") + `,"status":"active"}`, nil, 80, true, false},
+		{"current full-screen", "discover", strings.TrimSuffix(key, "}") + `,"status":"active","deleted_at":null,"expires_at":null}`, []string{"--pager"}, 80, true, false},
 		{"full-screen", "discover", key, []string{"--pager"}, 80, true, false},
 		{"narrow", "print-return", key, []string{"--browse=false"}, 26, false, false},
 		{"unfamiliar fields", "print-return", strings.TrimSuffix(key, "}") + `,"detail":"retain me","value":"synthetic-only-secret"}`, []string{"--browse=false"}, 100, false, false},

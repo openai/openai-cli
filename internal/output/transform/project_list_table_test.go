@@ -74,6 +74,18 @@ func TestProjectListTableKnownResources(t *testing.T) {
 			require.Equal(t, test.headers, headers)
 			require.Equal(t, [][]string{test.row}, rows)
 			require.Equal(t, test.input, item.Raw)
+
+			extended := gjson.Parse(strings.TrimSuffix(test.input, "}") + `,"extra_flag":true,"future":null}`)
+			op := "(resource) " + test.resource + " > (method) list"
+			page, err := ProjectListTable(t.Context(), op, []gjson.Result{item, extended})
+			require.NoError(t, err)
+			require.Equal(t, test.headers, page.Headers)
+			require.Equal(t, [][]string{test.row, test.row}, page.Rows)
+
+			// Only compact tables can omit unfamiliar metadata.
+			summary, _, err := SummarizeResource(t.Context(), extended, Route{op, OutputPageItem})
+			require.NoError(t, err)
+			require.False(t, summary.Exists())
 		})
 	}
 }
@@ -130,7 +142,7 @@ func TestProjectListTableFallsBackForEntirePage(t *testing.T) {
 		`{"id":"batch_example","object":"batch","status":null}`,
 		`{"id":"batch_example","object":"batch","status":[]}`,
 		`{"id":"batch_example","object":"batch","status":"completed","warning":"Review batch."}`,
-		`{"id":"batch_example","object":"batch","status":"completed","new_field":null}`,
+		`{"id":"batch_example","object":"batch","status":"completed","new_field":{"detail":"preserve"}}`,
 		`{"id":"batch_example","object":"batch","status":"completed","shutdown_date":null}`,
 		`{"id":"batch_example","object":"batch","status":"failed","errors":{"data":[{"message":"Review request."}]}}`,
 		`{"id":"batch_first","id":"batch_second","object":"batch","status":"completed"}`,
@@ -174,7 +186,7 @@ func TestProjectListTablePreservesErrorsAndMalformedFields(t *testing.T) {
 		{"admin.organization.projects", `{"id":"proj_example","object":"organization.project","name":"Synthetic","status":"active","warning":"Review project."}`},
 		{"admin.organization.projects", `{"id":"proj_example","object":"organization.project","psp_decryption_key_id":"example"}`},
 		{"admin.organization.projects", `{"id":"proj_example","object":"organization.project","psp_decryption_key_id":null,"psp_decryption_key_id":"example"}`},
-		{"admin.organization.projects", `{"id":"proj_example","object":"organization.project","future_field":null}`},
+		{"admin.organization.projects", `{"id":"proj_example","object":"organization.project","future_field":["preserve"]}`},
 		{"admin.organization.projects", `{"id":"proj_example","object":"organization.project","name":"First","name":"Second","status":"active"}`},
 	} {
 		t.Run(test.resource+test.input, func(t *testing.T) {
