@@ -26,7 +26,7 @@ var betaResponsesInputTokensCount = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "input",
-			Usage:    "Text, image, or file inputs to the model, used to generate a response",
+			Usage:    "The input items to count.",
 			BodyPath: "input",
 		},
 		&requestflag.Flag[*string]{
@@ -69,10 +69,11 @@ var betaResponsesInputTokensCount = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "Controls which tool the model should use, if any.",
 			BodyPath: "tool_choice",
 		},
-		&requestflag.Flag[any]{
-			Name:     "tool",
-			Usage:    "An array of tools the model may call while generating a response. You can specify which tool to use by setting the `tool_choice` parameter.",
-			BodyPath: "tools",
+		&requestflag.Flag[[]map[string]any]{
+			Name:                "tool",
+			Usage:               "An array of tools the model may call while generating a response. You can specify which tool to use by setting the `tool_choice` parameter.",
+			BodyPath:            "tools",
+			NullableObjectArray: true,
 		},
 		&requestflag.Flag[string]{
 			Name:     "truncation",
@@ -97,6 +98,11 @@ var betaResponsesInputTokensCount = requestflag.WithInnerFlags(cli.Command{
 			Name:       "reasoning.effort",
 			Usage:      "Constrains effort on reasoning for reasoning models. Currently supported\nvalues are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.\nReducing reasoning effort can result in faster responses and fewer tokens\nused on reasoning in a response. Not all reasoning models support every\nvalue. See the\n[reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)\nfor model-specific support.\n",
 			InnerField: "effort",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "reasoning.experimental",
+			Usage:      "Experimental reasoning capabilities.",
+			InnerField: "experimental",
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "reasoning.generate-summary",

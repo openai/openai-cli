@@ -491,7 +491,7 @@ func configureHelpGroups(root *cli.Command) {
 				setCompleteHelpContent(create, content)
 				setBriefFlagDescriptions(create, map[string]string{
 					"model":             modelBrief,
-					"input":             "Text, image, or file input.",
+					"input":             "Text, images, files, audio, or video references.",
 					"instructions":      "System or developer instructions.",
 					"stream":            "Stream the response as it is generated.",
 					"max-output-tokens": "Output token limit, including reasoning tokens.",

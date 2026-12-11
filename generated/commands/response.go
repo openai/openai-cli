@@ -58,7 +58,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "input",
-			Usage:    "Text, image, or file inputs to the model, used to generate a response.\n\nLearn more:\n- [Text inputs and outputs](https://developers.openai.com/api/docs/guides/text)\n- [Image inputs](https://developers.openai.com/api/docs/guides/images-vision)\n- [File inputs](https://developers.openai.com/api/docs/guides/file-inputs)\n- [Conversation state](https://developers.openai.com/api/docs/guides/conversation-state)\n- [Function calling](https://developers.openai.com/api/docs/guides/function-calling)\n",
+			Usage:    "Text, image, file, audio, or video inputs used to generate a response. Audio parts are\naccepted only in a user message's content array. For each `input_audio` part,\nsupply exactly one of `audio_url` (a base64 data URL) or `file_id` (an uploaded\naudio file). Remote audio URLs are not supported. For video, set the same\n`execution` on `video_read` and each new `input_video_reference`. Use `file_id`\nfor server execution or `video_id` for client execution.\n",
 			BodyPath: "input",
 		},
 		&requestflag.Flag[*string]{
@@ -285,6 +285,11 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:      "Constrains effort on reasoning for reasoning models. Currently supported\nvalues are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.\nReducing reasoning effort can result in faster responses and fewer tokens\nused on reasoning in a response. Not all reasoning models support every\nvalue. See the\n[reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)\nfor model-specific support.\n",
 			InnerField: "effort",
 		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "reasoning.experimental",
+			Usage:      "Experimental reasoning capabilities.",
+			InnerField: "experimental",
+		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "reasoning.generate-summary",
 			Usage:      "**Deprecated:** use `summary` instead.\n\nA summary of the reasoning performed by the model. This can be\nuseful for debugging and understanding the model's reasoning process.\nOne of `auto`, `concise`, or `detailed`.\n",
@@ -409,7 +414,7 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "input",
-			Usage:    "Text, image, or file inputs to the model, used to generate a response",
+			Usage:    "Text, image, file, audio, or video inputs used to generate a response. Audio parts are\naccepted only in a user message's content array. For each `input_audio` part,\nsupply exactly one of `audio_url` (a base64 data URL) or `file_id` (an uploaded\naudio file). Remote audio URLs are not supported. For video, set the same\n`execution` on `video_read` and each new `input_video_reference`. Use `file_id`\nfor server execution or `video_id` for client execution.\n",
 			BodyPath: "input",
 		},
 		&requestflag.Flag[*string]{
@@ -437,10 +442,21 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "How long to retain a prompt cache entry created by this request.",
 			BodyPath: "prompt_cache_retention",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "reasoning",
+			Usage:    "Configuration options for\n[reasoning models](https://developers.openai.com/api/docs/guides/reasoning).\n",
+			BodyPath: "reasoning",
+		},
 		&requestflag.Flag[*string]{
 			Name:     "service-tier",
 			Usage:    "Specifies the processing type used for serving the request.   - If set to 'auto', then the request will be processed with the service tier configured in the Project settings. Unless otherwise configured, the Project will use 'default'.   - If set to 'default', then the request will be processed with the standard pricing and performance for the selected model.   - If set to '[flex](https://developers.openai.com/api/docs/guides/flex-processing)', then the request will be processed with the Flex Processing service tier.   - To opt-in to [Fast mode](https://developers.openai.com/api/docs/guides/fast-mode) at the request level, include the `service_tier=fast` or `service_tier=priority` parameter for Responses or Chat Completions. For models with a dedicated Fast tier, either value resolves to `service_tier=fast`; for other models, either value resolves to `service_tier=priority`.   - When not set, the default behavior is 'auto'.\n  When the `service_tier` parameter is set, the response body will include the `service_tier` value based on the processing mode actually used to serve the request. This response value may be different from the value set in the parameter.",
 			BodyPath: "service_tier",
+		},
+		&requestflag.Flag[[]map[string]any]{
+			Name:                "tool",
+			Usage:               "A list of tools that the model may call while generating the response.",
+			BodyPath:            "tools",
+			NullableObjectArray: true,
 		},
 	},
 	Action:          handleResponsesCompact,
@@ -463,6 +479,38 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 			Name:       "prompt-cache-options.ttl",
 			Usage:      "The minimum lifetime applied to every implicit and explicit cache breakpoint written by the request. Defaults to `30m`, which is currently the only supported value. The backend may retain cache entries for longer.",
 			InnerField: "ttl",
+		},
+	},
+	"reasoning": {
+		&requestflag.InnerFlag[*string]{
+			Name:       "reasoning.context",
+			Usage:      "Controls which reasoning items are rendered back to the model on later turns.\nIf omitted or set to `auto`, the model determines the context mode. The\n`gpt-5.6` model family defaults to `all_turns`; earlier models default to\n`current_turn`.\n\nWhen returned on a response, this is the effective reasoning context mode\nused for the response.\n",
+			InnerField: "context",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "reasoning.effort",
+			Usage:      "Constrains effort on reasoning for reasoning models. Currently supported\nvalues are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.\nReducing reasoning effort can result in faster responses and fewer tokens\nused on reasoning in a response. Not all reasoning models support every\nvalue. See the\n[reasoning guide](https://developers.openai.com/api/docs/guides/reasoning)\nfor model-specific support.\n",
+			InnerField: "effort",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "reasoning.experimental",
+			Usage:      "Experimental reasoning capabilities.",
+			InnerField: "experimental",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "reasoning.generate-summary",
+			Usage:      "**Deprecated:** use `summary` instead.\n\nA summary of the reasoning performed by the model. This can be\nuseful for debugging and understanding the model's reasoning process.\nOne of `auto`, `concise`, or `detailed`.\n",
+			InnerField: "generate_summary",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "reasoning.mode",
+			Usage:      "Controls the reasoning execution mode for the request.\n\nWhen returned on a response, this is the effective execution mode.\n",
+			InnerField: "mode",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "reasoning.summary",
+			Usage:      "A summary of the reasoning performed by the model. This can be\nuseful for debugging and understanding the model's reasoning process.\nOne of `auto`, `concise`, or `detailed`.\n\n`concise` is supported for `computer-use-preview` models and all reasoning models after `gpt-5`.\n",
+			InnerField: "summary",
 		},
 	},
 })
