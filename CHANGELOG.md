@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.64.0](https://github.com/openai/openai-cli/compare/v1.63.1...v1.64.0) (2026-12-11)
+
+
+### Features
+
+* **admin:** check inherited owners and organization alerts, and improve discovery ([#923](https://github.com/openai/openai-cli/issues/923)) ([053839d](https://github.com/openai/openai-cli/commit/053839d8514c9ffac381263508cdd34bc3d23c51))
+* **admin:** preview project archives and member removals with --dry-run ([#928](https://github.com/openai/openai-cli/issues/928)) ([7589485](https://github.com/openai/openai-cli/commit/7589485763ab762d6bf6087deb467793675afd5e))
+* **admin:** preview project creation, invitations and group grants ([#924](https://github.com/openai/openai-cli/issues/924)) ([9547b72](https://github.com/openai/openai-cli/commit/9547b728200383122e636ed36c393ff7599b8293))
+* **admin:** protect service account secrets and preview key rotation ([#925](https://github.com/openai/openai-cli/issues/925)) ([13b853c](https://github.com/openai/openai-cli/commit/13b853c99901af42c6570ab254d9161dba629b4f))
+* **api:** accept audio inputs in Responses create ([86031f3](https://github.com/openai/openai-cli/commit/86031f3166f85a01bc886735b37f8f3accfeb542))
+* **api:** add GPT-6.3 Astra to Responses and Chat Completions ([86031f3](https://github.com/openai/openai-cli/commit/86031f3166f85a01bc886735b37f8f3accfeb542))
+* **api:** add hosted and client-side video reads ([86031f3](https://github.com/openai/openai-cli/commit/86031f3166f85a01bc886735b37f8f3accfeb542))
+* **api:** add organization and project text watermarking settings ([#955](https://github.com/openai/openai-cli/issues/955)) ([fa0622a](https://github.com/openai/openai-cli/commit/fa0622a046bc8f518d91b4be252f2e2b885bcf15))
+* **api:** add persistent reasoning and clock tools to Responses ([86031f3](https://github.com/openai/openai-cli/commit/86031f3166f85a01bc886735b37f8f3accfeb542))
+* **api:** add three Healthcare models for Responses ([86031f3](https://github.com/openai/openai-cli/commit/86031f3166f85a01bc886735b37f8f3accfeb542))
+* **responses:** add ask for standalone prompts and piped text ([#937](https://github.com/openai/openai-cli/issues/937)) ([3ce2dff](https://github.com/openai/openai-cli/commit/3ce2dff176df2ac449ca8bbedb787885fc0cdd90))
+
+
+### Bug Fixes
+
+* **jsonview:** keep pretty values visible when the terminal reports zero columns ([#931](https://github.com/openai/openai-cli/issues/931)) ([4c0f111](https://github.com/openai/openai-cli/commit/4c0f111e018e46b8c3ea15bd2ecd55f54d0a4dfe))
+* **vector-stores:** prevent a brief pp flash in Apple Terminal ([#940](https://github.com/openai/openai-cli/issues/940)) ([6d4ac3c](https://github.com/openai/openai-cli/commit/6d4ac3c730d068491e3c860f36a23cad8ddee82a))
+
+
+### Documentation
+
+* clarify admin previews and recovery across CLI versions ([#933](https://github.com/openai/openai-cli/issues/933)) ([67d179e](https://github.com/openai/openai-cli/commit/67d179ed7d81d83a7cd4b3ca47ec67e2e6fb9904))
+* repair references in the architecture and project guides ([#934](https://github.com/openai/openai-cli/issues/934)) ([4a8d66c](https://github.com/openai/openai-cli/commit/4a8d66c4469ece99a7bdb4125c17dd676d50eb21))
+* shorten installation and explain executable selection ([#932](https://github.com/openai/openai-cli/issues/932)) ([820fdf9](https://github.com/openai/openai-cli/commit/820fdf9e9438d6c5ab8769f67efc040a3c9f28cf))
+
 ## [1.63.1](https://github.com/openai/openai-cli/compare/v1.63.0...v1.63.1) (2026-12-07)
 
 
