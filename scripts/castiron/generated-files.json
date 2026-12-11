@@ -225,6 +225,14 @@
       "mode": "100644",
       "sha256": "92cf9263699d24eb119d4d7e4545e31bd571dd5340b63dfb59ed2ecc615695ac"
     },
+    "generated/commands/adminorganizationprojecttextwatermarking.go": {
+      "mode": "100644",
+      "sha256": "e37e523a0ee077748f6c0be1cc17ebf5e551127df03ebcb577af1f62a5899414"
+    },
+    "generated/commands/adminorganizationprojecttextwatermarking_test.go": {
+      "mode": "100644",
+      "sha256": "597be9d7fa54dc37b213e2fbe39d30d6bd2d5044a3f2f2ae538139349d73d299"
+    },
     "generated/commands/adminorganizationprojectuser.go": {
       "mode": "100644",
       "sha256": "8b59248fda06aaf9dc180179270975940ab1b553d24bee23614eb9c726f3e620"
@@ -264,6 +272,14 @@
     "generated/commands/adminorganizationspendlimit_test.go": {
       "mode": "100644",
       "sha256": "b4ebc73211ead5cdbca16f74f071e1e679990ee28ae289404ab11aa27e91be46"
+    },
+    "generated/commands/adminorganizationtextwatermarking.go": {
+      "mode": "100644",
+      "sha256": "5b1197ba1de0332f6d6c1195cfc7af8c954193a5d99098ec09f88fde03d47d87"
+    },
+    "generated/commands/adminorganizationtextwatermarking_test.go": {
+      "mode": "100644",
+      "sha256": "810114a08f19577f978333dbe576ac3b411fa687683b91c8aa5896cb3426a685"
     },
     "generated/commands/adminorganizationusage.go": {
       "mode": "100644",
@@ -411,7 +427,7 @@
     },
     "generated/commands/cmd.go": {
       "mode": "100644",
-      "sha256": "2e039dad9d49c223443388f740c9dd20877e75084c60070527fa99f8589de11d"
+      "sha256": "6b78ee13740c76b76f5134d5509d774c19410144a6d7ffea7c21dd12e4c6b70e"
     },
     "generated/commands/completion.go": {
       "mode": "100644",

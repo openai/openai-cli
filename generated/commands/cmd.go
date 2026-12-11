@@ -795,6 +795,15 @@ func init() {
 				},
 			},
 			{
+				Name:     "admin:organization:projects:text-watermarking",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationProjectsTextWatermarkingRetrieve,
+					&adminOrganizationProjectsTextWatermarkingUpdate,
+				},
+			},
+			{
 				Name:     "admin:organization:external-keys",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -824,6 +833,15 @@ func init() {
 					&adminOrganizationHealthAlertRulesUpdate,
 					&adminOrganizationHealthAlertRulesList,
 					&adminOrganizationHealthAlertRulesDelete,
+				},
+			},
+			{
+				Name:     "admin:organization:text-watermarking",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationTextWatermarkingRetrieve,
+					&adminOrganizationTextWatermarkingUpdate,
 				},
 			},
 			{
