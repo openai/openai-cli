@@ -145,8 +145,12 @@ func isRequestOperand(flag cli.Flag) bool {
 // AcceptsNestedReferences reports whether this operand parses a JSON container
 // before the request expands references inside its string values.
 func (f *Flag[T]) AcceptsNestedReferences(document []byte) bool {
-	if f.FileInput || !isRequestOperand(f) || !f.legacyInput && f.InputPolicy.preservesText() {
+	if len(document) == 0 || f.FileInput || !isRequestOperand(f) || !f.legacyInput && f.InputPolicy.preservesText() {
 		return false
+	}
+	if f.NullableObjectArray {
+		// setNullableObjectArray accepts one object or the entire list per occurrence.
+		return document[0] == '{' || document[0] == '['
 	}
 	typ := reflect.TypeFor[T]()
 	if typ.Kind() == reflect.Slice {

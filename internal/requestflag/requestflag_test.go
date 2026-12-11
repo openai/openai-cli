@@ -11,6 +11,30 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+func TestNullableObjectArrayRejectsAmbiguousOrInvalidInputs(t *testing.T) {
+	t.Parallel()
+	for _, operands := range [][]string{
+		{"null", "{}"},
+		{"{}", "null"},
+		{"[]", "null"},
+		{"[null]"},
+		{"[{},null]"},
+		{"sensitive"},
+		{`[{}, "sensitive"]`},
+		{`[{"sensitive":`},
+	} {
+		flag := &Flag[[]map[string]any]{Name: "item", NullableObjectArray: true}
+		for _, operand := range operands[:len(operands)-1] {
+			assert.NoError(t, flag.Set("item", operand))
+		}
+		err := flag.Set("item", operands[len(operands)-1])
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "--item")
+			assert.NotContains(t, err.Error(), "sensitive")
+		}
+	}
+}
+
 func TestDateValueParse(t *testing.T) {
 	t.Parallel()
 

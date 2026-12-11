@@ -36,7 +36,7 @@ func TestResponsesCreate(t *testing.T) {
 			"--prompt-cache-key", "prompt-cache-key-1234",
 			"--prompt-cache-options", "{comparison_response_id: resp_123, mode: implicit, prewarm: true, ttl: 30m}",
 			"--prompt-cache-retention", "in_memory",
-			"--reasoning", "{context: auto, effort: none, generate_summary: auto, mode: standard, summary: auto}",
+			"--reasoning", "{context: auto, effort: none, experimental: {persistent: {deadline: 24h}}, generate_summary: auto, mode: standard, summary: auto}",
 			"--safety-identifier", "safety-identifier-1234",
 			"--service-tier", "auto",
 			"--store=true",
@@ -91,6 +91,7 @@ func TestResponsesCreate(t *testing.T) {
 			"--prompt-cache-retention", "in_memory",
 			"--reasoning.context", "auto",
 			"--reasoning.effort", "none",
+			"--reasoning.experimental", "{persistent: {deadline: 24h}}",
 			"--reasoning.generate-summary", "auto",
 			"--reasoning.mode", "standard",
 			"--reasoning.summary", "auto",
@@ -154,6 +155,9 @@ func TestResponsesCreate(t *testing.T) {
 			"reasoning:\n" +
 			"  context: auto\n" +
 			"  effort: none\n" +
+			"  experimental:\n" +
+			"    persistent:\n" +
+			"      deadline: 24h\n" +
 			"  generate_summary: auto\n" +
 			"  mode: standard\n" +
 			"  summary: auto\n" +
@@ -252,7 +256,9 @@ func TestResponsesCompact(t *testing.T) {
 			"--prompt-cache-key", "prompt_cache_key",
 			"--prompt-cache-options", "{mode: implicit, ttl: 30m}",
 			"--prompt-cache-retention", "in_memory",
+			"--reasoning", "{context: auto, effort: none, experimental: {persistent: {deadline: 24h}}, generate_summary: auto, mode: standard, summary: auto}",
 			"--service-tier", "auto",
+			"--tool", "{name: name, parameters: {foo: bar}, strict: true, type: function, allowed_callers: [direct], async: true, defer_loading: true, description: description, output_schema: {foo: bar}}",
 		)
 	})
 
@@ -275,7 +281,14 @@ func TestResponsesCompact(t *testing.T) {
 			"--prompt-cache-options.mode", "implicit",
 			"--prompt-cache-options.ttl", "30m",
 			"--prompt-cache-retention", "in_memory",
+			"--reasoning.context", "auto",
+			"--reasoning.effort", "none",
+			"--reasoning.experimental", "{persistent: {deadline: 24h}}",
+			"--reasoning.generate-summary", "auto",
+			"--reasoning.mode", "standard",
+			"--reasoning.summary", "auto",
 			"--service-tier", "auto",
+			"--tool", "{name: name, parameters: {foo: bar}, strict: true, type: function, allowed_callers: [direct], async: true, defer_loading: true, description: description, output_schema: {foo: bar}}",
 		)
 	})
 
@@ -293,7 +306,29 @@ func TestResponsesCompact(t *testing.T) {
 			"  mode: implicit\n" +
 			"  ttl: 30m\n" +
 			"prompt_cache_retention: in_memory\n" +
-			"service_tier: auto\n")
+			"reasoning:\n" +
+			"  context: auto\n" +
+			"  effort: none\n" +
+			"  experimental:\n" +
+			"    persistent:\n" +
+			"      deadline: 24h\n" +
+			"  generate_summary: auto\n" +
+			"  mode: standard\n" +
+			"  summary: auto\n" +
+			"service_tier: auto\n" +
+			"tools:\n" +
+			"  - name: name\n" +
+			"    parameters:\n" +
+			"      foo: bar\n" +
+			"    strict: true\n" +
+			"    type: function\n" +
+			"    allowed_callers:\n" +
+			"      - direct\n" +
+			"    async: true\n" +
+			"    defer_loading: true\n" +
+			"    description: description\n" +
+			"    output_schema:\n" +
+			"      foo: bar\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--api-key", "string",
