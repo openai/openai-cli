@@ -20,7 +20,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func runWorkspace(parent context.Context, service Service, errorMessage func(error) string, input, output *os.File, fullScreen bool) (resultErr error) {
+func runWorkspace(parent context.Context, service Service, errorMessage func(error) string, input, output *os.File, start workspaceStart) (resultErr error) {
 	ctx, stopSignals := workspaceSignalContext(parent)
 	signalContext := ctx
 	defer func() {
@@ -71,7 +71,12 @@ func runWorkspace(parent context.Context, service Service, errorMessage func(err
 	painter := cliterminal.NewPainter(screen, cancel)
 	defer painter.Stop()
 	model := newWorkspace(ctx, service, errorMessage)
-	model.fullScreen = fullScreen
+	model.clipboard.write = storeClipboardWriter(terminal)
+	model.fullScreen = start.fullScreen
+	if start.store != nil {
+		model.directOpen = true
+		model.setStore(start.store)
+	}
 	model.decLineDrawing = cliterminal.SupportsDECLineDrawing()
 	model.width, model.height = width, height
 	model.dark = cliterminal.DarkBackground(os.Getenv("COLORFGBG"))

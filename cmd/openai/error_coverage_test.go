@@ -589,7 +589,7 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 			add("unknown-child", "", suffix, code, message)
 		}
 		if path == "vector-stores manage" {
-			add("unexpected-operand", "", []string{private}, 1, "The vector store workspace takes no positional arguments.")
+			add("unexpected-operand", "", []string{private}, 1, "Pass one vector store ID (vs_...) or use --name with the exact store name.")
 		}
 		var required, requiredAfterInput []string
 		aliasOwners := map[string]string{}
@@ -633,6 +633,9 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 				required = append(required, name)
 			}
 			if flag.RequiredAfterInput {
+				if name == "--vector-store-id" && aliasOwners["store-name"] == "store-name" {
+					name += " or --store-name"
+				}
 				requiredAfterInput = append(requiredAfterInput, name)
 			}
 		}

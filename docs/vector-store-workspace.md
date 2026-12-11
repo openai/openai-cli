@@ -37,6 +37,69 @@ Other fields select their submission action before sending a request.
 Escape returns to the previous screen or cancels local work.
 Ctrl+C exits and restores the terminal.
 
+### Find a store and copy its ID
+
+Press `/` to filter the loaded stores by name or ID.
+Highlight a store with the arrow keys.
+
+- Press `c` to copy the full ID, even when the row clips it.
+- Press `r` to rename the store. Renaming keeps the same ID.
+- Press `d` to duplicate the store. The new store gets a new ID.
+
+You cannot edit a store ID. You can also press `c` in **Manage store** or **Store details**.
+On a local Mac, the workspace uses the system clipboard.
+Other sessions request clipboard access through OSC 52. Your terminal can decline that request.
+
+### Use a name in commands
+
+```sh
+openai vector-stores list --name headphones
+openai vector-stores retrieve --name headphones --transform id -r
+openai vector-stores manage --name headphones
+openai vector-stores search --name headphones --query "returns"
+openai vector-stores files list --name headphones
+openai vector-stores update --store-name headphones --name audio
+```
+
+Use `retrieve --name headphones --transform id -r` to print just the ID of a unique match.
+Use `list --store-name headphones` to see all matches. The list command also accepts `--name`.
+
+A name lookup checks all store pages in the current project. It needs permission to list stores.
+Names must match exactly, including case. The list command shows all matches, subject to your pagination options.
+Use JSON instead of raw page output with the name filter.
+Other commands stop if they find no match or more than one matching store.
+Pass the ID directly to skip lookup, for example `openai vector-stores manage vs_123`.
+
+Use `--store-name` to select the source for update and duplicate. Both commands reserve `--name` for the new name.
+Other commands that take a store ID accept either `--store-name` or `--name`.
+With a store name, pass a required file or batch ID explicitly using `--file-id` or `--batch-id`.
+
+### Duplicate a store
+
+1. Press `d` on the source store.
+2. Enter a name for the new store.
+3. Press Enter to review the source ID, file count, and storage notice.
+4. Press `y` to confirm.
+
+Press Esc to edit the name. Press Esc again to cancel.
+
+The command requires explicit confirmation with `--yes`.
+
+```sh
+openai vector-stores duplicate --store-name headphones --name headphones-copy --yes
+openai vector-stores files list --name headphones-copy
+```
+
+The new store reuses the same uploaded files and creates a separate index. Storage charges can apply.
+It copies metadata, expiration settings, file attributes, static chunking settings, and the description when available.
+The source must have finished indexing all files. Unsupported chunking settings stop duplication before creation.
+Avoid changing the source during duplication. The API does not provide an atomic snapshot.
+
+Indexing continues after submission. Structured output contains the creation response, which can show zero files.
+Check **Files** or run `openai vector-stores files list` with the new ID to check progress.
+If indexing submission fails, the new store can contain only some files.
+Check the reported ID before retrying. If creation was uncertain, check `openai vector-stores list` first.
+
 ### Upload several local files
 
 1. Choose **Upload file** in your store.
