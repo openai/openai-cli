@@ -234,6 +234,32 @@ Do not repeat an uncertain mutation merely to obtain structured error details.
 For authentication or permission failures, inspect `openai help setup admin` and the selected credential's access.
 Preserve the original error details when escalating an unresolved failure.
 
+## Manage project service tiers
+
+Use an Admin key to inspect a project's default tier and enabled optional tiers.
+
+```sh
+openai admin projects service-tier-settings retrieve --project-id proj_example
+```
+
+The update command sends the change without prompting. Supply at least one setting. The API preserves omitted settings.
+Choose `standard`, `fast`, or `scale` as the default for automatic requests.
+To use Fast as the default, enable Fast in the same update or keep it enabled.
+
+```sh
+# Replace the optional tiers and set the default together.
+openai admin projects service-tier-settings update --project-id proj_example --enabled-tiers '["flex","fast"]' --default fast
+
+# Allow only Standard.
+openai admin projects service-tier-settings update --project-id proj_example --enabled-tiers '[]' --default standard
+```
+
+`--enabled-tiers` replaces the entire optional tier list.
+Use a JSON array, repeat the flag with individual names, or supply comma-separated names.
+Valid names are `flex`, `fast`, and `ultrafast`. An empty string also clears the list.
+The value `all` includes future optional tiers. Organization restrictions and project eligibility still apply.
+After an interrupted update, retrieve the settings before deciding whether to retry.
+
 ## Other project settings
 
 Residency support does not imply support for project key policy or other dashboard settings.

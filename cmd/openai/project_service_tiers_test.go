@@ -1,0 +1,138 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestProjectServiceTierCommands(t *testing.T) {
+	const response = `{"object":"project.service_tier_settings","default":"standard","enabled_tiers":["fast"],"future":true}`
+	for _, tc := range []struct{ name, command, body string }{
+		{"retrieve", "admin projects service-tier-settings retrieve", ""},
+		{"default only", "projects service-tier-settings update --default scale", `{"default":"scale"}`},
+		{"all", "admin organization projects service-tier-settings update --enabled-tiers all", `{"enabled_tiers":"all"}`},
+		{"standard only", "admin:organization:projects:service-tier-settings update --enabled-tiers=", `{"enabled_tiers":[]}`},
+		{"empty array", "projects service-tier-settings update --enabled-tiers []", `{"enabled_tiers":[]}`},
+		{"array", `admin projects service-tier-settings update --enabled-tiers ["flex","fast"]`, `{"enabled_tiers":["flex","fast"]}`},
+		{"atomic", "admin projects service-tier-settings update --default fast --enabled-tiers flex,fast --enabled-tiers ultrafast", `{"default":"fast","enabled_tiers":["flex","fast","ultrafast"]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				count.Add(1)
+				assert.Equal(t, "/v1/organization/projects/proj_target/service_tier_settings", r.URL.RequestURI())
+				assert.Equal(t, "proj_context", r.Header.Get("OpenAI-Project"))
+				if r.Header.Get("Authorization") != "Bearer synthetic-admin" {
+					t.Error("expected Admin authentication")
+				}
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				if tc.body == "" {
+					assert.Equal(t, http.MethodGet, r.Method)
+					assert.Empty(t, body)
+				} else {
+					assert.Equal(t, http.MethodPost, r.Method)
+					assert.JSONEq(t, tc.body, string(body))
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, response)
+			}))
+			defer server.Close()
+			args := strings.Fields("openai --project proj_context " + tc.command + " --project-id proj_target --format json")
+			got := runMainDispatchWithEnv(t, "bash", []string{
+				"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=synthetic-admin", "OPENAI_API_KEY=synthetic-project",
+			}, args...)
+			require.Zero(t, got.code, got.stderr)
+			require.EqualValues(t, 1, count.Load())
+			require.JSONEq(t, response, got.stdout)
+		})
+	}
+}
+
+func TestProjectServiceTierInvalidInputsStayOffline(t *testing.T) {
+	var count atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, args := range []string{
+		"retrieve", "retrieve --project-id ..", "retrieve --project-id proj_a extra",
+		"update --project-id proj_a", "update --project-id proj_a --default flex",
+		"update --project-id proj_a --default fast --enabled-tiers flex",
+		"update --project-id proj_a --enabled-tiers all,fast",
+		"update --project-id proj_a --enabled-tiers standard",
+		"update --project-id proj_a --enabled-tiers null",
+		"update --project-id proj_a --enabled-tiers [null]",
+		`update --project-id proj_a --enabled-tiers ["all"]`,
+		`update --project-id proj_a --enabled-tiers ["flex",]`,
+		"update --project-id proj_a --enabled-tiers [] --enabled-tiers fast",
+		"update --project-id proj_a --enabled-tiers fast,",
+		"update --project-id proj_a --enabled-tiers [] --default fast",
+		"update --project-id proj_a --default standard --project-id proj_b",
+	} {
+		got := runMainDispatchWithEnv(t, "bash", []string{
+			"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=synthetic-admin",
+		}, strings.Fields("openai projects service-tier-settings "+args)...)
+		require.NotZero(t, got.code, args)
+		require.Empty(t, got.stdout, args)
+		require.Zero(t, count.Load(), args)
+	}
+}
+
+func TestProjectServiceTierUncertainWrite(t *testing.T) {
+	var count atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"error":{"message":"temporarily unavailable"}}`)
+	}))
+	defer server.Close()
+	got := runMainDispatchWithEnv(t, "bash", []string{
+		"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=synthetic-admin",
+	}, "openai", "admin", "projects", "service-tier-settings", "update", "--project-id", "proj_example", "--default", "standard", "--format-error", "json")
+	require.NotZero(t, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "temporarily unavailable")
+	require.EqualValues(t, 1, count.Load())
+}
+
+func TestProjectServiceTierReadErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, adminKey, message string
+		status                  int
+	}{
+		{"project key only", "", "Admin", http.StatusUnauthorized},
+		{"invalid response", "synthetic-admin", "invalid JSON", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.Header.Get("Authorization"), "synthetic-project") {
+					t.Error("sent a project credential to an Admin endpoint")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				if tc.status == http.StatusOK {
+					_, _ = io.WriteString(w, `{"default":`)
+				} else {
+					_, _ = io.WriteString(w, `{"error":{"message":"Admin key required"}}`)
+				}
+			}))
+			defer server.Close()
+			got := runMainDispatchWithEnv(t, "bash", []string{
+				"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=" + tc.adminKey, "OPENAI_API_KEY=synthetic-project",
+			}, "openai", "projects", "service-tier-settings", "retrieve", "--project-id", "proj_example", "--format", "json")
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, tc.message)
+		})
+	}
+}

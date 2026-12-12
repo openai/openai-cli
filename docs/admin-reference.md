@@ -51,6 +51,8 @@ The CLI uses public API paths. Replace each placeholder with the corresponding r
 | Review rate limits | `openai admin projects rate-limits list` | `GET /v1/organization/projects/{project_id}/rate_limits` | Project limits cannot describe all organization limits. |
 | Check data retention | `openai admin projects data-retention retrieve` | `GET /v1/organization/projects/{project_id}/data_retention` | Check organization policy separately. |
 
+Use [project service tier settings](project-lifecycle.md#manage-project-service-tiers) to inspect or change the default and enabled tiers.
+
 ## Output and failures
 
 Use text for interactive reviews. Use `--format json` for scripts.

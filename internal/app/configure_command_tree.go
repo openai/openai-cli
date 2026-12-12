@@ -38,6 +38,7 @@ func ConfigureCommand(root *cli.Command) {
 	}
 	root.Metadata[configuredCommandMetadata] = true
 	admin.RegisterOrganizationSettings(root, runOrganizationSettingsRequest)
+	admin.RegisterProjectServiceTiers(root, runProjectServiceTierRequest)
 	requestflag.ConfigureUnannotatedCommands(root, legacyTextUnionFields)
 	root.Flags = append(root.Flags, debugCaptureFlags()...)
 	configureCertificateCompatibility(root)
