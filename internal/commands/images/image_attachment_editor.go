@@ -148,7 +148,7 @@ func (e *attachmentEditor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		file, kind, err := openAttachmentImage(path)
+		file, kind, err := OpenAttachmentImage(path)
 		if err != nil {
 			http.Error(w, "Could not preview this source.", http.StatusUnprocessableEntity)
 			return
@@ -185,7 +185,9 @@ func (e *attachmentEditor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func openAttachmentImage(path string) (*os.File, string, error) {
+// OpenAttachmentImage verifies a regular file and its image signature.
+// The caller owns the open file and reads from offset zero.
+func OpenAttachmentImage(path string) (*os.File, string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, "", err
@@ -274,7 +276,7 @@ func (e *attachmentEditor) save(r *http.Request) (result editAttachments, err er
 			if err != nil {
 				return result, err
 			}
-			verified, kind, err := openAttachmentImage(file.Name())
+			verified, kind, err := OpenAttachmentImage(file.Name())
 			if err != nil {
 				return result, err
 			}

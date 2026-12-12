@@ -87,7 +87,7 @@ decimal.Decimal = reject_number
 	const invalidJSON = "Check the request for invalid JSON, duplicate keys or unsupported numbers."
 	const invalidPlaceholder = "Expected one literal PNG placeholder in the request input."
 	const unsupportedQuestion = "This helper cannot fill image placeholders in question instructions."
-	const writeError = "Could not write the temporary request file."
+	const writeError = "Could not finish writing the request. Check the output directory."
 	cases := []struct {
 		name, request string
 		image         []byte
@@ -193,8 +193,7 @@ decimal.Decimal = reject_number
 						if tc.existing {
 							// The success PNG's IHDR marker also survives Python's escaped bytes representation.
 							require.False(t, strings.Contains(string(diagnostic), "IHDR"), "helper printed PNG data")
-							// Match the conflict and destination together without relying on localized OS text.
-							require.Regexp(t, `(?m)^FileExistsError: .*['"]request-with-image\.json['"]`, string(diagnostic))
+							require.Equal(t, "The output file already exists. Choose a new filename.\n", string(diagnostic))
 							got, err := os.ReadFile(output)
 							require.NoError(t, err)
 							require.Equal(t, destinationSecret, string(got))

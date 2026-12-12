@@ -56,7 +56,7 @@ func (s imagePickerSettings) validEditDraft() bool {
 }
 
 func verifyImagePickerInput(path string, markup bool) error {
-	f, mime, err := openAttachmentImage(path)
+	f, mime, err := OpenAttachmentImage(path)
 	if err != nil {
 		return imageSavingFailure("An edit input is unavailable. Open Attachments to replace it.", nil)
 	}
@@ -74,7 +74,7 @@ func (m *imagePicker) setHistoryEditSource(path string) error {
 	if err != nil {
 		return err
 	}
-	f, _, err := openAttachmentImage(path)
+	f, _, err := OpenAttachmentImage(path)
 	if err != nil {
 		return err
 	}

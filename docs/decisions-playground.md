@@ -7,19 +7,48 @@ Decisions answers classification questions about text or images. For example, it
 3. Click **Copy code**.
 4. Paste the JSON into `request.json`.
 5. Configure `OPENAI_API_KEY` with a key for the same project.
-6. Replay the request in Bash or Zsh. Use the [PNG steps](#replay-an-exported-png) for an export with a PNG placeholder.
+6. Check the export for [missing images](#replay-an-exported-png).
 
-Replaying sends the saved request to the API, including any text or images, and may incur usage charges. Review it before running.
+Review the request before running it. Replay sends text and images to the API and may incur usage charges.
 
-```bash
-OPENAI_UNTRUSTED_STDIN=true openai --format json decisions create < request.json
+```sh
+openai decisions create --request-file request.json
 ```
 
-The shell reads the saved request from disk. `OPENAI_UNTRUSTED_STDIN=true` keeps strings starting with `@` literal.
+Use `--format json` for scripts. Use `--request-file -` to read one JSON or YAML object through end of input.
+Values in a Decisions request file stay literal, including strings starting with `@`.
+Explicit flags override matching fields and retain their usual file syntax.
 
 ## Replay an exported PNG
 
 Playground can export an uploaded PNG as `data:image/png;base64,...`. The `...` stands for the missing image bytes.
+
+Pass the original file for each placeholder. The CLI inserts the bytes in memory and leaves the export unchanged.
+
+```sh
+openai decisions create --request-file request.json --playground-image image.png
+```
+
+Match **input images first**, in message and content order. Then match **instruction images** in question and instruction order.
+For example, supply an input photo first and a reference image from the question second.
+
+```sh
+openai --format json decisions create --request-file request.json \
+  --playground-image photo.png --playground-image reference.png
+```
+
+Use local PNG, JPEG or WebP files matching the exported media types. The CLI checks their signatures.
+Skip complete URLs and embedded images. The CLI stops before sending if the number of files differs from the placeholder count.
+Check the order yourself. The export omits filenames, so the CLI cannot distinguish two photos of the same type.
+
+<details>
+<summary>Older CLI versions without --request-file for Decisions</summary>
+
+In Bash or Zsh, redirect a complete request. `OPENAI_UNTRUSTED_STDIN=true` keeps strings starting with `@` literal.
+
+```bash
+OPENAI_UNTRUSTED_STDIN=true openai --format json decisions create < request.json
+```
 
 Use Python 3 for one literal PNG placeholder in an `input_image` part of `input[].content[]`.
 The helper recognizes `input_image` placeholders only when `image_url` starts with `data:image/` and ends with `;base64,...`.
@@ -77,6 +106,8 @@ export_path, image_path, output_path = map(Path, sys.argv[1:])
 try:
     original = export_path.read_bytes().decode("utf-8")
     request = parse_json(original)
+except OSError:
+    raise SystemExit("Could not read the saved request.")
 except (ValueError, RecursionError, InvalidOperation):
     raise SystemExit("Check the request for invalid JSON, duplicate keys or unsupported numbers.")
 if not isinstance(request, dict) or not isinstance(request.get("input"), list):
@@ -94,7 +125,10 @@ if (len(placeholders) != 1 or placeholders[0]["image_url"] != png_prefix + "..."
         or original.count(needle) != 1):
     raise SystemExit("Expected one literal PNG placeholder in the request input.")
 
-image = image_path.read_bytes()
+try:
+    image = image_path.read_bytes()
+except OSError:
+    raise SystemExit("Could not read the original PNG.")
 if not image.startswith(b"\x89PNG\r\n\x1a\n"):
     raise SystemExit("Use the original PNG file from the Playground.")
 image_url = png_prefix + base64.b64encode(image).decode("ascii")
@@ -107,14 +141,17 @@ except (ValueError, RecursionError, InvalidOperation):
     raise SystemExit("Could not safely replace the PNG placeholder.")
 
 os.umask(0o077)
-with TemporaryDirectory(dir=output_path.parent) as temp_dir:
-    staged_path = Path(temp_dir) / "request.json"
-    try:
+try:
+    with TemporaryDirectory(dir=output_path.parent) as temp_dir:
+        staged_path = Path(temp_dir) / "request.json"
         with open(staged_path, "xb", opener=private_opener) as output:
             output.write(candidate.encode("utf-8"))
-    except OSError:
-        raise SystemExit("Could not write the temporary request file.")
-    os.link(staged_path, output_path)
+        try:
+            os.link(staged_path, output_path)
+        except FileExistsError:
+            raise SystemExit("The output file already exists. Choose a new filename.")
+except OSError:
+    raise SystemExit("Could not finish writing the request. Check the output directory.")
 
 PY
 ```
@@ -124,6 +161,8 @@ After the command succeeds, replay `request-with-image.json`.
 ```sh
 OPENAI_UNTRUSTED_STDIN=true openai --format json decisions create < request-with-image.json
 ```
+
+</details>
 
 ## Try it with a sample ticket
 
@@ -155,10 +194,10 @@ Save this example as `request.json`.
 }
 ```
 
-Replay the sample in Bash or Zsh.
+Replay the sample and return the answers as JSON.
 
 ```sh
-OPENAI_UNTRUSTED_STDIN=true openai --format json decisions create < request.json
+openai --format json decisions create --request-file request.json
 ```
 
 The `answers` array follows the question order. If you named a question, its answer includes that `name`.
