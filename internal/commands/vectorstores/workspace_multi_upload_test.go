@@ -78,17 +78,18 @@ func TestMultiUploadResume(t *testing.T) {
 			m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
 			view := ansi.Strip(m.View().Content)
 			require.Contains(t, view, "Upload 2 files")
-			require.Contains(t, view, "Enter upload")
+			require.Contains(t, view, "y upload")
 			require.Contains(t, view, "a.txt")
 			modelKey(m, tea.KeyDown)
 			require.Contains(t, ansi.Strip(m.View().Content), "b notes.txt")
 			require.Empty(t, requests)
-			_, held := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+			require.Nil(t, modelKey(m, tea.KeyEnter))
+			_, held := m.Update(tea.KeyPressMsg{Code: 'y', IsRepeat: true})
 			require.Nil(t, held)
 			require.False(t, m.busy)
-			cmd := modelKey(m, tea.KeyEnter)
+			cmd := modelKey(m, 'y')
 			for step := 0; cmd != nil && step < 6; step++ {
-				require.Nil(t, modelKey(m, tea.KeyEnter))
+				require.Nil(t, modelKey(m, 'y'))
 				msg := cmd()
 				if failure == "stop after upload" && step == 1 {
 					modelKey(m, tea.KeyEsc)
@@ -99,6 +100,7 @@ func TestMultiUploadResume(t *testing.T) {
 					require.Nil(t, cmd)
 					require.Nil(t, modelKey(m, tea.KeyDown))
 					require.Nil(t, modelKey(m, tea.KeyEnter))
+					require.Nil(t, modelKey(m, 'y'))
 					require.Contains(t, ansi.Strip(m.View().Content), "r resume")
 					retried = true
 					cmd = modelKey(m, 'r')
@@ -143,7 +145,7 @@ func TestMultiUploadUnconfirmedWrite(t *testing.T) {
 				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 				serviceJSON(w, 200, `{"id":"batch_wrong","vector_store_id":"vs_other"}`)
 			})
-			cmd := modelKey(m, tea.KeyEnter)
+			cmd := modelKey(m, 'y')
 			for cmd != nil {
 				cmd = modelComplete(t, m, cmd)
 			}
@@ -156,7 +158,7 @@ func TestMultiUploadUnconfirmedWrite(t *testing.T) {
 				require.Contains(t, ansi.Strip(m.View().Content), "Check project Files.")
 			}
 			require.NotContains(t, m.View().Content, "r resume")
-			for _, key := range []rune{tea.KeyUp, 'r', tea.KeyEnter} {
+			for _, key := range []rune{tea.KeyUp, 'r', 'y', tea.KeyEnter} {
 				require.Nil(t, modelKey(m, key))
 			}
 			if failBatch {
@@ -183,7 +185,7 @@ func TestMultiUploadReviewAndReplacement(t *testing.T) {
 	path := m.selectedPaths[0]
 	require.NoError(t, os.Rename(path, path+".old"))
 	require.NoError(t, os.WriteFile(path, []byte("other"), 0600))
-	require.Nil(t, modelComplete(t, m, modelKey(m, tea.KeyEnter)))
+	require.Nil(t, modelComplete(t, m, modelKey(m, 'y')))
 	require.Contains(t, m.note, "File changed")
 	require.NotContains(t, m.View().Content, "r resume")
 	require.Nil(t, modelKey(m, 'r'))
@@ -235,7 +237,7 @@ func TestMultiUploadBatchBoundaries(t *testing.T) {
 			m.uploadedIDs = ids
 			m.selectedPaths = make([]string, n)
 			m.attachOptions = AttachOptions{Attributes: map[string]any{"kind": "policy"}}
-			cmd := modelKey(m, tea.KeyEnter)
+			cmd := modelKey(m, 'y')
 			for cmd != nil {
 				cmd = modelComplete(t, m, cmd)
 			}
@@ -299,7 +301,7 @@ func TestMultiUploadPreservesConfirmedBatches(t *testing.T) {
 			for i := range m.selectedPaths {
 				m.uploadedIDs = append(m.uploadedIDs, fmt.Sprintf("file_%d", i))
 			}
-			first := modelKey(m, tea.KeyEnter)()
+			first := modelKey(m, 'y')()
 			if mode == "cancellation" {
 				modelKey(m, tea.KeyEsc)
 			}

@@ -598,10 +598,13 @@ def scenario(name, terminal, server, source, harness):
         action(terminal, b"\t\r", "shipping.txt")
         action(terminal, b" ", "1 selected")
         action(terminal, harness.DOWN + b" ", "2 selected")
-        action(terminal, b"\r", "Upload 2 files")
-        drain(terminal)
-        assert server.uploads == 0, "selection uploaded files before confirmation"
-        action(terminal, b"\r\r\r", "Batch status: in_progress")
+        action(terminal, b"\r\r", "Upload 2 files")
+        drain(terminal, .45)
+        assert server.uploads == 0, "queued Enter confirmed the upload"
+        terminal.send(b"\r")
+        paste(terminal, "y")
+        assert server.uploads == 0, "Enter repeat or pasted text confirmed the upload"
+        action(terminal, b"yyy", "Batch status: in_progress")
         harness.wait_submit_guard(terminal)
         uploads = [row["body"]["filename"] for row in server.records
                    if row["method"] == "POST" and row["path"] == "/v1/files"]
