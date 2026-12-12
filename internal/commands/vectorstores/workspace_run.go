@@ -196,13 +196,14 @@ func (p *workspaceInline) Init() tea.Cmd {
 	p.modesActive = true
 	p.appleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("KITTY_WINDOW_ID") == ""
 	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste
+	var probe string
 	if p.appleTerminal {
 		// Terminal.app can print the trailing p of each unsupported mode query.
 		// Reserve a row so wrapping the probe cannot scroll the saved cursor.
 		p.hardLines = true
 		if w, h := p.model.width, p.model.height; w >= 3 && h >= 2 {
 			p.wrapProbeSize = tea.WindowSizeMsg{Width: w, Height: h}
-			query += "\r\n" + ansi.CursorUp(1) + cliterminal.WrapProbe(w)
+			probe = "\r\n" + ansi.CursorUp(1) + cliterminal.WrapProbe(w)
 		}
 	} else {
 		query += ansi.RequestModeAltScreenSaveCursor + ansi.RequestModeAutoWrap
@@ -211,6 +212,11 @@ func (p *workspaceInline) Init() tea.Cmd {
 		query += ansi.RequestBackgroundColor
 	}
 	p.painter.Control(query)
+	if probe != "" {
+		// Keep the probe's carriage returns out of the ordered mode controls.
+		// The first workspace frame can replace a probe that timed out.
+		p.painter.Frame(probe)
+	}
 	return tea.Batch(p.model.Init(), tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg { return workspaceWrapTimeout{} }))
 }
 
