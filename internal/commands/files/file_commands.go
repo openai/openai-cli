@@ -59,7 +59,7 @@ func Configure(root *cli.Command) {
 		Examples: []clihelp.Example{
 			{Description: "Upload a Batch input file:", Command: `files upload "batch requests.jsonl" --purpose batch`},
 			{Description: "Replace file-example with the returned file ID to see metadata:", Command: `files get file-example`},
-			{Description: "If allowed, download the Batch input using your file ID:", Command: `files download file-example --output "downloaded copy.jsonl"`},
+			{Description: "If allowed, save its contents using the input file ID:", Command: `files download file-example --output "downloaded copy.jsonl"`},
 		},
 	}
 	if upload := files.Command("upload"); upload != nil {

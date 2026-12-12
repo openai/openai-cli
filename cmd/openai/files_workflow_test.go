@@ -514,7 +514,7 @@ func TestMainFilesWorkflowHelpGroupExamples(t *testing.T) {
 			text := strings.Join(strings.Fields(examples), " ")
 			require.Contains(t, text, "Replace file-example with the returned file ID to see metadata: $ "+commands[1])
 			require.NotContains(t, text, "both commands")
-			require.Contains(t, text, "If allowed, download the Batch input using your file ID: $ "+commands[2])
+			require.Contains(t, text, "If allowed, save its contents using the input file ID: $ "+commands[2])
 		})
 	}
 }
