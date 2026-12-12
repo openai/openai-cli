@@ -21,11 +21,18 @@ The shell reads the saved request from disk. `OPENAI_UNTRUSTED_STDIN=true` keeps
 
 Playground can export an uploaded PNG as `data:image/png;base64,...`. The `...` stands for the missing image bytes.
 
-For an export with one PNG placeholder, use Python 3 to insert the original PNG. The new request file contains the image bytes. The helper does not replace an existing `request-with-image.json`.
+Use Python 3 for one literal PNG placeholder in an `input_image` part of `input[].content[]`.
+The helper recognizes `input_image` placeholders only when `image_url` starts with `data:image/` and ends with `;base64,...`.
+Matching is case-sensitive. Check for other spellings before replay.
+The helper rejects matching placeholders in `questions[].instructions[]`, even when JSON escapes hide them.
+It also rejects escaped or ambiguous matches in `input`, duplicate keys, and numbers the parser cannot handle.
+It preserves all other JSON bytes. The helper checks only the PNG signature.
 
-The helper requires one literal PNG placeholder. It rejects ambiguous or escaped placeholders, duplicate JSON keys and non-standard numbers instead of rewriting them. It preserves the remaining JSON bytes. The PNG signature check is not full image validation; use a trusted directory.
+The new request contains the image bytes. The helper never replaces an existing `request-with-image.json`.
+Use a trusted private directory that supports hard links. The helper requests mode `0600` when creating the file.
+Check inherited access control lists if your filesystem grants access beyond these mode bits.
 
-Run this command in Bash or Zsh from a folder that supports hard links. Replace `image.png` with the path to the original PNG.
+Run this command in Bash or Zsh. Replace `image.png` with the path to the original PNG.
 
 ```sh
 python3 - request.json image.png request-with-image.json <<'PY'
@@ -33,7 +40,7 @@ import base64
 import json
 import os
 import sys
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -52,25 +59,36 @@ def parse_json(data):
     return json.loads(data, object_pairs_hook=unique_object,
                       parse_float=Decimal, parse_constant=reject_constant)
 
+def image_placeholders(items, field):
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get(field), list):
+            continue
+        for part in item[field]:
+            if not isinstance(part, dict) or part.get("type") != "input_image":
+                continue
+            url = part.get("image_url")
+            if isinstance(url, str) and url.startswith("data:image/") and url.endswith(";base64,..."):
+                yield part
+
+def private_opener(path, flags):
+    return os.open(path, flags, 0o600)
+
 export_path, image_path, output_path = map(Path, sys.argv[1:])
 try:
     original = export_path.read_bytes().decode("utf-8")
     request = parse_json(original)
-except (ValueError, RecursionError):
-    raise SystemExit("Request must be valid JSON with unique keys and finite numbers.")
+except (ValueError, RecursionError, InvalidOperation):
+    raise SystemExit("Check the request for invalid JSON, duplicate keys or unsupported numbers.")
 if not isinstance(request, dict) or not isinstance(request.get("input"), list):
     raise SystemExit("Expected a request object with an input list.")
+questions = request.get("questions", [])
+if not isinstance(questions, list):
+    raise SystemExit("Expected a list of questions.")
+if any(image_placeholders(questions, "instructions")):
+    raise SystemExit("This helper cannot fill image placeholders in question instructions.")
+
 png_prefix = "data:image/png;base64,"
-placeholders = [
-    part
-    for message in request["input"]
-    if isinstance(message, dict) and isinstance(message.get("content"), list)
-    for part in message["content"]
-    if isinstance(part, dict) and part.get("type") == "input_image"
-    and isinstance(part.get("image_url"), str)
-    and part["image_url"].startswith("data:image/")
-    and part["image_url"].endswith(";base64,...")
-]
+placeholders = list(image_placeholders(request["input"], "content"))
 needle = json.dumps(png_prefix + "...")
 if (len(placeholders) != 1 or placeholders[0]["image_url"] != png_prefix + "..."
         or original.count(needle) != 1):
@@ -85,14 +103,17 @@ placeholders[0]["image_url"] = image_url
 try:
     if parse_json(candidate) != request:
         raise ValueError("Unexpected replacement")
-except (ValueError, RecursionError):
+except (ValueError, RecursionError, InvalidOperation):
     raise SystemExit("Could not safely replace the PNG placeholder.")
 
 os.umask(0o077)
 with TemporaryDirectory(dir=output_path.parent) as temp_dir:
     staged_path = Path(temp_dir) / "request.json"
-    with staged_path.open("wb") as output:
-        output.write(candidate.encode("utf-8"))
+    try:
+        with open(staged_path, "xb", opener=private_opener) as output:
+            output.write(candidate.encode("utf-8"))
+    except OSError:
+        raise SystemExit("Could not write the temporary request file.")
     os.link(staged_path, output_path)
 
 PY
