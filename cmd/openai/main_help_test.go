@@ -27,6 +27,17 @@ func TestMainHelpWelcome(t *testing.T) {
 			t.Errorf("welcome lacks %q: %s", text, want.stdout)
 		}
 	}
+	start := helpSection(want.stdout, "START HERE", "SHORTCUTS")
+	for _, task := range []string{
+		"openai models list", "openai files --help", "openai batches --help",
+		"openai responses --help", "openai admin usage --help", "openai auth status", "openai help piping",
+	} {
+		_, rest, found := strings.Cut(start, task)
+		if !found {
+			t.Fatalf("missing or misplaced task %q: %s", task, want.stdout)
+		}
+		start = rest
+	}
 	for _, args := range [][]string{
 		{"openai", "help"}, {"openai", "--help"}, {"openai", "-h"}, {"openai", "--h"},
 		{"openai", "--debug", "help"}, {"openai", "--organization", "help", "--help"},
@@ -114,12 +125,25 @@ func TestMainHelpCommandRoutes(t *testing.T) {
 // Check the public executable rather than only template configuration: the
 // generated command tree remains the authority for each available option.
 func TestMainHelpFullReferencePreservesEveryFlag(t *testing.T) {
+	// These public compatibility routes remain callable outside the visible tree.
+	remaining := map[string]bool{
+		"files create":              true,
+		"files retrieve":            true,
+		"files content":             true,
+		"chat:completions:messages": true,
+		"admin:organization:projects:service-accounts:api-keys": true,
+	}
 	visited := 0
 	var visit func(*cli.Command, []string, []cli.Flag)
 	visit = func(command *cli.Command, path []string, inherited []cli.Flag) {
-		if command.Hidden {
+		route := strings.Join(path, " ")
+		if command.Hidden && !remaining[route] {
 			return
 		}
+		if remaining[route] && !command.Hidden {
+			t.Errorf("compatibility route %q must stay hidden", route)
+		}
+		delete(remaining, route)
 		visited++
 		flags := append(slices.Clone(inherited), command.VisibleFlags()...)
 		t.Run(strings.Join(append([]string{"openai"}, path...), "/"), func(t *testing.T) {
@@ -191,6 +215,9 @@ func TestMainHelpFullReferencePreservesEveryFlag(t *testing.T) {
 		}
 	}
 	visit(commands.Command, nil, nil)
+	for route := range remaining {
+		t.Errorf("missing compatibility route %q", route)
+	}
 	if visited < 100 {
 		t.Fatalf("complete-help coverage visited only %d commands", visited)
 	}

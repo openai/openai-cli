@@ -1,7 +1,9 @@
 # Upload, inspect, and download files
 
 Use a project with access to Batch input downloads.
-Your project API key needs Files Write to upload and Files Read to inspect and download.
+For restricted keys, check both the API key and your project role.
+Uploads require Files Write. Listing, inspecting, and downloading files require Files Read.
+Batch Read includes Files Read. Batch Write includes Files Read and Files Write.
 Run the commands in the same project from an empty working directory in Bash or Zsh.
 See [Files permissions](https://developers.openai.com/api/docs/guides/rbac).
 

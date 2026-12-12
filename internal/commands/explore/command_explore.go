@@ -81,6 +81,16 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "make an image", AnyWordOrder: true},
 		{Text: "create an image", AnyWordOrder: true},
 	},
+	// A literal search for "file permissions" also matches unrelated tool settings.
+	"files": {
+		{Text: "file permissions", AnyWordOrder: true},
+		{Text: "permissions for files"},
+	},
+	"files upload": {
+		// AnyWordOrder would also promote this command for "files JSONL".
+		{Text: "upload a JSONL file"},
+		{Text: "upload JSONL file"},
+	},
 	"tokenizer count": {{Text: "count tokens offline", AnyWordOrder: true}},
 	"speak":           {{Text: "text to speech"}, {Text: "text to audio"}, {Text: "read text aloud"}},
 	"transcribe":      {{Text: "speech to text"}},

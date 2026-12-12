@@ -61,7 +61,39 @@ func commandContent(command *cli.Command, path string) (Content, bool) {
 	if !supplied {
 		content = Content{Description: command.Description, Examples: examples[path]}
 	}
+	if note := filesPermissionNote(path); note != "" {
+		if path == "files" {
+			// Show prerequisites before the workflow and the group navigation.
+			content.InputNote = joinHelpDescriptions(content.InputNote, note)
+		} else {
+			content.Notes = joinHelpDescriptions(content.Notes, note)
+		}
+	}
 	return content, supplied
+}
+
+func rootTaskExamples(root *cli.Command) []Example {
+	var tasks []Example
+nextTask:
+	for _, example := range []Example{
+		{"List available models:", "models list"},
+		{"Upload, inspect, or download files:", "files --help"},
+		{"Run a batch of requests:", "batches --help"},
+		{"Send a prompt to a model:", "responses --help"},
+		{"Review organization usage:", "admin usage --help"},
+		{"Check the selected organization and project:", "auth status"},
+		{"Pipe text, files, and API requests:", "help piping"},
+	} {
+		command := root
+		for name := range strings.FieldsSeq(strings.TrimSuffix(example.Command, " --help")) {
+			command = command.Command(name)
+			if command == nil || command.Hidden {
+				continue nextTask
+			}
+		}
+		tasks = append(tasks, example)
+	}
+	return tasks
 }
 
 func commandHelpAtWidth(command *cli.Command, invocation, path string, width int) string {
@@ -176,10 +208,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			content.Examples = append(content.Examples, Example{"Admin commands for keys and limits:", "admin"})
 		}
 		if !startup {
-			content.Examples = append(content.Examples, Example{"List available models:", "models list"})
-			if help := command.Command("help"); help != nil && help.Command("piping") != nil {
-				content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
-			}
+			content.Examples = append(content.Examples, rootTaskExamples(command)...)
 		}
 	}
 	if len(content.Examples) > 0 && exampleRun != "" {
@@ -256,7 +285,9 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		}
 	}
 	hasChildren := native != "" && (path == "" || full) && len(VisibleCommands(command)) > 0
-	showKeySetup := native != "" && path != "" && full && content.InheritedFlagHelp == nil && content.Notes == ""
+	// Files permission guidance supplements the usual key setup link.
+	showKeySetup := native != "" && path != "" && full && content.InheritedFlagHelp == nil &&
+		(content.Notes == "" || filesPermissionNote(path) != "")
 	if hasChildren || path == "" || showKeySetup || content.Notes != "" {
 		out.WriteString("\n" + heading("NOTES") + "\n")
 	}
@@ -282,7 +313,8 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		out.WriteString(style.render(style.note, wrapDescription(content.Notes, "  ", width)))
 	} else if path == "" {
 		out.WriteString(style.render(style.note, wrapDescription("Help needs no API key or internet.", "  ", width)))
-	} else if showKeySetup {
+	}
+	if showKeySetup {
 		topic := "help setup"
 		if topicFor, ok := command.Root().Metadata["help-key-setup-topic"].(func(*cli.Command) string); ok {
 			topic = topicFor(command)
@@ -335,16 +367,14 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 			out.WriteString(wrapPlainDescription(note, "  ", width))
 		}
 	}
-	if supplied {
-		notes := terminalProse(content.CompactNote)
-		if notes == "" {
-			notes = joinHelpDescriptions(terminalProse(content.InputNote), descriptionAfterSummary(terminalProse(content.Description), summary))
-		}
-		for _, text := range []string{notes, terminalProse(content.GlobalOptionsNote), terminalProse(content.Notes)} {
-			if text != "" {
-				out.WriteByte('\n')
-				out.WriteString(wrapPlainDescription(text, "  ", width))
-			}
+	notes := terminalProse(content.CompactNote)
+	if supplied && notes == "" {
+		notes = joinHelpDescriptions(terminalProse(content.InputNote), descriptionAfterSummary(terminalProse(content.Description), summary))
+	}
+	for _, text := range []string{notes, terminalProse(content.GlobalOptionsNote), terminalProse(content.Notes)} {
+		if text != "" {
+			out.WriteByte('\n')
+			out.WriteString(wrapPlainDescription(text, "  ", width))
 		}
 	}
 	referenceTitle := "FULL REFERENCE"
