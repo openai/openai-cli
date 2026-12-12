@@ -14,6 +14,8 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+const setupRateLimitHelp = "For all rate-limit fields, run the same executable with help --all projects rate-limits update. Replace hyphens with underscores."
+
 func parseSetupRateLimits(cmd *cli.Command) (map[string]map[string]int64, error) {
 	var limits map[string]map[string]int64
 	for _, entry := range cmd.StringSlice("rate-limit") {
@@ -27,9 +29,9 @@ func parseSetupRateLimits(cmd *cli.Command) (map[string]map[string]int64, error)
 			return nil, &SetupError{message: "Fine-tuned and shared model rate limits are read-only in guided setup.", code: 3}
 		}
 		switch field {
-		case "max_requests_per_1_minute", "max_tokens_per_1_minute", "max_images_per_1_minute", "max_audio_megabytes_per_1_minute", "max_requests_per_1_day", "batch_1_day_max_input_tokens":
+		case "max_requests_per_1_minute", "max_tokens_per_1_minute", "max_images_per_1_minute", "max_audio_megabytes_per_1_minute", "max_requests_per_1_day", "max_tokens_per_1_day", "batch_1_day_max_input_tokens":
 		default:
-			return nil, &SetupError{message: "Use a rate-limit field from projects rate-limits update --help. Replace hyphens with underscores.", code: 3}
+			return nil, &SetupError{message: setupRateLimitHelp, code: 3}
 		}
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value < 0 || strings.TrimSpace(model) != model {
