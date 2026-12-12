@@ -1,11 +1,12 @@
 # Verify the README's installation paths on a disposable Windows runner.
 param(
     [ValidateSet('Host', 'Install', 'Use', 'Upgrade', 'Check')][string]$Phase = 'Host',
-    [ValidateSet('Zip', 'Go')][string]$Method = 'Zip'
+    [ValidateSet('Zip', 'Go', 'FirstUse', 'WinGet')][string]$Method = 'Zip'
 )
 
 $ErrorActionPreference = 'Stop'
-$older = '1.54.0'
+$release = '1.63.1'
+$older = if ($Method -eq 'FirstUse') { $release } else { '1.54.0' }
 $newer = '1.55.0'
 $folder = 'Programs\OpenAI CLI'
 
@@ -53,7 +54,7 @@ if ($Phase -ne 'Host') {
                 $null = New-Item -ItemType Directory -Path $results
             }
             $version = if ($Phase -eq 'Install') { $older } else { $newer }
-            if ($Method -eq 'Zip') {
+            if ($Method -in 'Zip','FirstUse') {
                 $extracted = Join-Path $env:TEMP "openai-$version"
                 Expand-Archive -LiteralPath "$PSScriptRoot\$version.zip" -DestinationPath $extracted
                 $null = [IO.Directory]::CreateDirectory($bin)
@@ -87,7 +88,11 @@ if ($Phase -ne 'Host') {
                 Get-Content -LiteralPath "$results\newer-version.txt"
             }
             Assert-Version 'openai' $version
-            if ($Phase -eq 'Use') {
+            if ($Method -eq 'FirstUse') {
+                $evidence = & "$PSScriptRoot\first-use.exe" $exe
+                if ($LASTEXITCODE -ne 0 -or !$evidence) { throw 'The installed ZIP failed the first-use checks.' }
+                $evidence | Set-Content -LiteralPath "$results\first-use.txt"
+            } elseif ($Phase -eq 'Use') {
                 foreach ($key in 'CI','GITHUB_ACTIONS','GITLAB_CI','TF_BUILD','BUILDKITE','JENKINS_URL','TEAMCITY_VERSION','TERM') {
                     [Environment]::SetEnvironmentVariable($key,$null)
                 }
@@ -138,11 +143,34 @@ $arch = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToS
 # The publish-release.yml subjects pin these ZIPs independently of the downloaded checksums.
 # https://github.com/openai/openai-cli/attestations/67427596 (1.54.0)
 # https://github.com/openai/openai-cli/attestations/68811349 (1.55.0)
+# v1.63.1 release provenance: https://github.com/openai/openai-cli/actions/runs/47942301118
 $digests = @{
+    '1.63.1-amd64' = '7c7de21f9eb71431d03a76f32e574db99f6298569151efc830f80b2ed84ea22a'
+    '1.63.1-arm64' = '75985ce8a1d2b877c8c999f2f3811d110386ea48d39a6770fac75bab45fd32ba'
     '1.54.0-amd64' = 'e5a64c7b222f6b9b51effa2cc012e000911ad3241ec6a3c87a70b56a0d875bcb'
     '1.54.0-arm64' = 'f7ddab9667324c115068acee88f2b2ac0423b6a05601ff1d2bf8a409aa570df0'
     '1.55.0-amd64' = '9fdd602a892ab62b2d2262adf5d2d8c5afe7a7aa0bc01c363edb48b862d7403b'
     '1.55.0-arm64' = '51325910e5780b0230428482253da5be6d9071712241ff80d7fc7a3f3bdbb0bc'
+}
+if ($Method -in 'FirstUse','WinGet') {
+    if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted') { throw 'Expected a GitHub-hosted Windows runner.' }
+    $native = if ($arch -eq 'amd64') { 'X64' } else { 'ARM64' }
+    if ($env:RUNNER_ARCH -cne $native -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -ine $native) {
+        throw 'Expected a native Windows runner and shell.'
+    }
+}
+if ($Method -eq 'WinGet') {
+    $package = 'OpenAI.OpenAICLI'
+    $name = "openai_${release}_windows_${arch}.zip"
+    $url = "https://github.com/openai/openai-cli/releases/download/v$release/$name"
+    $show = winget.exe show --source winget --id $package --exact --version $release --architecture $native.ToLowerInvariant() --disable-interactivity | Out-String
+    $fields = $show -split '\s+'
+    if ($LASTEXITCODE -ne 0 -or $show -notmatch '(?<![\w.-])OpenAI\.OpenAICLI(?![\w.-])' -or
+        $fields -cnotcontains $url -or $fields -notcontains $digests["$release-$arch"]) {
+        throw 'WinGet did not confirm the requested package, version, URL and SHA-256.'
+    }
+    Write-Output "Verified $package $release $native against the release ZIP."
+    exit 0
 }
 $root = Join-Path $env:ProgramData ('openai-manual-' + [guid]::NewGuid())
 $account = 'OpenAIManual' + [guid]::NewGuid().ToString('N').Substring(0,7)
@@ -154,12 +182,18 @@ try {
     icacls $root /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*${sid}:(OI)(CI)RX" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect the fixture directory.' }
     Copy-Item -LiteralPath $PSCommandPath -Destination "$root\manual.ps1"
-    $console = Join-Path $env:RUNNER_TEMP "manual-install-console-$env:GITHUB_SHA.test.exe"
-    if (!(Test-Path -LiteralPath $console)) {
-        go test -c -o $console ./cmd/openai
-        if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Windows console verification helper.' }
+    if ($Method -eq 'FirstUse') {
+        if ((go env GOARCH).Trim() -cne $arch -or (go env GOHOSTARCH).Trim() -cne $arch) { throw 'Expected native Go.' }
+        go build -o "$root\first-use.exe" ./scripts/ci/check-manual-first-use.go
+        if ($LASTEXITCODE -ne 0) { throw 'Could not build the first-use probe.' }
+    } else {
+        $console = Join-Path $env:RUNNER_TEMP "manual-install-console-$env:GITHUB_SHA.test.exe"
+        if (!(Test-Path -LiteralPath $console)) {
+            go test -c -o $console ./cmd/openai
+            if ($LASTEXITCODE -ne 0) { throw 'Could not compile the Windows console verification helper.' }
+        }
+        Copy-Item -LiteralPath $console -Destination "$root\console.test.exe"
     }
-    Copy-Item -LiteralPath $console -Destination "$root\console.test.exe"
     if ($Method -eq 'Go') {
         if ($readme -notmatch '(?m)^```sh\r?\ngo install (github\.com/openai/openai-cli/cmd/openai@latest)\r?\n```\r?$') {
             throw 'Expected the documented Go installation command.'
@@ -168,7 +202,7 @@ try {
         $go = Get-Command go.exe -CommandType Application | Select-Object -First 1
         Split-Path -LiteralPath $go.Path | Set-Content -LiteralPath "$root\go-directory.txt"
     }
-    $archives = if ($Method -eq 'Zip') { $older; $newer }
+    $archives = if ($Method -eq 'Zip') { $older; $newer } elseif ($Method -eq 'FirstUse') { $release }
     foreach ($version in $archives) {
         $name = "openai_${version}_windows_${arch}.zip"
         $url = "https://github.com/openai/openai-cli/releases/download/v$version/$name"
@@ -183,7 +217,8 @@ try {
     }
     $client = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $credential = [PSCredential]::new(".\$account",$password)
-    foreach ($action in 'Install','Use','Upgrade','Check') {
+    $phases = if ($Method -eq 'FirstUse') { 'Install','Use' } else { 'Install','Use','Upgrade','Check' }
+    foreach ($action in $phases) {
         $arguments = "-NoLogo -NoProfile -NonInteractive -File `"$root\manual.ps1`" -Phase $action -Method $Method"
         $process = Start-Process -FilePath $client -ArgumentList $arguments -WorkingDirectory $root -Credential $credential -UseNewEnvironment -LoadUserProfile -Wait -PassThru
         $profile = (Get-CimInstance Win32_UserProfile -Filter "SID='$sid'").LocalPath
@@ -195,6 +230,7 @@ try {
         }
         if ($action -in 'Install','Use','Check') { Get-Content -LiteralPath "$local\manual-install-evidence\$action.txt" }
     }
+    if ($Method -eq 'FirstUse') { Get-Content -LiteralPath "$local\manual-install-evidence\first-use.txt" }
 } finally {
     Remove-LocalUser -SID $user.SID
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
