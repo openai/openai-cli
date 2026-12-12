@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/images"
-	"github.com/openai/openai-cli/internal/input"
 	"github.com/openai/openai-cli/internal/request"
 	"github.com/urfave/cli/v3"
 )
@@ -64,7 +62,7 @@ func restoreDecisionImages(ctx context.Context, body any, paths []string) error 
 		}
 	}
 	if len(slots) != len(paths) {
-		return &commands.LocalError{Message: fmt.Sprintf("Found %d Playground image placeholders and %d files. Supply one --playground-image per placeholder, input first, then questions.", len(slots), len(paths))}
+		return &commands.LocalError{Message: fmt.Sprintf("The number of Playground image placeholders (%d) must match the number of files (%d). Supply one --playground-image per placeholder, input first, then questions.", len(slots), len(paths))}
 	}
 	for i, slot := range slots {
 		url, err := decisionImageURL(ctx, paths[i], slot["image_url"].(string), i+1)
@@ -80,25 +78,16 @@ func decisionImageURL(ctx context.Context, path, placeholder string, position in
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	failure := &commands.LocalError{Message: fmt.Sprintf("Check --playground-image %d. Use a readable PNG, JPEG or WebP file matching the export.", position)}
-	file, kind, err := images.OpenAttachmentImage(path)
-	if err != nil {
-		return "", failure
-	}
-	defer file.Close()
-	prefix := "data:" + kind + ";base64,"
-	if placeholder != prefix+"..." {
-		return "", failure
-	}
+	kind := strings.TrimSuffix(strings.TrimPrefix(placeholder, "data:"), ";base64,...")
 	var result strings.Builder
-	result.WriteString(prefix)
+	result.WriteString(strings.TrimSuffix(placeholder, "..."))
 	encoder := base64.NewEncoder(base64.StdEncoding, &result)
-	_, err = io.Copy(encoder, input.NewBorrowedFileReader(ctx, file))
+	err := images.CopyAttachmentImage(ctx, encoder, path, kind)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
 	if err != nil || encoder.Close() != nil {
-		return "", failure
+		return "", &commands.LocalError{Message: fmt.Sprintf("Check --playground-image %d. Use a readable PNG, JPEG or WebP file matching the export. Keep it unchanged during replay.", position)}
 	}
 	return result.String(), nil
 }

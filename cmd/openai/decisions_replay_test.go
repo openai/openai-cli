@@ -83,6 +83,28 @@ func TestMainDecisionsReplayImages(t *testing.T) {
 	require.Len(t, entries, 4)
 }
 
+func TestMainDecisionsReplayImageTypes(t *testing.T) {
+	for _, tc := range []struct{ kind, signature string }{
+		{"jpeg", "\xff\xd8\xff"},
+		{"webp", "RIFF\x10\x00\x00\x00WEBPVP8 "},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			// Match the exported media type against the bytes, without relying on the extension.
+			path := filepath.Join(t.TempDir(), "original")
+			require.NoError(t, os.WriteFile(path, []byte(tc.signature), 0600))
+			prefix := "data:image/" + tc.kind + ";base64,"
+			doc := `{"model":"m","input":"compare","questions":[{"type":"predicate","instructions":[{"type":"input_image","image_url":"` + prefix + `..."}]}]}`
+			server, requests := globalFlagsServer(t, `{"answers":[]}`)
+			got := runShellFileCommand(t, server, shellFileInput(t, []byte(doc)), nil,
+				"decisions", "create", "--request-file", "-", "--playground-image", path)
+			require.Zero(t, got.code, got.stderr)
+			req := globalFlagsOneRequest(t, requests)
+			require.Equal(t, prefix+base64.StdEncoding.EncodeToString([]byte(tc.signature)),
+				gjson.GetBytes(req.body, "questions.0.instructions.0.image_url").String())
+		})
+	}
+}
+
 func TestMainDecisionsReplayLiteralValues(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "private.txt")
 	require.NoError(t, os.WriteFile(local, []byte("not part of the export"), 0600))

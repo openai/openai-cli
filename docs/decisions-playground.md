@@ -38,6 +38,7 @@ openai --format json decisions create --request-file request.json \
 ```
 
 Use local PNG, JPEG or WebP files matching the exported media types. The CLI checks their signatures.
+Keep each file unchanged until replay finishes. The CLI stops if it detects a change during encoding.
 Skip complete URLs and embedded images. The CLI stops before sending if the number of files differs from the placeholder count.
 Check the order yourself. The export omits filenames, so the CLI cannot distinguish two photos of the same type.
 
