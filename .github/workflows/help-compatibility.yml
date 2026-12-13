@@ -1267,7 +1267,7 @@ jobs:
                   "TestBatchRecordCopyPreservesOutputFailure": [],
                   "TestBatchWatchSnapshotsPreserveQueriesAndRawRecords": [],
                   "TestBatchWatchPartialFailureRetainsSnapshot": [],
-                  "TestBatchWatchSpoolPreservesRecordsAndCursorHistory": ["duplicate-order", "repeated-cursor", "seed-cursor", "zero-still-fetches", "limit-before-invalid-item", "valid-prefix-before-invalid-item", "cursor-index-growth"],
+                  "TestBatchWatchSpoolPreservesRecordsAndCursorHistory": ["duplicate-order", "repeated-cursor", "seed-cursor", "zero-still-fetches", "limit-before-invalid-item", "ambiguous-cursor", "valid-prefix-before-invalid-item", "cursor-index-growth"],
                   "TestBatchWatchSpoolCompaction": ["pretty", "lexemes", "invalid-utf8", "chunk-boundary"],
                   "TestBatchWatchSpoolFailuresAndCleanup": ["creation", "record-write", "read-and-output", "truncated-record", "snapshot-boundary", "cancel-fetch"],
                   "TestBatchWatchReadableReusesSnapshotWriter": ["pipe", "custom", "partial"],
