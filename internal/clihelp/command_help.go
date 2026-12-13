@@ -518,8 +518,8 @@ func globalFlagIndex(command *cli.Command, flags []cli.Flag, width int) string {
 var examples = map[string][]Example{
 	"org": {
 		{"List projects", "admin org projects list"},
-		{"Report last month's spend by project (UTC)", "org costs report --since last-month"},
-		{"Report last month's usage by project (UTC)", "org usage report --since last-month"},
+		{"Show spending by project for last month (UTC)", "org costs report --since last-month"},
+		{"Show API usage by project for last month (UTC)", "org usage report --since last-month"},
 		{"Compare spending by project", "org costs report --since 30d --compare previous"},
 		{"Check project access, keys, and spend alerts", "org audit --health"},
 		{"Audit stale project API keys (replace the example UTC cutoff)", "org audit --unused-before 2026-09-01"},

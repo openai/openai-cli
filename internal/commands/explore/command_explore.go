@@ -117,8 +117,11 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 	"org audit --unused-before 2026-09-01": {
 		{Text: "stale keys"},
 		{Text: "stale API keys"},
+		{Text: "stale project keys"},
+		{Text: "stale project API keys"},
 		{Text: "unused keys"},
 		{Text: "unused API keys"},
+		{Text: "unused project keys"},
 	},
 }
 

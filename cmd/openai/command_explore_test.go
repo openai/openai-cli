@@ -174,11 +174,18 @@ func TestMainExploreRanksCommandsForCommonTasks(t *testing.T) {
 		{"start a batch", "batches submit requests.jsonl"},
 		{"audit stale keys", "org audit --unused-before 2026-09-01"},
 		{"stale keys", "org audit --unused-before 2026-09-01"},
+		{"stale project keys", "org audit --unused-before 2026-09-01"},
+		{"review stale project keys", "org keys cleanup --project-id proj_example --unused-before 2025-01-01"},
+		{"old project keys", "org keys cleanup --project-id proj_example --unused-before 2025-01-01"},
+		{"stale organization admin keys", "admin admin-api-keys cleanup --organization org_example --unused-before 2025-01-01"},
 		{"unused API keys", "org audit --unused-before 2026-09-01"},
 		{"report last month's spend", "org costs report --since last-month"},
 		{"last month’s spend", "org costs report --since last-month"},
+		{"last month’s spending", "org costs report --since last-month"},
 		{"last month costs", "org costs report --since last-month"},
 		{"last month usage", "org usage report --since last-month"},
+		{"last month API usage", "org usage report --since last-month"},
+		{"usage for last month", "org usage report --since last-month"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url"}, "openai", "explore", tc.query)
