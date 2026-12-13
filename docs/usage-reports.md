@@ -11,9 +11,9 @@ openai admin usage report --since 30d --activity embeddings --group-by model --e
 ```
 
 The default report covers all usage activities for the last 30 complete UTC days, grouped by project.
-Use `--since last-month` for the previous UTC calendar month.
+Use `--period last-month` for the previous UTC calendar month.
 For a rolling period, use a positive number of complete UTC days followed by `d`.
-Use `--from` and `--to` together for explicit UTC dates.
+Use one date selector per report. Supply `--from` and `--to` together for explicit UTC dates.
 The start date is inclusive. The end date is exclusive.
 
 The Usage API reports different measures for each activity.
@@ -36,7 +36,14 @@ Empty reports contain no rows. A null group ID identifies unattributed usage.
 If any contributing record lacks a measure, the group reports that measure as unknown.
 The Usage API can lag behind recent activity.
 
-Text shows separate activity tables. JSON includes the UTC period, grouping, and activities.
+The terminal shows the first and last included days and separate activity tables.
+It groups digits and totals additive counts across rows. A missing count keeps the corresponding total unknown.
+A sum of project storage peaks would misrepresent daily usage. Vector store tables omit that total.
+Project tables request current names from the Projects API, including archived projects.
+Duplicate names include IDs. Unavailable names or failed lookups leave the original IDs.
+Redirected text, JSON and CSV keep the original identifiers and counts without a lookup or total rows.
+
+JSON includes the UTC period, grouping, and activities.
 Each activity has a status and its own rows.
 JSON encodes exact counts as decimal strings and missing measures as null.
 A partial JSON report has `partial: true`.

@@ -7,12 +7,12 @@ import (
 
 func TestLastCompleteUTCDays(t *testing.T) {
 	now := time.Date(2024, 3, 1, 20, 15, 0, 0, time.FixedZone("west", -8*3600))
-	from, to, err := ResolveDates("", "", "30d", now)
+	from, to, err := resolveDates("", "", "30d", "", now)
 	if err != nil || from != "2024-02-01" || to != "2024-03-02" {
 		t.Fatalf("resolved %q to %q: %v", from, to, err)
 	}
 	for _, invalid := range []string{"0d", "-2d", "+1d", "1w", "1.5d", "9223372036854775807d", "9999999999999999999999999d", "2000000d"} {
-		if _, _, err := ResolveDates("", "", invalid, now); err == nil {
+		if _, _, err := resolveDates("", "", invalid, "", now); err == nil {
 			t.Errorf("accepted invalid period %q", invalid)
 		}
 	}
@@ -29,15 +29,12 @@ func TestLastCalendarMonthUTC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		from, to, err := ResolveDates("", "", "last-month", now)
+		from, to, err := resolveDates("", "", "", "last-month", now)
 		if err != nil || from != tc.from || to != tc.to {
 			t.Errorf("at %s: got %q to %q, %v; want %s to %s", tc.now, from, to, err, tc.from, tc.to)
 		}
 	}
-	if _, _, err := ResolveDates("2025-02-01", "2025-03-01", "last-month", time.Now()); err == nil {
-		t.Error("accepted last-month with explicit dates")
-	}
-	if _, _, err := ResolveDates("", "", "last-month", time.Date(1970, 2, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+	if _, _, err := resolveDates("", "", "", "last-month", time.Date(1970, 2, 1, 0, 0, 0, 0, time.UTC)); err == nil {
 		t.Error("accepted a month starting at the Unix epoch")
 	}
 }

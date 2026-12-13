@@ -225,12 +225,28 @@ func TestMainOrgReportsLastMonth(t *testing.T) {
 	}
 	costs, costRequests := costReportServer(t, checkMonth)
 	usage, usageRequests := usageReportFixture(t, "embeddings", "project_id", checkMonth)
-	got := runMainDispatchWithEnv(t, "bash", costReportEnv(costs), "openai", "org", "costs", "report", "--since", "last-month")
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(costs), "openai", "org", "costs", "report", "--period", "last-month")
 	require.Zero(t, got.code, got.stderr)
 	require.EqualValues(t, 1, costRequests.Load())
-	got = runMainDispatchWithEnv(t, "bash", usageReportEnv(usage), "openai", "org", "usage", "report", "--since", "last-month", "--activity", "embeddings")
+	got = runMainDispatchWithEnv(t, "bash", usageReportEnv(usage), "openai", "org", "usage", "report", "--period", "last-month", "--activity", "embeddings")
 	require.Zero(t, got.code, got.stderr)
 	require.EqualValues(t, 1, usageRequests.Load())
+}
+
+func TestMainOrgReportPeriodValidation(t *testing.T) {
+	for _, resource := range []string{"costs", "usage"} {
+		for _, args := range [][]string{
+			{"--period="}, {"--period", "30d"}, {"--period", "last-month", "--since", "30d"},
+			{"--period", "last-month", "--from", "2026-09-01", "--to", "2026-10-01"},
+			{"--period", "last-month", "--to="}, {"--since", "last-month"},
+		} {
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=http://127.0.0.1:1", "OPENAI_ADMIN_KEY=synthetic-admin"},
+				append([]string{"openai", "org", resource, "report"}, args...)...)
+			require.Equal(t, 1, got.code, "%s %v: %+v", resource, args, got)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, "--period", "%s %v", resource, args)
+		}
+	}
 }
 
 func TestMainOrgCreateCombinesFlagsAndStdin(t *testing.T) {

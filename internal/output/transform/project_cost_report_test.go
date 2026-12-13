@@ -461,3 +461,32 @@ func (ctx *costTestCancellationContext) Err() error {
 	}
 	return ctx.Context.Err()
 }
+
+func TestProjectCostCurrencyTotals(t *testing.T) {
+	load := func(results ...string) *CostAccumulator {
+		a := NewCostAccumulator(CostByProject, 1790812800, 1791417600)
+		_, _, err := a.AddPage(t.Context(), costTestPage(strings.Join(results, ",")))
+		require.NoError(t, err)
+		return a
+	}
+	a := load(costTestResult(`"a"`, "usd", "0.004"), costTestResult(`"b"`, "usd", "0.004"), costTestResult(`null`, "eur", "2.1"))
+	b := load(costTestResult(`"c"`, "usd", "1.006"), costTestResult(`null`, "eur", "1"))
+	rows, err := a.RowsComparedTo(t.Context(), b)
+	require.NoError(t, err)
+	totals, err := a.CurrencyTotals(t.Context(), b, rows)
+	require.NoError(t, err)
+	require.Len(t, totals, 2)
+	require.Equal(t, "eur", totals[0].Currency)
+	require.Equal(t, "1.1", totals[0].Change)
+	require.Equal(t, "usd", totals[1].Currency)
+	require.Equal(t, "0.008", totals[1].Amount)
+	require.Equal(t, "1.006", totals[1].ComparisonAmount)
+	require.Equal(t, "-0.998", totals[1].Change)
+
+	extreme := load(costTestResult(`"a"`, "usd", "1e2000000"), costTestResult(`"b"`, "usd", "1"))
+	rows, err = extreme.Rows(t.Context())
+	require.NoError(t, err)
+	_, err = extreme.CurrencyTotals(t.Context(), nil, rows)
+	require.ErrorIs(t, err, ErrProjectCostExpansion)
+	require.Equal(t, "1e2000000", rows[0].Amount)
+}

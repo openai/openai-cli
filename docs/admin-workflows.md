@@ -57,11 +57,14 @@ Use `openai org --help` to browse common workflows.
 These searches show read-only examples without contacting the API.
 
 ```sh
-openai explore "last month spend"
-openai explore "audit stale keys"
+openai explore "how much did I spend last month?"
+openai explore "which keys are unused?"
 ```
 
-Use `openai org costs report --since last-month` for the previous UTC calendar month.
+Use `openai org costs report --period last-month` for the previous UTC calendar month.
+Use `openai org usage report --period last-month --group-by model` to see usage by model.
+The terminal shows current project names when the Admin API key can list projects.
+For exact IDs and values, use `--format json` or `--export csv`.
 For `openai org audit --unused-before 2026-09-01`, replace the example date with your UTC cutoff.
 The audit also checks project health. It reports unknown last use separately and never deletes keys.
 

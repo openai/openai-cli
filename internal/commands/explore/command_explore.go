@@ -113,6 +113,12 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "voice cloning"},
 	},
 	"audio voices delete": {{Text: "delete a custom voice", AnyWordOrder: true}},
+	"org costs report --period last-month": {
+		{Text: "how much did I spend last month"},
+		{Text: "how much did we spend last month"},
+		{Text: "what did I spend last month"},
+		{Text: "what did we spend last month"},
+	},
 	// The bare audit checks owner access. Only the example asks for last use.
 	"org audit --unused-before 2026-09-01": {
 		{Text: "stale keys"},
@@ -122,6 +128,10 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "unused keys"},
 		{Text: "unused API keys"},
 		{Text: "unused project keys"},
+		{Text: "which keys are unused"},
+		{Text: "which keys are stale"},
+		{Text: "which API keys are unused"},
+		{Text: "which API keys are stale"},
 	},
 }
 

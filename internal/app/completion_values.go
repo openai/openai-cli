@@ -66,6 +66,7 @@ func configureCompletionValues(root *cli.Command) {
 	}
 	if group := root.Command("admin:organization:usage"); group != nil {
 		report := group.Command("report")
+		bind(report, "period", []string{"last-month"})
 		bind(report, "group-by", []string{"project", "user", "api-key", "model"})
 		bind(report, "export", []string{"csv"})
 		bind(report, "activity", usage.ReportActivities())
@@ -140,6 +141,7 @@ func configureCompletionValues(root *cli.Command) {
 	if costs := root.Command("costs"); costs != nil {
 		report := costs.Command("report")
 		formats(report, "auto", "text", "json")
+		bind(report, "period", []string{"last-month"})
 		bind(report, "group-by", []string{"project", "line-item"})
 		bind(report, "compare", []string{"previous"})
 		bind(report, "export", []string{"csv"})

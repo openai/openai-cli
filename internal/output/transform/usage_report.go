@@ -198,6 +198,42 @@ func (a *UsageAccumulator) Rows(ctx context.Context) ([]UsageRow, bool, error) {
 	return rows, partial, ctx.Err()
 }
 
+// UsageTotals combines additive counts within one activity. Separate project
+// peaks can occur on different days and cannot establish an organization peak.
+func UsageTotals(ctx context.Context, rows []UsageRow, metrics []UsageMetric) (map[string]*string, error) {
+	if len(rows) < 2 {
+		return nil, nil
+	}
+	totals := make(map[string]*string, len(metrics))
+	for _, metric := range metrics {
+		if metric.Maximum {
+			return nil, nil
+		}
+		var sum, count big.Int
+		known := true
+		totals[metric.Name] = nil
+		for _, row := range rows {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			value := row.Metrics[metric.Name]
+			if value == nil {
+				known = false
+				break
+			}
+			if _, ok := count.SetString(*value, 10); !ok {
+				return nil, errors.New("invalid usage count")
+			}
+			sum.Add(&sum, &count)
+		}
+		if known {
+			value := sum.String()
+			totals[metric.Name] = &value
+		}
+	}
+	return totals, nil
+}
+
 // Decode only report fields and reject duplicate spellings for those fields.
 func usageObject(ctx context.Context, raw []byte, fields ...string) (map[string]json.RawMessage, error) {
 	decoder := json.NewDecoder(&costJSONReader{ctx: ctx, source: bytes.NewReader(raw)})

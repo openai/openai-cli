@@ -61,6 +61,8 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 			{"rotation formats", []string{"org", "keys", "rotation-plan", "--format", "j"}, []string{"json"}},
 			{"nested setup role", []string{"admin", "organization", "projects", "setup", "--role", ""}, []string{"member", "owner"}},
 			{"compatibility setup role", []string{"admin:organization:projects", "setup", "--role", "o"}, []string{"owner"}},
+			{"org usage period", []string{"org", "usage", "report", "--period", "last"}, []string{"last-month"}},
+			{"org costs period", []string{"org", "costs", "report", "--period", ""}, []string{"last-month"}},
 			{"usage report formats", []string{"admin", "usage", "report", "--format", ""}, []string{"auto", "text", "json"}},
 			{"usage report grouping", []string{"admin", "usage", "report", "--group-by", ""}, []string{"project", "user", "api-key", "model"}},
 			{"usage report activities", []string{"admin", "usage", "report", "--activity", ""}, []string{"all", "audio-speeches", "audio-transcriptions", "code-interpreter-sessions", "completions", "decisions", "embeddings", "file-search-calls", "images", "moderations", "vector-stores", "web-search-calls"}},
