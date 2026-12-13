@@ -8,10 +8,12 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
+	"github.com/tidwall/gjson"
 )
 
 // DuplicateStore validates the source before creating a store. A non-nil result
@@ -67,7 +69,7 @@ func duplicateReviewedStore(ctx context.Context, service Service, source *openai
 		}
 		return nil, err
 	}
-	if !validStoreID(store.ID) || store.ID == sourceID {
+	if !uniqueFields(store.RawJSON(), "id") || !validStoreID(store.ID) || store.ID == sourceID {
 		return nil, workspaceFailure("The API returned an unexpected destination ID. Check vector-stores list before retrying.", nil)
 	}
 	if !duplicateDestinationMatches(store, params) {
@@ -81,9 +83,35 @@ func duplicateReviewedStore(ctx context.Context, service Service, source *openai
 	return store, nil
 }
 
+// The SDK may coerce malformed counts to zero. Check the original integer
+// values before treating a store as empty or a batch as accepted.
+func validDuplicateCounts(raw string) bool {
+	seen := make(map[string]bool)
+	valid := true
+	gjson.Parse(raw).ForEach(func(key, value gjson.Result) bool {
+		switch key.Str {
+		case "total", "completed", "failed", "cancelled", "in_progress":
+			n, err := strconv.ParseInt(value.Raw, 10, 64)
+			valid = !seen[key.Str] && err == nil && n >= 0
+			seen[key.Str] = true
+		}
+		return valid
+	})
+	return valid && seen["total"] && seen["completed"]
+}
+
+func validDuplicateStore(store *openai.VectorStore) bool {
+	return uniqueFields(store.RawJSON(), "id", "name", "status", "metadata", "description", "expires_after", "file_counts") &&
+		uniqueFields(store.JSON.Metadata.Raw()) && uniqueFields(store.JSON.ExpiresAfter.Raw()) &&
+		validDuplicateCounts(store.FileCounts.RawJSON())
+}
+
 func duplicateDestinationMatches(store *openai.VectorStore, params openai.VectorStoreNewParams) bool {
-	if store.Name != params.Name.Value || !maps.Equal(store.Metadata, params.Metadata) ||
-		store.FileCounts.Total != 0 || store.Status == "expired" || store.ExpiresAfter.Days != params.ExpiresAfter.Days {
+	counts := store.FileCounts
+	if !validDuplicateStore(store) || (store.Status != "completed" && store.Status != "in_progress") ||
+		counts.Total != 0 || counts.Completed != 0 || counts.InProgress != 0 || counts.Failed != 0 || counts.Cancelled != 0 ||
+		!MatchesName(*store, params.Name.Value) || !maps.Equal(store.Metadata, params.Metadata) ||
+		store.ExpiresAfter.Days != params.ExpiresAfter.Days {
 		return false
 	}
 	if raw := store.JSON.ExpiresAfter.Raw(); raw != "" && raw != "null" {
@@ -106,8 +134,8 @@ func duplicateDestinationMatches(store *openai.VectorStore, params openai.Vector
 func duplicateSettings(source *openai.VectorStore, name string) (openai.VectorStoreNewParams, error) {
 	params := openai.VectorStoreNewParams{Name: openai.String(name)}
 	counts := source.FileCounts
-	if source.Status != "completed" || !counts.JSON.Total.Valid() || !counts.JSON.Completed.Valid() ||
-		counts.Total < 0 || counts.Completed != counts.Total || counts.Failed != 0 || counts.Cancelled != 0 || counts.InProgress != 0 {
+	if !validDuplicateStore(source) || source.Status != "completed" ||
+		counts.Completed != counts.Total || counts.Failed != 0 || counts.Cancelled != 0 || counts.InProgress != 0 {
 		return params, workspaceFailure("Only completed stores with all files indexed can be duplicated. Check the source store.", nil)
 	}
 	if raw := source.JSON.Metadata.Raw(); raw != "null" {
@@ -154,13 +182,19 @@ func duplicateInventory(ctx context.Context, service Service, id string, total i
 		if err != nil {
 			return nil, err
 		}
+		if page.ambiguousLookup {
+			return nil, workspaceFailure("The source returned an ambiguous file list. Check its files before retrying.", nil)
+		}
 		for _, file := range page.Files {
-			if !duplicateFileID.MatchString(file.ID) || seen[file.ID] || file.VectorStoreID != id || file.Status != "completed" ||
+			chunk := file.JSON.ChunkingStrategy.Raw()
+			if !uniqueFields(file.RawJSON(), "id", "vector_store_id", "status", "attributes", "chunking_strategy") ||
+				!uniqueFields(file.JSON.Attributes.Raw()) || !uniqueFields(chunk) || !uniqueFields(gjson.Get(chunk, "static").Raw) ||
+				!duplicateFileID.MatchString(file.ID) || seen[file.ID] || file.VectorStoreID != id || file.Status != "completed" ||
 				int64(len(files)) >= total {
 				return nil, workspaceFailure("The source returned an inconsistent or unfinished file list. Check its files before retrying.", nil)
 			}
 			seen[file.ID] = true
-			fields := map[string]json.RawMessage{"chunking_strategy": json.RawMessage(file.JSON.ChunkingStrategy.Raw())}
+			fields := map[string]json.RawMessage{"chunking_strategy": json.RawMessage(chunk)}
 			if raw := file.JSON.Attributes.Raw(); raw != "" {
 				fields["attributes"] = json.RawMessage(raw)
 			}
@@ -194,7 +228,8 @@ func (s *sdkService) submitDuplicateBatch(ctx context.Context, id string, files 
 
 func duplicateBatchAccepted(batch *openai.VectorStoreFileBatch, expected int64) bool {
 	counts := batch.FileCounts
-	if !counts.JSON.Total.Valid() || !counts.JSON.Completed.Valid() || !counts.JSON.InProgress.Valid() ||
+	if !uniqueFields(batch.RawJSON(), "id", "vector_store_id", "status", "file_counts") ||
+		!validDuplicateCounts(counts.RawJSON()) || !counts.JSON.InProgress.Valid() ||
 		!counts.JSON.Failed.Valid() || !counts.JSON.Cancelled.Valid() ||
 		counts.Total != expected || counts.Failed != 0 || counts.Cancelled != 0 ||
 		counts.Completed < 0 || counts.Completed > expected || counts.InProgress != expected-counts.Completed {

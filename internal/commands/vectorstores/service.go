@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-go/v4"
@@ -20,8 +21,9 @@ type StorePage struct {
 }
 
 type FilePage struct {
-	Files []openai.VectorStoreFile
-	Next  string
+	Files           []openai.VectorStoreFile
+	Next            string
+	ambiguousLookup bool
 }
 
 // SearchPage reports continuation without inventing an unsupported API input.
@@ -67,6 +69,27 @@ func validResponseID(field respjson.Field) bool {
 	return strings.HasPrefix(raw, `"`) && raw != `""`
 }
 
+// SDK fields can only represent one value. Inspect the original keys before
+// trusting a page, target ID or receipt to authorize another write.
+func uniqueFields(raw string, names ...string) bool {
+	seen := make(map[string]bool)
+	unique := true
+	gjson.Parse(raw).ForEach(func(key, _ gjson.Result) bool {
+		if len(names) == 0 || slices.Contains(names, key.Str) {
+			unique = !seen[key.Str]
+			seen[key.Str] = true
+		}
+		return unique
+	})
+	return unique
+}
+
+// Browsing can display a page even when a lookup cannot prove completeness.
+func ambiguousInventory(raw, data, more string) bool {
+	return (more != "true" && more != "false") || !gjson.Parse(data).IsArray() ||
+		!uniqueFields(raw, "data", "has_more", "last_id")
+}
+
 // An attempted write can succeed remotely even if its response is lost or malformed.
 // Track dispatch separately from local request preparation and explicit HTTP rejection.
 type mutationAttempt struct{ uncertain bool }
@@ -103,14 +126,7 @@ func (s *sdkService) ListStores(ctx context.Context, after string) (StorePage, e
 	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return StorePage{}, workspaceFailure("The API returned an incomplete store list. Refresh stores to try again.", nil)
 	}
-	// The picker can display a page even if it cannot prove a unique match.
-	more := page.JSON.HasMore.Raw()
-	result := StorePage{
-		Stores: page.Data,
-		ambiguousLookup: (more != "true" && more != "false") ||
-			!gjson.Parse(page.JSON.Data.Raw()).IsArray() ||
-			!uniqueLookupFields(page.RawJSON(), "data", "has_more", "last_id"),
-	}
+	result := StorePage{Stores: page.Data, ambiguousLookup: ambiguousInventory(page.RawJSON(), page.JSON.Data.Raw(), page.JSON.HasMore.Raw())}
 	var last string
 	for _, store := range page.Data {
 		if !validResponseID(store.JSON.ID) {
@@ -165,7 +181,7 @@ func (s *sdkService) ListFiles(ctx context.Context, storeID, after string) (File
 	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return FilePage{}, workspaceFailure("The API returned an incomplete file list. Refresh files to try again.", nil)
 	}
-	result := FilePage{Files: page.Data}
+	result := FilePage{Files: page.Data, ambiguousLookup: ambiguousInventory(page.RawJSON(), page.JSON.Data.Raw(), page.JSON.HasMore.Raw())}
 	var last string
 	for _, file := range page.Data {
 		if !validAttachmentID(file, storeID) {

@@ -67,20 +67,25 @@ func TestDuplicateStorePreservesSettingsAndAttachments(t *testing.T) {
 
 func TestDuplicateStoreRejectsIncompleteSourceBeforeWriting(t *testing.T) {
 	for name, tc := range map[string]struct{ source, files string }{
-		"missing status":       {`{"id":"vs_source"}`, copyFiles},
-		"expired":              {strings.Replace(copySource(1), `"completed"`, `"expired"`, 1), copyFiles},
-		"malformed metadata":   {strings.Replace(copySource(1), "{}", `{"bad":false}`, 1), copyFiles},
-		"invalid expiration":   {strings.Replace(copySource(1), `"metadata":{}`, `"metadata":{},"expires_after":{"anchor":"last_active_at","days":366}`, 1), copyFiles},
-		"missing attachment":   {copySource(2), copyFiles},
-		"duplicate attachment": {copySource(2), strings.Replace(copyFiles, copyFile, copyFile+","+copyFile, 1)},
-		"repeated page":        {copySource(2), strings.Replace(copyFiles, `"has_more":false`, `"has_more":true`, 1)},
-		"inconsistent cursor":  {copySource(1), strings.Replace(copyFiles, `"has_more":false`, `"has_more":true,"last_id":"file-other"`, 1)},
-		"unindexed file":       {copySource(1), strings.Replace(copyFiles, "completed", "failed", 1)},
-		"other store":          {copySource(1), strings.Replace(copyFiles, "vs_source", "vs_other", 1)},
-		"unknown strategy":     {copySource(1), strings.Replace(copyFiles, copyChunk, `{"type":"other"}`, 1)},
-		"missing strategy":     {copySource(1), strings.Replace(copyFiles, copyChunk, "null", 1)},
-		"invalid attributes":   {copySource(1), strings.Replace(copyFiles, "9007199254740993", "[]", 1)},
-		"changed source":       {copySource(1), copyFiles},
+		"ambiguous source":       {strings.Replace(copySource(1), `"id":"vs_source"`, `"id":"vs_source","id":"vs_other"`, 1), copyFiles},
+		"ambiguous source count": {strings.Replace(copySource(1), `"total":1`, `"total":1,"total":2`, 1), copyFiles},
+		"ambiguous file page":    {copySource(1), strings.Replace(copyFiles, `"has_more":false`, `"has_more":false,"data":[]`, 1)},
+		"ambiguous file ID":      {copySource(1), strings.Replace(copyFiles, `"id":"file-first"`, `"id":"file-first","id":"file-other"`, 1)},
+		"ambiguous attributes":   {copySource(1), strings.Replace(copyFiles, `"visible":false`, `"visible":false,"visible":true`, 1)},
+		"missing status":         {`{"id":"vs_source"}`, copyFiles},
+		"expired":                {strings.Replace(copySource(1), `"completed"`, `"expired"`, 1), copyFiles},
+		"malformed metadata":     {strings.Replace(copySource(1), "{}", `{"bad":false}`, 1), copyFiles},
+		"invalid expiration":     {strings.Replace(copySource(1), `"metadata":{}`, `"metadata":{},"expires_after":{"anchor":"last_active_at","days":366}`, 1), copyFiles},
+		"missing attachment":     {copySource(2), copyFiles},
+		"duplicate attachment":   {copySource(2), strings.Replace(copyFiles, copyFile, copyFile+","+copyFile, 1)},
+		"repeated page":          {copySource(2), strings.Replace(copyFiles, `"has_more":false`, `"has_more":true`, 1)},
+		"inconsistent cursor":    {copySource(1), strings.Replace(copyFiles, `"has_more":false`, `"has_more":true,"last_id":"file-other"`, 1)},
+		"unindexed file":         {copySource(1), strings.Replace(copyFiles, "completed", "failed", 1)},
+		"other store":            {copySource(1), strings.Replace(copyFiles, "vs_source", "vs_other", 1)},
+		"unknown strategy":       {copySource(1), strings.Replace(copyFiles, copyChunk, `{"type":"other"}`, 1)},
+		"missing strategy":       {copySource(1), strings.Replace(copyFiles, copyChunk, "null", 1)},
+		"invalid attributes":     {copySource(1), strings.Replace(copyFiles, "9007199254740993", "[]", 1)},
+		"changed source":         {copySource(1), copyFiles},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var reads atomic.Int32
@@ -113,6 +118,9 @@ func TestDuplicateStoreMutationRecovery(t *testing.T) {
 		batch  string
 		known  bool
 	}{
+		{"ambiguous destination", strings.Replace(copyTarget, `"id":"vs_target"`, `"id":"vs_existing","i\u0064":"vs_target"`, 1), "", false},
+		{"ambiguous batch count", copyTarget, `{"id":"vsfb_1","vector_store_id":"vs_target","status":"completed","file_counts":{"total":1,"completed":1,"failed":0,"failed":1,"cancelled":0,"in_progress":0}}`, true},
+		{"ambiguous batch owner", copyTarget, `{"id":"vsfb_1","vector_store_id":"vs_target","vector_store_id":"vs_other","status":"completed","file_counts":{"total":1,"completed":1,"failed":0,"cancelled":0,"in_progress":0}}`, true},
 		{"create failed", "", "", false},
 		{"source ID reused", copySource(1), "", false},
 		{"batch failed", copyTarget, "", true},
@@ -216,6 +224,11 @@ func TestDuplicateStoreRejectsDestinationDrift(t *testing.T) {
 		{`"support"`, `"another description"`},
 		{`"support"`, "null"},
 		{`"total":0`, `"total":1`},
+		{`"total":0`, `"total":"0"`},
+		{`"total":0`, `"other":0`},
+		{`"completed":0`, `"completed":3`},
+		{`"status":"completed"`, `"status":"failed"`},
+		{`"status":"completed"`, `"other":"completed"`},
 	} {
 		t.Run(tc.to, func(t *testing.T) {
 			s := testService(t, func(w http.ResponseWriter, r *http.Request) {
