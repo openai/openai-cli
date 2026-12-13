@@ -133,7 +133,7 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 	root.Metadata["help-welcome"] = len(args) <= 1
 	delete(root.Metadata, "help-selected-command")
 	delete(root.Metadata, "help-selected-flag")
-	delete(root.Metadata, "help-supplied-flags")
+	delete(root.Metadata, "help-inputs")
 	if root.Command("help") == nil {
 		root.Commands = append(root.Commands, &cli.Command{
 			Name: "help", Usage: "Get command help or see help piping for shell examples", HideHelpCommand: true,
@@ -399,6 +399,12 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 		chain = append(chain, next)
 		supplied = nil
 	}
+	// Missing-input diagnostics render the same overview as explicit help.
+	// Retain the declarations without selecting help or changing dispatch.
+	current := chain[len(chain)-1]
+	if root.Metadata != nil {
+		root.Metadata["help-inputs"] = commandInputs{command: current, flags: supplied}
+	}
 	if !help {
 		return args, false
 	}
@@ -416,8 +422,7 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 		// Explicit completion options request their reference, including safe setup previews.
 		root.Metadata["help-all"] = true
 	}
-	root.Metadata["help-selected-command"] = chain[len(chain)-1]
-	root.Metadata["help-supplied-flags"] = supplied
+	root.Metadata["help-selected-command"] = current
 	return out, true
 }
 

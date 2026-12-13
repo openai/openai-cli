@@ -1,6 +1,9 @@
 package clihelp
 
 import (
+	"context"
+	"errors"
+	"io"
 	"slices"
 	"strings"
 
@@ -9,14 +12,50 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+type commandInputs struct {
+	command *cli.Command
+	flags   map[cli.Flag]bool
+}
+
+// WriteRequiredInputHelp uses the validator's list after merging request data.
+// A parser error occurs before that merge, so only the command line is known.
+func WriteRequiredInputHelp(ctx context.Context, command *cli.Command, failure error, out io.Writer) error {
+	if command.Metadata != nil {
+		var missing *request.MissingRequiredFlagsError
+		var remaining []requiredInput
+		if errors.As(failure, &missing) {
+			inputs := requiredInputs(command.VisibleFlags())
+			remaining = slices.DeleteFunc(inputs, func(input requiredInput) bool {
+				return !slices.Contains(missing.Names, input.flag.Names()[0])
+			})
+			if len(remaining) == len(inputs) || len(remaining) != len(missing.Names) {
+				remaining = nil
+			}
+		} else {
+			remaining = remainingCommandLineInputs(command)
+		}
+		command.Metadata["help-remaining-inputs"] = remaining
+		defer delete(command.Metadata, "help-remaining-inputs")
+	}
+	return WriteCommandHelp(ctx, command, out)
+}
+
+func remainingInputs(command *cli.Command) []requiredInput {
+	if command.Root().Metadata["help-selected-command"] == command {
+		return remainingCommandLineInputs(command)
+	}
+	remaining, _ := command.Metadata["help-remaining-inputs"].([]requiredInput)
+	return remaining
+}
+
 // Match only explicit command-line inputs. Help must not inspect values, read
 // stdin or open request files. A complete set of flags does not validate a request.
-func remainingInputs(command *cli.Command) []requiredInput {
-	meta := command.Root().Metadata
-	if meta["help-selected-command"] != command || command.Args() == nil {
+func remainingCommandLineInputs(command *cli.Command) []requiredInput {
+	current, _ := command.Root().Metadata["help-inputs"].(commandInputs)
+	if current.command != command || command.Args() == nil {
 		return nil
 	}
-	explicit, _ := meta["help-supplied-flags"].(map[cli.Flag]bool)
+	explicit := current.flags
 	if (len(explicit) == 0 && command.NArg() == 0) || explicit[request.RequestFileFlag(command)] {
 		return nil
 	}
