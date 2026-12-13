@@ -509,12 +509,11 @@ func TestMainFilesWorkflowHelpGroupExamples(t *testing.T) {
 			require.Equal(t, []string{
 				`openai files upload "batch requests.jsonl" --purpose batch`,
 				"openai files get file-example",
-				`openai files download file-example --output "downloaded copy.jsonl"`,
+				`openai files download file-example --output "downloaded copy.txt"`,
 			}, commands)
 			text := strings.Join(strings.Fields(examples), " ")
 			require.Contains(t, text, "Replace file-example with the returned file ID to see metadata: $ "+commands[1])
-			require.NotContains(t, text, "both commands")
-			require.Contains(t, text, "If allowed, save its contents using the input file ID: $ "+commands[2])
+			require.Contains(t, text, "Save its contents using the same file ID: $ "+commands[2])
 		})
 	}
 }
@@ -598,7 +597,7 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 		{"files get", []string{"You need Files Read."}},
 		{"files retrieve", []string{"You need Files Read."}},
 		{"files list", []string{"You need Files Read."}},
-		{"files download", []string{"You need Files Read."}},
+		{"files download", []string{"You need Files Read.", "The API does not allow downloads of user_data files."}},
 		{"files content", []string{"You need Files Read."}},
 		{"files delete", []string{"allow file deletion."}},
 	} {

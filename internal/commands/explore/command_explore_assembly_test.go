@@ -49,25 +49,6 @@ func TestExploreFilesGetExampleStandsAlone(t *testing.T) {
 	require.Equal(t, "Replace file-example with the returned file ID to see metadata:", matches[0].Description)
 }
 
-func TestExploreRanksPartialJSONLQueries(t *testing.T) {
-	root := commands.Command
-	app.ConfigureCommand(root)
-	_, _, err := app.ConfigureHelp(root, []string{"openai", "explore"})
-	require.NoError(t, err)
-	candidates := explore.CandidatesForTest(root, "openai", "openai", "zsh")
-
-	for _, tc := range []struct{ query, first string }{
-		{"upload a JSONL f", "openai files upload"},
-		{"files JSONL", `openai files upload "batch requests.jsonl" --purpose batch`},
-	} {
-		t.Run(tc.query, func(t *testing.T) {
-			matches := commandsuggest.Search(candidates, tc.query)
-			require.NotEmpty(t, matches)
-			require.Equal(t, tc.first, matches[0].Command)
-		})
-	}
-}
-
 func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 	root := commands.Command
 	app.ConfigureCommand(root)

@@ -28,15 +28,13 @@ func TestMainHelpWelcome(t *testing.T) {
 		}
 	}
 	start := helpSection(want.stdout, "START HERE", "SHORTCUTS")
-	for _, task := range []string{
-		"openai models list", "openai files --help", "openai batches --help",
-		"openai responses --help", "openai admin usage --help", "openai auth status", "openai help piping",
-	} {
-		_, rest, found := strings.Cut(start, task)
-		if !found {
-			t.Fatalf("missing or misplaced task %q: %s", task, want.stdout)
+	if !strings.Contains(start, "openai auth status") {
+		t.Errorf("missing local context check: %s", start)
+	}
+	for _, name := range []string{"files", "batches", "responses", "admin usage"} {
+		if strings.Contains(start, "openai "+name+" --help") {
+			t.Errorf("START HERE repeats the %s menu: %s", name, start)
 		}
-		start = rest
 	}
 	for _, args := range [][]string{
 		{"openai", "help"}, {"openai", "--help"}, {"openai", "-h"}, {"openai", "--h"},

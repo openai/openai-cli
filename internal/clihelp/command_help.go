@@ -72,30 +72,6 @@ func commandContent(command *cli.Command, path string) (Content, bool) {
 	return content, supplied
 }
 
-func rootTaskExamples(root *cli.Command) []Example {
-	var tasks []Example
-nextTask:
-	for _, example := range []Example{
-		{"List available models:", "models list"},
-		{"Upload, inspect, or download files:", "files --help"},
-		{"Run a batch of requests:", "batches --help"},
-		{"Send a prompt to a model:", "responses --help"},
-		{"Review organization usage:", "admin usage --help"},
-		{"Check the selected organization and project:", "auth status"},
-		{"Pipe text, files, and API requests:", "help piping"},
-	} {
-		command := root
-		for name := range strings.FieldsSeq(strings.TrimSuffix(example.Command, " --help")) {
-			command = command.Command(name)
-			if command == nil || command.Hidden {
-				continue nextTask
-			}
-		}
-		tasks = append(tasks, example)
-	}
-	return tasks
-}
-
 func commandHelpAtWidth(command *cli.Command, invocation, path string, width int) string {
 	return commandHelpAtWidths(command, invocation, path, width, width)
 }
@@ -208,7 +184,15 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			content.Examples = append(content.Examples, Example{"Admin commands for keys and limits:", "admin"})
 		}
 		if !startup {
-			content.Examples = append(content.Examples, rootTaskExamples(command)...)
+			if auth := command.Command("auth"); auth != nil && !auth.Hidden {
+				if status := auth.Command("status"); status != nil && !status.Hidden {
+					content.Examples = append(content.Examples, Example{"Check the selected organization and project:", "auth status"})
+				}
+			}
+			content.Examples = append(content.Examples, Example{"List available models:", "models list"})
+			if help := command.Command("help"); help != nil && help.Command("piping") != nil {
+				content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
+			}
 		}
 	}
 	if len(content.Examples) > 0 && exampleRun != "" {

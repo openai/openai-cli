@@ -59,7 +59,7 @@ func Configure(root *cli.Command) {
 		Examples: []clihelp.Example{
 			{Description: "Upload a Batch input file:", Command: `files upload "batch requests.jsonl" --purpose batch`},
 			{Description: "Replace file-example with the returned file ID to see metadata:", Command: `files get file-example`},
-			{Description: "If allowed, save its contents using the input file ID:", Command: `files download file-example --output "downloaded copy.jsonl"`},
+			{Description: "Save its contents using the same file ID:", Command: `files download file-example --output "downloaded copy.txt"`},
 		},
 	}
 	if upload := files.Command("upload"); upload != nil {
@@ -138,7 +138,7 @@ func Configure(root *cli.Command) {
 				return next(context.WithValue(ctx, fileCommandKey{}, fileGetCommand), command)
 			}
 		} else {
-			command.Description = "Use --output PATH to save the contents, or redirect stdout to a file.\nUse --output - to force stdout. Existing download behavior also applies in a terminal."
+			command.Description = "The API does not allow downloads of user_data files.\nUse --output PATH to save the contents, or redirect stdout to a file.\nUse --output - to force stdout."
 		}
 		if command.Metadata == nil {
 			command.Metadata = map[string]any{}

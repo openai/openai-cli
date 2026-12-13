@@ -18,38 +18,13 @@ source <(openai @completion zsh --suggestions --suggestions-only)
 Command chains such as `openai; pwd` print help and continue immediately.
 Explicit help, pipes, redirects, and shells without this integration also use ordinary output.
 
-## Find a command
+## Find a command offline
 
-Run `openai --help` to see tasks, command groups, and global flags.
-Help works offline without an API key.
+Use `openai auth status` to check the selected organization and project.
+Use `openai explore "files permissions"` to find [Files access requirements](files.md).
 
-| Task | Command |
-| --- | --- |
-| List available models with your API key | `openai models list` |
-| Upload, inspect, or download a [file](files.md) | `openai files --help` |
-| Run a batch of requests | `openai batches --help` |
-| Send a prompt to a model | `openai responses --help` |
-| Review [organization usage](usage-reports.md) | `openai admin usage --help` |
-
-Run [`openai auth status`](auth-status.md) to check the organization and project selected in the CLI.
-This local report cannot verify access. Use `openai help permissions` to investigate a permission error.
-For Admin API key setup, see `openai help setup admin`.
-
-Search offline with `openai explore "files permissions"` or `openai explore "upload a JSONL file"`.
-Explore lists matching commands without running them.
-
-Start with `openai responses create --help` for an example and common flags.
-Use `openai responses create -h --model` for one flag or `openai help --all responses create` for every flag.
-
-Existing colon-separated names still work.
-
-| Nested help | Equivalent route |
-| --- | --- |
-| `openai chat completions messages --help` | `openai chat:completions:messages --help` |
-| `openai admin projects service-accounts api-keys --help` | `openai admin:organization:projects:service-accounts:api-keys --help` |
-
-Use `openai "@completion" --help` for shell completion instructions.
-Use `openai "@manpages" --help` for instructions to generate the manual locally.
+For a short example, run `openai responses create --help`.
+Inspect one flag with `openai responses create -h --model` or list every flag with `openai help --all responses create`.
 
 ## Environment variables
 

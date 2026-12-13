@@ -168,10 +168,7 @@ func TestCompleteHelpKeepsExplicitFeatureTemplates(t *testing.T) {
 func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 	for _, invocation := range []string{"openai", "'/tmp/CLI build/openai'", "go run ./cmd/openai"} {
 		for _, width := range []int{40, 80} {
-			root := &cli.Command{Name: "openai", Commands: []*cli.Command{
-				{Name: "explore"},
-				{Name: "models", Commands: []*cli.Command{{Name: "list"}}},
-			}}
+			root := &cli.Command{Name: "openai", Commands: []*cli.Command{{Name: "explore"}}}
 			got := commandHelpAtWidth(root, invocation, "", width)
 			_, start, found := strings.Cut(got, "\nSTART HERE\n")
 			if !found || !strings.Contains(strings.Join(strings.Fields(start), " "), "Find commands. Replace browse with a keyword.") {
@@ -192,31 +189,6 @@ func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 		got := commandHelpAtWidth(&cli.Command{Name: "openai", Commands: commands}, "openai", "", 80)
 		if strings.Contains(got, "openai explore") {
 			t.Errorf("root help advertised unavailable command search:\n%s", got)
-		}
-	}
-}
-
-func TestRootHelpShowsOnlyAvailableTasks(t *testing.T) {
-	root := &cli.Command{Name: "openai", Commands: []*cli.Command{
-		{Name: "models", Commands: []*cli.Command{{Name: "list"}}},
-		{Name: "files"},
-		{Name: "batches", Hidden: true},
-		{Name: "admin", Commands: []*cli.Command{{Name: "usage", Hidden: true}}},
-		{Name: "auth", Hidden: true, Commands: []*cli.Command{{Name: "status"}}},
-		{Name: "help", Commands: []*cli.Command{{Name: "piping"}}},
-	}}
-	const invocation = "'/tmp/CLI build/openai'"
-	for _, width := range []int{40, 80} {
-		got := commandHelpAtWidth(root, invocation, "", width)
-		for _, task := range []string{"models list", "files --help", "help piping"} {
-			if !strings.Contains(got, "  "+invocation+" "+task) {
-				t.Errorf("width %d: missing %q in %s", width, task, got)
-			}
-		}
-		for _, task := range []string{"batches --help", "responses --help", "admin usage --help", "auth status"} {
-			if strings.Contains(got, invocation+" "+task) {
-				t.Errorf("width %d: advertised unavailable task %q in %s", width, task, got)
-			}
 		}
 	}
 }
