@@ -45,11 +45,11 @@ func TestMainNestedFlagErrorRecovery(t *testing.T) {
 						message, _ = payload["message"].(string)
 					}
 					help := "openai " + strings.Join(route, " ") + " " + tc.operation + " --help"
-					want := tc.message + "\nHelp: " + help
+					want := tc.message + "\nOptions and examples: " + help
 					if message != want {
 						t.Fatalf("got %q, want %q", message, want)
 					}
-					_, copiedHelp, found := strings.Cut(message, "Help: ")
+					_, copiedHelp, found := strings.Cut(message, "Options and examples: ")
 					if !found {
 						t.Fatal("missing scoped recovery help")
 					}

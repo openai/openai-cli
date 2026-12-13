@@ -63,17 +63,17 @@ func TestMainRequiredInputShowsCommandHelp(t *testing.T) {
 func TestMainRequiredInputHelpAfterMergingRequest(t *testing.T) {
 	_, env, requests := localRecoveryEnvironment(t)
 	for _, tc := range []struct {
-		name, stdin, flag, key string
-		args                   []string
+		name, stdin, flag, value, key string
+		args                          []string
 	}{
-		{"pipe", `{"input":"synthetic-private"}`, "--model", "model", []string{"embeddings", "create"}},
-		{"flags and pipe", "input_file_id: synthetic-private", "--completion-window", "completion_window", []string{"batches", "create", "--endpoint", "/v1/responses"}},
-		{"request file", `{"model":"synthetic-private"}`, "--message", "messages", []string{"chat", "completions", "create", "--request-file", "-"}},
+		{"pipe", `{"input":"synthetic-private"}`, "--model", "MODEL", "model", []string{"embeddings", "create"}},
+		{"flags and pipe", "input_file_id: synthetic-private", "--completion-window", "TEXT", "completion_window", []string{"batches", "create", "--endpoint", "/v1/responses"}},
+		{"request file", `{"model":"synthetic-private"}`, "--message", "VALUE", "messages", []string{"chat", "completions", "create", "--request-file", "-"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := append([]string{"openai"}, tc.args...)
 			got := runMainDispatchWithStdin(t, "bash", env, shellFileInput(t, []byte(tc.stdin)), args...)
-			want := "\nREQUIRED FLAGS NOT SUPPLIED\n  " + tc.flag + "\n  JSON/YAML keys: " + tc.key + ".\n"
+			want := "\n  Still needed: " + tc.flag + "=" + tc.value + "\n  JSON/YAML keys: " + tc.key + ".\n"
 			if got.code != 1 || got.stdout != "" || !strings.HasPrefix(got.stderr, "Missing required options: "+tc.flag+".\n") ||
 				!strings.Contains(got.stderr, want) || strings.Contains(got.stderr, "synthetic-private") || requests.Load() != 0 {
 				t.Fatalf("missing input after merge: %+v; requests=%d", got, requests.Load())

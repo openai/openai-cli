@@ -57,7 +57,7 @@ func TestStdinValueErrorUsesEffectiveCommandScope(t *testing.T) {
 			if !errors.As(err, &typed) {
 				t.Fatalf("expected typed stdin failure, got %v", err)
 			}
-			want += "\nHelp: openai group create --help"
+			want += "\nOptions and examples: openai group create --help"
 			if got := localErrorMessage(root, err); got != want || strings.Contains(got, "synthetic-private") {
 				t.Fatalf("wrong scoped stdin recovery: got %q, want %q", got, want)
 			}
@@ -87,7 +87,7 @@ func TestStdinValueErrorOutranksGenericJSONCause(t *testing.T) {
 			if !errors.Is(err, cause) {
 				t.Fatalf("lost JSON cause: %v", err)
 			}
-			want := "Invalid piped input for --limit. Expected an integer, such as 1.\nHelp: openai list --help"
+			want := "Invalid piped input for --limit. Expected an integer, such as 1.\nOptions and examples: openai list --help"
 			if got := localErrorMessage(root, err); got != want {
 				t.Fatalf("generic JSON cause masked stdin provenance: %q", got)
 			}

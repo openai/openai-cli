@@ -110,7 +110,7 @@ func TestMainParserRecoveryNativeShell(t *testing.T) {
 			dir := t.TempDir()
 			for _, args := range []string{"models list --max-itmes=synthetic-private-value", "models list --max-items=synthetic-private-value", "models retrieve --model", "batches retrieve --poll-interval=synthetic-private-value"} {
 				got := runNativeShell(t, shell, other, dir, "http://127.0.0.1:1", invocation+" "+args)
-				_, recovery, found := strings.Cut(got.stderr, "Help: ")
+				_, recovery, found := strings.Cut(got.stderr, "Options and examples: ")
 				recovery = strings.TrimSpace(recovery)
 				if got.code != 1 || !found || !strings.HasPrefix(recovery, invocation+" ") || strings.Contains(got.stderr, "synthetic-private-") {
 					t.Fatalf("recovery lost executable identity or privacy: %+v", got)

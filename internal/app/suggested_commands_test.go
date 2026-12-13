@@ -113,7 +113,7 @@ func TestSuggestedParserGuidanceKeepsUnsafeNamesPlain(t *testing.T) {
 		var recorder commandRecorder
 		commandsuggest.SetRecorder(command, &recorder)
 		text := parserErrorGuidance(command, "Missing required options.", &output)
-		require.Contains(t, text, "Help:")
+		require.Contains(t, text, "Options and examples:")
 		require.Empty(t, recorder)
 	}
 }

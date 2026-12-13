@@ -18,12 +18,12 @@ func TestMainUnavailableOptionsExplainScope(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"file", []string{"models", "list", "--file=synthetic-private-value"}, "The --file option is not available for this command.\nHelp: openai models list --help"},
-		{"number", []string{"models", "list", "--temperature", "0.2"}, "The --temperature option is not available for this command.\nHelp: openai models list --help"},
-		{"parent scope", []string{"files", "--limit", "2", "list"}, "The --limit option is not available for this command.\nHelp: openai files --help"},
-		{"literal separator", []string{"models", "list", "--", "--file", "synthetic-private-value"}, "Unexpected extra arguments.\nHelp: openai models list --help"},
-		{"private unknown", []string{"models", "list", "--synthetic-private-option=synthetic-private-value"}, "An option is not recognized.\nHelp: openai models list --help"},
-		{"control unknown", []string{"models", "list", "--synthetic-private\x1b[31m-option=synthetic-private-value"}, "An option is not recognized.\nHelp: openai models list --help"},
+		{"file", []string{"models", "list", "--file=synthetic-private-value"}, "The --file option is not available for this command.\nOptions and examples: openai models list --help"},
+		{"number", []string{"models", "list", "--temperature", "0.2"}, "The --temperature option is not available for this command.\nOptions and examples: openai models list --help"},
+		{"parent scope", []string{"files", "--limit", "2", "list"}, "The --limit option is not available for this command.\nOptions and examples: openai files --help"},
+		{"literal separator", []string{"models", "list", "--", "--file", "synthetic-private-value"}, "Unexpected extra arguments.\nOptions and examples: openai models list --help"},
+		{"private unknown", []string{"models", "list", "--synthetic-private-option=synthetic-private-value"}, "An option is not recognized.\nOptions and examples: openai models list --help"},
+		{"control unknown", []string{"models", "list", "--synthetic-private\x1b[31m-option=synthetic-private-value"}, "An option is not recognized.\nOptions and examples: openai models list --help"},
 	} {
 		for _, mode := range []struct {
 			name, format string
@@ -80,7 +80,7 @@ func TestMainRecoveryMovesOptionToSupportedScope(t *testing.T) {
 	}
 	payload := decodeMainStructuredError(t, "json", got.stderr)
 	message, _ := payload["message"].(string)
-	_, help, found := strings.Cut(message, "Help: ")
+	_, help, found := strings.Cut(message, "Options and examples: ")
 	if !found {
 		t.Fatal(message)
 	}

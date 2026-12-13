@@ -329,9 +329,9 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 	var inputNote string
 	if content.InputNote == "" {
 		if remaining := remainingInputs(command); len(remaining) != 0 {
-			names, keys := inputLabels(remaining)
-			out.WriteString("\n" + style.render(style.section, "REQUIRED FLAGS NOT SUPPLIED") + "\n")
-			out.WriteString(wrapDescription(names, "  ", width))
+			names, keys := inputLabels(command, remaining, true)
+			out.WriteByte('\n')
+			out.WriteString(wrapPlainDescription("Still needed: "+names, "  ", width))
 			out.WriteString(wrapDescription(keys, "  ", width))
 		} else {
 			inputNote = synopsisInputNote(command)

@@ -16,7 +16,7 @@ func TestMainAdminCredentialsLocalValidation(t *testing.T) {
 		{"admin", "organization", "projects"},
 		{"admin:organization:projects"},
 	} {
-		helpPrefix := "\nHelp: openai " + strings.Join(route, " ") + " "
+		helpPrefix := "\nOptions and examples: openai " + strings.Join(route, " ") + " "
 		for _, test := range []struct {
 			name, stdin, want string
 			args              []string

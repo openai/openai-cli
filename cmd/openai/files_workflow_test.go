@@ -596,7 +596,6 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 		{"files list", []string{read}},
 		{"files download", []string{read, "The API does not allow downloads of user_data files."}},
 		{"files content", []string{read, "The API does not allow downloads of user_data files."}},
-		{"files delete", []string{"Your API key and project role must allow file deletion."}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			path := strings.Fields(tc.path)
@@ -610,11 +609,7 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 				for _, want := range tc.wants {
 					require.Contains(t, output, want)
 				}
-				switch tc.path {
-				case "files delete":
-					require.NotContains(t, output, "Files Write")
-					require.NotContains(t, output, "Batch Write")
-				case "files upload":
+				if tc.path == "files upload" {
 					require.NotContains(t, output, "Files Read")
 				}
 			}
@@ -626,8 +621,11 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 
 func TestMainFilesPermissionHelpIsScopedToFiles(t *testing.T) {
 	env := []string{"OPENAI_BASE_URL=invalid-files-help-url"}
-	other := runMainDispatchWithEnv(t, "bash", env, "openai", "responses", "create", "--help")
-	require.Zero(t, other.code, "%s", other.stderr)
-	require.NotContains(t, other.stdout, "For restricted keys")
-	require.NotContains(t, other.stdout, "Files Write")
+	for _, path := range []string{"responses create", "files delete"} {
+		other := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+path+" --help")...)
+		require.Zero(t, other.code, "%s", other.stderr)
+		require.NotContains(t, other.stdout, "For restricted keys")
+		require.NotContains(t, other.stdout, "Files Write")
+		require.NotContains(t, other.stdout, "Batch Write")
+	}
 }

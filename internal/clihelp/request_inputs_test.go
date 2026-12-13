@@ -34,10 +34,10 @@ func TestFutureCommandInheritsRemainingInputs(t *testing.T) {
 	// Reuse the command tree. A previous invocation must not satisfy an input.
 	for _, tc := range []struct{ args, want string }{
 		{"widgets attach private --project=private --help", "--caption or --caption-structured, --notify\n  JSON/YAML keys: text."},
-		{"--project private widgets attach --notify=false -h", "--project, --widget, --caption or --caption-structured\n  JSON/YAML keys: project_id, widget_id, text."},
-		{"widgets attach --widget=private --label-structured=@private --help", "--project, --notify\n  JSON/YAML keys: project_id."},
+		{"--project private widgets attach --notify=false -h", "--project=TEXT, --widget=TEXT, --caption or --caption-structured\n  JSON/YAML keys: project_id, widget_id, text."},
+		{"widgets attach --widget=private --label-structured=@private --help", "--project=TEXT, --notify\n  JSON/YAML keys: project_id."},
 		{"widgets attach private --widget=private --notify=false --help", "--caption or --caption-structured\n  JSON/YAML keys: text."},
-		{"widgets attach --help -- private", "--widget, --caption or --caption-structured, --notify\n  JSON/YAML keys: widget_id, text."},
+		{"widgets attach --help -- private", "--widget=TEXT, --caption or --caption-structured, --notify\n  JSON/YAML keys: widget_id, text."},
 		{"widgets attach --help", ""},
 	} {
 		out.Reset()
@@ -51,9 +51,9 @@ func TestFutureCommandInheritsRemainingInputs(t *testing.T) {
 		if strings.Contains(out.String(), "private") || strings.Contains(out.String(), "--internal") {
 			t.Fatalf("%q exposed private data or a hidden flag: %s", tc.args, out.String())
 		}
-		_, rest, found := strings.Cut(out.String(), "\nREQUIRED FLAGS NOT SUPPLIED\n")
+		_, rest, found := strings.Cut(out.String(), "\n  Still needed: ")
 		got, _, _ := strings.Cut(rest, "\n\n")
-		if found != (tc.want != "") || strings.TrimSpace(got) != tc.want {
+		if found != (tc.want != "") || strings.Join(strings.Fields(got), " ") != strings.Join(strings.Fields(tc.want), " ") {
 			t.Errorf("%q: expected %q, got:\n%s", tc.args, tc.want, out.String())
 		}
 	}

@@ -237,7 +237,7 @@ func TestMainAdminInteractiveUnsupportedPlatform(t *testing.T) {
 				message = lines[4]
 			} else if test.name == "invalid destination" {
 				code = 1
-				want = "Invalid value for --base-url.\nHelp: openai --help"
+				want = "Invalid value for --base-url.\nOptions and examples: openai --help"
 			}
 			if got.code != code || got.stdout != "" || message != want {
 				t.Fatalf("unsupported setup = %+v, want %q and exit %d", got, want, code)

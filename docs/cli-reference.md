@@ -24,7 +24,7 @@ Use `openai auth status` to check the selected organization and project.
 Use `openai explore "files permissions"` to find [Files access requirements](files.md).
 
 Append `--help` to a partial command to see which required flags you still need.
-For example, `openai batches download batch-example --help` points to `--output`.
+For example, `openai batches download batch-example --help` shows `--output=PATH`.
 Help checks the command line without reading request files or piped data. The API can require additional inputs.
 Commands with custom input instructions keep them.
 

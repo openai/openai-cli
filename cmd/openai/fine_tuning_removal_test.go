@@ -17,7 +17,7 @@ func TestMainFineTuningCommandsAreUnavailable(t *testing.T) {
 	t.Cleanup(server.Close)
 	env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=synthetic-project-key", "OPENAI_ADMIN_KEY=synthetic-admin-key"}
 	const unknownCommand = "Unknown command. Run openai help to see commands."
-	const rootHelp = "\nHelp: openai --help"
+	const rootHelp = "\nOptions and examples: openai --help"
 	for _, test := range []struct {
 		resource string
 		args     []string

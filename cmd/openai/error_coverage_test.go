@@ -526,7 +526,7 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 	for _, command := range manifest.Commands {
 		path := strings.Join(command.Path, " ")
 		invocation := strings.TrimSpace("openai " + path)
-		help := "\nHelp: " + invocation + " --help"
+		help := "\nOptions and examples: " + invocation + " --help"
 		add := func(kind, flag string, suffix []string, code int, message string, declarations ...errorCoverageFlag) {
 			test := errorCoverageCase{
 				Name: strings.TrimSpace(path + "/" + kind + "/" + flag), Kind: kind,
@@ -657,7 +657,7 @@ func declaredErrorCoverageCases(manifest errorCoverageManifest) []errorCoverageC
 	// declaration and spelling at its deepest representative, not at every leaf.
 	for _, group := range manifest.Groups {
 		flag := group.Flag
-		help := "\nHelp: openai " + strings.Join(group.Representative, " ") + " --help"
+		help := "\nOptions and examples: openai " + strings.Join(group.Representative, " ") + " --help"
 		for _, spelling := range append([]string{flag.Name}, flag.Aliases...) {
 			suffix, message := errorCoverageFlagSpelling(spelling), ""
 			if flag.TakesValue {
@@ -1269,7 +1269,7 @@ func TestErrorCoverageModelsFrameworkFlags(t *testing.T) {
 			if stage == "input" {
 				flag = "--resource-id"
 			}
-			want := "Missing required options: " + flag + ".\nHelp: openai " + stage + " --help"
+			want := "Missing required options: " + flag + ".\nOptions and examples: openai " + stage + " --help"
 			if cases[index].Message != want || !slices.Contains(cases[index].Contracts, "required-stage:"+stage) {
 				t.Fatalf("required stage %s: %+v; want %q", stage, cases[index], want)
 			}

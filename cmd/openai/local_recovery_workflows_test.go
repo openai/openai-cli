@@ -95,13 +95,13 @@ func TestMainRecoveryRequiredValidationStages(t *testing.T) {
 				args := append([]string{"--project", "synthetic-private-project"}, stage.args...)
 				failed := runLocalRecovery(t, env, mode, args...)
 				message := localRecoveryMessage(t, failed, mode, 1)
-				want := "Missing required options: " + stage.flag + ".\nHelp: openai batches download --help"
+				want := "Missing required options: " + stage.flag + ".\nOptions and examples: openai batches download --help"
 				helpArgs := append(append([]string{"openai"}, args...), "--help")
 				if mode.structured || mode.extract {
 					if message != want {
 						t.Fatalf("structured input recovery: %q; want %q", message, want)
 					}
-					_, helpCommand, _ := strings.Cut(message, "Help: ")
+					_, helpCommand, _ := strings.Cut(message, "Options and examples: ")
 					helpArgs = strings.Fields(helpCommand)
 				}
 				help := runMainDispatchWithEnv(t, "", env, helpArgs...)

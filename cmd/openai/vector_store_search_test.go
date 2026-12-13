@@ -182,7 +182,7 @@ func TestMainVectorStoreSearchIncompleteMatches(t *testing.T) {
 
 func TestMainVectorStoreSearchLocalInputRecovery(t *testing.T) {
 	const repairedBody = `{"query":"synthetic-private-query","filters":{"type":"eq","key":"category","value":"guides"},"ranking_options":{"score_threshold":0.5}}`
-	const helpPrefix = "Help: "
+	const helpPrefix = "Options and examples: "
 	for _, tc := range []struct {
 		name, broken, repaired, message string
 	}{

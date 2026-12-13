@@ -28,13 +28,13 @@ func TestParserErrorGuidanceTypes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := &cli.Command{Name: "openai", Flags: []cli.Flag{test.flag}}
 			got := localErrorMessage(root, errors.New(`invalid value "synthetic-private-value" for flag -value: synthetic-private-reason`))
-			want := "Invalid value for --value. " + test.want + "\nHelp: openai --help"
+			want := "Invalid value for --value. " + test.want + "\nOptions and examples: openai --help"
 			if got != want {
 				t.Errorf("message = %q, want %q", got, want)
 			}
 		})
 	}
-	if got := localErrorMessage(nil, errors.New("flag provided but not defined: -synthetic-private-flag")); got != "An option is not recognized.\nHelp: openai --help" {
+	if got := localErrorMessage(nil, errors.New("flag provided but not defined: -synthetic-private-flag")); got != "An option is not recognized.\nOptions and examples: openai --help" {
 		t.Errorf("nil command diagnostic = %q", got)
 	}
 }
@@ -80,7 +80,7 @@ func TestParserErrorSuggestionsRespectScope(t *testing.T) {
 				t.Fatal("expected parser failure")
 			}
 			got := localErrorMessage(root, err)
-			if !strings.Contains(got, "Help: openai models list --help") {
+			if !strings.Contains(got, "Options and examples: openai models list --help") {
 				t.Errorf("missing scoped recovery command: %q", got)
 			}
 			if test.suggestion == "" {
@@ -104,7 +104,7 @@ func TestParserErrorTypeUsesChildFlag(t *testing.T) {
 	ConfigureCommandErrors(root)
 	err := root.Run(t.Context(), []string{"openai", "create", "-p", "synthetic-private-value"})
 	got := localErrorMessage(root, err)
-	if got != "Invalid value for --project. Expected an integer, such as 1.\nHelp: openai create --help" {
+	if got != "Invalid value for --project. Expected an integer, such as 1.\nOptions and examples: openai create --help" {
 		t.Errorf("shadowed flag diagnostic = %q", got)
 	}
 }

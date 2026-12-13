@@ -21,7 +21,7 @@ func TestMainPipedValueErrorsRecoverRequests(t *testing.T) {
 		{
 			name: "Files query integer", path: "/files", method: http.MethodGet,
 			args:        []string{"files", "list"},
-			message:     "Invalid piped input for --limit. Expected an integer, such as 1.\nHelp: openai files list --help",
+			message:     "Invalid piped input for --limit. Expected an integer, such as 1.\nOptions and examples: openai files list --help",
 			broken:      []string{`{"limit":"synthetic-private-value","purpose":"user_data","order":"asc"}`, "limit: synthetic-private-value\npurpose: user_data\norder: asc\n"},
 			repaired:    []string{`{"limit":1,"purpose":"user_data","order":"asc"}`, "limit: 1\npurpose: user_data\norder: asc\n"},
 			contentType: "application/json",
@@ -30,7 +30,7 @@ func TestMainPipedValueErrorsRecoverRequests(t *testing.T) {
 		{
 			name: "Chat nested boolean", path: "/chat/completions", method: http.MethodPost,
 			args:        []string{"chat", "completions", "create"},
-			message:     "Invalid piped input for --stream-options.include-usage. Expected a boolean (true or false).\nHelp: openai chat completions create --help",
+			message:     "Invalid piped input for --stream-options.include-usage. Expected a boolean (true or false).\nOptions and examples: openai chat completions create --help",
 			broken:      []string{`{"model":"synthetic-model","messages":[{"role":"user","content":"synthetic-private-prompt"}],"stream":true,"stream_options":{"include_usage":"synthetic-private-value","include_obfuscation":false},"temperature":0,"max_completion_tokens":null}`, "model: synthetic-model\nmessages:\n  - role: user\n    content: synthetic-private-prompt\nstream: true\nstream_options:\n  include_usage: synthetic-private-value\n  include_obfuscation: false\ntemperature: 0\nmax_completion_tokens: null\n"},
 			repaired:    []string{`{"model":"synthetic-model","messages":[{"role":"user","content":"synthetic-private-prompt"}],"stream":true,"stream_options":{"include_usage":false,"include_obfuscation":false},"temperature":0,"max_completion_tokens":null}`, "model: synthetic-model\nmessages:\n  - role: user\n    content: synthetic-private-prompt\nstream: true\nstream_options:\n  include_usage: false\n  include_obfuscation: false\ntemperature: 0\nmax_completion_tokens: null\n"},
 			contentType: "text/event-stream",
@@ -104,7 +104,7 @@ func TestMainPipedValueErrorsRecoverRequests(t *testing.T) {
 					if message != tc.message {
 						t.Fatalf("got %q, want %q", message, tc.message)
 					}
-					_, help, found := strings.Cut(message, "Help: ")
+					_, help, found := strings.Cut(message, "Options and examples: ")
 					if !found {
 						t.Fatal("missing copied help")
 					}

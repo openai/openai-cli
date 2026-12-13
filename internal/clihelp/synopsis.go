@@ -172,10 +172,10 @@ type structuredOption interface{ StructuredTarget() cli.Flag }
 
 // A CLI-only option can be required without accepting a piped request field.
 type requiredInput struct {
-	flag    cli.Flag
-	name    string
-	key     string
-	request bool
+	flag        cli.Flag
+	alternative string
+	key         string
+	request     bool
 }
 
 func requiredInputs(flags []cli.Flag) []requiredInput {
@@ -190,10 +190,7 @@ func requiredInputs(flags []cli.Flag) []requiredInput {
 		if !isRequired(flag) || len(flag.Names()) == 0 {
 			continue
 		}
-		item := requiredInput{flag: flag, name: optionSpelling(flag)}
-		if alternative := alternatives[flag]; alternative != "" {
-			item.name += " or " + alternative
-		}
+		item := requiredInput{flag: flag, alternative: alternatives[flag]}
 		if input, ok := flag.(requestflag.InRequest); ok {
 			for _, key := range []string{input.GetBodyPath(), input.GetPathParam(), input.GetQueryPath(), input.GetHeaderPath()} {
 				if key != "" {
@@ -208,10 +205,16 @@ func requiredInputs(flags []cli.Flag) []requiredInput {
 	return inputs
 }
 
-func inputLabels(inputs []requiredInput) (string, string) {
+func inputLabels(command *cli.Command, inputs []requiredInput, showValues bool) (string, string) {
 	var names, keys []string
 	for _, input := range inputs {
-		names = append(names, input.name)
+		name := optionSpelling(input.flag)
+		if input.alternative != "" {
+			name += " or " + input.alternative
+		} else if showValues {
+			name = synopsisFlag(command, input.flag)
+		}
+		names = append(names, name)
 		if input.key != "" && !slices.Contains(keys, input.key) {
 			keys = append(keys, input.key)
 		}
@@ -228,7 +231,7 @@ func synopsisInputNote(command *cli.Command) string {
 	if len(inputs) == 0 {
 		return ""
 	}
-	names, keys := inputLabels(inputs)
+	names, keys := inputLabels(command, inputs, false)
 	note := "Required request inputs: " + names + ". Supply them through flags or piped JSON/YAML."
 	if len(positionalHelpFlags(command, command.VisibleFlags())) > 0 {
 		note += " The shown positional arguments can replace their matching flags."

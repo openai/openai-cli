@@ -170,7 +170,6 @@ func Configure(root *cli.Command) {
 		{"retrieve", 0, read},
 		{"content", 0, download},
 		{"list", 0, read},
-		{"delete", 0, "Your API key and project role must allow file deletion."},
 	} {
 		if command := files.Command(action.name); command != nil {
 			if command.Metadata == nil {

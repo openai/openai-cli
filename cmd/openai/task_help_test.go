@@ -10,22 +10,22 @@ import (
 func TestMainTaskHelpRemainingInputs(t *testing.T) {
 	for _, tc := range []struct{ args, remaining string }{
 		{"embeddings create --model private", "--input or --input-structured"},
-		{"embeddings create --input-structured=@private", "--model"},
-		{"batches create --endpoint private", "--completion-window, --input-file-id"},
-		{"batches download private", "--output"},
+		{"embeddings create --input-structured=@private", "--model=MODEL"},
+		{"batches create --endpoint private", "--completion-window=TEXT, --input-file-id=TEXT"},
+		{"batches download private", "--output=PATH"},
 		{"vector-stores search private", "--query or --query-structured"},
-		{"vector-stores files retrieve --file-id private", "--vector-store-id"},
-		{"beta chatkit sessions create --workflow.id private", "--user"},
-		{"admin groups users create --group-id private", "--user-id"},
-		{"org keys cleanup --project-id private", "--unused-before"},
-		{"uploads create --bytes 0 --filename private", "--mime-type, --purpose"},
+		{"vector-stores files retrieve --file-id private", "--vector-store-id=VECTOR_STORE_ID"},
+		{"beta chatkit sessions create --workflow.id private", "--user=TEXT"},
+		{"admin groups users create --group-id private", "--user-id=TEXT"},
+		{"org keys cleanup --project-id private", "--unused-before=TEXT"},
+		{"uploads create --bytes 0 --filename private", "--mime-type=TEXT, --purpose=TEXT"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=invalid-help-url"}, strings.Fields("openai "+tc.args+" --help")...)
 			require.Zero(t, got.code, got.stderr)
 			require.Empty(t, got.stderr)
 			require.NotContains(t, got.stdout, "private")
-			require.Contains(t, got.stdout, "\nREQUIRED FLAGS NOT SUPPLIED\n  "+tc.remaining+"\n")
+			require.Contains(t, got.stdout, "\n  Still needed: "+tc.remaining+"\n")
 			require.NotContains(t, got.stdout, "Required request inputs:")
 		})
 	}

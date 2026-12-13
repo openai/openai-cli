@@ -39,7 +39,6 @@ API REQUESTS
 SCRIPT OUTPUT
    Use --format json for structured results. For API lists, use --format jsonl for one item per line.
    Results go to stdout. Errors go to stderr.
-   Check the exit status before using output. A failed request can leave partial results.
        {{suggestFor . (printf "%s models list --format jsonl" $run) "bash" "zsh"}}
 {{else}}
 Use a printable executable path to copy the Bash and zsh pipeline examples.
