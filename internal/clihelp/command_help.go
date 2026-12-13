@@ -571,13 +571,13 @@ var examples = map[string][]Example{
 	"images inline on":  {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline off": {{"Turn automatic image previews off:", "images inline off"}},
 
-	"embeddings create":          {{"Embed two texts:", `embeddings create --model text-embedding-3-small --input-structured "[red, blue]"`}},
-	"moderations create":         {{"Check two texts:", `moderations create --input-structured "[red, blue]"`}},
-	"conversations create":       {{"Start with a user message:", `conversations create --item "{type: message, role: user, content: Hello}"`}},
-	"conversations items create": {{"Add a user message:", `conversations items create conv_abc123 --item "{type: message, role: user, content: Hello}"`}},
+	"embeddings create":          {{"Embed two texts:", `embeddings create --model text-embedding-3-small --input-structured "[hi, bye]"`}},
+	"moderations create":         {{"Check two texts:", `moderations create --input-structured "[hi, bye]"`}},
+	"conversations create":       {{"Start with a user message:", `conversations create --item "{role: user, content: Hi}"`}},
+	"conversations items create": {{"Add a user message:", `conversations items create conv_1 --item "{role: user, content: Hi}"`}},
 	"uploads complete":           {{"Supply part IDs in file order:", "uploads complete upload_abc123 --part-id part_a --part-id part_b"}},
 	"vector-stores files create": {{"Attach an uploaded file:", "vector-stores files create vs_abc123 --file-id file-abc123"}},
-	"vector-stores search":       {{"Search for two terms:", `vector-stores search vs_abc123 --query-structured "[refunds, returns]"`}},
+	"vector-stores search":       {{"Search for two terms:", `vector-stores search vs_abc123 --query-structured "[fees, taxes]"`}},
 }
 
 func isRequired(flag cli.Flag) bool {

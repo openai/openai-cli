@@ -44,19 +44,19 @@ func TestMainTaskHelpUsageReport(t *testing.T) {
 			got := runMainDispatch(t, "bash", strings.Fields("openai "+args)...)
 			require.Zero(t, got.code, got.stderr)
 			require.Empty(t, got.stderr)
-			require.Contains(t, got.stdout, "$ openai admin usage report --since 7d --activity completions --group-by project\n")
+			require.Contains(t, got.stdout, "$ openai admin usage report --since 7d --activity completions\n")
 		}
 	}
 }
 
 func testTaskHelpExamples(t *testing.T, shell nativeShell, invocation string) {
-	const message = `{"items":[{"type":"message","role":"user","content":"Hello"}]}`
+	const message = `{"items":[{"role":"user","content":"Hi"}]}`
 	for _, tc := range []struct{ path, endpoint, body string }{
-		{"embeddings create", "/embeddings", `{"model":"text-embedding-3-small","input":["red","blue"]}`},
-		{"moderations create", "/moderations", `{"input":["red","blue"]}`},
+		{"embeddings create", "/embeddings", `{"model":"text-embedding-3-small","input":["hi","bye"]}`},
+		{"moderations create", "/moderations", `{"input":["hi","bye"]}`},
 		{"conversations create", "/conversations", message},
-		{"conversations items create", "/conversations/conv_abc123/items", message},
-		{"vector-stores search", "/vector_stores/vs_abc123/search", `{"query":["refunds","returns"]}`},
+		{"conversations items create", "/conversations/conv_1/items", message},
+		{"vector-stores search", "/vector_stores/vs_abc123/search", `{"query":["fees","taxes"]}`},
 		{"vector-stores files create", "/vector_stores/vs_abc123/files", `{"file_id":"file-abc123"}`},
 		{"uploads complete", "/uploads/upload_abc123/complete", `{"part_ids":["part_a","part_b"]}`},
 	} {

@@ -458,7 +458,7 @@ func configureHelpGroups(root *cli.Command) {
 					Description: command.Description,
 					Examples: []clihelp.Example{{
 						Description: "Completions by project for seven complete UTC days (Admin API key):",
-						Command:     "admin usage report --since 7d --activity completions --group-by project",
+						Command:     "admin usage report --since 7d --activity completions",
 					}},
 				})
 			}
