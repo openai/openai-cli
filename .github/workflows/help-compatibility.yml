@@ -1438,7 +1438,7 @@ jobs:
                       '{"id":"batch_example","object":"batch"}', '{"id":"batch_example","object":"batch","status":null}',
                       '{"id":"batch_example","object":"batch","status":[]}',
                       '{"id":"batch_example","object":"batch","status":"completed","warning":"Review_batch."}',
-                      '{"id":"batch_example","object":"batch","status":"completed","new_field":null}',
+                      '{"id":"batch_example","object":"batch","status":"completed","new_field":{"detail":"preserve"}}',
                       '{"id":"batch_example","object":"batch","status":"completed","shutdown_date":null}',
                       '{"id":"batch_example","object":"batch","status":"failed","errors":{"data":[{"message":"Review_request."}]}}',
                       '{"id":"batch_first","id":"batch_second","object":"batch","status":"completed"}',
@@ -1469,7 +1469,7 @@ jobs:
                       'admin.organization.projects{"id":"proj_example","object":"organization.project","name":"Synthetic","status":"active","warning":"Review_project."}',
                       'admin.organization.projects{"id":"proj_example","object":"organization.project","psp_decryption_key_id":"example"}',
                       'admin.organization.projects{"id":"proj_example","object":"organization.project","psp_decryption_key_id":null,"psp_decryption_key_id":"example"}',
-                      'admin.organization.projects{"id":"proj_example","object":"organization.project","future_field":null}',
+                      'admin.organization.projects{"id":"proj_example","object":"organization.project","future_field":["preserve"]}',
                       'admin.organization.projects{"id":"proj_example","object":"organization.project","name":"First","name":"Second","status":"active"}',
                   ],
                   'TestProjectListTableByteSizes': [

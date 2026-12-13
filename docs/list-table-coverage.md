@@ -1,43 +1,58 @@
 # CLI list table coverage
 
-SDK-1616 covers 53 generated list operations. The configured CLI exposes 49 of them through 125 command spellings. Aliases share their canonical operation.
+The CLI registers 46 of the 50 generated list operations. Aliases share the same operation.
+The terminal tests also cover local lists, such as profiles and image history.
 
-The audit traces `list` and `list_*` operations to their response schemas in `api_reference/openapi.transformed.yml`. It also walks the configured command tree after aliases and handwritten actions are installed. The audit measures schema-based fixtures at 106 columns. Mock API checks exercise the new tables through the CLI in a terminal.
+## Choosing a table
 
-## Role lists and compact overviews
+Interactive lists use a table when the primary ID and column headings fit.
+Compact tables select stable columns. Additional scalar metadata stays available with `--format text`.
+If the compact table would show only IDs, the CLI tries to show all scalar fields.
+When those fields exceed the terminal width, the CLI reuses the compact table.
+Each page can show additional fields again when they fit.
+Lists without a compact layout show all scalar fields when they fit.
+Disabled or banned organization users keep their account details in labeled output.
+Use `--format json` for the original API data.
 
-Role catalogs show the name, full role ID, resource type, kind, and permission count. Assignment lists also show the number of inheritance sources. A dash means the source data is unavailable. Zero means the API returned an empty source array.
+Project API key tables show the project, name, owner, masked key and full key ID.
+The CLI adds `KEY STATUS` when the API supplies it. A dash means the record omitted the status.
+Owner access and key status are independent. Inactive owner access, revocation times and configured spend limits need details.
 
-Other compact overviews select stable fields from the declared API schema. They keep the primary ID complete. Use `--format text` for the role description, full permissions, and other labeled details. Use `--format json` for structured data.
+Role tables show the name, full role ID, resource type, kind and permission count.
+Assignment lists also show the number of inheritance sources.
+A dash means the API omitted the source data. Zero means the API returned an empty array.
 
-Resource names below are canonical operation names. The method is `list` unless the table gives another method.
+Models and webhook event types use dedicated viewers. Batch watch and other streams use their own output paths.
 
-| Presentation | Generated operations |
+## When labeled details are useful
+
+A single record can require details for the whole page.
+Examples include diagnostics, ambiguous fields, unfamiliar nested data and IDs that cannot fit.
+The schema tests cover these cases.
+
+| API examples | What the CLI preserves |
 | --- | --- |
-| New role tables | `admin.organization.roles`, `admin.organization.groups.roles`, `admin.organization.users.roles`, `admin.organization.projects.roles`, `admin.organization.projects.groups.roles`, `admin.organization.projects.users.roles` |
-| New compact resource overviews | `admin.organization.certificates`, `admin.organization.projects.certificates`, `admin.organization.invites`, `admin.organization.projects.groups`, `admin.organization.projects.rate_limits` (`list_rate_limits`), `admin.organization.projects.spend_alerts`, `admin.organization.spend_alerts`, `admin.organization.users`, `admin.organization.projects.users`, `beta.chatkit.threads`, `containers`, `containers.files`, `skills.versions`, `vector_stores.files`, `vector_stores.file_batches` (`list_files`), `videos` |
-| Existing table | `admin.organization.admin_api_keys`, `admin.organization.groups`, `admin.organization.groups.users`, `admin.organization.projects`, `audio.voice_consents`, `batches`, `beta.assistants`, `files`, `models`, `skills`, `vector_stores`, `webhooks`, `webhooks.event_types` |
+| Batches with failures | Failed request counts and the error file ID. Successful batches use a table. |
+| Audit logs | Event-specific actors, targets and changes. |
+| External keys and external storage | Provider-specific settings. |
+| ChatKit thread items, chat completions, chat messages, conversation items and response input items | Message content, tool calls and attachments. |
 
-Models uses its existing catalog viewer. The Webhook Event Types action collects a single API response before rendering rows. Batch watch and other streaming actions use their own output paths.
-
-## Labeled output
-
-| Generated operations | Reason |
-| --- | --- |
-| `admin.organization.audit_logs` | Event-specific payloads carry actor, target, and change details. |
-| `admin.organization.external_keys`, `admin.organization.external_storage` | Provider-specific configuration needs its labeled fields. |
-| `admin.organization.projects.api_keys`, `admin.organization.projects.service_accounts` | The inventory renderer supplies project scope and masks secret fields. |
-| `beta.chatkit.threads` (`list_items`), `beta.responses.input_items`, `beta.threads.messages`, `chat.completions`, `chat.completions.messages`, `conversations.items`, `responses.input_items` | Message content, tool calls, and attachments need room to display. |
-| `beta.threads.runs`, `beta.threads.runs.steps` | Run actions, errors, usage, and step details need their labels. |
-
-The renderer also uses labeled output when columns cannot fit. Unknown fields can use the full scalar table when they fit. Diagnostic records, such as failed videos and vector store files with errors, keep their details.
-
-## Generated operations without a registered list command
-
-The configured tree omits `fine_tuning.checkpoints.permissions`, `fine_tuning.jobs`, `fine_tuning.jobs` (`list_events`), and `fine_tuning.jobs.checkpoints`. Their generated declarations count toward the source inventory.
+The configured tree excludes four generated fine-tuning operations.
+These cover checkpoint permissions, jobs, job events and job checkpoints.
 
 ## Regression checks
 
-- `TestMainListCommandsBrowseByDefault` and `TestMainListCommandsOpenPager` walk the configured tree and exercise aliases and list activation.
-- `TestMainRoleListTable` and `TestMainRoleListTableDisplayModes` check real permission and assignment shapes, full IDs, narrow views, empty lists, and paging.
-- `TestProjectListOverview` checks compact fields and the fallback for diagnostics and unfamiliar records.
+`TestListSchemaExamples` reads the checked-in OpenAPI file and follows each response schema to its list items.
+It checks required fields and uses fixtures when the API provides no populated example.
+It adds scalar metadata to one row and checks the whole page.
+
+Run the same test against a downloaded OpenAPI snapshot by setting `OPENAI_CLI_TEST_OPENAPI` to its absolute path.
+
+```sh
+go test ./cmd/openai -run '^TestListSchemaExamples$' -count=1
+OPENAI_CLI_TEST_OPENAPI=/path/to/openapi.json go test ./cmd/openai -run '^TestListSchemaExamples$' -count=1
+```
+
+`TestMainListCommandsBrowseByDefault` and `TestMainListCommandsOpenPager` exercise the configured commands and aliases.
+New API list endpoints need a schema case. The schema tests also check both dedicated viewers.
+The tests check terminal headings and verify that the CLI waits for input before requesting another page.
