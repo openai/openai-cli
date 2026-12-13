@@ -236,7 +236,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			out.WriteString("\n" + heading("OUTPUT") + "\n")
 		}
 		if full {
-			out.WriteString(globalFlagIndex(flags, width))
+			out.WriteString(globalFlagIndex(command, flags, width))
 			if content.GlobalOptionsNote != "" {
 				out.WriteByte('\n')
 			}
@@ -477,10 +477,13 @@ func descriptionAfterSummary(description, summary string) string {
 	return strings.TrimPrefix(description, summary+" ")
 }
 
-func globalFlagIndex(flags []cli.Flag, width int) string {
-	var names []string
+func globalFlagIndex(command *cli.Command, flags []cli.Flag, width int) string {
+	// Full help accounts for every inherited spelling, including flags the
+	// command rejects. Only the overview and completion omit those flags.
+	var names, unsupported []string
 	seen := map[string]bool{}
 	for _, flag := range flags {
+		supported := SuggestFlag(command, flag)
 		for _, name := range flag.Names() {
 			if name == "" || seen[name] {
 				continue
@@ -490,10 +493,26 @@ func globalFlagIndex(flags []cli.Flag, width int) string {
 			if len(name) == 1 {
 				prefix = "-"
 			}
-			names = append(names, prefix+name)
+			if supported {
+				names = append(names, prefix+name)
+			} else {
+				unsupported = append(unsupported, prefix+name)
+			}
 		}
 	}
-	return wrapPlainDescription(strings.Join(names, ", "), "  ", width)
+	index := wrapPlainDescription(strings.Join(names, ", "), "  ", width)
+	if len(unsupported) == 0 {
+		return index
+	}
+	var out strings.Builder
+	out.WriteString(index)
+	if index != "" {
+		out.WriteByte('\n')
+	}
+	style := commandHelpStyle(command)
+	out.WriteString(style.render(style.section, wrapPlainDescription("Unsupported for this command", "  ", width)))
+	writeFlagLabels(&out, unsupported, "    ", width)
+	return out.String()
 }
 
 var examples = map[string][]Example{

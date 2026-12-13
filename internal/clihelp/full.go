@@ -21,10 +21,22 @@ type FlagGroup struct {
 
 // FlagUsage supplies display-only guidance for flags declared by Owner.
 type FlagUsage struct {
-	Owner *cli.Command
-	Names []string
-	Usage string // Optional full reference. Defaults to the declared usage.
-	Brief string // Optional overview. Defaults to the first sentence of the reference.
+	Owner       *cli.Command
+	Names       []string
+	Usage       string // Optional full reference. Defaults to the declared usage.
+	Brief       string // Optional overview. Defaults to the first sentence of the reference.
+	Unsupported bool   // Label separately in full help. Omit from the overview and completion.
+}
+
+// SuggestFlag checks the selected command without changing shared flag declarations.
+func SuggestFlag(command *cli.Command, flag cli.Flag) bool {
+	configured, _ := command.Metadata["help-flag-usages"].([]FlagUsage)
+	for _, entry := range configured {
+		if entry.Unsupported && entry.matches(flag) {
+			return false
+		}
+	}
+	return true
 }
 
 func (entry FlagUsage) matches(flag cli.Flag) bool {
@@ -157,6 +169,14 @@ func commonFlagRows(command *cli.Command, example string, width int) (string, bo
 		}
 	}
 
+	// Only promote inherited flags with an explicit brief for this command.
+	// They do not change whether the overview covers all local flags.
+	complete := localCount == len(selected)
+	for _, flag := range command.VisiblePersistentFlags() {
+		if configuredFlagBrief(command, flag) != "" && SuggestFlag(command, flag) {
+			add(flag)
+		}
+	}
 	labels := make([]string, len(selected))
 	for i, flag := range selected {
 		// Keep the list cap's value syntax visible when the synopsis folds
@@ -188,7 +208,7 @@ func commonFlagRows(command *cli.Command, example string, width int) (string, bo
 		}
 		out.WriteString(style.entry(label, description, label, style.text, width, column))
 	}
-	return out.String(), localCount == len(selected)
+	return out.String(), complete
 }
 
 func configuredFlagBrief(command *cli.Command, flag cli.Flag) string {
@@ -301,6 +321,10 @@ func writeFlagLabels(out *strings.Builder, labels []string, indent string, width
 // Use documentation interfaces for defaults and environment names. Preserve a
 // custom flag's own presentation when its signature differs from standard flags.
 func flagReference(command *cli.Command, flag cli.Flag) (string, string) {
+	// A rejected flag has no usable value syntax, default or environment setting.
+	if !SuggestFlag(command, flag) {
+		return fullFlagNames(flag, ""), commandFlagUsage(command, flag, "Unsupported for this command.")
+	}
 	heading, fallback, _ := strings.Cut(fullFlag(flag), "\t")
 	doc, ok := flag.(cli.DocGenerationFlag)
 	if !ok || heading != fullFlagNames(flag, flagValueLabel(flag)) {

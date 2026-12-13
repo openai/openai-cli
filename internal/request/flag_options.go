@@ -27,8 +27,11 @@ type PathResolver struct {
 // PreparationHooks keeps feature validation and multipart specialization with
 // assembly while shared request code owns input precedence and upload cleanup.
 type PreparationHooks struct {
-	InputContext       context.Context
-	ResolvePath        *PathResolver
+	InputContext context.Context
+	ResolvePath  *PathResolver
+	// LiteralRequestFile keeps exported request data separate from explicit
+	// command-line file references, even when stdin is otherwise trusted.
+	LiteralRequestFile bool
 	DebugCapture       debugmiddleware.CaptureOptions
 	PreflightMultipart func(map[string]any) error
 	// VariantFields selects validation and binary-path declarations for a resolved request union.
@@ -69,10 +72,7 @@ func FlagOptions(
 	if err != nil {
 		return nil, err
 	}
-	headerOptions := make([]option.RequestOption, 0, len(headers))
-	for name, values := range headers {
-		headerOptions = append(headerOptions, option.WithHeader(name, values[0]))
-	}
+	headerOptions := HeaderOptions(headers)
 
 	stdinSecurity, err := NewStdinSecurity()
 	if err != nil {
@@ -131,6 +131,9 @@ func FlagOptions(
 	stdinConsumedByPipe := false
 	hasRequestFile := RequestFileFlag(cmd) != nil && cmd.IsSet("request-file")
 	if hasRequestFile {
+		if hooks.LiteralRequestFile {
+			stdinSecurity.enabled = true
+		}
 		object, err := readRequestFile(ctx, cmd.String("request-file"), stdin, explicitStdin)
 		if err != nil {
 			return nil, err

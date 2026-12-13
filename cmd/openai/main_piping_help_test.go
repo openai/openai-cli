@@ -24,6 +24,7 @@ func TestMainPipingDiscovery(t *testing.T) {
 
 	for path, body := range map[string]string{
 		"responses create":        `{"model":"gpt-5.5","input":"Say hello"}`,
+		"decisions create":        `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`,
 		"chat completions create": `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`,
 	} {
 		args := append(strings.Fields("openai "+path), "--help")
@@ -85,6 +86,7 @@ func TestMainPipingHelpExamplesRunAsPrinted(t *testing.T) {
 			}
 			for _, tc := range []struct{ help, endpoint, body string }{
 				{"help --all responses create", "/responses", `{"model":"gpt-5.5","input":"Say hello"}`},
+				{"help --all decisions create", "/decisions", `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`},
 				{"help --all chat completions create", "/chat/completions", `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`},
 				{"help piping", "/responses", `{"model":"gpt-5.5","input":"Say hello"}`},
 			} {

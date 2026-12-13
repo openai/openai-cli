@@ -47,6 +47,9 @@ func (state *destructiveInvocation) writeResult(value gjson.Result, opts ShowJSO
 		message = "Cancellation requested for " + target.Target + "."
 	case target.completed(value) || target.Void && (state.status == http.StatusNoContent || state.empty):
 		message = target.Past + " " + target.Target + "."
+// Void SDK calls close unclaimed response bodies without reading them.
+	case target.Void && !value.Exists() && state.status == http.StatusOK && !state.empty:
+		message = "The API returned HTTP 200 for " + action + ", but the CLI did not inspect the response body. Check the target before retrying."
 	default:
 		message = "The API did not confirm the request to " + action + "."
 	}

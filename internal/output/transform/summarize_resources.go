@@ -39,7 +39,7 @@ func summarizeResource(ctx context.Context, value gjson.Result, route Route, tab
 		fields = "id filename purpose bytes status status_details expires_at"
 		omitted = "object created_at"
 	case object == "batch" && resource == "batches":
-		return projectBatchMetadata(ctx, value)
+		return projectBatchMetadata(ctx, value, table)
 	case object == "vector_store" && resource == "vector_stores":
 		fields = "id name status file_counts usage_bytes expires_at"
 		omitted = "object created_at last_active_at metadata expires_after"
@@ -61,11 +61,21 @@ func summarizeResource(ctx context.Context, value gjson.Result, route Route, tab
 	default:
 		return gjson.Result{}, false, nil
 	}
-	return summarizeResourceFields(ctx, value, strings.Fields(fields), strings.Fields(omitted))
+	return selectResourceFields(ctx, value, strings.Fields(fields), strings.Fields(omitted), resourceFieldPresent, table)
 }
 
 // Return the original fields only when the record has unique, declared keys.
 func knownResourceFields(ctx context.Context, value gjson.Result, fields, omitted []string) (map[string]gjson.Result, error) {
+	return readResourceFields(ctx, value, fields, omitted, false)
+}
+
+// Only top-level table summaries can omit additional scalar metadata.
+// Nested records, counts and explicit detail views still use exact field sets.
+func tableResourceFields(ctx context.Context, value gjson.Result, fields, omitted []string) (map[string]gjson.Result, error) {
+	return readResourceFields(ctx, value, fields, omitted, true)
+}
+
+func readResourceFields(ctx context.Context, value gjson.Result, fields, omitted []string, table bool) (map[string]gjson.Result, error) {
 	// GJSON can read partial objects, including results preserved by the SDK.
 	// Do not present a partial record as a complete resource summary.
 	validJSON := gjson.Valid(value.Raw)
@@ -89,7 +99,7 @@ func knownResourceFields(ctx context.Context, value gjson.Result, fields, omitte
 			return false
 		}
 		_, duplicate := values[key.Str]
-		if !allowed[key.Str] || duplicate {
+		if duplicate || !allowed[key.Str] && !(table && listMetadata(key.Str, child)) {
 			valid = false
 			return false
 		}
@@ -109,11 +119,11 @@ func knownResourceFields(ctx context.Context, value gjson.Result, fields, omitte
 // malformed JSON, and unfamiliar record shapes fall back to full rendering.
 // Retained JSON is copied verbatim so large numbers and nested actions/errors stay intact.
 func summarizeResourceFields(ctx context.Context, value gjson.Result, fields, omitted []string) (gjson.Result, bool, error) {
-	return selectResourceFields(ctx, value, fields, omitted, resourceFieldPresent)
+	return selectResourceFields(ctx, value, fields, omitted, resourceFieldPresent, false)
 }
 
-func selectResourceFields(ctx context.Context, value gjson.Result, fields, omitted []string, keep func(gjson.Result) bool) (gjson.Result, bool, error) {
-	values, err := knownResourceFields(ctx, value, fields, omitted)
+func selectResourceFields(ctx context.Context, value gjson.Result, fields, omitted []string, keep func(gjson.Result) bool, table bool) (gjson.Result, bool, error) {
+	values, err := readResourceFields(ctx, value, fields, omitted, table)
 	if err != nil || values == nil {
 		return gjson.Result{}, false, err
 	}

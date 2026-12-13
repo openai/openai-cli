@@ -69,12 +69,20 @@ func flagOptionsWithStdin(
 		return prepared, err
 	}
 	ctx, _ := cmd.Metadata[requestInputContextKey].(context.Context)
+	decisions := cmd.Name == "create" && localcommands.ResourceName(cmd) == "decisions"
+	if decisions && cmd.IsSet("image") && !cmd.IsSet("request-file") {
+		return nil, &localcommands.LocalError{Message: "Use --image with --request-file PATH or --request-file -."}
+	}
 	hooks := requestconfig.PreparationHooks{
 		InputContext:        ctx,
+		LiteralRequestFile:  decisions,
 		DebugCapture:        captureOptions,
 		PreflightMultipart:  func(body map[string]any) error { return audio.PreflightVoiceBody(cmd, body) },
 		ValidateCredentials: func() error { return admin.CheckCredentials(cmd) },
 		PrepareResolvedInputs: func(contents requestflag.RequestContents) error {
+			if decisions && cmd.IsSet("request-file") {
+				return restoreDecisionImages(ctx, contents.Body, cmd.StringSlice("image"))
+			}
 			if err := admin.PrepareOrgProjectCreate(cmd, contents.Body); err != nil {
 				return err
 			}

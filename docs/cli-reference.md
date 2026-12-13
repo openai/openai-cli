@@ -170,6 +170,10 @@ waits for **EOF**, even after a complete JSON object. Pipe producers must close
 their output. There is no input-read timeout flag; use your process supervisor
 if you need to bound the invocation. HTTP timeouts do not cover input reading.
 
+[`decisions create`](decisions-playground.md) also accepts `--request-file PATH` or `--request-file -`.
+This command treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
+Use `--image PATH` once per missing image in the saved request. List input images first, then question images.
+
 - **`responses create`** uses the SDK default of up to two retries for eligible
   failures. Retries resend the prepared body without rereading stdin or rerunning
   the producer; they do not resume an interrupted response event stream.

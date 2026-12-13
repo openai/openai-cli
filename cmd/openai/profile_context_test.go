@@ -238,6 +238,23 @@ func TestMainProfileRejectsConfiguredCredentialsBeforeDispatch(t *testing.T) {
 			require.NotZero(t, got.code)
 			require.Contains(t, got.stderr, "contains a credential")
 			require.NotContains(t, got.stdout+got.stderr, secret)
+			for _, args := range [][]string{{"doctor"}, {"doctor", "--network", "--format=json"}} {
+				got = run(key, args...)
+				require.Equal(t, 1, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "contains a credential")
+				require.NotContains(t, got.stderr, secret)
+			}
+			for _, args := range [][]string{
+				{flag + "=", "doctor"},
+				{"-H", "OpenAI-" + field + ": explicit_safe", "doctor"},
+				{"--profile=", "doctor"},
+			} {
+				got = run(key, append(args, "--format=json")...)
+				require.Zero(t, got.code, "%s", got.stderr)
+				require.True(t, json.Valid([]byte(got.stdout)))
+				require.NotContains(t, got.stdout+got.stderr, secret)
+			}
 			require.Empty(t, requests)
 			got = run(key, flag+"=explicit_safe", "models", "list", "--format=raw")
 			require.Zero(t, got.code, "%s", got.stderr)

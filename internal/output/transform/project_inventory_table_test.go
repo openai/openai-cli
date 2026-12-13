@@ -35,7 +35,7 @@ func TestAdminAPIKeyTableFallsBackForUnfamiliarRecords(t *testing.T) {
 	supported := gjson.Parse(prefix + `}`)
 	for _, raw := range []string{
 		prefix + `,"created_at":1.5}`,
-		prefix + `,"future":null}`,
+		prefix + `,"future":{"detail":"preserve"}}`,
 		prefix + `,"redact\u0065d_value":"unexpected duplicate"}`,
 		prefix + `,"owner":{"name":"Owner","email":"synthetic@example.invalid"}}`,
 		prefix + `,"owner":{"name":"Owner","nam\u0065":"Duplicate"}}`,
@@ -78,5 +78,46 @@ func TestProjectKeyTableKeepsUnfamiliarOwnersInDetail(t *testing.T) {
 		table, err := ProjectListTable(t.Context(), op, []gjson.Result{item})
 		require.NoError(t, err)
 		require.Empty(t, table.Headers, owner)
+	}
+}
+
+func TestProjectKeyTableLifecycle(t *testing.T) {
+	const op = "(resource) admin.organization.projects.api_keys > (method) list"
+	first := gjson.Parse(`{"object":"organization.project.api_key","redacted_value":"fixture-preview","id":"key_fixture_001","name":"Key 1","created_at":1700000000,"expires_at":null,"last_used_at":null,"owner_project_access":"active","owner":{"type":"user","user":{"id":"owner_1","email":"demo@example.invalid","name":"Avery","created_at":1700000000,"role":"owner"}},"status":"active","deleted_at":null,"spend_limit":null}`)
+	second := gjson.Parse(`{"object":"organization.project.api_key","redacted_value":"fixture-preview","id":"key_fixture_002","name":"Key 2","created_at":1700000000,"expires_at":1710000000,"last_used_at":null,"owner_project_access":"active","owner":{"type":"service_account","service_account":{"id":"owner_2","name":"CI bot","created_at":1700000000,"role":"member"}},"status":"inactive","deleted_at":null}`)
+	old := gjson.Parse(`{"object":"organization.project.api_key","id":"old"}`)
+
+	table, err := ProjectListTable(t.Context(), op, []gjson.Result{old, first, second})
+	require.NoError(t, err)
+	require.Equal(t, []string{"NAME", "OWNER", "MASKED KEY", "KEY STATUS", "KEY ID"}, table.Headers)
+	require.Equal(t, 4, table.ProtectedColumn)
+	require.Equal(t, [][]string{
+		{"-", "-", "-", "-", "old"},
+		{"Key 1", "Avery", "[redacted]", "active", "key_fixture_001"},
+		{"Key 2", "CI bot", "[redacted]", "inactive", "key_fixture_002"},
+	}, table.Rows)
+	require.Equal(t, "active", second.Get("owner_project_access").Str)
+	require.Equal(t, "fixture-preview", second.Get("redacted_value").Str)
+
+	for _, extra := range []string{
+		`"status":"active","owner_project_access":"inactive"`,
+		`"owner_project_access":"inactive"`,
+		`"status":"future"`,
+		`"status":"active","enabled":false`,
+		`"status":"active","blocked":true`,
+		`"status":"active","access_state":"denied"`,
+		`"status":"active","last_error":"retain this"`,
+		`"revision":1,"revision":2`,
+		`"status":null`,
+		`"status":"active","status":"inactive"`,
+		`"status":"inactive","deleted_at":1710000000`,
+		`"status":"active","spend_limit":{"currency":"USD","threshold_amount":1000,"interval":"month","enforcement":{"status":"inactive"}}`,
+		`"status":"active","future":{"detail":"preserve"}`,
+	} {
+		unfamiliar := gjson.Parse(strings.TrimSuffix(old.Raw, "}") + "," + extra + "}")
+		full, err := ProjectListTable(t.Context(), op, []gjson.Result{first, unfamiliar})
+		require.NoError(t, err)
+		require.Empty(t, full.Headers, extra)
+		require.Empty(t, full.Rows, extra)
 	}
 }

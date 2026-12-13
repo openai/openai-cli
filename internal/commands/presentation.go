@@ -74,6 +74,7 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization groups users":         "Manage users in an organization group.",
 	"admin organization groups roles":         "Assign and remove roles for organization groups.",
 	"admin organization roles":                "Create and manage organization roles.",
+	"admin organization text-watermarking":    "Inspect and update organization text watermarking defaults.",
 	"admin organization data-retention":       "Inspect and update organization data retention.",
 	"admin organization external-storage":     "Manage organization external storage connections.",
 	"admin organization external-keys":        "Manage and validate organization external encryption keys.",
@@ -95,6 +96,7 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization projects groups":                    "Manage project groups and their roles.",
 	"admin organization projects groups roles":              "Assign and remove roles for project groups.",
 	"admin organization projects roles":                     "Create and manage project roles.",
+	"admin organization projects text-watermarking":         "Inspect project text watermarking and configure overrides or inheritance.",
 	"admin organization projects data-retention":            "Inspect and update project data retention.",
 	"admin organization projects spend-limit":               "Inspect and update the project spend limit.",
 	"admin organization projects spend-alerts":              "Manage project spend alerts.",
@@ -139,13 +141,13 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Access", "admin-api-keys users groups roles invites"},
 		{"Projects", "projects"},
 		{"Usage and spending", "limits usage spend-limit spend-alerts"},
-		{"Security and data", "audit audit-logs certificates data-retention external-storage external-keys"},
+		{"Security and data", "audit audit-logs certificates data-retention external-storage external-keys text-watermarking"},
 	},
 	"admin organization projects": {
 		{"Access", "users groups roles service-accounts api-keys"},
 		{"Limits and permissions", "rate-limits model-permissions hosted-tool-permissions"},
 		{"Spending", "spend-limit spend-alerts"},
-		{"Security and data", "certificates data-retention"},
+		{"Security and data", "certificates data-retention text-watermarking"},
 	},
 }
 
