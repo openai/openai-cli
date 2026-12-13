@@ -66,7 +66,7 @@ func TestInventoryRejectsRedirects(t *testing.T) {
 
 			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/",
 				"--header", "X-Private: synthetic-private-header", "inventory", "export", "--project-id", "proj_synthetic",
-				"--family", "groups", "--family", "vector_store_files"})
+				"--only", "groups", "--only", "vector-store-files"})
 			if err == nil || requests.Load() != 3 || forwarded.Load() != 0 {
 				t.Fatalf("expected incomplete reads without redirects: source=%d target=%d", requests.Load(), forwarded.Load())
 			}
@@ -125,7 +125,7 @@ func TestInventoryCancelStalledVectorFilePage(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- root.Run(ctx, []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/",
-			"inventory", "export", "--project-id", "proj_synthetic", "--family", "vector_store_files"})
+			"inventory", "export", "--project-id", "proj_synthetic", "--only", "vector-store-files"})
 	}()
 	select {
 	case <-stalled:

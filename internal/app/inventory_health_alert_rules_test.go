@@ -48,7 +48,7 @@ func TestInventoryHealthAlertRulesAdminAndOpaqueCursor(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "health_alert_rules"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "health-alert-rules"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestInventoryHealthAlertRulesNoAPIKeyFallback(t *testing.T) {
 		http.Error(w, "denied", http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "health_alert_rules"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "health-alert-rules"})
 	if err == nil {
 		t.Fatal("missing Admin credential reported complete")
 	}
@@ -163,7 +163,7 @@ func TestInventoryHealthAlertRulesAdminDenialRedacted(t *testing.T) {
 		http.Error(w, "synthetic-denial-body-secret", http.StatusForbidden)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "health_alert_rules"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "health-alert-rules"})
 	if err == nil || calls.Load() != 2 {
 		t.Fatalf("denial did not fail after two requests: calls=%d err=%v", calls.Load(), err)
 	}

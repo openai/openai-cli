@@ -51,7 +51,7 @@ func TestInventorySpendLimitRouteAndFailures(t *testing.T) {
 				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "spend_limit"})
+			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "spend-limit"})
 			if (err == nil) != (tc.status == 200) {
 				t.Errorf("unexpected command result: %v", err)
 			}

@@ -45,7 +45,7 @@ func TestInventoryProjectRolesAdminAndOpaqueCursor(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "roles"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "roles"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestInventoryProjectRolesNoAPIKeyFallback(t *testing.T) {
 		http.Error(w, "denied", http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "roles"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "roles"})
 	if err == nil {
 		t.Fatal("missing Admin credential reported complete")
 	}

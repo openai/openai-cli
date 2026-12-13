@@ -73,7 +73,7 @@ func TestInventoryMixedCredentialsAndScope(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "files", "--family", "api_keys"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "files", "--only", "api-keys"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestInventoryRejectsUnsafeConfigurationBeforeRequests(t *testing.T) {
 		{"--debug", "inventory", "export", "--project-id", "proj_synthetic"},
 		{"--debug", "--debug-body", "inventory", "export", "--project-id", "proj_synthetic"},
 		{"--transform", "data", "inventory", "export", "--project-id", "proj_synthetic"},
-		{"inventory", "export", "--project-id", "proj_synthetic", "--family", "unknown"},
+		{"inventory", "export", "--project-id", "proj_synthetic", "--only", "unknown"},
 	}
 	for i, args := range cases {
 		t.Run(string(rune('a'+i)), func(t *testing.T) {
@@ -154,7 +154,7 @@ func TestInventoryShortWriteIsFailure(t *testing.T) {
 		io.WriteString(w, `{"object":"list","data":[],"has_more":false}`)
 	}))
 	defer server.Close()
-	err := root.Run(context.Background(), []string{"openai", "--profile", "", "--base-url", server.URL, "inventory", "export", "--project-id", "proj_synthetic", "--family", "files"})
+	err := root.Run(context.Background(), []string{"openai", "--profile", "", "--base-url", server.URL, "inventory", "export", "--project-id", "proj_synthetic", "--only", "files"})
 	if err == nil {
 		t.Fatal("short output write reported success")
 	}

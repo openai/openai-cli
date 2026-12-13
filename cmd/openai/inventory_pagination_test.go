@@ -58,7 +58,7 @@ func runInventoryPages(t *testing.T, family string, pages []inventoryPage, wantE
 	defer server.Close()
 
 	env := append(inventoryScopeEnv(server), "OPENAI_CUSTOM_HEADERS=X-Inventory-Marker: synthetic-private-header")
-	result := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "export", "--project-id", "proj_scope", "--family", family)
+	result := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "export", "--project-id", "proj_scope", "--only", strings.ReplaceAll(family, "_", "-"))
 	assertInventoryScopeNoCredentials(t, result)
 	assertInventoryScriptRedacted(t, result)
 	for _, marker := range forbidden {

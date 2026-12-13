@@ -44,7 +44,7 @@ func TestInventoryVectorParentPathBoundary(t *testing.T) {
 				http.Error(w, "fixture-private", http.StatusForbidden)
 			}))
 			defer server.Close()
-			args := []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "vector_store_files"}
+			args := []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "vector-store-files"}
 			err := root.Run(t.Context(), args)
 			mu.Lock()
 			got := append([]string(nil), paths...)

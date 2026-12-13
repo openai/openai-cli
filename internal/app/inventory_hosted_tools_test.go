@@ -29,7 +29,7 @@ func TestInventoryHostedToolsAdminRoute(t *testing.T) {
 
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "hosted_tools"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "hosted-tools"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestInventoryHostedToolsNoAPIKeyFallback(t *testing.T) {
 		http.Error(w, "denied synthetic-content-secret", http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "hosted_tools"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "hosted-tools"})
 	if err == nil {
 		t.Fatal("missing Admin credential reported complete")
 	}
@@ -130,7 +130,7 @@ func TestInventoryHostedToolsAdminDenialRedacted(t *testing.T) {
 		http.Error(w, "synthetic-denial-body-secret", http.StatusForbidden)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "hosted_tools"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "hosted-tools"})
 	if err == nil || calls.Load() != 1 {
 		t.Fatalf("denial did not fail after one request: calls=%d err=%v", calls.Load(), err)
 	}
@@ -171,11 +171,11 @@ func TestInventoryHostedToolsTextSummary(t *testing.T) {
 		io.WriteString(w, `{"file_search":{"enabled":true},"web_search":{"enabled":false},"image_generation":{"enabled":true},"mcp":{"enabled":false},"code_interpreter":{"enabled":true},"private":"synthetic-content-secret"}`)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "--format", "text", "inventory", "--project-id", "proj_synthetic", "--family", "hosted_tools"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "--format", "text", "inventory", "--project-id", "proj_synthetic", "--only", "hosted-tools"})
 	if err != nil || calls.Load() != 1 {
 		t.Fatalf("text summary failed: calls=%d err=%v", calls.Load(), err)
 	}
-	for _, want := range []string{"proj_synthetic  ·  1 of 1 check complete", "Hosted tools           3 of 5 enabled", "openai inventory export --project-id proj_synthetic --family hosted_tools"} {
+	for _, want := range []string{"proj_synthetic  ·  1 of 1 check complete", "Hosted tools           3 of 5 enabled", "openai inventory export --project-id proj_synthetic --only hosted-tools"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("text summary missing %q", want)
 		}

@@ -6,7 +6,7 @@ projected records as JSON to stdout. Neither command changes remote resources.
 They issue only the explicitly reviewed GET operations below.
 
 ```sh
-openai inventory --project-id proj_example --family files --family vector_stores
+openai inventory --project-id proj_example --only files,vector-stores
 openai inventory export --project-id proj_example
 ```
 
@@ -14,7 +14,7 @@ The text summary groups successful checks under Storage, Access and Settings.
 It shows the project status when available. It counts selected checks, including required vector store discovery.
 A zero count means a complete read found no visible records.
 An incomplete read shows `Unknown` or the number of records found so far.
-The export example retains your family selection. Reuse your connection and profile options when running it.
+The export example retains your resource selection. Reuse your connection and profile options when running it.
 
 The summary can reveal sensitive policy settings, including the monthly spend limit and its enforcement status.
 JSON keeps the original amount in cents and includes detailed coverage.
@@ -42,8 +42,18 @@ Redirects and SDK retries are disabled for these reads.
 
 ## Coverage and projection
 
-Repeat `--family` to select from the following fixed registry. The default is the root set of
-supported families. Equivalent selections are emitted in registry order.
+Without `--only`, inventory checks the 16 default resources.
+Use commas or repeat the flag. Both commands below select the same resources.
+
+```sh
+openai inventory --project-id proj_example --only files,vector-stores
+openai inventory --project-id proj_example --only files --only vector-stores
+```
+
+Place `--only` after `export` for JSON exports. With shell completion enabled, press Tab after a comma for more names.
+The CLI rejects empty and unknown names before sending requests. It checks each resource once in registry order.
+CLI names use hyphens. JSON uses underscores, so `vector-stores` appears as `vector_stores` in the report.
+
 List calls request up to 100 items per page. Safety limits are 1,000 pages per
 family, 4 MiB per response, 64 MiB of accounted response bodies and 100,000 projected items
 across the report. If a limit prevents a read, this marks affected families
@@ -51,7 +61,7 @@ across the report. If a limit prevents a read, this marks affected families
 The `model_permissions` singleton accepts at most 100,000 model IDs; an
 over-limit policy is not retained.
 
-To include vector-store file metadata, explicitly select `--family vector_store_files`.
+To include vector-store file metadata, explicitly select `--only vector-store-files`.
 This reads vector stores as a labeled dependency if not separately selected, then
 reads files for each discovered store. It can make many requests: at most 1,000
 child request attempts, including failures, in addition to parent discovery. The
@@ -73,7 +83,7 @@ Store `expires_at` and `last_active_at` can be null.
 Each vector-store file must include all six retained fields in the table below.
 Its `vector_store_id` must match the requested store.
 
-Example: `openai inventory export --project-id proj_example --family vector_store_files`
+Example: `openai inventory export --project-id proj_example --only vector-store-files`
 
 The 64 MiB budget counts returned bodies that fit it. A rejected or timed-out response can consume additional bytes; each response body is bounded independently.
 Each page request receives a 60-second context deadline, including its body.
@@ -83,25 +93,25 @@ the affected store `timed_out` and leaves the child family incomplete.
 Earlier validated pages remain; other families and known stores can continue.
 This is not an overall runtime limit.
 
-| Family | Reviewed GET route | Retained fields |
+| `--only` value | Reviewed GET route | Retained fields |
 | --- | --- | --- |
 | `project` | `/organization/projects/{project_id}` | ID, object, created/archived timestamps, status |
 | `files` | `/files` with explicit project header | ID, object, created/expiry timestamps, bytes, purpose |
-| `vector_stores` | `/vector_stores` with explicit project header | ID, object, created/expiry/last-active timestamps, usage bytes, status |
-| `vector_store_files` (opt-in) | `/vector_stores/{vector_store_id}/files` with explicit project header | ID, object, parent store ID, usage bytes, created timestamp, status |
+| `vector-stores` | `/vector_stores` with explicit project header | ID, object, created/expiry/last-active timestamps, usage bytes, status |
+| `vector-store-files` (opt-in) | `/vector_stores/{vector_store_id}/files` with explicit project header | ID, object, parent store ID, usage bytes, created timestamp, status |
 | `users` | `/organization/projects/{project_id}/users` | ID, object, added timestamp, role |
 | `groups` | `/organization/projects/{project_id}/groups` | Group ID, object, created timestamp, group type; project identity checked |
-| `service_accounts` | `/organization/projects/{project_id}/service_accounts` | ID, object, created timestamp, role |
+| `service-accounts` | `/organization/projects/{project_id}/service_accounts` | ID, object, created timestamp, role |
 | `certificates` | `/organization/projects/{project_id}/certificates` | ID, object, created timestamp, active |
-| `api_keys` | `/organization/projects/{project_id}/api_keys` | ID, object, created/expiry/last-used timestamps, owner access state |
-| `rate_limits` | `/organization/projects/{project_id}/rate_limits` | ID, object, model ID, six documented numeric rate limits |
+| `api-keys` | `/organization/projects/{project_id}/api_keys` | ID, object, created/expiry/last-used timestamps, owner access state |
+| `rate-limits` | `/organization/projects/{project_id}/rate_limits` | ID, object, model ID, six documented numeric rate limits |
 | `roles` | `/projects/{project_id}/roles` | ID, object, predefined-role flag |
-| `hosted_tools` | `/organization/projects/{project_id}/hosted_tool_permissions` | Five named tools' `enabled` booleans (singleton) |
-| `model_permissions` | `/organization/projects/{project_id}/model_permissions` | object, mode, model IDs (singleton) |
-| `data_retention` | `/organization/projects/{project_id}/data_retention` | object, retention type (singleton) |
-| `health_alert_rules` | `/organization/projects/{project_id}/health/alert_rules` | ID, object, enabled, version, created/updated timestamps |
-| `spend_limit` | `/organization/projects/{project_id}/spend_limit` | object, threshold amount in cents, currency, interval, enforcement status (singleton)
-| `spend_alerts` | `/organization/projects/{project_id}/spend_alerts` | ID, object, threshold amount in cents, currency, interval |
+| `hosted-tools` | `/organization/projects/{project_id}/hosted_tool_permissions` | Five named tools' `enabled` booleans (singleton) |
+| `model-permissions` | `/organization/projects/{project_id}/model_permissions` | object, mode, model IDs (singleton) |
+| `data-retention` | `/organization/projects/{project_id}/data_retention` | object, retention type (singleton) |
+| `health-alert-rules` | `/organization/projects/{project_id}/health/alert_rules` | ID, object, enabled, version, created/updated timestamps |
+| `spend-limit` | `/organization/projects/{project_id}/spend_limit` | object, threshold amount in cents, currency, interval, enforcement status (singleton)
+| `spend-alerts` | `/organization/projects/{project_id}/spend_alerts` | ID, object, threshold amount in cents, currency, interval |
 
 Spend-alert output is sensitive financial policy metadata, not a complete alert configuration. Notification channels, recipients, and subject prefixes are omitted. A 404 is incomplete because it can mean that the project or cursor was not found. Unknown selected currency or interval values are rejected as incomplete rather than silently dropped.
 
@@ -224,7 +234,7 @@ Shell redirection truncates its target before the command starts. To preserve an
   umask 077
   tmp=$(mktemp ./inventory.json.XXXXXX) || exit 1
   trap 'rm -f "$tmp"' EXIT
-  if openai inventory export --project-id proj_example --family files > "$tmp" &&
+  if openai inventory export --project-id proj_example --only files > "$tmp" &&
      jq -e '.complete == true' "$tmp" > /dev/null; then
     mv -f "$tmp" inventory.json
   else

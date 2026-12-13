@@ -35,7 +35,7 @@ func TestInventorySingleCredentialIsolation(t *testing.T) {
 			}))
 			defer server.Close()
 			env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=" + tc.api, "OPENAI_ADMIN_KEY=" + tc.admin, "NO_COLOR=1", "FORCE_COLOR=0"}
-			result := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "export", "--project-id", "proj_scope", "--family", "files", "--family", "rate_limits")
+			result := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "export", "--project-id", "proj_scope", "--only", "files", "--only", "rate-limits")
 			if result.code == 0 {
 				t.Error("missing credential should make the report incomplete")
 			}

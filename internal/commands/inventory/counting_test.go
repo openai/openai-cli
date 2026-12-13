@@ -57,7 +57,7 @@ func TestSDKBodyReadIsBounded(t *testing.T) {
 	Register(root, Options{DefaultRequestOptions: func(*cli.Command) []option.RequestOption {
 		return []option.RequestOption{option.WithBaseURL("https://example.invalid/"), option.WithAPIKey("synthetic-key")}
 	}})
-	err := root.Run(context.Background(), []string{"openai", "inventory", "export", "--project-id", "proj_example", "--family", "files"})
+	err := root.Run(context.Background(), []string{"openai", "inventory", "export", "--project-id", "proj_example", "--only", "files"})
 	var got report
 	if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
 		t.Fatalf("invalid report: %v", decodeErr)

@@ -49,7 +49,7 @@ func TestInventoryModelPermissionsRouteAndFailures(t *testing.T) {
 				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "model_permissions"})
+			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "model-permissions"})
 			if (err == nil) != (tc.status == 200) {
 				t.Errorf("unexpected command result: %v", err)
 			}
@@ -130,7 +130,7 @@ func TestInventoryModelPermissionsIDLimit(t *testing.T) {
 	}))
 
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "model_permissions"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "model-permissions"})
 	if err == nil {
 		t.Fatal("over-limit policy reported success")
 	}

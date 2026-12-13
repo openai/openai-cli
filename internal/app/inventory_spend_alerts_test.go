@@ -51,7 +51,7 @@ func TestInventoryProjectSpendAlertsAdminAndPartialFailure(t *testing.T) {
 				io.WriteString(w, `{"object":"list","data":[{"id":"alert_b","object":"project.spend_alert","threshold_amount":200,"currency":"USD","interval":"month"}],"has_more":false,"first_id":"alert_b","last_id":"alert_b"}`)
 			}))
 			defer server.Close()
-			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "spend_alerts"})
+			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "spend-alerts"})
 			if (err != nil) != deny || calls.Load() != 2 {
 				t.Fatalf("wrong outcome: calls=%d err=%v", calls.Load(), err)
 			}
@@ -125,7 +125,7 @@ func TestInventoryProjectSpendAlertsDoesNotUseAPIKey(t *testing.T) {
 		http.Error(w, "synthetic-denial-secret", http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "spend_alerts"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "spend-alerts"})
 	if err == nil || leaked.Load() {
 		t.Fatal("API-only credential reached Admin route or succeeded")
 	}

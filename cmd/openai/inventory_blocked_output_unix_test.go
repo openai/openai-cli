@@ -38,7 +38,7 @@ func TestInventoryBlockedOutputInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	child := exec.CommandContext(ctx, binary, "-test.run=^TestMainDispatchProcess$", "--", "openai", "--format", "json", "inventory", "export", "--project-id", "proj_synthetic", "--family", "files")
+	child := exec.CommandContext(ctx, binary, "-test.run=^TestMainDispatchProcess$", "--", "openai", "--format", "json", "inventory", "export", "--project-id", "proj_synthetic", "--only", "files")
 	child.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=synthetic-api-key", "OPENAI_PROJECT_ID=proj_synthetic", "OPENAI_CLI_NO_UPDATE_CHECK=1", "NO_COLOR=1"}
 	var stderr bytes.Buffer
 	child.Stderr = &stderr
@@ -111,7 +111,7 @@ func TestInventoryCollectionInterrupt(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	child := exec.CommandContext(ctx, binary, "-test.run=TestMainDispatchProcess$", "--", "openai", "--format", "json", "inventory", "export", "--project-id", "proj_synthetic", "--family", "files")
+	child := exec.CommandContext(ctx, binary, "-test.run=TestMainDispatchProcess$", "--", "openai", "--format", "json", "inventory", "export", "--project-id", "proj_synthetic", "--only", "files")
 	child.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=synthetic-api-key", "OPENAI_PROJECT_ID=proj_synthetic", "OPENAI_CLI_NO_UPDATE_CHECK=1", "NO_COLOR=1"}
 	var stdout, stderr bytes.Buffer
 	child.Stdout, child.Stderr = &stdout, &stderr

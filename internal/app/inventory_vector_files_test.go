@@ -17,8 +17,8 @@ func TestInventoryVectorFilesOptIn(t *testing.T) {
 		child, wantError bool
 	}{
 		{"default", nil, false, true},
-		{"parent", []string{"vector_stores"}, false, false},
-		{"child", []string{"vector_store_files"}, true, false},
+		{"parent", []string{"vector-stores"}, false, false},
+		{"child", []string{"vector-store-files"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -49,7 +49,7 @@ func TestInventoryVectorFilesOptIn(t *testing.T) {
 			defer server.Close()
 			args := []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic"}
 			for _, f := range tc.families {
-				args = append(args, "--family", f)
+				args = append(args, "--only", f)
 			}
 			err := root.Run(t.Context(), args)
 			if (err != nil) != tc.wantError {
@@ -146,7 +146,7 @@ func TestInventoryVectorFilesPartialRead(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--family", "vector_store_files"})
+	err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "inventory", "export", "--project-id", "proj_synthetic", "--only", "vector-store-files"})
 	if err == nil {
 		t.Fatal("partial inventory succeeded")
 	}
@@ -198,11 +198,11 @@ func TestInventoryVectorFilesPartialRead(t *testing.T) {
 	}
 	out.Reset()
 	root = inventoryTestRoot(t, &out)
-	err = root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "--format", "text", "inventory", "--project-id", "proj_synthetic", "--family", "vector_store_files"})
+	err = root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "--format", "text", "inventory", "--project-id", "proj_synthetic", "--only", "vector-store-files"})
 	if err == nil || len(calls) != len(want) {
 		t.Fatal("partial text inventory did not return an error and expected request count")
 	}
-	for _, s := range []string{"1 of 2 checks complete", "Vector store files   2 found so far", "Store discovery: complete", "File checks complete for 1 of 2 known stores.", "Check API key permissions", "inventory export --project-id proj_synthetic --family vector_store_files"} {
+	for _, s := range []string{"1 of 2 checks complete", "Vector store files   2 found so far", "Store discovery: complete", "File checks complete for 1 of 2 known stores.", "Check API key permissions", "inventory export --project-id proj_synthetic --only vector-store-files"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("text summary missing %q", s)
 		}
@@ -238,7 +238,7 @@ func TestInventoryVectorFilesTextDiscovery(t *testing.T) {
 				io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "--format", "text", "inventory", "--project-id", "proj_synthetic", "--family", "vector_store_files"})
+			err := root.Run(t.Context(), []string{"openai", "--profile", "", "--base-url", server.URL + "/v1/", "--format", "text", "inventory", "--project-id", "proj_synthetic", "--only", "vector-store-files"})
 			if (err != nil) != tc.wantErr || len(calls) != 1 {
 				t.Fatal("unexpected outcome or request count")
 			}

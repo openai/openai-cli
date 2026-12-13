@@ -36,18 +36,18 @@ func Register(root *cli.Command, policy Options) {
 func newCommand(name string, policy Options, export bool) *cli.Command {
 	example := clihelp.Example{Description: "Inspect one project's supported metadata.", Command: "inventory --project-id proj_example"}
 	if export {
-		example = clihelp.Example{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --family files"}
+		example = clihelp.Example{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --only files"}
 	}
 	return &cli.Command{
 		Name: name, Usage: "Read selected project resource metadata with conservative redaction.", HideHelpCommand: true,
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "project-id", Usage: "Required literal project ID; must match any configured project context", OnlyOnce: true},
-			&cli.StringSliceFlag{Name: "family", Usage: "Include one supported family; repeat to select more (default: all root families)"},
+			&onlyFlag{&cli.StringSliceFlag{Name: "only", Usage: "Limit inventory to specific resources. Use commas (e.g. --only files,vector-stores) or repeat the flag."}},
 		},
 		Metadata: map[string]any{"help-content": clihelp.Content{
-			Description: "Read-only metadata inventory. Supported families: project, files, vector_stores, users, groups, roles, hosted_tools, model_permissions, data_retention, health_alert_rules, spend_limit, spend_alerts, service_accounts, api_keys, certificates, rate_limits. " +
-				"Requires an API key for files/vector stores and an Admin API key for management families. " +
-				"Select --family vector_store_files explicitly for child metadata; it discovers stores and may issue up to 1,000 child reads after discovery. " +
+			Description: "Read-only metadata inventory. Default resources: " + strings.Join(rootSelectors(), ", ") + ". " +
+				"Files and vector stores use an API key. Management resources use an Admin API key. " +
+				"Use --only vector-store-files to discover stores and read file metadata (up to 1,000 additional requests). " +
 				"Reads pages within fixed safety limits; permissions and visibility remain server-controlled. " +
 				"Export writes a versioned, projected JSON report to stdout, including partial results; incomplete reports exit nonzero. " +
 				"No resource contents, raw fields, key values, or effective/inherited access graph are exported. " +
@@ -64,8 +64,8 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	root := cmd.Root()
 	if export {
 		parentCommand := cmd.Lineage()[1]
-		if parentCommand.IsSet("family") || parentCommand.IsSet("project-id") {
-			return localError("Place --project-id and --family after export.")
+		if parentCommand.IsSet("only") || parentCommand.IsSet("project-id") {
+			return localError("Place --project-id and --only after export.")
 		}
 	}
 	if cmd.Args().Present() {
@@ -98,34 +98,9 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	if !strings.HasPrefix(target, "proj_") || !safeToken(target, secrets) {
 		return localError("Inventory requires --project-id with a literal proj_ project ID.")
 	}
-	selected := cmd.StringSlice("family")
-	if len(selected) == 0 {
-		for _, f := range families {
-			selected = append(selected, f.name)
-		}
-	}
-	selection := map[string]bool{}
-	for _, name := range selected {
-		found := name == vectorFilesFamily.name
-		for _, f := range families {
-			if name == f.name {
-				found = true
-			}
-		}
-		if !found {
-			return localError("Unknown inventory family. See inventory --help for supported families.")
-		}
-		selection[name] = true
-	}
-	// Canonical registry ordering makes equivalent filter invocations identical.
-	selected = []string{}
-	for _, f := range families {
-		if selection[f.name] {
-			selected = append(selected, f.name)
-		}
-	}
-	if selection[vectorFilesFamily.name] {
-		selected = append(selected, vectorFilesFamily.name)
+	selected, err := selectedFamilies(cmd)
+	if err != nil {
+		return err
 	}
 
 	targetScope := scope{ProjectID: target, ProjectContext: "explicit_project_id", OrganizationContext: "implicit", Visibility: "caller_visible; not a transactional snapshot"}

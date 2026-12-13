@@ -34,7 +34,7 @@ func TestInventorySuppressesReflectedCustomHeader(t *testing.T) {
 			defer server.Close()
 			env := append(inventoryScopeEnv(server), tc.env...)
 			args := append([]string{"openai"}, tc.args...)
-			args = append(args, "inventory", "export", "--project-id", "proj_scope", "--family", "files")
+			args = append(args, "inventory", "export", "--project-id", "proj_scope", "--only", "files")
 			result := runMainDispatchWithEnv(t, "bash", env, args...)
 			if strings.Contains(result.stdout+result.stderr, secret) {
 				t.Error("custom header value reached output")
@@ -61,7 +61,7 @@ func TestInventoryRejectsHeaderValueAsProject(t *testing.T) {
 	defer server.Close()
 	result := runMainDispatchWithEnv(t, "bash", inventoryScopeEnv(server),
 		"openai", "--header", "X-Private: proj_scope", "inventory", "export",
-		"--project-id", "proj_scope", "--family", "files")
+		"--project-id", "proj_scope", "--only", "files")
 	if result.code == 0 || calls.Load() != 0 {
 		t.Fatalf("expected rejection before request: exit=%d calls=%d", result.code, calls.Load())
 	}
@@ -85,7 +85,7 @@ func TestInventoryProtectsOverriddenHeaderValue(t *testing.T) {
 	env := append(inventoryScopeEnv(server), "OPENAI_CUSTOM_HEADERS=X-Private-Token: "+secret)
 	result := runMainDispatchWithEnv(t, "bash", env, "openai",
 		"--header", "X-Private-Token: benign", "inventory", "export",
-		"--project-id", "proj_scope", "--family", "files")
+		"--project-id", "proj_scope", "--only", "files")
 	if result.code == 0 || calls.Load() != 1 || strings.Contains(result.stdout+result.stderr, secret) {
 		t.Fatalf("expected one incomplete read without reflection: exit=%d calls=%d", result.code, calls.Load())
 	}
@@ -110,7 +110,7 @@ func TestInventoryCustomHeaderCountBound(t *testing.T) {
 			defer server.Close()
 			env := append(inventoryScopeEnv(server), "OPENAI_CUSTOM_HEADERS="+strings.Repeat("X-Bound: q\n", count))
 			result := runMainDispatchWithEnv(t, "bash", env, "openai", "--format-error", "json",
-				"inventory", "export", "--project-id", "proj_scope", "--family", "files")
+				"inventory", "export", "--project-id", "proj_scope", "--only", "files")
 			if count == 128 {
 				if result.code != 0 || calls.Load() != 1 || !json.Valid([]byte(result.stdout)) {
 					t.Fatalf("boundary read failed: exit=%d calls=%d", result.code, calls.Load())
@@ -136,7 +136,7 @@ func TestInventoryCustomHeaderBytesBound(t *testing.T) {
 			literal := "X-B: z"
 			inherited := "X-A: " + strings.Repeat("q", size-len("X-A: ")-len(literal))
 			env := append(inventoryScopeEnv(server), "OPENAI_CUSTOM_HEADERS="+inherited)
-			result := runMainDispatchWithEnv(t, "bash", env, "openai", "--format-error", "json", "--header", literal, "inventory", "export", "--project-id", "proj_scope", "--family", "files")
+			result := runMainDispatchWithEnv(t, "bash", env, "openai", "--format-error", "json", "--header", literal, "inventory", "export", "--project-id", "proj_scope", "--only", "files")
 			if size == 32768 {
 				if result.code != 0 || calls.Load() != 1 || !json.Valid([]byte(result.stdout)) {
 					t.Fatalf("boundary read failed: exit=%d calls=%d", result.code, calls.Load())

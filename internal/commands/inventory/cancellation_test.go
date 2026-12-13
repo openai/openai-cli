@@ -56,7 +56,7 @@ func TestCancelDuringReportWrite(t *testing.T) {
 	Register(root, Options{DefaultRequestOptions: func(*cli.Command) []option.RequestOption {
 		return []option.RequestOption{option.WithBaseURL(server.URL + "/"), option.WithAPIKey("synthetic-key")}
 	}})
-	err := root.Run(ctx, []string{"openai", "inventory", "export", "--project-id", "proj_example", "--family", "files"})
+	err := root.Run(ctx, []string{"openai", "inventory", "export", "--project-id", "proj_example", "--only", "files"})
 	if calls.Load() != 1 || out.Len() == 0 {
 		t.Fatalf("fixture not exercised: calls=%d bytes=%d err=%v report=%s", calls.Load(), out.Len(), err, out.String())
 	}
@@ -95,7 +95,7 @@ func TestHTTPPageBodyLimitPreservesPrior(t *testing.T) {
 	Register(root, Options{DefaultRequestOptions: func(*cli.Command) []option.RequestOption {
 		return []option.RequestOption{option.WithBaseURL(server.URL + "/"), option.WithAPIKey("synthetic-key")}
 	}})
-	err := root.Run(context.Background(), []string{"openai", "inventory", "export", "--project-id", "proj_example", "--family", "files"})
+	err := root.Run(context.Background(), []string{"openai", "inventory", "export", "--project-id", "proj_example", "--only", "files"})
 	var got report
 	if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
 		t.Fatalf("invalid report: %v", decodeErr)

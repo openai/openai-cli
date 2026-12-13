@@ -114,7 +114,7 @@ func TestInventoryScriptDebugRejectsBeforeRequest(t *testing.T) {
 func runInventoryScript(t *testing.T, endpoint string, rootFlags ...string) mainDispatchResult {
 	t.Helper()
 	args := append([]string{"openai", "--format", "json", "--format-error", "json"}, rootFlags...)
-	args = append(args, "inventory", "export", "--project-id", "proj_synthetic", "--family", "files")
+	args = append(args, "inventory", "export", "--project-id", "proj_synthetic", "--only", "files")
 	return runMainDispatchWithEnv(t, "bash", []string{
 		"OPENAI_BASE_URL=" + endpoint,
 		"OPENAI_API_KEY=synthetic-inventory-api-key",

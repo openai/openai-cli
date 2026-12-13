@@ -48,7 +48,7 @@ func TestInventoryScopeRejectsConflictingContext(t *testing.T) {
 			defer server.Close()
 			env := append(inventoryScopeEnv(server), tc.env...)
 			args := append([]string{"openai"}, tc.args...)
-			args = append(args, "inventory", "export", "--project-id", "proj_scope", "--family", "files")
+			args = append(args, "inventory", "export", "--project-id", "proj_scope", "--only", "files")
 			result := runMainDispatchWithEnv(t, "bash", env, args...)
 			if result.code == 0 || calls.Load() != 0 {
 				t.Fatalf("expected rejection before requests: exit=%d calls=%d", result.code, calls.Load())
@@ -98,7 +98,7 @@ func TestInventoryScopeUsesResolvedProjectAndSeparateCredentials(t *testing.T) {
 			}))
 			defer server.Close()
 			args := append([]string{"openai"}, tc.args...)
-			args = append(args, "inventory", "export", "--project-id", "proj_scope", "--family", "files", "--family", "rate_limits")
+			args = append(args, "inventory", "export", "--project-id", "proj_scope", "--only", "files", "--only", "rate-limits")
 			result := runMainDispatchWithEnv(t, "bash", append(inventoryScopeEnv(server), tc.env...), args...)
 			if result.code != 0 {
 				t.Fatalf("inventory export failed: exit=%d", result.code)
@@ -155,7 +155,7 @@ func TestInventoryUnknownOperandNeverRequests(t *testing.T) {
 			if sub != "" {
 				args = append(args, sub)
 			}
-			args = append(args, "--project-id", "proj_scope", "--family", "files", "synthetic-private-operand")
+			args = append(args, "--project-id", "proj_scope", "--only", "files", "synthetic-private-operand")
 			result := runMainDispatchWithEnv(t, "bash", inventoryScopeEnv(server), args...)
 			if result.code != 1 || result.stdout != "" || !json.Valid([]byte(result.stderr)) || !strings.Contains(result.stderr, "Inventory takes no positional arguments.") || strings.Contains(result.stderr, "synthetic-private-operand") {
 				t.Fatalf("unexpected operand result: exit=%d stdout=%q stderr=%q", result.code, result.stdout, result.stderr)
@@ -177,8 +177,8 @@ func TestInventoryExportScopeAndHelp(t *testing.T) {
 	defer server.Close()
 	env := inventoryScopeEnv(server)
 	for _, args := range [][]string{
-		{"openai", "inventory", "--family", "files", "export", "--project-id", "proj_scope"},
-		{"openai", "inventory", "--project-id", "proj_other", "export", "--project-id", "proj_scope", "--family", "files"},
+		{"openai", "inventory", "--only", "files", "export", "--project-id", "proj_scope"},
+		{"openai", "inventory", "--project-id", "proj_other", "export", "--project-id", "proj_scope", "--only", "files"},
 	} {
 		got := runMainDispatchWithEnv(t, "bash", env, args...)
 		if got.code == 0 || calls.Load() != 0 || !strings.Contains(got.stderr, "after export") {
@@ -186,7 +186,7 @@ func TestInventoryExportScopeAndHelp(t *testing.T) {
 		}
 	}
 	help := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "export", "--help")
-	if help.code != 0 || !strings.Contains(help.stdout, "inventory export --project-id proj_example --family files") {
+	if help.code != 0 || !strings.Contains(help.stdout, "inventory export --project-id proj_example --only files") {
 		t.Error("export help must demonstrate a scoped JSON export")
 	}
 }

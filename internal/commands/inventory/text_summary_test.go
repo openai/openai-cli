@@ -38,7 +38,7 @@ Settings
   Data retention         Organization default
 
 For records and coverage, run
-  openai inventory export --project-id proj_demo --family project --family files --family users --family api_keys --family certificates --family model_permissions --family data_retention
+  openai inventory export --project-id proj_demo --only project,files,users,api-keys,certificates,model-permissions,data-retention
 `
 	if got := textSummary(r, "openai", io.Discard); got != want {
 		t.Fatalf("unexpected text summary:\n%s", got)
@@ -50,7 +50,7 @@ func TestTextSummaryIncompletePages(t *testing.T) {
 		{Name: "files", Selected: true, Status: "permission_denied", HTTPStatus: 403, Items: []map[string]any{{"id": "file_private"}}},
 	}}
 	got := textSummary(r, "'./my cli'", io.Discard)
-	for _, want := range []string{"0 of 1 check complete", "Files   1 found so far (permission denied, HTTP 403)", "Check API key permissions", "'./my cli' inventory export --project-id proj_demo --family files"} {
+	for _, want := range []string{"0 of 1 check complete", "Files   1 found so far (permission denied, HTTP 403)", "Check API key permissions", "'./my cli' inventory export --project-id proj_demo --only files"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

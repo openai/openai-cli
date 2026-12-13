@@ -108,9 +108,11 @@ func textSummary(r report, invocation string, dst io.Writer) string {
 
 	fmt.Fprintf(&b, "\nFor records and coverage, run\n  %s inventory export --project-id %s", invocation, r.Scope.ProjectID)
 	if len(r.Filters) != len(families) || slices.Contains(r.Filters, vectorFilesFamily.name) {
-		for _, name := range r.Filters {
-			fmt.Fprintf(&b, " --family %s", name)
+		names := make([]string, len(r.Filters))
+		for i, name := range r.Filters {
+			names[i] = selector(name)
 		}
+		b.WriteString(" --only " + strings.Join(names, ","))
 	}
 	b.WriteByte('\n')
 	return b.String()
