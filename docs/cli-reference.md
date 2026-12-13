@@ -172,7 +172,7 @@ if you need to bound the invocation. HTTP timeouts do not cover input reading.
 
 [`decisions create`](decisions-playground.md) also accepts `--request-file PATH` or `--request-file -`.
 This command treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
-For missing Playground images, repeat `--playground-image PATH` in input order, then question order.
+Use `--image PATH` once per missing image in the saved request. List input images first, then question images.
 
 - **`responses create`** uses the SDK default of up to two retries for eligible
   failures. Retries resend the prepared body without rereading stdin or rerunning

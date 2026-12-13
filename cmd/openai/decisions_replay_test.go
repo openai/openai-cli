@@ -16,6 +16,17 @@ import (
 
 const decisionPNG = "data:image/png;base64,..."
 
+func TestMainDecisionsImageHelp(t *testing.T) {
+	brief := runMainDispatch(t, "bash", "openai", "decisions", "create", "--help")
+	require.Zero(t, brief.code, brief.stderr)
+	require.Contains(t, brief.stdout, "--image")
+
+	detail := runMainDispatch(t, "bash", "openai", "decisions", "create", "-h", "--image")
+	require.Zero(t, detail.code, detail.stderr)
+	require.Contains(t, detail.stdout, "--image=PATH")
+	require.Contains(t, detail.stdout, "--request-file")
+}
+
 func TestMainDecisionsReplayImages(t *testing.T) {
 	// Questions deliberately come first in the source. Resolve input images first.
 	const body = `{
@@ -48,7 +59,7 @@ func TestMainDecisionsReplayImages(t *testing.T) {
 		image := []byte("\x89PNG\r\n\x1a\n" + name)
 		p := filepath.Join(dir, name)
 		require.NoError(t, os.WriteFile(p, image, 0600))
-		args = append(args, "--playground-image", p)
+		args = append(args, "--image", p)
 		want = append(want, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(image))
 	}
 	server, requests := globalFlagsServer(t, response)
@@ -96,7 +107,7 @@ func TestMainDecisionsReplayImageTypes(t *testing.T) {
 			doc := `{"model":"m","input":"compare","questions":[{"type":"predicate","instructions":[{"type":"input_image","image_url":"` + prefix + `..."}]}]}`
 			server, requests := globalFlagsServer(t, `{"answers":[]}`)
 			got := runShellFileCommand(t, server, shellFileInput(t, []byte(doc)), nil,
-				"decisions", "create", "--request-file", "-", "--playground-image", path)
+				"decisions", "create", "--request-file", "-", "--image", path)
 			require.Zero(t, got.code, got.stderr)
 			req := globalFlagsOneRequest(t, requests)
 			require.Equal(t, prefix+base64.StdEncoding.EncodeToString([]byte(tc.signature)),
@@ -145,14 +156,14 @@ func TestMainDecisionsReplayRejectsBeforeDispatch(t *testing.T) {
 		paths      []string
 		diagnostic string
 	}{
-		{"missing image", body, nil, "--playground-image"},
-		{"too many images", body, []string{image, missing}, "placeholders"},
-		{"unreadable", body, []string{missing}, "--playground-image 1"},
-		{"directory", body, []string{dir}, "--playground-image 1"},
-		{"wrong type", strings.Replace(body, "image/png", "image/jpeg", 1), []string{image}, "--playground-image 1"},
-		{"no placeholder", strings.Replace(body, decisionPNG, "https://example.invalid/;base64,...", 1), []string{image}, "placeholders"},
+		{"missing image", body, nil, "--image"},
+		{"too many images", body, []string{image, missing}, "Expected 1, got 2"},
+		{"unreadable", body, []string{missing}, "--image 1"},
+		{"directory", body, []string{dir}, "--image 1"},
+		{"wrong type", strings.Replace(body, "image/png", "image/jpeg", 1), []string{image}, "--image 1"},
+		{"no placeholder", strings.Replace(body, decisionPNG, "https://example.invalid/;base64,...", 1), []string{image}, "Remove --image"},
 		{"duplicate", strings.Replace(body, "\"model\":", "\"model\":\"duplicate\",\"model\":", 1), []string{image}, "--request-file"},
-		{"second file fails", strings.Replace(body, "\"synthetic-private\"", "[{\"type\":\"input_image\",\"image_url\":\""+decisionPNG+"\"}]", 1), []string{image, missing}, "--playground-image 2"},
+		{"second file fails", strings.Replace(body, "\"synthetic-private\"", "[{\"type\":\"input_image\",\"image_url\":\""+decisionPNG+"\"}]", 1), []string{image, missing}, "--image 2"},
 		{"no request file", "", []string{image}, "--request-file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -162,7 +173,7 @@ func TestMainDecisionsReplayRejectsBeforeDispatch(t *testing.T) {
 				args = append(args, "--request-file", "-")
 			}
 			for _, p := range tc.paths {
-				args = append(args, "--playground-image", p)
+				args = append(args, "--image", p)
 			}
 			got := runShellFileCommand(t, server, shellFileInput(t, []byte(tc.doc)), nil, args...)
 			require.Equal(t, 1, got.code)

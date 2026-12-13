@@ -13,9 +13,9 @@ import (
 )
 
 // A repeated local path flag uses the same help and completion as other file inputs.
-type playgroundImageFlag struct{ cli.StringSliceFlag }
+type decisionImageFlag struct{ cli.StringSliceFlag }
 
-func (*playgroundImageFlag) IsFileInput() bool { return true }
+func (*decisionImageFlag) IsFileInput() bool { return true }
 
 func configureDecisionsReplay(root *cli.Command) {
 	group := root.Command("decisions")
@@ -29,11 +29,13 @@ func configureDecisionsReplay(root *cli.Command) {
 	request.EnableRequestFile(create)
 	request.RequestFileFlag(create).Usage += " Keep @ strings in the request literal."
 	create.DisableSliceFlagSeparator = true // A comma can be part of a filename.
-	create.Flags = append(create.Flags, &playgroundImageFlag{cli.StringSliceFlag{
-		Name:      "playground-image",
-		Usage:     "Fill a Playground image placeholder from a local file with --request-file. Repeat in input order, then question order.",
+	image := &decisionImageFlag{cli.StringSliceFlag{
+		Name:      "image",
+		Usage:     "Supply one local file per missing image in --request-file. List input images first, then question images.",
 		TakesFile: true,
-	}})
+	}}
+	// Keep --image next to --request-file in the short help.
+	create.Flags = append([]cli.Flag{image}, create.Flags...)
 }
 
 // Only the two image positions exported by Playground can consume a path.
@@ -62,7 +64,10 @@ func restoreDecisionImages(ctx context.Context, body any, paths []string) error 
 		}
 	}
 	if len(slots) != len(paths) {
-		return &commands.LocalError{Message: fmt.Sprintf("The number of Playground image placeholders (%d) must match the number of files (%d). Supply one --playground-image per placeholder, input first, then questions.", len(slots), len(paths))}
+		if len(slots) == 0 {
+			return &commands.LocalError{Message: "This request has no missing images. Remove --image."}
+		}
+		return &commands.LocalError{Message: fmt.Sprintf("Supply one --image per missing image. Expected %d, got %d. List input images first, then question images.", len(slots), len(paths))}
 	}
 	for i, slot := range slots {
 		url, err := decisionImageURL(ctx, paths[i], slot["image_url"].(string), i+1)
@@ -87,7 +92,7 @@ func decisionImageURL(ctx context.Context, path, placeholder string, position in
 		return "", ctx.Err()
 	}
 	if err != nil || encoder.Close() != nil {
-		return "", &commands.LocalError{Message: fmt.Sprintf("Check --playground-image %d. Use a readable PNG, JPEG or WebP file matching the export. Keep it unchanged during replay.", position)}
+		return "", &commands.LocalError{Message: fmt.Sprintf("Check --image %d. Use a readable PNG, JPEG or WebP file matching the request. Keep it unchanged during replay.", position)}
 	}
 	return result.String(), nil
 }
