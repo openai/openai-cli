@@ -99,7 +99,7 @@ checks = {
                "The command could not be completed. Check your arguments with --help."),
     "after": ("Invalid value for --limit. Expected an integer, such as 1.",
               "Invalid piped input for --limit. Expected an integer, such as 1.",
-              "Options and examples: openai files list --help"),
+              "Help: openai files list --help"),
 }
 for phase, messages in checks.items():
     for message in messages:

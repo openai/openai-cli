@@ -471,7 +471,7 @@ func readableAPIArgumentMessage(apierr *openai.Error, command *cli.Command, outp
 		return message + "\nCheck your arguments with --help."
 	}
 	pathToCommand := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
-	return message + apiRecoveryStep(command, shellError, output, "Options and examples", "help "+pathToCommand)
+	return message + apiRecoveryStep(command, shellError, output, "Help", "help "+pathToCommand)
 }
 
 func apiMissingRequiredInput(apierr *openai.Error) bool {

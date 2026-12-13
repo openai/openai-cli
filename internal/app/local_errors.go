@@ -490,7 +490,7 @@ func parserErrorFallback(command *cli.Command, message string, output ...io.Writ
 		if help == "" {
 			return message + " Use the same executable with doctor --help."
 		}
-		return message + "\nOptions and examples: " + clihelp.SuggestedCommandPath(command, output, help)
+		return message + "\nHelp: " + clihelp.SuggestedCommandPath(command, output, help)
 	}
 	if clihelp.TerminalErrorOutput(output) {
 		return message + " " + clihelp.OptionHelp(command, output)
@@ -503,7 +503,7 @@ func parserErrorFallback(command *cli.Command, message string, output ...io.Writ
 		}
 	}
 	run := clihelp.SuggestedCommandPath(command, output, invocation+" --help")
-	return message + "\nOptions and examples: " + run
+	return message + "\nHelp: " + run
 }
 
 // These flags match the parser's current scope, including inherited flags and

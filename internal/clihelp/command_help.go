@@ -59,7 +59,7 @@ func configureCommandHelp(command *cli.Command, invocation, path string) {
 func commandContent(command *cli.Command, path string) (Content, bool) {
 	content, supplied := command.Metadata["help-content"].(Content)
 	if !supplied {
-		content = Content{Description: command.Description, Examples: examples[path]}
+		content = Content{Description: command.Description, Examples: examples[strings.ReplaceAll(path, ":", " ")]}
 	}
 	return content, supplied
 }
@@ -67,7 +67,11 @@ func commandContent(command *cli.Command, path string) (Content, bool) {
 // Render action prerequisites separately from the searchable description.
 // Common permission terms can otherwise hide unrelated search results.
 func writePermissionNote(out *strings.Builder, command *cli.Command, width int) {
-	if note, _ := command.Metadata["help-permission-note"].(string); note != "" {
+	note, _ := command.Metadata["help-permission-note"].(string)
+	if note == "" && command.Metadata[request.AdminCredentialsRequiredMetadata] == true {
+		note = "Set OPENAI_ADMIN_KEY for OpenAI requests."
+	}
+	if note != "" {
 		out.WriteByte('\n')
 		out.WriteString(wrapPlainDescription(terminalProse(note), "  ", width))
 	}
@@ -566,6 +570,14 @@ var examples = map[string][]Example{
 	"images inline":     {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline on":  {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline off": {{"Turn automatic image previews off:", "images inline off"}},
+
+	"embeddings create":          {{"Embed two texts:", `embeddings create --model text-embedding-3-small --input-structured "[red, blue]"`}},
+	"moderations create":         {{"Check two texts:", `moderations create --input-structured "[red, blue]"`}},
+	"conversations create":       {{"Start with a user message:", `conversations create --item "{type: message, role: user, content: Hello}"`}},
+	"conversations items create": {{"Add a user message:", `conversations items create conv_abc123 --item "{type: message, role: user, content: Hello}"`}},
+	"uploads complete":           {{"Supply part IDs in file order:", "uploads complete upload_abc123 --part-id part_a --part-id part_b"}},
+	"vector-stores files create": {{"Attach an uploaded file:", "vector-stores files create vs_abc123 --file-id file-abc123"}},
+	"vector-stores search":       {{"Search for two terms:", `vector-stores search vs_abc123 --query-structured "[refunds, returns]"`}},
 }
 
 func isRequired(flag cli.Flag) bool {

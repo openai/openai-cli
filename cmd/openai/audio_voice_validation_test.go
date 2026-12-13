@@ -21,7 +21,7 @@ func audioVoiceMissing(t *testing.T, env, route []string, fields string, structu
 	t.Helper()
 	diagnostic := "Missing required options: " + fields + "."
 	if structured {
-		return diagnostic + "\nOptions and examples: openai " + strings.Join(route, " ") + " --help"
+		return diagnostic + "\nHelp: openai " + strings.Join(route, " ") + " --help"
 	}
 	args := append([]string{"openai", "--format-error", "text"}, route...)
 	help := runMainDispatchWithEnv(t, "", env, append(args, "--help")...)
@@ -152,7 +152,7 @@ func TestMainAudioVoicePreflight(t *testing.T) {
 						helpArgs := append([]string{"openai"}, route...)
 						helpArgs = append(helpArgs, "--help")
 						if tc.structured {
-							_, copied, found := strings.Cut(message, "\nOptions and examples: ")
+							_, copied, found := strings.Cut(message, "\nHelp: ")
 							require.True(t, found)
 							require.Equal(t, strings.Join(helpArgs, " "), copied)
 							helpArgs = strings.Fields(copied)

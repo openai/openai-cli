@@ -24,7 +24,7 @@ import (
 
 func TestImageModelsErrorClassification(t *testing.T) {
 	const private = "synthetic-private-detail\x1b]52;c;synthetic-private-control\a"
-	const unknown = "The CLI could not identify why this command failed.\nOptions and examples: openai --help\n" +
+	const unknown = "The CLI could not identify why this command failed.\nHelp: openai --help\n" +
 		"If the problem continues, report the command name and CLI version at https://github.com/openai/openai-cli/issues."
 	for _, extraArguments := range []bool{false, true} {
 		diagnostic := images.ModelsErrorForTest("openai", extraArguments, []imagemodels.Result{

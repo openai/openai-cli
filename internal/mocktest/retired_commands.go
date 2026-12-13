@@ -73,7 +73,7 @@ func testRetiredCommand(t *testing.T, input []byte, args []string) bool {
 			firstLine == "The --max-items option is not available for this command."
 		require.True(t, unknownOption, "unexpected rejection: %s", message)
 		require.Equal(t, 1, exit.ExitCode())
-		require.Equal(t, firstLine+"\nOptions and examples: openai"+helpTopic+" --help\n", message)
+		require.Equal(t, firstLine+"\nHelp: openai"+helpTopic+" --help\n", message)
 	}
 	require.Zero(t, requests.Load(), "retired command sent an API request")
 	return true

@@ -92,7 +92,7 @@ func TestTextStreamFailurePresentationWithJoinedCauses(t *testing.T) {
 					message = payload.Message
 				}
 				if tc.name == "untyped lookalike" && format == "text" {
-					require.Equal(t, "The CLI could not identify why this command failed.\nOptions and examples: ./openai --help\n"+
+					require.Equal(t, "The CLI could not identify why this command failed.\nHelp: ./openai --help\n"+
 						"If the problem continues, report the command name and CLI version at https://github.com/openai/openai-cli/issues.", message)
 				} else {
 					require.Equal(t, tc.want, message)

@@ -129,7 +129,7 @@ func TestNestedParserErrorGuidanceRequiresVisibleOuterIdentity(t *testing.T) {
 					t.Fatalf("suggested a hidden or unavailable nested flag: %q", got)
 				}
 			}
-			message += "\nOptions and examples: openai create --help"
+			message += "\nHelp: openai create --help"
 			if got := localErrorMessage(root, err); got != message || strings.Contains(got, "synthetic-private") {
 				t.Fatalf("wrong nested guidance: got %q, want %q", got, message)
 			}
@@ -181,7 +181,7 @@ func TestNestedParserErrorGuidanceTypes(t *testing.T) {
 			if err == nil || actionRan {
 				t.Fatalf("invalid nested value reached the action: %v", err)
 			}
-			want := "Invalid value for --settings.value. Expected " + tc.expected + ".\nOptions and examples: openai create --help"
+			want := "Invalid value for --settings.value. Expected " + tc.expected + ".\nHelp: openai create --help"
 			if got := localErrorMessage(root, err); got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}
@@ -266,7 +266,7 @@ func TestNestedParserErrorGuidancePreservesLocalAliasPrecedence(t *testing.T) {
 			if expected != "" {
 				want += " Expected " + expected + "."
 			}
-			want += "\nOptions and examples: openai create --help"
+			want += "\nHelp: openai create --help"
 			if got := localErrorMessage(root, err); got != want {
 				t.Fatalf("guidance disagrees with the winning alias parser: got %q, want %q", got, want)
 			}

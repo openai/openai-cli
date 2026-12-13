@@ -166,7 +166,14 @@ func positionalHelpFlags(command *cli.Command, flags []cli.Flag) []cli.Flag {
 
 func synopsisInputNote(command *cli.Command) string {
 	var names, keys []string
-	for _, flag := range command.VisibleFlags() {
+	flags := command.VisibleFlags()
+	alternatives := make(map[cli.Flag]string)
+	for _, flag := range flags {
+		if structured, ok := flag.(interface{ StructuredTarget() cli.Flag }); ok {
+			alternatives[structured.StructuredTarget()] = flag.Names()[0]
+		}
+	}
+	for _, flag := range flags {
 		required, ok := flag.(interface{ IsRequiredAsFlagOrStdin() bool })
 		if !ok || !required.IsRequiredAsFlagOrStdin() || len(flag.Names()) == 0 {
 			continue
@@ -191,7 +198,11 @@ func synopsisInputNote(command *cli.Command) string {
 		if key == "" && !input.IsBodyRoot() {
 			continue
 		}
-		names = append(names, "--"+flag.Names()[0])
+		name := "--" + flag.Names()[0]
+		if alternative := alternatives[flag]; alternative != "" {
+			name += " or --" + alternative
+		}
+		names = append(names, name)
 		if key != "" && !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}

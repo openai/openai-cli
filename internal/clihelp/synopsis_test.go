@@ -151,3 +151,17 @@ func TestSynopsisWrapsLongAlternativesBetweenCompleteTokens(t *testing.T) {
 		t.Fatalf("synopsis changed positional alternatives: %s", got)
 	}
 }
+
+func TestSynopsisNamesOnlyInstalledStructuredAlternatives(t *testing.T) {
+	input := &requestflag.Flag[any]{Name: "query", Required: true, BodyPath: "query", InputPolicy: requestflag.InputPolicyTextStructured}
+	command := &cli.Command{Name: "search", Flags: []cli.Flag{input}}
+	requestflag.AddStructuredFlags(command)
+	note := synopsisInputNote(command)
+	if !strings.Contains(note, "--query or --query-structured") || !strings.HasSuffix(note, "JSON/YAML keys: query.") {
+		t.Fatalf("expected two ways to supply one request field: %s", note)
+	}
+	command.Flags[1] = &cli.StringFlag{Name: "query-structured"}
+	if note := synopsisInputNote(command); strings.Contains(note, "--query-structured") {
+		t.Fatalf("unrelated flag described as a substitute: %s", note)
+	}
+}

@@ -122,7 +122,7 @@ func TestMainParserNumericExamplesRecoverRequests(t *testing.T) {
 					if !strings.Contains(message, "message: Invalid value for "+tc.option+". Expected "+tc.expectedType) {
 						t.Fatalf("pretty error lost its flag or type: %q", message)
 					}
-				} else if want := firstLine + "\nOptions and examples: " + help; message != want {
+				} else if want := firstLine + "\nHelp: " + help; message != want {
 					t.Fatalf("incomplete numeric recovery: got %q, want %q", message, want)
 				}
 				example := examplePattern.FindStringSubmatch(message)
@@ -130,7 +130,7 @@ func TestMainParserNumericExamplesRecoverRequests(t *testing.T) {
 					t.Fatalf("missing or truncated numeric example: %q", message)
 				}
 				if mode.format != "pretty" {
-					_, copiedHelp, found := strings.Cut(message, "Options and examples: ")
+					_, copiedHelp, found := strings.Cut(message, "Help: ")
 					if !found || copiedHelp != help {
 						t.Fatalf("wrong recovery scope: %q", message)
 					}
@@ -214,11 +214,11 @@ func TestMainParserDurationExamplesRecoverRequests(t *testing.T) {
 				args = append(args, "batches", "retrieve", "batch_synthetic", "--wait", flag, rejected)
 				failed := runShellFileCommand(t, server, nil, []string{"NO_COLOR=1"}, args...)
 				message := localRecoveryMessage(t, failed, mode, 1)
-				want := "Invalid value for " + flag + ". Expected a duration, such as 1s.\nOptions and examples: openai batches retrieve --help"
+				want := "Invalid value for " + flag + ". Expected a duration, such as 1s.\nHelp: openai batches retrieve --help"
 				if message != want || requests.Load() != 0 {
 					t.Fatalf("duration guidance = %q, requests = %d", message, requests.Load())
 				}
-				_, recovery, found := strings.Cut(message, "Options and examples: ")
+				_, recovery, found := strings.Cut(message, "Help: ")
 				if !found {
 					t.Fatal("missing duration recovery command")
 				}
