@@ -171,6 +171,26 @@ foreach ($mode in $modes) {
       }
     }
   }
+  # No schema candidate matches these values. Apply the reported replacement
+  # to the full command so losing a flag, quotes or an escape fails the test.
+  foreach ($word in @('future', '--choice=future', '--choice="future value"', "'unfinished", ('future' + [char]96 + '$value'))) {
+    $line = if ($word.StartsWith('--')) { "openai $word" } else { "openai --choice $word" }
+    $expansion = TabExpansion2 $line $line.Length
+    $matches = @($expansion.CompletionMatches)
+    if ($matches.Count -ne 1 -or $matches[0].ListItemText -cne ' ' -or $matches[0].ToolTip -cne ' ') {
+      throw "$mode displayed a suggestion for $line"
+    }
+    $edited = $line.Substring(0, $expansion.ReplacementIndex) + $matches[0].CompletionText +
+      $line.Substring($expansion.ReplacementIndex + $expansion.ReplacementLength)
+    if ($edited -cne $line) { throw "$mode changed [$line] to [$edited]" }
+  }
+  # At the start of the next argument the replacement has zero width.
+  $line = 'openai --label next'
+  $expansion = TabExpansion2 $line $line.IndexOf('next')
+  $matches = @($expansion.CompletionMatches)
+  if ($expansion.ReplacementLength -eq 0 -and ($matches.Count -ne 1 -or $matches[0].CompletionText -cne ' ')) {
+    throw "$mode duplicated the next argument"
+  }
   $line = 'openai --object '
   $matches = @((TabExpansion2 $line $line.Length).CompletionMatches)
   $expected = ConvertTo-Json -InputObject @('__complete', 'openai', '--object', '') -Compress
