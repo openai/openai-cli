@@ -46,6 +46,7 @@ Wait for a successful exit before reading the file.
 
 Use `--output -` to stream JSONL to stdout. A later error can leave partial output.
 A closed pipe fails the export. Check the export command's exit status.
+Export accepts `--format auto` and `--format jsonl`. Both write complete JSONL records.
 Use `--quiet` to suppress the receipt. Machine error formats also suppress receipts.
 
 ## Use list for other output

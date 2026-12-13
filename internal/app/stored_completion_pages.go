@@ -44,6 +44,7 @@ func newStoredCompletionRecords(ctx context.Context, cmd *cli.Command) (*storedC
 	}
 	return &storedCompletionRecords{
 		ctx: ctx, client: openai.NewClient(GetDefaultRequestOptions(cmd)...), options: options,
+		seen: make(map[[sha256.Size]byte]bool),
 	}, nil
 }
 
@@ -76,6 +77,15 @@ func (r *storedCompletionRecords) readPage() error {
 	options := append(r.options[:len(r.options):len(r.options)], option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 	if r.after != "" {
 		options = append(options, option.WithQuery("after", r.after))
+	} else {
+		// Observe the resolved @file or @- value before any redirect can
+		// rewrite the query. SDK retries of the same request remain valid.
+		options = append(options, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+			if initial := req.URL.Query().Get("after"); initial != "" {
+				r.seen[sha256.Sum256([]byte(initial))] = true
+			}
+			return next(req)
+		}))
 	}
 	request := func(ctx context.Context) error {
 		_, err := r.client.Chat.Completions.List(ctx, openai.ChatCompletionListParams{}, options...)
@@ -95,7 +105,7 @@ func (r *storedCompletionRecords) readPage() error {
 	// WithResponseBodyInto also accepts non-JSON responses. Preserve the
 	// SDK's JSON content-type check when inspecting the original bytes.
 	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json") {
+	if !strings.Contains(mediaType, "application/json") && !strings.HasSuffix(mediaType, "+json") {
 		return errStoredCompletionPage
 	}
 	items, more, err := parseStoredCompletionPage(r.ctx, raw)
@@ -103,14 +113,6 @@ func (r *storedCompletionRecords) readPage() error {
 		return err
 	}
 	if more {
-		if r.seen == nil {
-			// Only the actual URL contains a resolved --after @file or @-.
-			r.seen = make(map[[sha256.Size]byte]bool)
-			if response.Request != nil {
-				initial := response.Request.URL.Query().Get("after")
-				r.seen[sha256.Sum256([]byte(initial))] = true
-			}
-		}
 		cursor := items[len(items)-1].Get("id").Str
 		key := sha256.Sum256([]byte(cursor))
 		if r.seen[key] {

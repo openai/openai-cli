@@ -105,6 +105,30 @@ func TestStoredCompletionEmptyAndNoOverwrite(t *testing.T) {
 	require.EqualValues(t, 1, calls.Load())
 }
 
+func TestStoredCompletionListLimits(t *testing.T) {
+	for _, limit := range []string{"0", "1"} {
+		t.Run(limit, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if calls.Add(1) == 1 {
+					_, _ = io.WriteString(w, completionFirstPage)
+				} else {
+					w.WriteHeader(http.StatusForbidden)
+				}
+			}))
+			defer server.Close()
+			got := runReadableCommand(t, server, "chat", "completions", "list", "--max-items", limit, "--format", "jsonl")
+			want := ""
+			if limit == "1" {
+				want = completionFirstRow + "\n"
+			}
+			require.Equal(t, mainDispatchResult{0, want, ""}, got)
+			require.LessOrEqual(t, calls.Load(), int32(1))
+		})
+	}
+}
+
 func TestStoredCompletionInvalidFiltersAndModes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("invalid export started a request")
@@ -170,11 +194,15 @@ func TestStoredCompletionResolvedStartingCursor(t *testing.T) {
 		t.Run(op, func(t *testing.T) {
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "chatcmpl_one", r.URL.Query().Get("after"))
 				w.Header().Set("Content-Type", "application/json")
-				if calls.Add(1) == 1 {
+				switch calls.Add(1) {
+				case 1:
+					assert.Equal(t, "chatcmpl_one", r.URL.Query().Get("after"))
+					http.Redirect(w, r, "/alias?continuation=chatcmpl_one", http.StatusTemporaryRedirect)
+				case 2:
+					assert.Equal(t, "/alias", r.URL.Path)
 					_, _ = io.WriteString(w, completionFirstPage)
-				} else {
+				default:
 					_, _ = io.WriteString(w, completionLastPage)
 				}
 			}))
@@ -187,14 +215,14 @@ func TestStoredCompletionResolvedStartingCursor(t *testing.T) {
 				shellFileInput(t, []byte("chatcmpl_one")), args...)
 			require.Equal(t, 1, got.code, "%+v", got)
 			require.Empty(t, got.stdout)
-			require.EqualValues(t, 1, calls.Load())
+			require.EqualValues(t, 2, calls.Load())
 		})
 	}
 }
 
 func TestStoredCompletionLatePageFailure(t *testing.T) {
 	const cause = `{"message":"private","type":"permission_error","code":"permission_denied","param":null}`
-	for _, failure := range []string{"API", "missing data", "cycle"} {
+	for _, failure := range []string{"API", "missing data", "wrong media type", "cycle"} {
 		for _, destination := range []string{"file", "stdout", "list"} {
 			t.Run(failure+"/"+destination, func(t *testing.T) {
 				var calls atomic.Int32
@@ -216,6 +244,9 @@ func TestStoredCompletionLatePageFailure(t *testing.T) {
 						_, _ = io.WriteString(w, `{"error":`+cause+`}`)
 					case "missing data":
 						_, _ = io.WriteString(w, `{"object":"list","has_more":false}`)
+					case "wrong media type":
+						w.Header().Set("Content-Type", "text/plain")
+						_, _ = io.WriteString(w, completionLastPage)
 					case "cycle":
 						_, _ = io.WriteString(w, completionFirstPage)
 					}
