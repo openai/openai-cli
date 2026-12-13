@@ -23,7 +23,11 @@ Explicit help, pipes, redirects, and shells without this integration also use or
 Use `openai auth status` to check the selected organization and project.
 Use `openai explore "files permissions"` to find [Files access requirements](files.md).
 
-For a short example, run `openai responses create --help`.
+Append `--help` to a partial command to see which required flags you still need.
+For example, `openai batches download batch-example --help` points to `--output`.
+Help checks the command line without reading request files or piped data. The API can require additional inputs.
+Commands with custom input instructions keep them.
+
 Inspect one flag with `openai responses create -h --model` or list every flag with `openai help --all responses create`.
 
 ## Environment variables

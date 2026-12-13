@@ -325,6 +325,19 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 	style := commandHelpStyle(command)
 	out.WriteString(commandIntroduction(command, invocation, path, summary, width))
 
+	// Custom input notes can describe conditional requirements and forms.
+	var inputNote string
+	if content.InputNote == "" {
+		if remaining, matched := remainingInputs(command); !matched {
+			inputNote = synopsisInputNote(command)
+		} else if len(remaining) != 0 {
+			names, keys := inputLabels(remaining)
+			out.WriteString("\n" + style.render(style.section, "REQUIRED FLAGS NOT SUPPLIED") + "\n")
+			out.WriteString(wrapDescription(names, "  ", width))
+			out.WriteString(wrapDescription(keys, "  ", width))
+		}
+	}
+
 	native, exampleRun := commandHelpInvocations(command, invocation)
 	var example string
 	exampleTitle := "EXAMPLE"
@@ -340,11 +353,9 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		out.WriteString("\n" + style.render(style.section, exampleTitle) + "\n")
 		fmt.Fprintf(&out, "  $ %s\n", recordHelpExample(command, example, content.BashExamples))
 	}
-	if content.InputNote == "" {
-		if note := synopsisInputNote(command); note != "" {
-			out.WriteByte('\n')
-			out.WriteString(wrapDescription(note, "  ", width))
-		}
+	if inputNote != "" {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription(inputNote, "  ", width))
 	}
 	// Handwritten guidance can describe saving, interactive inputs or other
 	// operational constraints that users need before running the example.

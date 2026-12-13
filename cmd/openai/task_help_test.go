@@ -7,6 +7,51 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMainTaskHelpRemainingInputs(t *testing.T) {
+	for _, tc := range []struct{ args, remaining string }{
+		{"embeddings create --model private", "--input or --input-structured"},
+		{"embeddings create --input-structured=@private", "--model"},
+		{"batches create --endpoint private", "--completion-window, --input-file-id"},
+		{"batches download private", "--output"},
+		{"vector-stores search private", "--query or --query-structured"},
+		{"vector-stores files retrieve --file-id private", "--vector-store-id"},
+		{"beta chatkit sessions create --workflow.id private", "--user"},
+		{"admin groups users create --group-id private", "--user-id"},
+		{"org keys cleanup --project-id private", "--unused-before"},
+		{"uploads create --bytes 0 --filename private", "--mime-type, --purpose"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=invalid-help-url"}, strings.Fields("openai "+tc.args+" --help")...)
+			require.Zero(t, got.code, got.stderr)
+			require.Empty(t, got.stderr)
+			require.NotContains(t, got.stdout, "private")
+			require.Contains(t, got.stdout, "\nREQUIRED FLAGS NOT SUPPLIED\n  "+tc.remaining+"\n")
+			require.NotContains(t, got.stdout, "Required request inputs:")
+		})
+	}
+}
+
+func TestMainTaskHelpKeepsReferenceWhenInputsAreUnknown(t *testing.T) {
+	for _, tc := range []struct{ reference, withInput string }{
+		{"chat completions create --help", "chat completions create --model private --request-file @private --help"},
+		{"files upload --help", "files upload private --help"},
+		{"images edit --help", "images edit --prompt private --help"},
+		{"vector-stores search --help", "vector-stores search private extra --help"},
+		{"embeddings create -h --input", "embeddings create --model private -h --input"},
+		{"help --all embeddings create", "--all embeddings create --model private --help"},
+	} {
+		t.Run(tc.withInput, func(t *testing.T) {
+			run := func(args string) string {
+				got := runMainDispatch(t, "bash", strings.Fields("openai "+args)...)
+				require.Zero(t, got.code, got.stderr)
+				require.Empty(t, got.stderr)
+				return got.stdout
+			}
+			require.Equal(t, run(tc.reference), run(tc.withInput))
+		})
+	}
+}
+
 func TestMainTaskHelpAdminCredentials(t *testing.T) {
 	env := []string{"OPENAI_BASE_URL=invalid-help-url", "OPENAI_ADMIN_KEY=synthetic-private-key"}
 	for _, path := range []string{

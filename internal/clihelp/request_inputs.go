@@ -3,8 +3,56 @@ package clihelp
 import (
 	"strings"
 
+	"github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
+
+// Match only explicit command-line inputs. Help must not inspect values, read
+// stdin or open request files. A complete set of flags does not validate a request.
+func remainingInputs(command *cli.Command) ([]requiredInput, bool) {
+	meta := command.Root().Metadata
+	if meta["help-selected-command"] != command || command.Args() == nil {
+		return nil, false
+	}
+	explicit, _ := meta["help-supplied-flags"].(map[cli.Flag]bool)
+	if (len(explicit) == 0 && command.NArg() == 0) || explicit[request.RequestFileFlag(command)] {
+		return nil, false
+	}
+	supplied := make(map[cli.Flag]bool)
+	for flag := range explicit {
+		if alt, ok := flag.(structuredOption); ok {
+			flag = alt.StructuredTarget()
+		}
+		if inner, ok := flag.(requestflag.HasOuterFlag); ok {
+			flag = inner.GetOuterFlag()
+		}
+		supplied[flag] = true
+	}
+	// Generated handlers assign operands to the first unset path parameters,
+	// even when an explicit path flag appears after an operand.
+	flags := command.VisibleFlags()
+	operands := command.NArg()
+	for _, flag := range positionalHelpFlags(command, flags) {
+		if operands > 0 && !supplied[flag] {
+			supplied[flag] = true
+			operands--
+		}
+	}
+	if operands > 0 {
+		return nil, false
+	}
+	var remaining []requiredInput
+	matched := false
+	for _, input := range requiredInputs(flags) {
+		if supplied[input.flag] {
+			matched = true
+		} else {
+			remaining = append(remaining, input)
+		}
+	}
+	return remaining, matched
+}
 
 // DescribeRequestInputs annotates generated handlers before handwritten commands
 // and aliases are installed. Generated handlers consume URL path inputs in declaration order;
