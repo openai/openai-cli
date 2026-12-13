@@ -541,7 +541,6 @@ func configureHelpGroups(root *cli.Command) {
 		if responses != nil && (command == responses.Command("create") || command == responses.Command("compact")) {
 			for _, flag := range command.Flags {
 				if options, ok := flag.(*requestflag.Flag[map[string]any]); ok && options.Name == "image" {
-					commandLabels = append(commandLabels, clihelp.FlagLabel{Owner: command, Names: []string{"image"}, Label: "JSON"})
 					options.HideDefault = true
 					options.Usage = `Pass --image '{"context_compression":"enabled"}' or set --image.context-compression to auto, enabled, or disabled.`
 					break
@@ -549,9 +548,6 @@ func configureHelpGroups(root *cli.Command) {
 			}
 		}
 		if batchCommands != nil && (command == batchCommands.Command("create") || command == batchCommands.Command("submit")) {
-			commandLabels = append(commandLabels, clihelp.FlagLabel{
-				Owner: command, Names: []string{"metadata", "output-expires-after"}, Label: "JSON",
-			})
 			for _, flag := range command.Flags {
 				if metadata, ok := flag.(*requestflag.Flag[map[string]any]); ok && metadata.Name == "metadata" {
 					const example = "Use a JSON object, for example: --metadata '{\"scenario\":\"example\"}'.\n\n"

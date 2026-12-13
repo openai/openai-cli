@@ -10,15 +10,15 @@ import (
 func TestMainTaskHelpRemainingInputs(t *testing.T) {
 	for _, tc := range []struct{ args, remaining string }{
 		{"embeddings create --model private", "--input or --input-structured"},
-		{"embeddings create --input-structured=@private", "--model=MODEL"},
-		{"batches create --endpoint private", "--completion-window=TEXT, --input-file-id=TEXT"},
+		{"embeddings create --input-structured=@private", "--model"},
+		{"batches create --endpoint private", "--completion-window, --input-file-id"},
 		{"batches download private", "--output=PATH"},
 		{"vector-stores search private", "--query or --query-structured"},
-		{"vector-stores files retrieve --file-id private", "--vector-store-id=VECTOR_STORE_ID"},
-		{"beta chatkit sessions create --workflow.id private", "--user=TEXT"},
-		{"admin groups users create --group-id private", "--user-id=TEXT"},
+		{"vector-stores files retrieve --file-id private", "--vector-store-id"},
+		{"beta chatkit sessions create --workflow.id private", "--user"},
+		{"admin groups users create --group-id private", "--user-id"},
 		{"org keys cleanup --project-id private", "--unused-before=TEXT"},
-		{"uploads create --bytes 0 --filename private", "--mime-type=TEXT, --purpose=TEXT"},
+		{"uploads create --bytes 0 --filename private", "--mime-type, --purpose"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=invalid-help-url"}, strings.Fields("openai "+tc.args+" --help")...)
@@ -29,6 +29,24 @@ func TestMainTaskHelpRemainingInputs(t *testing.T) {
 			require.NotContains(t, got.stdout, "Required request inputs:")
 		})
 	}
+}
+
+func TestMainTaskHelpRequestObject(t *testing.T) {
+	server, requests := globalFlagsServer(t, `{"id":"conv_test","object":"conversation"}`)
+	env := globalFlagsEnv(server)
+	args := []string{"openai", "conversations", "update", "conv_test"}
+	help := runMainDispatchWithEnv(t, "bash", env, append(args, "--help")...)
+	require.Zero(t, help.code, help.stderr)
+	require.Contains(t, help.stdout, "--metadata=JSON")
+	require.NotContains(t, help.stdout, "--metadata=TEXT=VALUE")
+	require.Contains(t, help.stdout, "Still needed: --metadata\n  JSON/YAML keys: metadata.")
+	require.Empty(t, requests)
+
+	got := runMainDispatchWithEnv(t, "bash", env, append(args, `--metadata={"team":"demo"}`)...)
+	require.Zero(t, got.code, got.stderr)
+	req := globalFlagsOneRequest(t, requests)
+	require.Equal(t, "/conversations/conv_test", req.path)
+	require.JSONEq(t, `{"metadata":{"team":"demo"}}`, string(req.body))
 }
 
 func TestMainTaskHelpKeepsReferenceOutsidePartialCommands(t *testing.T) {

@@ -101,7 +101,7 @@ func TestSynopsisOmitsNestedFieldsOnlyWithVisibleParent(t *testing.T) {
 	inner := &visibleSynopsisInnerFlag{InnerFlag: &requestflag.InnerFlag[string]{Name: "settings.mode", OuterFlag: outer}}
 	command := &cli.Command{Name: "create", Flags: []cli.Flag{outer, inner}}
 	got := commandSynopsis(command, "openai items create", "openai", 80)
-	if !strings.Contains(got, "[--settings=TEXT=VALUE]") || strings.Contains(got, "settings.mode") {
+	if !strings.Contains(got, "[--settings=JSON]") || strings.Contains(got, "settings.mode") {
 		t.Fatalf("nested synopsis is redundant: %s", got)
 	}
 	help := commandHelpAtWidth(command, "openai", "items create", 80)

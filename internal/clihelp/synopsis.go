@@ -205,13 +205,13 @@ func requiredInputs(flags []cli.Flag) []requiredInput {
 	return inputs
 }
 
-func inputLabels(command *cli.Command, inputs []requiredInput, showValues bool) (string, string) {
+func inputLabels(command *cli.Command, inputs []requiredInput) (string, string) {
 	var names, keys []string
 	for _, input := range inputs {
 		name := optionSpelling(input.flag)
 		if input.alternative != "" {
 			name += " or " + input.alternative
-		} else if showValues {
+		} else if !input.request {
 			name = synopsisFlag(command, input.flag)
 		}
 		names = append(names, name)
@@ -231,7 +231,7 @@ func synopsisInputNote(command *cli.Command) string {
 	if len(inputs) == 0 {
 		return ""
 	}
-	names, keys := inputLabels(command, inputs, false)
+	names, keys := inputLabels(command, inputs)
 	note := "Required request inputs: " + names + ". Supply them through flags or piped JSON/YAML."
 	if len(positionalHelpFlags(command, command.VisibleFlags())) > 0 {
 		note += " The shown positional arguments can replace their matching flags."
