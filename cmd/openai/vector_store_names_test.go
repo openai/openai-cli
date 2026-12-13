@@ -156,3 +156,32 @@ func TestMainVectorStoreSelectorHelp(t *testing.T) {
 		})
 	}
 }
+
+func TestMainVectorStoreNameRejectsAmbiguousInventory(t *testing.T) {
+	const stores = `[{"id":"vs_one","name":"Docs"}]`
+	for _, tc := range []struct{ name, page string }{
+		{"name", `{"data":[{"id":"vs_one","name":"Docs","name":null}],"has_more":false}`},
+		{"escaped ID", `{"data":[{"id":"vs_one","i\u0064":"vs_two","name":"Docs"}],"has_more":false}`},
+		{"data", `{"data":` + stores + `,"data":[],"has_more":false}`},
+		{"escaped continuation", `{"data":` + stores + `,"has_more":false,"has_\u006dore":true}`},
+		{"continuation type", `{"data":` + stores + `,"has_more":0}`},
+		{"cursor", `{"data":` + stores + `,"last_id":"vs_one","last_id":"vs_two","has_more":false}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.Equal(t, "GET", r.Method)
+				assert.Equal(t, "/vector_stores", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, tc.page)
+			}))
+			defer server.Close()
+			got := runVectorStoreCommand(t, server, nil, "--format-error", "json", "vector-stores", "update", "--store-name", "Docs", "--name", "New")
+			require.NotZero(t, got.code)
+			assert.Empty(t, got.stdout)
+			assert.True(t, json.Valid([]byte(got.stderr)), got.stderr)
+			assert.EqualValues(t, 1, calls.Load())
+		})
+	}
+}

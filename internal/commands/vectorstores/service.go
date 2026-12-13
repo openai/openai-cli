@@ -14,8 +14,9 @@ import (
 
 // StorePage and FilePage retain the cursor for an explicit Load more action.
 type StorePage struct {
-	Stores []openai.VectorStore
-	Next   string
+	Stores          []openai.VectorStore
+	Next            string
+	ambiguousLookup bool
 }
 
 type FilePage struct {
@@ -102,7 +103,14 @@ func (s *sdkService) ListStores(ctx context.Context, after string) (StorePage, e
 	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return StorePage{}, workspaceFailure("The API returned an incomplete store list. Refresh stores to try again.", nil)
 	}
-	result := StorePage{Stores: page.Data}
+	// The picker can display a page even if it cannot prove a unique match.
+	more := page.JSON.HasMore.Raw()
+	result := StorePage{
+		Stores: page.Data,
+		ambiguousLookup: (more != "true" && more != "false") ||
+			!gjson.Parse(page.JSON.Data.Raw()).IsArray() ||
+			!uniqueLookupFields(page.RawJSON(), "data", "has_more", "last_id"),
+	}
 	var last string
 	for _, store := range page.Data {
 		if !validResponseID(store.JSON.ID) {

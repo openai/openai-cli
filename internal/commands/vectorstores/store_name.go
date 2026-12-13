@@ -3,9 +3,11 @@ package vectorstores
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-go/v4"
+	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
@@ -27,6 +29,21 @@ func MatchesName(store openai.VectorStore, name string) bool {
 	return store.Name == name && strings.HasPrefix(store.JSON.Name.Raw(), `"`)
 }
 
+// SDK fields can only represent one value. Inspect the original keys before
+// trusting a page or store to select a target for a write.
+func uniqueLookupFields(raw string, names ...string) bool {
+	seen := make(map[string]bool)
+	unique := true
+	gjson.Parse(raw).ForEach(func(key, _ gjson.Result) bool {
+		if slices.Contains(names, key.Str) {
+			unique = !seen[key.Str]
+			seen[key.Str] = true
+		}
+		return unique
+	})
+	return unique
+}
+
 // ResolveName checks every page, even after a match. A later page can
 // contain a second store with the same name. Never select the first one.
 func ResolveName(ctx context.Context, service Service, name string) (string, error) {
@@ -44,9 +61,12 @@ func ResolveName(ctx context.Context, service Service, name string) (string, err
 		if err != nil {
 			return "", err
 		}
+		if page.ambiguousLookup {
+			return "", workspaceFailure("The API returned an ambiguous store list. Use a store ID instead.", nil)
+		}
 		for _, store := range page.Stores {
 			raw := store.JSON.Name.Raw()
-			if !validStoreID(store.ID) || (raw != "null" && !strings.HasPrefix(raw, `"`)) {
+			if !uniqueLookupFields(store.RawJSON(), "id", "name") || !validStoreID(store.ID) || (raw != "null" && !strings.HasPrefix(raw, `"`)) {
 				return "", workspaceFailure("The API returned incomplete store details. Use a store ID instead.", nil)
 			}
 			matches := MatchesName(store, name)
@@ -86,7 +106,7 @@ func getNamedStore(ctx context.Context, service Service, name string) (*openai.V
 	if err != nil {
 		return nil, err
 	}
-	if !MatchesName(*store, name) {
+	if !uniqueLookupFields(store.RawJSON(), "id", "name") || !MatchesName(*store, name) {
 		return nil, workspaceFailure("The store name changed during lookup. Check vector-stores list before retrying.", nil)
 	}
 	return store, nil
