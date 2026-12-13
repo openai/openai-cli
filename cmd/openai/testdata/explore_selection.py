@@ -5,7 +5,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-from image_picker_harness import ANSI, Terminal
+from image_picker_harness import ANSI, Terminal, screen
 
 binary, query, key = sys.argv[1:]
 args = ["-test.run=^TestMainDispatchProcess$", "--", "openai", "explore"]
@@ -13,9 +13,11 @@ terminal = Terminal(binary, args, os.environ, width=120, height=36, deadline=tim
 try:
     terminal.wait("Esc cancels")
     if query:
-        query_start = len(terminal.raw)
         terminal.send(query.encode())
-        terminal.wait(query, after=query_start)
+        # The renderer can update the search field across several frames.
+        while b"Search  " + query.encode() not in screen(terminal.raw, *terminal.initial_size):
+            assert terminal.running(), terminal.text()
+            terminal.read()
     else:
         terminal.wait("Workflows 1/10")
     start = len(terminal.raw)
