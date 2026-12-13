@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 	"github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/output/listview"
 )
 
 var familyLabels = map[string]string{
@@ -22,12 +24,19 @@ var familyLabels = map[string]string{
 }
 
 func textSummary(r report, invocation string, dst io.Writer) string {
-	colors, compact := false, false
+	var style listview.Style
+	compact := false
 	if fd, ok := dst.(interface{ Fd() uintptr }); ok && term.IsTerminal(fd.Fd()) {
-		colors = output.UseColors(true) && os.Getenv("TERM") != "dumb"
+		if output.UseColors(true) && os.Getenv("TERM") != "dumb" && os.Getenv("CLICOLOR") != "0" {
+			style = listview.NewHeadingStyle(colorprofile.Env(os.Environ()), os.Getenv("COLORFGBG"))
+		}
 		width, _, _ := term.GetSize(fd.Fd())
 		compact = width > 0 && width < 62
 	}
+	return renderSummary(r, invocation, style, compact)
+}
+
+func renderSummary(r report, invocation string, style listview.Style, compact bool) string {
 	var b strings.Builder
 	complete := make(map[string]familyResult)
 	var failed []familyResult
@@ -41,7 +50,7 @@ func textSummary(r report, invocation string, dst io.Writer) string {
 			failed = append(failed, f)
 		}
 	}
-	b.WriteString(r.Scope.ProjectID)
+	b.WriteString(style.Label(r.Scope.ProjectID))
 	if project, ok := complete["project"]; ok {
 		switch project.Items[0]["status"] {
 		case "active":
@@ -63,7 +72,7 @@ func textSummary(r report, invocation string, dst io.Writer) string {
 		b.WriteString("  ·  ")
 	}
 	fmt.Fprintf(&b, "%d of %d %s complete\n", len(complete), total, checks)
-	writeIncomplete(&b, failed, colors, compact)
+	writeIncomplete(&b, failed, style, compact)
 
 	section := func(title string, names ...string) {
 		var rows []string
@@ -94,10 +103,7 @@ func textSummary(r report, invocation string, dst io.Writer) string {
 		if title == "Access" && !compact {
 			columns = 2
 		}
-		if colors {
-			title = "\x1b[1;36m" + title + "\x1b[0m"
-		}
-		fmt.Fprintf(&b, "\n%s\n", title)
+		fmt.Fprintf(&b, "\n%s\n", style.Label(title))
 		for row := range slices.Chunk(rows, columns) {
 			fmt.Fprintf(&b, "  %s\n", strings.Join(row, "      "))
 		}
@@ -106,7 +112,7 @@ func textSummary(r report, invocation string, dst io.Writer) string {
 	section("Access", "users", "service_accounts", "groups", "roles", "certificates", "api_keys")
 	section("Settings", "hosted_tools", "model_permissions", "data_retention", "spend_limit", "spend_alerts", "health_alert_rules", "rate_limits")
 
-	fmt.Fprintf(&b, "\nFor records and coverage, run\n  %s inventory export --project-id %s", invocation, r.Scope.ProjectID)
+	fmt.Fprintf(&b, "\n%s\n  %s inventory export --project-id %s", style.Note("For records and coverage, run"), invocation, r.Scope.ProjectID)
 	if len(r.Filters) != len(families) || slices.Contains(r.Filters, vectorFilesFamily.name) {
 		names := make([]string, len(r.Filters))
 		for i, name := range r.Filters {
@@ -118,7 +124,7 @@ func textSummary(r report, invocation string, dst io.Writer) string {
 	return b.String()
 }
 
-func writeIncomplete(b *strings.Builder, failed []familyResult, colors, compact bool) {
+func writeIncomplete(b *strings.Builder, failed []familyResult, style listview.Style, compact bool) {
 	var api, admin bool
 	for _, f := range failed {
 		reason := strings.ReplaceAll(f.Status, "_", " ")
@@ -133,10 +139,7 @@ func writeIncomplete(b *strings.Builder, failed []familyResult, colors, compact 
 		if compact {
 			line = fmt.Sprintf("%s   %s\n  %s", familyLabels[f.Name], value, reason)
 		}
-		if colors {
-			line = "\x1b[33m" + line + "\x1b[0m"
-		}
-		fmt.Fprintf(b, "\n%s\n", line)
+		fmt.Fprintf(b, "\n%s\n", style.Warning(line))
 		if f.Status == "permission_denied" {
 			if f.Name == "files" || f.Name == "vector_stores" {
 				api = true

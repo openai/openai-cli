@@ -5,6 +5,10 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/openai/openai-cli/internal/output/listview"
 )
 
 func TestTextSummary(t *testing.T) {
@@ -42,6 +46,38 @@ For records and coverage, run
 `
 	if got := textSummary(r, "openai", io.Discard); got != want {
 		t.Fatalf("unexpected text summary:\n%s", got)
+	}
+}
+
+func TestInventorySummaryTheme(t *testing.T) {
+	r := report{Scope: scope{ProjectID: "proj_demo"}, Filters: []string{"files", "users", "api_keys", "rate_limits"},
+		Families: []familyResult{
+			{Name: "files", Selected: true, Complete: true},
+			{Name: "users", Selected: true, Complete: true},
+			{Name: "api_keys", Selected: true, Status: "permission_denied", HTTPStatus: 403},
+			{Name: "rate_limits", Selected: true, Complete: true},
+		}}
+	for _, compact := range []bool{false, true} {
+		plain := renderSummary(r, "openai", listview.Style{}, compact)
+		for _, hint := range []string{"0;15", "15;0", ""} {
+			style := listview.NewHeadingStyle(colorprofile.TrueColor, hint)
+			got := renderSummary(r, "openai", style, compact)
+			if ansi.Strip(got) != plain || !strings.Contains(got, "  openai inventory export --project-id proj_demo --only files,users,api-keys,rate-limits\n") {
+				t.Fatalf("style changed layout or export command: %q", got)
+			}
+			for _, label := range []string{"proj_demo", "Storage", "Access", "Settings"} {
+				if !strings.Contains(got, style.Label(label)) {
+					t.Errorf("missing shared heading style for %q", label)
+				}
+			}
+			warning := "API keys   Unknown (permission denied, HTTP 403)"
+			if compact {
+				warning = "API keys   Unknown\n  permission denied, HTTP 403"
+			}
+			if !strings.Contains(got, style.Warning(warning)) || !strings.Contains(got, style.Note("For records and coverage, run")) {
+				t.Error("missing warning or hint style")
+			}
+		}
 	}
 }
 

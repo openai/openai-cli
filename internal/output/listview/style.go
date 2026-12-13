@@ -13,17 +13,19 @@ type Style struct {
 	profile colorprofile.Profile
 	accent  lipgloss.Style
 	muted   lipgloss.Style
+	warning string
 }
 
 // NewStyle uses the same normal-weight blue and secondary colors as command help.
 func NewStyle(profile colorprofile.Profile, dark bool) Style {
-	accent, muted := "#3159BC", "#657087"
+	accent, muted, warning := "#3159BC", "#657087", "#885B14"
 	if dark {
-		accent, muted = "#8AA8FF", "#A4ACC2"
+		accent, muted, warning = "#8AA8FF", "#A4ACC2", "#E2BC79"
 	}
 	return Style{profile: profile,
-		accent: lipgloss.NewStyle().Foreground(lipgloss.Color(accent)),
-		muted:  lipgloss.NewStyle().Foreground(lipgloss.Color(muted)),
+		accent:  lipgloss.NewStyle().Foreground(lipgloss.Color(accent)),
+		muted:   lipgloss.NewStyle().Foreground(lipgloss.Color(muted)),
+		warning: warning,
 	}
 }
 
@@ -60,6 +62,15 @@ func (s Style) Label(label string) string { return s.render(s.accent, label) }
 // Note colors secondary text without changing its whitespace.
 func (s Style) Note(content string) string {
 	return s.render(s.muted, content)
+}
+
+// Warning uses the terminal's own yellow when its background is unknown.
+func (s Style) Warning(content string) string {
+	color := s.warning
+	if color == "" || s.profile == colorprofile.ANSI {
+		color = "3"
+	}
+	return s.render(lipgloss.NewStyle().Foreground(lipgloss.Color(color)), content)
 }
 
 // controls receives only fixed UI hints, already truncated to the terminal width.
