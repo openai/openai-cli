@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"mime"
+	"net/http"
 	"strings"
 	"unicode/utf8"
 
@@ -30,9 +33,8 @@ type storedCompletionRecords struct {
 	err               error
 	interruptRequests bool
 
-	// Brent's cycle detector retains one checkpoint, independent of page count.
-	checkpoint      string
-	distance, power uint64
+	// As in registeredListRequest, retain a fixed-size fingerprint per page.
+	seen map[[sha256.Size]byte]bool
 }
 
 func newStoredCompletionRecords(ctx context.Context, cmd *cli.Command) (*storedCompletionRecords, error) {
@@ -42,7 +44,6 @@ func newStoredCompletionRecords(ctx context.Context, cmd *cli.Command) (*storedC
 	}
 	return &storedCompletionRecords{
 		ctx: ctx, client: openai.NewClient(GetDefaultRequestOptions(cmd)...), options: options,
-		checkpoint: cmd.String("after"), power: 1,
 	}, nil
 }
 
@@ -71,7 +72,8 @@ func (r *storedCompletionRecords) readPage() error {
 		return err
 	}
 	var raw []byte
-	options := append(r.options[:len(r.options):len(r.options)], option.WithResponseBodyInto(&raw))
+	var response *http.Response
+	options := append(r.options[:len(r.options):len(r.options)], option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 	if r.after != "" {
 		options = append(options, option.WithQuery("after", r.after))
 	}
@@ -90,22 +92,33 @@ func (r *storedCompletionRecords) readPage() error {
 	if err != nil {
 		return err
 	}
+	// WithResponseBodyInto also accepts non-JSON responses. Preserve the
+	// SDK's JSON content-type check when inspecting the original bytes.
+	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json") {
+		return errStoredCompletionPage
+	}
 	items, more, err := parseStoredCompletionPage(r.ctx, raw)
 	if err != nil {
 		return err
 	}
 	if more {
+		if r.seen == nil {
+			// Only the actual URL contains a resolved --after @file or @-.
+			r.seen = make(map[[sha256.Size]byte]bool)
+			if response.Request != nil {
+				initial := response.Request.URL.Query().Get("after")
+				r.seen[sha256.Sum256([]byte(initial))] = true
+			}
+		}
 		cursor := items[len(items)-1].Get("id").Str
-		if cursor == r.after || cursor == r.checkpoint {
+		key := sha256.Sum256([]byte(cursor))
+		if r.seen[key] {
 			return &listview.PaginationError{}
 		}
+		r.seen[key] = true
 		// Clone substrings so a cursor never pins a previous response.
 		r.after = strings.Clone(cursor)
-		r.distance++
-		if r.distance == r.power {
-			r.checkpoint, r.distance = r.after, 0
-			r.power *= 2
-		}
 	}
 	r.items, r.done = items, !more
 	return r.ctx.Err()
@@ -150,7 +163,19 @@ func parseStoredCompletionPage(ctx context.Context, raw []byte) ([]gjson.Result,
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		id := item.Get("id")
+		// Different JSON decoders select different occurrences of duplicate
+		// keys. Never advance with an ambiguous completion identifier.
+		var id gjson.Result
+		item.ForEach(func(key, value gjson.Result) bool {
+			if key.Str == "id" {
+				if id.Exists() {
+					id = gjson.Result{}
+					return false
+				}
+				id = value
+			}
+			return true
+		})
 		if !item.IsObject() || id.Type != gjson.String || strings.TrimSpace(id.Str) == "" {
 			return nil, false, errStoredCompletionPage
 		}

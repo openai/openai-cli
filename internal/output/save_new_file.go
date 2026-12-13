@@ -1,7 +1,9 @@
 package output
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
@@ -45,8 +47,9 @@ func SaveNewFile(ctx context.Context, path string, write func(io.Writer) error) 
 		defer close(done)
 		_ = cleanup()
 	})
+	digest := sha256.New()
 	if err = DownloadContextError(ctx); err == nil {
-		err = write(file)
+		err = write(io.MultiWriter(file, digest))
 	}
 	if !stop() {
 		<-done
@@ -54,7 +57,7 @@ func SaveNewFile(ctx context.Context, path string, write func(io.Writer) error) 
 	if err = errors.Join(err, DownloadContextError(ctx)); err != nil {
 		return err
 	}
-	if err = errors.Join(file.Sync(), stage.closeWriter(), stage.verify(), DownloadContextError(ctx)); err != nil {
+	if err = errors.Join(file.Sync(), verifyNewFile(ctx, file, digest.Sum(nil)), stage.closeWriter(), stage.verify(), DownloadContextError(ctx)); err != nil {
 		return NewDownloadSaveError("Could not finish the temporary file. Check the output directory and available space.", err)
 	}
 	parent, parentErr := os.Stat(directory)
@@ -74,6 +77,27 @@ func SaveNewFile(ctx context.Context, path string, write func(io.Writer) error) 
 		default:
 			return NewDownloadSaveError("Could not save the file. Check available space and choose a new --output path.", err)
 		}
+	}
+	return nil
+}
+
+// Identity checks alone cannot detect a same-inode edit between pages.
+// Read at most the bytes written through our descriptor, even during append.
+func verifyNewFile(ctx context.Context, file *os.File, expected []byte) error {
+	size, err := file.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return err
+	}
+	actual := sha256.New()
+	if err := CopyDownloadData(ctx, actual, io.NewSectionReader(file, 0, size)); err != nil {
+		return err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Size() != size || !bytes.Equal(actual.Sum(nil), expected) {
+		return ErrDownloadDestinationChanged
 	}
 	return nil
 }

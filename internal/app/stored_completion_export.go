@@ -63,7 +63,7 @@ func configureStoredCompletions(root *cli.Command) {
 	for _, flag := range list.Flags {
 		if query, ok := flag.(requestflag.InRequest); ok && query.GetQueryPath() != "" {
 			if metadata, ok := flag.(*requestflag.Flag[map[string]any]); ok && metadata.Name == "metadata" {
-				metadata.Usage = `Filter by metadata pairs, for example --metadata '{"run":"demo"}'. Use up to 16 string pairs. Keys allow 64 characters and values allow 512.`
+				metadata.Usage = `Filter with one object, for example --metadata '{"run":"demo"}'. Do not repeat this flag. Use up to 16 string pairs. Keys allow 64 characters and values allow 512.`
 			}
 			// List help rewrites its page size to describe interactive browsing.
 			if limit, ok := flag.(*requestflag.Flag[int64]); ok && limit.Name == "limit" {
@@ -118,9 +118,20 @@ func exportStoredCompletions(ctx context.Context, cmd *cli.Command) error {
 	if format := root.String("format"); (format != "" && format != "auto" && format != "jsonl") || root.String("transform") != "" || root.Bool("raw-output") {
 		return &commands.LocalError{Message: "Export writes complete JSONL records. Use chat completions list for other formats or field extraction."}
 	}
+	if cmd.Count("metadata") > 1 {
+		return &commands.LocalError{Message: "Combine all metadata filters in a single --metadata object."}
+	}
 	records, err := newStoredCompletionRecords(ctx, cmd)
 	if err != nil {
 		return err
+	}
+	// Check the effective flag after stdin and explicit overrides have merged.
+	// Empty nested arrays and maps would disappear during query encoding.
+	metadata, _ := cmd.Value("metadata").(map[string]any)
+	for _, value := range metadata {
+		if _, ok := value.(string); !ok {
+			return &commands.LocalError{Message: "Use string values for every metadata filter. Quote numbers and booleans in JSON or YAML."}
+		}
 	}
 	var count int64
 	write := func(out io.Writer) error {
@@ -128,13 +139,12 @@ func exportStoredCompletions(ctx context.Context, cmd *cli.Command) error {
 		count, writeErr = writeStoredCompletions(records, out)
 		return writeErr
 	}
+	// A closed debug or receipt pipe must not bypass file cleanup. Unlike
+	// list, export treats every failed destination write as an error.
+	output.IgnoreSIGPIPE()
 	if path == "-" {
 		records.interruptRequests = true
-		if root.Writer == os.Stdout {
-			err = output.StreamToStdout(func(out *os.File) error { return write(out) })
-		} else {
-			err = write(root.Writer)
-		}
+		err = write(root.Writer)
 	} else {
 		var saved bool
 		err = withExportSignals(ctx, func(saveCtx context.Context) error {
@@ -172,8 +182,6 @@ func writeStoredCompletions(records *storedCompletionRecords, out io.Writer) (in
 		if err := records.ctx.Err(); err != nil {
 			return count, err
 		}
-		// StreamToStdout suppresses a lone marked pipe failure for list.
-		// An explicit export must fail if the consumer stops reading.
 		n, err := out.Write(line)
 		if n == len(line) {
 			count++

@@ -1,16 +1,19 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,17 +114,81 @@ func TestStoredCompletionInvalidFiltersAndModes(t *testing.T) {
 	for _, flags := range [][]string{
 		{"--query", "x"}, {"--start-date", "2026-01-01"}, {"--tool", "x"},
 		{"--max-items", "1"}, {"--transform", "id"}, {"--raw-output"}, {"--format", "raw"},
+		{"--metadata", `{"run":[]}`}, {"--metadata", `{"run":null}`},
+		{"--metadata", `{"team":"a"}`, "--metadata", `{"run":"b"}`},
 	} {
 		got := runReadableCommand(t, server, append([]string{"chat", "completions", "export", "-o", "-"}, flags...)...)
 		require.Equal(t, 1, got.code, "%v", flags)
 		require.Empty(t, got.stdout)
 	}
-	for _, input := range []string{`{"query":"private"}`, `{"model":"model-demo","tool":"private"}`, "start_date: private", `["private"]`} {
+	for _, input := range []string{
+		`{"query":"private"}`, `{"model":"model-demo","tool":"private"}`, "start_date: private", `["private"]`,
+		`{"metadata":{"run":{}}}`, `{"metadata":{"run":["private"]}}`,
+	} {
 		got := runMainDispatchWithStdin(t, "bash", []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-test"},
 			shellFileInput(t, []byte(input)), "openai", "chat:completions", "export", "--output", "-")
 		require.Equal(t, 1, got.code)
 		require.Empty(t, got.stdout)
 		require.NotContains(t, got.stderr, "private")
+	}
+}
+
+func TestStoredCompletionReusedCursor(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		t.Run(map[bool]string{true: "repeated final record", false: "repeated continuation"}[terminal], func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				index := int(calls.Add(1)) - 1
+				ids := []string{"A", "B", "C", "B", "D"}
+				if index >= len(ids) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				more := "true"
+				if index == 4 || index == 3 && terminal {
+					more = "false"
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"data":[{"id":"`+ids[index]+`"}],"has_more":`+more+`}`)
+			}))
+			defer server.Close()
+			got := runReadableCommand(t, server, "chat", "completions", "export", "--output", "-")
+			require.EqualValues(t, 4, calls.Load(), "%+v", got)
+			if terminal {
+				require.Zero(t, got.code)
+				require.Contains(t, got.stderr, "Stored completions: 4")
+			} else {
+				require.Equal(t, 1, got.code)
+				require.Contains(t, got.stderr, "Complete records written: 3.")
+			}
+		})
+	}
+}
+
+func TestStoredCompletionResolvedStartingCursor(t *testing.T) {
+	for _, op := range []string{"export", "list"} {
+		t.Run(op, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "chatcmpl_one", r.URL.Query().Get("after"))
+				w.Header().Set("Content-Type", "application/json")
+				if calls.Add(1) == 1 {
+					_, _ = io.WriteString(w, completionFirstPage)
+				} else {
+					_, _ = io.WriteString(w, completionLastPage)
+				}
+			}))
+			defer server.Close()
+			args := []string{"openai", "chat", "completions", op, "--after", "@-", "--format", "jsonl"}
+			if op == "export" {
+				args = append(args, "--output", "-")
+			}
+			got := runMainDispatchWithStdin(t, "bash", []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-test"},
+				shellFileInput(t, []byte("chatcmpl_one")), args...)
+			require.Equal(t, 1, got.code, "%+v", got)
+			require.Empty(t, got.stdout)
+			require.EqualValues(t, 1, calls.Load())
+		})
 	}
 }
 
@@ -193,6 +260,47 @@ func TestStoredCompletionHelp(t *testing.T) {
 		}
 		require.NotContains(t, got.stdout, "--max-items")
 	}
+}
+
+func TestStoredCompletionClosedDebugPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix pipe behavior")
+	}
+	// Close the only reader during the second request. SIGPIPE would prevent
+	// the export from finishing the file or cleaning up the private stage.
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	defer reader.Close()
+	defer writer.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("after") == "" {
+			_, _ = io.WriteString(w, completionFirstPage)
+			return
+		}
+		assert.NoError(t, reader.Close())
+		_, _ = io.WriteString(w, completionLastPage)
+	}))
+	defer server.Close()
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "result.jsonl")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	child := exec.CommandContext(ctx, binary, "-test.run=^TestMainDispatchProcess$", "--", "openai",
+		"chat", "completions", "export", "--debug", "-o", path)
+	child.Env = []string{"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-test"}
+	child.Stderr = writer
+	require.Error(t, child.Run())
+	require.NoError(t, ctx.Err())
+	require.Equal(t, 1, child.ProcessState.ExitCode(), "receipt failure must remain observable")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, completionFirstRow+"\n"+`{"id":"chatcmpl_two","choices":[]}`+"\n", string(data))
+	files, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, files, 1)
 }
 
 func TestStoredCompletionInterruption(t *testing.T) {

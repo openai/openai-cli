@@ -96,6 +96,8 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 			{"list purposes", []string{"files", "list", "--purpose", ""}, []string{"assistants", "assistants_output", "batch", "batch_output", "evals", "fine-tune", "fine-tune-results", "user_data", "vision"}},
 			{"list output purpose", []string{"files", "list", "--purpose=batch_"}, []string{"batch_output"}},
 			{"file list order", []string{"files", "list", "--order="}, []string{"asc", "desc"}},
+			{"stored export order", []string{"chat", "completions", "export", "--order", ""}, []string{"asc", "desc"}},
+			{"stored export formats", []string{"chat:completions", "export", "--format", ""}, []string{"auto", "jsonl"}},
 			// This case models a shell-decoded preceding filename.
 			// Current-token quotes have separate coverage below.
 			{"quoted filename precedes value", []string{"files", "upload", "upload space.txt", "--purpose", "u"}, []string{"user_data"}},

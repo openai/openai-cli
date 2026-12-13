@@ -104,10 +104,16 @@ func StreamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 	return wrapPagerError(waitErr)
 }
 
+// IgnoreSIGPIPE lets the CLI handle closed stdout and stderr as write errors.
+// A signal exit would bypass deferred cleanup of unfinished output files.
+func IgnoreSIGPIPE() {
+	signal.Ignore(syscall.SIGPIPE)
+}
+
 // StreamToStdout preserves stdout signal handling and suppresses only failures
 // classified as broken output pipes, retaining upstream and diagnostic errors.
 func StreamToStdout(generateOutput func(w *os.File) error) error {
-	signal.Ignore(syscall.SIGPIPE)
+	IgnoreSIGPIPE()
 	err := generateOutput(os.Stdout)
 	if IsBrokenPipe(err) {
 		return nil

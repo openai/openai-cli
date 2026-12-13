@@ -27,6 +27,7 @@ openai chat completions export --after chatcmpl_example --output - --quiet
 ```
 
 - `--model` and `--metadata` select records on the server. Omit both to export all available records.
+- Supply one `--metadata` object with string values. An empty object or `null` applies no metadata filter.
 - `--order` sets timestamp order. The default is `asc`. Use `desc` for newest first.
 - `--after` starts after a completion ID in the selected order.
 - `--limit` controls the API page size. The CLI follows all pages, even when one page fills the limit.

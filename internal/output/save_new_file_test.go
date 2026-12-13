@@ -99,6 +99,29 @@ func TestSaveNewFileDiscardsPartialData(t *testing.T) {
 	requireEmptySaveDirectory(t, dir)
 }
 
+func TestSaveNewFileRejectsModifiedContents(t *testing.T) {
+	for _, change := range []string{"same size", "truncated", "appended"} {
+		t.Run(change, func(t *testing.T) {
+			dir := t.TempDir()
+			err := SaveNewFile(t.Context(), filepath.Join(dir, "result"), func(w io.Writer) error {
+				_, err := io.WriteString(w, "original")
+				require.NoError(t, err)
+				files, err := os.ReadDir(dir)
+				require.NoError(t, err)
+				require.Len(t, files, 1)
+				stage := filepath.Join(dir, files[0].Name())
+				contents := map[string]string{"same size": "modified", "truncated": "", "appended": "original-extra"}[change]
+				if err := os.WriteFile(stage, []byte(contents), 0o600); err != nil {
+					t.Skipf("OS denied the concurrent write: %v", err)
+				}
+				return nil
+			})
+			require.ErrorIs(t, err, ErrDownloadDestinationChanged)
+			requireEmptySaveDirectory(t, dir)
+		})
+	}
+}
+
 func requireEmptySaveDirectory(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
