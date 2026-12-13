@@ -84,8 +84,14 @@ func TestMultiUploadResume(t *testing.T) {
 			require.Contains(t, ansi.Strip(m.View().Content), "b notes.txt")
 			require.Empty(t, requests)
 			require.Nil(t, modelKey(m, tea.KeyEnter))
-			_, held := m.Update(tea.KeyPressMsg{Code: 'y', IsRepeat: true})
-			require.Nil(t, held)
+			for _, key := range []tea.KeyPressMsg{
+				{Code: 'y', IsRepeat: true},
+				{Code: 'y', Mod: tea.ModCtrl, Text: "y"},
+				{Code: 'y', Mod: tea.ModAlt, Text: "y"},
+			} {
+				_, start := m.Update(key)
+				require.Nil(t, start, key.Keystroke())
+			}
 			require.False(t, m.busy)
 			cmd := modelKey(m, 'y')
 			for step := 0; cmd != nil && step < 6; step++ {
@@ -102,6 +108,8 @@ func TestMultiUploadResume(t *testing.T) {
 					require.Nil(t, modelKey(m, tea.KeyEnter))
 					require.Nil(t, modelKey(m, 'y'))
 					require.Contains(t, ansi.Strip(m.View().Content), "r resume")
+					_, retry := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl, Text: "r"})
+					require.Nil(t, retry)
 					retried = true
 					cmd = modelKey(m, 'r')
 				}

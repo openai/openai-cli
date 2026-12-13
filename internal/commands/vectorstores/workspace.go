@@ -408,6 +408,15 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if m.page == "filter" && (key == "down" || key == "tab" || key == "shift+tab") {
 			return m, m.applyStoreFilter()
 		}
+		if m.page == "upload-review" && (key == "y" || key == "r") {
+			// Modified keys can carry printable text. Require a plain key for either write.
+			if msg.Keystroke() != key {
+				return m, nil
+			}
+			if key == "y" && !m.paused && !msg.IsRepeat {
+				return m, m.continueUploads()
+			}
+		}
 		switch key {
 		case "/":
 			if m.page == "stores" {
@@ -430,11 +439,6 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.focus = (m.focus + delta + m.focusCount()) % m.focusCount()
 			}
 			return m, m.syncFocus()
-		case "y":
-			// Enter opens review. A different key keeps legacy Enter repeats from confirming.
-			if m.page == "upload-review" && !m.paused && !msg.IsRepeat {
-				return m, m.continueUploads()
-			}
 		case "r":
 			if m.page == "upload-review" && m.canResumeUploads() && !msg.IsRepeat {
 				return m, m.continueUploads()
