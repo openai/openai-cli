@@ -29,4 +29,8 @@ func TestTerminalLiteralLabels(t *testing.T) {
 		require.NotEqual(t, GroupLabel(label), GroupLabel(`"`+label+`"`))
 	}
 	require.Equal(t, "Research", GroupLabel("Research"))
+	require.Equal(t, `"Sales\u200b"`, GroupLabel("Sales\u200b"))
+	require.Equal(t, `"Total\u200b"`, GroupLabel("Total\u200b"))
+	require.Equal(t, `"Total "`, GroupLabel("Total "))
+	require.Equal(t, "東京", GroupLabel("東京"))
 }

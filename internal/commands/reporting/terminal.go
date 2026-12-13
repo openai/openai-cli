@@ -39,9 +39,10 @@ func Digits(value string) string {
 }
 
 // GroupLabel distinguishes literal API labels from totals and missing IDs.
-// Quote leading quotes too so a literal quoted name cannot collide.
+// Escape invisible controls and leading quotes so labels stay distinct.
 func GroupLabel(value string) string {
 	if strings.HasPrefix(value, `"`) || strings.EqualFold(value, "total") ||
+		strings.TrimSpace(value) != value || strings.ContainsFunc(value, func(r rune) bool { return !strconv.IsPrint(r) }) ||
 		value == "(unattributed)" || value == "(empty ID)" || value == "(empty project ID)" || value == "(empty line item)" {
 		return strconv.Quote(value)
 	}
