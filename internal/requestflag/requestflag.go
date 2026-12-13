@@ -64,6 +64,7 @@ type Flag[
 		string | float64 | int64 | bool |
 		*string | *float64 | *int64 | *bool | *DateTimeValue | *DateValue | *TimeValue,
 ] struct {
+	Completion  CompletionSpec
 	InputPolicy InputPolicy
 	Name        string
 	Category    string
@@ -80,7 +81,7 @@ type Flag[
 	QueryPath  string
 	HeaderPath string
 	BodyPath   string
-	BodyRoot   bool   // if true, then use this value as the entire request body
+	BodyRoot   bool // if true, then use this value as the entire request body
 	PathParam  string
 
 	// Const, when true, marks this flag as a constant. The flag's Default value is used as the fixed value
@@ -94,6 +95,9 @@ type Flag[
 	// binary` in the OpenAPI spec.
 	FileInput bool
 
+	// NullableObjectArray distinguishes a nullable list from a list with nullable elements.
+	NullableObjectArray bool
+
 	// DataAliases is a list of alternate names for this parameter recognized when parsing piped YAML/JSON
 	// input. Values keyed by any alias are translated to the canonical API name before being sent.
 	DataAliases []string
@@ -102,7 +106,7 @@ type Flag[
 	hasBeenSet      bool
 	applied         bool
 	value           cli.Value
-	structured      bool      // the explicit structured alternative was used
+	structured      bool // the explicit structured alternative was used
 	legacyInput     bool
 	structuredInput *InputValue
 	innerSet        bool // at least one nested flag was applied
@@ -352,7 +356,11 @@ func (f *Flag[T]) Set(name string, val string) error {
 		}
 	}
 
-	if !f.legacyInput && f.InputPolicy.preservesText() {
+	if f.NullableObjectArray {
+		if err := f.setNullableObjectArray(val); err != nil {
+			return err
+		}
+	} else if !f.legacyInput && f.InputPolicy.preservesText() {
 		if err := f.setLiteralValue(val); err != nil {
 			return err
 		}
@@ -366,6 +374,41 @@ func (f *Flag[T]) Set(name string, val string) error {
 		if err := f.Validator(f.value.Get().(T)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// A nullable array accepts a whole JSON/YAML list or one object per flag.
+// An explicit null applies to the list, so it can't be mixed with other operands.
+func (f *Flag[T]) setNullableObjectArray(raw string) error {
+	list, ok := f.value.(*cliValue[[]map[string]any])
+	if !ok {
+		return fmt.Errorf("invalid nullable array declaration for --%s", f.Name)
+	}
+	var value any
+	if err := UnmarshalYAMLOrJSON([]byte(raw), &value); err != nil {
+		return structuredInputError(f.Name, "expected JSON or YAML")
+	}
+	if f.count > 1 && (value == nil || list.value == nil) {
+		return structuredInputError(f.Name, "cannot combine null with another occurrence")
+	}
+	switch v := value.(type) {
+	case nil:
+		list.value = nil
+	case map[string]any:
+		list.value = append(list.value, v)
+	default:
+		items, err := inputAsType(v, reflect.TypeFor[[]map[string]any]())
+		if err != nil {
+			return structuredInputError(f.Name, "expected an object, an array of objects, or null")
+		}
+		objects := items.Interface().([]map[string]any)
+		for _, object := range objects {
+			if object == nil {
+				return structuredInputError(f.Name, "expected an array of objects without null elements")
+			}
+		}
+		list.value = append(list.value, objects...)
 	}
 	return nil
 }

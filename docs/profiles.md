@@ -54,6 +54,7 @@ Delete an active profile with `openai profile delete work --deactivate`.
 ## Storage
 
 The CLI stores profiles in `openai/profiles.json` under the operating system's user configuration directory.
+Press Tab after `openai profile activate ` for [saved name suggestions](completion-values.md#admin-commands-and-profiles).
 Profile names are case-sensitive. Profile commands run locally. They support text, JSON and JSONL.
 Only options passed to `profile set` edit saved organization and project IDs.
 Profile commands reject configured credentials and recognizable OpenAI keys in new names and IDs.

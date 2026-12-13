@@ -8,6 +8,33 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+func TestDoctorSkipsFirstRunSetup(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := audioFirstRunTestRoot()
+	auth.RegisterDoctor(root, GetDefaultRequestOptions)
+	for _, tc := range []struct {
+		args []string
+		skip bool
+	}{
+		{[]string{"openai", "doctor"}, true},
+		{[]string{"openai", "--format", "json", "doctor", "--network"}, true},
+		{[]string{"openai", "--project", "synthetic", "doctor", "extra"}, true},
+		{[]string{"openai", "doctor", "--unknown"}, true},
+		{[]string{"openai", "doctor", "--help"}, true},
+		{[]string{"openai", "doctor", "-h", "--network"}, true},
+		{[]string{"openai", "--project", "synthetic", "help", "doctor"}, true},
+		{[]string{"openai", "help", "--all", "doctor"}, true},
+		{[]string{"openai", "--all", "--help", "doctor"}, true},
+		{[]string{"openai", "--project", "doctor", "models", "list"}, false},
+		{[]string{"openai", "--project=doctor", "help", "models", "list"}, false},
+		{[]string{"openai", "--help", "--", "doctor"}, false},
+	} {
+		_, _, err := ConfigureHelp(root, tc.args)
+		require.NoError(t, err)
+		require.Equal(t, tc.skip, skipFirstRunSetup(root, tc.args), "%q", tc.args)
+	}
+}
+
 func TestAuthStatusSkipsFirstRunSetupByDeclaredCommand(t *testing.T) {
 	root := audioFirstRunTestRoot()
 	root.Flags = append(root.Flags, &cli.StringFlag{Name: "api-key"}, &cli.StringFlag{Name: "base-url"}, &cli.BoolFlag{Name: "debug"})

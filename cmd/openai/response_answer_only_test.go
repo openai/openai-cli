@@ -57,6 +57,15 @@ func TestMainResponsesSaveAnswer(t *testing.T) {
 }
 
 func TestMainResponsesStreamAnswer(t *testing.T) {
+	checkStreamedAnswer(t, append(streamingTextArgs("responses"), "--answer-only")...)
+}
+
+func TestMainResponsesAskStream(t *testing.T) {
+	checkStreamedAnswer(t, "responses", "ask", "--model", "fake-model", "--stream=true", "Say hello")
+}
+
+func checkStreamedAnswer(t *testing.T, args ...string) {
+	t.Helper()
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
@@ -76,7 +85,7 @@ func TestMainResponsesStreamAnswer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	child, output, stderr, ctx := startStreamingTextCommand(t, server, append(streamingTextArgs("responses"), "--answer-only")...)
+	child, output, stderr, ctx := startStreamingTextCommand(t, server, args...)
 	readStreamingTextPrefix(t, ctx, output, "Hello")
 	close(release)
 	rest, err := io.ReadAll(output)

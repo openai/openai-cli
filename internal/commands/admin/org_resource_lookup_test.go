@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -50,7 +50,7 @@ func TestOrgProjectLookupChecksEveryPage(t *testing.T) {
 				_, _ = w.Write([]byte(tc.endPage))
 			}))
 			defer s.Close()
-			client := openai.NewClient(option.WithBaseURL(s.URL), option.WithAdminAPIKey("synthetic-admin"), option.WithMaxRetries(0))
+			client := openai.NewClient(option.WithBaseURL(s.URL), option.WithUnsafeAllowHTTP(), option.WithAdminAPIKey("synthetic-admin"), option.WithMaxRetries(0))
 			id, err := resolveOrgProject(context.Background(), &cli.Command{}, client.Admin.Organization, tc.target)
 			require.Equal(t, tc.want, id)
 			require.Equal(t, 2, requests)
@@ -78,7 +78,7 @@ func TestOrgLookupUsesScopedPredefinedRole(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"role-api-project-member__api-project__proj_two","name":"Project Member","resource_type":"api.project","predefined_role":true}],"has_more":false,"next":null}`))
 	}))
 	defer s.Close()
-	client := openai.NewClient(option.WithBaseURL(s.URL), option.WithAdminAPIKey("synthetic-admin"), option.WithMaxRetries(0))
+	client := openai.NewClient(option.WithBaseURL(s.URL), option.WithUnsafeAllowHTTP(), option.WithAdminAPIKey("synthetic-admin"), option.WithMaxRetries(0))
 	id, err := resolveOrgProjectRole(context.Background(), &cli.Command{}, client.Admin.Organization, "proj_two", "member")
 	require.NoError(t, err)
 	require.Equal(t, "role-api-project-member__api-project__proj_two", id)

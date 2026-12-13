@@ -10,10 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openai/openai-cli/internal/commands"
 	"github.com/urfave/cli/v3"
 )
-
-const adminKeyRecovery = "Check openai admin admin-api-keys list before retrying."
 
 type adminKeyResourceID struct {
 	Kind string `json:"kind"`
@@ -61,81 +60,91 @@ type adminKeyCreateError struct {
 func (err *adminKeyCreateError) Error() string { return err.Message }
 func (err *adminKeyCreateError) ExitCode() int { return err.exitCode }
 
-func adminKeyError(code, outcome, message, next string, exit int) *adminKeyCreateError {
+func (creation keyCreation) failure(code, outcome, message, next string, exit int) *adminKeyCreateError {
 	return &adminKeyCreateError{
-		SchemaVersion: 1, Command: adminKeyCreateOperation, Operation: adminKeyCreateOperation,
+		SchemaVersion: 1, Command: creation.operation, Operation: creation.operation,
 		Targets: []struct{}{}, Code: code, Outcome: outcome, Message: message, NextStep: next, exitCode: exit,
 	}
 }
 
-func adminKeyUnknown(code, message string, status int) *adminKeyCreateError {
-	failure := adminKeyError(code, "unknown", message, adminKeyRecovery, 1)
+func (creation keyCreation) unknown(code, message string, status int) *adminKeyCreateError {
+	failure := creation.failure(code, "unknown", message, creation.recovery, 1)
 	if status != 0 {
 		failure.HTTPStatus = &status
 	}
 	return failure
 }
 
-func canceledAdminKeyCreate(ctx context.Context, outcome string) *adminKeyCreateError {
+func (creation keyCreation) canceled(ctx context.Context, outcome string) *adminKeyCreateError {
 	exit := 1
 	var signal interface{ SignalExitCode() int }
 	if errors.As(context.Cause(ctx), &signal) {
 		exit = signal.SignalExitCode()
 	}
-	code, message := "operation_canceled", "Admin key creation was canceled before the request was sent."
+	code, message := "operation_canceled", creation.actionLabel()+" was canceled before the request was sent."
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		code, message = "operation_timed_out", "Admin key creation timed out before the request was sent."
+		code, message = "operation_timed_out", creation.actionLabel()+" timed out before the request was sent."
 	}
 	if outcome == "unknown" {
-		return adminKeyError(code, outcome, "The CLI could not confirm whether the API created an Admin key.", adminKeyRecovery, exit)
+		return creation.failure(code, outcome, creation.unknownMessage(), creation.recovery, exit)
 	}
-	return adminKeyError(code, outcome, message, "Start a new request when ready.", exit)
+	return creation.failure(code, outcome, message, "Start a new request when ready.", exit)
 }
 
-func failedAdminKeyDelivery(ctx context.Context, code string, ids []adminKeyResourceID, destination adminKeyDestination, status int) *adminKeyCreateError {
+func (creation keyCreation) failedDelivery(ctx context.Context, code string, ids []adminKeyResourceID, destination adminKeyDestination, status int) *adminKeyCreateError {
 	delivery := "failed"
 	message := "The API created an Admin key, but the CLI could not deliver the secret."
 	next := "Check the destination and list Admin keys. Delete the new key if you cannot recover its value."
-	if len(ids) > 0 {
+	if creation.resource != adminKeysResource {
+		message = "The API created a service account key, but the CLI could not deliver the secret."
+		next = "Check the destination. " + creation.recovery + " Revoke the new key if you cannot recover it."
+	} else if len(ids) > 0 {
 		id := ids[0].ID
 		next = "Check the destination. Inspect the key with openai admin admin-api-keys retrieve --key-id " + id +
 			". If you cannot recover it, run openai admin admin-api-keys delete --key-id " + id + "."
 	}
 	if code == "result_delivery_failed" {
 		delivery = "succeeded"
-		message = "The CLI saved the Admin key to the private file, but could not print the receipt."
+		message = "The CLI saved the " + creation.label + " to the private file, but could not print the receipt."
 		next = "Use the private file you selected. A new key is unnecessary."
 	}
-	failure := adminKeyError(code, "succeeded", message, next, 1)
-	failure.HTTPStatus = &status
+	failure := creation.postCreateFailure(ctx, code, message, next, status)
 	failure.Result = &adminKeyFailureResult{ResourceIDs: ids, DeliveryOutcome: delivery, Destination: destination}
+	return failure
+}
+
+// A signal during delivery cannot undo the remote write. Keep the confirmed
+// outcome and use the bounded cancellation diagnostic even for keyless receipts.
+func (creation keyCreation) postCreateFailure(ctx context.Context, code, message, next string, status int) *adminKeyCreateError {
+	failure := creation.failure(code, "succeeded", message, next, 1)
+	failure.HTTPStatus = &status
 	if ctx.Err() != nil {
-		canceled := canceledAdminKeyCreate(ctx, "succeeded")
+		canceled := creation.canceled(ctx, "succeeded")
 		failure.Code, failure.exitCode = canceled.Code, canceled.exitCode
 	}
 	return failure
 }
 
-func writeAdminKeyReceipt(write func([]byte) error, format string, result adminKeyReceiptResult) error {
+func (creation keyCreation) writeReceipt(write func([]byte) error, format string, result adminKeyReceiptResult) error {
 	if format == "json" || format == "jsonl" {
 		body, err := json.Marshal(struct {
 			SchemaVersion int                   `json:"schema_version"`
 			Command       string                `json:"command"`
 			Result        adminKeyReceiptResult `json:"result"`
-		}{1, adminKeyCreateOperation, result})
+		}{1, result.Operation, result})
 		if err != nil {
 			return err
 		}
 		return write(append(body, '\n'))
 	}
-	info := "Saved Admin key"
+	info := "Saved " + creation.label
 	if len(result.ResourceIDs) > 0 {
 		info += " " + result.ResourceIDs[0].ID
 	}
 	return write(fmt.Appendf(nil, "%s to %q.\n", info, *result.Destination.Path))
 }
 
-// ShowAdminKeyCreateError renders only the safe Admin key creation diagnostic.
+// ShowAdminKeyCreateError renders only the sanitized key creation diagnostic.
 func ShowAdminKeyCreateError(root *cli.Command, failure error, out io.Writer) (bool, error) {
 	var operationFailure *adminKeyCreateError
 	if !errors.As(failure, &operationFailure) {
@@ -181,11 +190,15 @@ func renderAdminKeyCreateError(root *cli.Command, failure *adminKeyCreateError, 
 }
 
 // SanitizeAdminKeyCreateError converts untyped errors for this operation to a fixed diagnostic.
-func SanitizeAdminKeyCreateError(failure error) error {
+func SanitizeAdminKeyCreateError(cmd *cli.Command, failure error) error {
 	var safe *adminKeyCreateError
 	if errors.As(failure, &safe) {
 		return failure
 	}
-	return adminKeyError("invalid_arguments", "not_sent", "Invalid Admin key creation options.",
-		"Check openai admin admin-api-keys create --help.", 3)
+	for _, creation := range keyCreations {
+		if creation.resource == commands.ResourceName(cmd) {
+			return creation.failure("invalid_arguments", "not_sent", "Invalid "+creation.requestLabel()+" creation options.", "Check "+creation.help+".", 3)
+		}
+	}
+	return failure
 }

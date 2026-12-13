@@ -110,3 +110,76 @@ func TestExpandedStartupWaitsForAlternateScreenReport(t *testing.T) {
 	require.Empty(t, probe.control)
 	require.Empty(t, probe.pending)
 }
+
+func TestWorkspaceStartupModeQueries(t *testing.T) {
+	for _, tc := range []struct {
+		name, program, kitty string
+		apple                bool
+	}{
+		{"Apple Terminal", "Apple_Terminal", "", true},
+		{"iTerm", "iTerm.app", "", false},
+		{"Kitty with inherited environment", "Apple_Terminal", "1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TERM_PROGRAM", tc.program)
+			t.Setenv("KITTY_WINDOW_ID", tc.kitty)
+			m := modelForTest(t, modelService{})
+			m.width, m.height, m.color = 120, 30, true
+			probe := &screenSwitchProbe{}
+			p := workspaceInline{model: m, painter: probe}
+			p.Init()
+			require.Contains(t, probe.control, ansi.SetModeBracketedPaste)
+			require.Contains(t, probe.control, ansi.RequestBackgroundColor)
+			if tc.apple {
+				require.NotContains(t, probe.control, ansi.RequestModeAutoWrap)
+				require.NotContains(t, probe.control, ansi.RequestModeAltScreenSaveCursor)
+				require.Contains(t, probe.control, ansi.RequestCursorPositionReport)
+			} else {
+				require.Contains(t, probe.control, ansi.RequestModeAutoWrap)
+				require.Contains(t, probe.control, ansi.RequestModeAltScreenSaveCursor)
+				require.NotContains(t, probe.control, ansi.RequestCursorPositionReport)
+			}
+		})
+	}
+}
+
+func TestAppleWorkspaceWrapping(t *testing.T) {
+	t.Setenv("TERM_PROGRAM", "Apple_Terminal")
+	t.Setenv("KITTY_WINDOW_ID", "")
+	for _, tc := range []struct {
+		name               string
+		column, width      int
+		hardLines, restore bool
+	}{
+		{"enabled", 1, 120, false, false},
+		{"disabled", 119, 120, false, true},
+		{"no reply", -1, 120, true, false},
+		{"unexpected position", 10, 120, true, false},
+		{"resized", 119, 90, true, false},
+		{"too narrow", -1, 2, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := modelForTest(t, modelService{})
+			m.width, m.height, m.color = 120, 30, false
+			if tc.width < 3 {
+				m.width = tc.width
+			}
+			probe := &screenSwitchProbe{}
+			p := workspaceInline{model: m, painter: probe}
+			p.Init()
+			require.NotContains(t, probe.control, ansi.RequestBackgroundColor)
+			require.Equal(t, tc.width >= 3, strings.Contains(probe.control, ansi.RequestCursorPositionReport))
+			p.Update(tea.ModeReportMsg{Mode: ansi.ModeAutoWrap, Value: ansi.ModeReset})
+			require.False(t, p.started)
+			m.width = tc.width
+			if tc.column >= 0 {
+				p.observeWrap(tea.CursorPositionMsg{X: tc.column, Y: 4})
+			}
+			p.start()
+			require.Equal(t, tc.restore, strings.Contains(probe.control, ansi.SetModeAutoWrap))
+			p.paintFrame("one\ntwo", m.width)
+			require.Equal(t, tc.hardLines, strings.Contains(probe.pending, "\r\n"))
+			require.Equal(t, tc.restore, strings.Contains(p.close(false), ansi.ResetModeAutoWrap))
+		})
+	}
+}

@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"unicode/utf8"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -26,6 +29,9 @@ func runOrganizationSettingsRequest(ctx context.Context, command *cli.Command, m
 	var response []byte
 	if err := client.Execute(ctx, method, path, requestBody, &response, opts...); err != nil {
 		return err
+	}
+	if !utf8.Valid(response) || !json.Valid(response) {
+		return &localcommands.LocalError{Message: "The API returned invalid JSON for organization settings."}
 	}
 	root := command.Root()
 	return ShowJSON(gjson.ParseBytes(response), ShowJSONOpts{

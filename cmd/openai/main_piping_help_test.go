@@ -24,6 +24,7 @@ func TestMainPipingDiscovery(t *testing.T) {
 
 	for path, body := range map[string]string{
 		"responses create":        `{"model":"gpt-5.5","input":"Say hello"}`,
+		"decisions create":        `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`,
 		"chat completions create": `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`,
 	} {
 		args := append(strings.Fields("openai "+path), "--help")
@@ -60,11 +61,32 @@ func TestMainPipingHelpExamplesRunAsPrinted(t *testing.T) {
 			home := t.TempDir()
 			directory := t.TempDir()
 			invocation := terminal.ShellQuoter(shell.name)(filepath.Join(work, binary))
+			if shell.name == "bash" || shell.name == "zsh" {
+				t.Run("ask", func(t *testing.T) {
+					help := runNativeShell(t, shell, directory, home, "invalid-for-requests", invocation+" help piping")
+					require.Zero(t, help.code, help.stderr)
+					var pipeline string
+					for line := range strings.SplitSeq(help.stdout, "\n") {
+						if strings.Contains(line, " ask 'Translate to Spanish'") {
+							pipeline = strings.TrimPrefix(strings.TrimSpace(line), "$ ")
+						}
+					}
+					require.NotEmpty(t, pipeline)
+					server, requests := globalFlagsServer(t, answerOnlyResponse)
+					got := runNativeShell(t, shell, directory, home, server.URL, pipeline)
+					require.Zero(t, got.code, got.stderr)
+					require.Equal(t, "Hello!\n\nNext paragraph.\n", got.stdout)
+					req := globalFlagsOneRequest(t, requests)
+					require.Equal(t, "/responses", req.path)
+					require.JSONEq(t, `{"input":"hello","instructions":"Translate to Spanish"}`, string(req.body))
+				})
+			}
 			if shell.name == "pwsh" {
 				invocation = "& " + invocation
 			}
 			for _, tc := range []struct{ help, endpoint, body string }{
 				{"help --all responses create", "/responses", `{"model":"gpt-5.5","input":"Say hello"}`},
+				{"help --all decisions create", "/decisions", `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`},
 				{"help --all chat completions create", "/chat/completions", `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`},
 				{"help piping", "/responses", `{"model":"gpt-5.5","input":"Say hello"}`},
 			} {

@@ -180,7 +180,7 @@ ____APPNAME___bash_autocomplete() {
       completion_directory=""
       static_values=0
     fi
-    completions=$(OPENAI_CLI_COMPLETION_JSON_CWD="$completion_directory" COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX="$value_prefix" OPENAI_CLI_COMPLETION_BASH_CWD="$completion_directory" "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
+    completions=$(OPENAI_CLI_COMPLETION_JSON_CWD="$completion_directory" OPENAI_CLI_COMPLETION_SCHEMA_VALUES=1 COMPLETION_STYLE=bash OPENAI_CLI_COMPLETION_FILE_VALUES=1 OPENAI_CLI_COMPLETION_STDIN_PATH=1 OPENAI_CLI_COMPLETION_PRESERVE_WORDS=1 OPENAI_CLI_COMPLETION_STATIC_VALUES="$static_values" OPENAI_CLI_COMPLETION_BASH_VALUE_PREFIX="$value_prefix" OPENAI_CLI_COMPLETION_BASH_CWD="$completion_directory" "${COMP_WORDS[0]}" __complete -- "${completion_args[@]}" 2>/dev/null)
     exit_code=$?
 
     if [[ "$exit_code" -eq 13 ]]; then
@@ -221,13 +221,34 @@ ____APPNAME___bash_autocomplete() {
 
     local assignment="$completions" file_part
     # File references use the same literal paths and replacement span as file flags.
-    if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$current_value" =~ ^([^@]*)@(file://|data://)? && "${BASH_REMATCH[1]}" != *'\' ]]; then
+    if [[ "$exit_code" -eq 14 ]]; then
+      # Readline replaces only the suffix after an unquoted word break.
+      local replacement_word="$current_word" kept=""
+      [[ $file_word_start -ge 0 ]] && replacement_word="$file_current_word"
+      if [[ $# -ge 2 && "$current_value" == *"$replacement_word" ]]; then
+        kept="${current_value%"$replacement_word"}"
+      fi
+      COMPREPLY=()
+      while IFS= read -r file; do
+        # An encoded value must match the part Readline leaves on the line.
+        [[ "$file" == "$kept"* ]] || continue
+        local replacement="${file#"$kept"}"
+        # Readline treats these values as paths and changes the submitted argument.
+        if [[ "$replacement" == '~'* || "$file" == -*='~'* || -d "$replacement" ]]; then
+          COMPREPLY=()
+          return 0
+        fi
+        COMPREPLY+=("$replacement")
+      done <<<"$completions"
+      return 0
+    fi
+    if [[ "$exit_code" -ne 10 && "$exit_code" -ne 12 && "$exit_code" -ne 15 && "$current_value" =~ ^([^@]*)@(file://|data://)? && "${BASH_REMATCH[1]}" != *'\' ]]; then
       assignment="${BASH_REMATCH[1]}@${BASH_REMATCH[2]}"
       exit_code=10
     fi
 
     case $exit_code in
-    10|12) # File completion, including Bash 3.2 (which has no mapfile).
+    10|12|15) # File completion, including Bash 3.2 (which has no mapfile).
       COMPREPLY=()
       local replacement_prefix="" replacement_word="$current_word"
       [[ $file_word_start -ge 0 ]] && replacement_word="$file_current_word"
@@ -237,12 +258,12 @@ ____APPNAME___bash_autocomplete() {
       if [[ $# -ge 2 && "$current_value" == *"$replacement_word" ]]; then
         replacement_prefix="${current_value%"$replacement_word"}"
       fi
-      if [[ "$exit_code" -eq 12 ]]; then
+      if [[ "$exit_code" -eq 12 || "$exit_code" -eq 15 ]]; then
         file="$assignment-"
         COMPREPLY+=("${file#"$replacement_prefix"}")
       fi
       while IFS= read -r file; do
-        [[ "$exit_code" -eq 12 && "$file" == "-" ]] && continue
+        [[ ( "$exit_code" -eq 12 || "$exit_code" -eq 15 ) && "$file" == "-" ]] && continue
         file="$assignment$file"
         COMPREPLY+=("${file#"$replacement_prefix"}")
       done < <(____APPNAME___bash_literal_files "$file_part")

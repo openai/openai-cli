@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -56,7 +56,7 @@ func TestBatchCSVViewerOpensAndSavesVerifiedRows(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-csv-view"))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-csv-view"))
 	batch := gjson.Parse(`{"id":"batch_csv","status":"completed","input_file_id":"source","output_file_id":"answers","error_file_id":"errors"}`)
 	defaultPath := filepath.Join(dir, "tickets-results.csv")
 	copyPath := filepath.Join(dir, "renamed.csv")
@@ -136,7 +136,7 @@ func TestBatchCSVViewerKeepsSaveAsFolderAfterReopening(t *testing.T) {
 		fmt.Fprintf(w, "{\"custom_id\":%q}\n", batchCSVRowID([]string{"message"}, []string{"a"}, 1))
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-csv"))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-csv"))
 	actions := newBatchBrowserActions("batch_csv")
 	batch := gjson.Parse(`{"id":"batch_csv","status":"completed","input_file_id":"input"}`)
 	for _, name := range []string{"first.csv", "tickets-results.csv"} {

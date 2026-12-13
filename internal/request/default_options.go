@@ -6,10 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -40,15 +41,25 @@ func ValidateBaseURL(value, source string) error {
 			return errors.New(source + BaseURLHostRequired)
 		}
 	}
-	if endpoint.Scheme == "http" {
-		host := endpoint.Hostname()
-		localhost := strings.EqualFold(host, "localhost") && !strings.HasPrefix(endpoint.Host, "[")
-		ip := net.ParseIP(host)
-		if !localhost && (ip == nil || !ip.IsLoopback()) {
-			return errors.New(source + BaseURLHTTPSRequired)
-		}
+	if endpoint.Scheme == "http" && !loopbackHost(endpoint) {
+		return errors.New(source + BaseURLHTTPSRequired)
 	}
 	return nil
+}
+
+func loopbackHost(endpoint *url.URL) bool {
+	host := endpoint.Hostname()
+	localhost := strings.EqualFold(host, "localhost") && !strings.HasPrefix(endpoint.Host, "[")
+	return localhost || net.ParseIP(host).IsLoopback()
+}
+
+func usesLoopbackHTTP(cmd *cli.Command) bool {
+	baseURL := cmd.String("base-url")
+	if baseURL == "" {
+		baseURL = os.Getenv("OPENAI_BASE_URL")
+	}
+	endpoint, err := url.Parse(baseURL)
+	return err == nil && endpoint.Scheme == "http" && loopbackHost(endpoint)
 }
 
 // DefaultOptions builds shared client configuration around caller-supplied middleware.
@@ -73,12 +84,7 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	// Endpoint request fields named project do not select the request context.
 	root := cmd.Root()
 	if selection, configured := ConfiguredProjectContext(root); configured {
-		if selection.Organization.Source != "unset" {
-			opts = append(opts, option.WithOrganization(selection.Organization.Value))
-		}
-		if selection.Project.Source != "unset" {
-			opts = append(opts, option.WithProject(selection.Project.Value))
-		}
+		opts = append(opts, ProjectContextOptions(selection)...)
 	} else {
 		if cmd.IsSet("organization") {
 			opts = append(opts, option.WithOrganization(cmd.String("organization")))
@@ -94,9 +100,22 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	if baseURL := cmd.String("base-url"); baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))
 	}
-	if httpClient, ok := cmd.Root().Metadata[MTLSHTTPClientMetadata].(*http.Client); ok {
+	if httpClient, ok := root.Metadata[MTLSHTTPClientMetadata].(*http.Client); ok {
 		opts = append(opts, option.WithHTTPClient(httpClient))
+	} else if usesLoopbackHTTP(cmd) {
+		opts = append(opts, option.WithUnsafeAllowHTTP())
 	}
+	return opts
+}
 
+// ProjectContextOptions applies an already resolved snapshot without reloading saved profiles.
+func ProjectContextOptions(selection ProjectContext) []option.RequestOption {
+	var opts []option.RequestOption
+	if selection.Organization.Source != "unset" {
+		opts = append(opts, option.WithOrganization(selection.Organization.Value))
+	}
+	if selection.Project.Source != "unset" {
+		opts = append(opts, option.WithProject(selection.Project.Value))
+	}
 	return opts
 }

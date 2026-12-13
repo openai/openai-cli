@@ -7,25 +7,14 @@ import (
 	"github.com/openai/openai-cli/internal/jsonview"
 )
 
-// jsonview covers terminal C0/C1 controls. Directional and line-separator
-// characters also need escaping because they can visually reorder labels.
-var directionalControls = strings.NewReplacer(
-	"\u061c", `\u061c`, "\u200e", `\u200e`, "\u200f", `\u200f`,
-	"\u2028", `\u2028`, "\u2029", `\u2029`, "\u202a", `\u202a`,
-	"\u202b", `\u202b`, "\u202c", `\u202c`, "\u202d", `\u202d`,
-	"\u202e", `\u202e`, "\u2066", `\u2066`, "\u2067", `\u2067`,
-	"\u2068", `\u2068`, "\u2069", `\u2069`,
-)
-
-// EscapeDirectionalControls quotes directional marks and line separators without
-// changing terminal styling. The caller must handle untrusted terminal escapes.
+// EscapeDirectionalControls keeps trusted terminal styling intact.
 func EscapeDirectionalControls(text string) string {
-	return directionalControls.Replace(text)
+	return jsonview.EscapeDirectionalControls(text)
 }
 
 // InlineText escapes untrusted text for display on a single terminal line.
 func InlineText(text string) string {
-	return EscapeDirectionalControls(jsonview.SanitizeTerminalString(text))
+	return jsonview.SanitizeTerminalString(text)
 }
 
 // Text escapes terminal controls and directional marks while preserving ordinary

@@ -23,10 +23,10 @@ func TestResponsesInputTokensCount(t *testing.T) {
 			"--parallel-tool-calls=true",
 			"--personality", "friendly",
 			"--previous-response-id", "resp_123",
-			"--reasoning", "{context: auto, effort: none, generate_summary: auto, mode: standard, summary: auto}",
+			"--reasoning", "{context: auto, effort: none, experimental: {persistent: {deadline: 24h}}, generate_summary: auto, mode: standard, summary: auto}",
 			"--text", "{format: {type: text}, verbosity: low}",
 			"--tool-choice", "none",
-			"--tool", "[{name: name, parameters: {foo: bar}, strict: true, type: function, allowed_callers: [direct], async: true, defer_loading: true, description: description, output_schema: {foo: bar}}]",
+			"--tool", "{name: name, parameters: {foo: bar}, strict: true, type: function, allowed_callers: [direct], async: true, defer_loading: true, description: description, output_schema: {foo: bar}}",
 			"--truncation", "auto",
 		)
 	})
@@ -50,13 +50,14 @@ func TestResponsesInputTokensCount(t *testing.T) {
 			"--previous-response-id", "resp_123",
 			"--reasoning.context", "auto",
 			"--reasoning.effort", "none",
+			"--reasoning.experimental", "{persistent: {deadline: 24h}}",
 			"--reasoning.generate-summary", "auto",
 			"--reasoning.mode", "standard",
 			"--reasoning.summary", "auto",
 			"--text.format", "{type: text}",
 			"--text.verbosity", "low",
 			"--tool-choice", "none",
-			"--tool", "[{name: name, parameters: {foo: bar}, strict: true, type: function, allowed_callers: [direct], async: true, defer_loading: true, description: description, output_schema: {foo: bar}}]",
+			"--tool", "{name: name, parameters: {foo: bar}, strict: true, type: function, allowed_callers: [direct], async: true, defer_loading: true, description: description, output_schema: {foo: bar}}",
 			"--truncation", "auto",
 		)
 	})
@@ -74,6 +75,9 @@ func TestResponsesInputTokensCount(t *testing.T) {
 			"reasoning:\n" +
 			"  context: auto\n" +
 			"  effort: none\n" +
+			"  experimental:\n" +
+			"    persistent:\n" +
+			"      deadline: 24h\n" +
 			"  generate_summary: auto\n" +
 			"  mode: standard\n" +
 			"  summary: auto\n" +

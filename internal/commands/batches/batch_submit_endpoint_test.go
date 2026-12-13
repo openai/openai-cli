@@ -18,12 +18,15 @@ import (
 )
 
 func TestBatchSubmitEndpointSupportedRequests(t *testing.T) {
-	for _, expected := range batchSubmitEndpoints {
-		t.Run(string(expected), func(t *testing.T) {
+	for _, expected := range []string{
+		"/v1/responses", "/v1/chat/completions", "/v1/embeddings", "/v1/completions",
+		"/v1/moderations", "/v1/images/generations", "/v1/images/edits", "/v1/videos",
+	} {
+		t.Run(expected, func(t *testing.T) {
 			input := fmt.Sprintf("\r\n  {\"url\":%q,\"body\":{\"url\":\"private nested value\"}}\r\n\t{\"url\":%q}\t", expected, expected)
 			endpoint, err := inferBatchSubmitJSONL(t.Context(), strings.NewReader(input))
 			require.NoError(t, err)
-			require.Equal(t, string(expected), endpoint)
+			require.Equal(t, expected, endpoint)
 		})
 	}
 	endpoint, err := inferBatchSubmitJSONL(t.Context(), strings.NewReader(`{"\u0075\u0072\u006c":"\/v1\/responses"}`))

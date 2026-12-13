@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 )
 
@@ -93,7 +93,7 @@ func TestBatchSubmissionRecoveryState(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-key"), option.WithMaxRetries(3))
+			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-key"), option.WithMaxRetries(3))
 			options := []option.RequestOption{
 				option.WithRequestBody("application/json", []byte(`{"endpoint":"/v1/responses","completion_window":"24h","metadata":{"scenario":"synthetic"},"output_expires_after":{"anchor":"created_at","seconds":86400},"future":{"exact":9007199254740993}}`)),
 				option.WithHeader("OpenAI-Project", "proj_synthetic"), option.WithHeader("X-Synthetic", "preserved"),
@@ -137,7 +137,7 @@ func TestBatchSubmissionPreparationDoesNotMutate(t *testing.T) {
 		w.WriteHeader(500)
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-key"))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-key"))
 	for _, tc := range []struct {
 		name, path, id string
 		canceled       bool
@@ -199,7 +199,7 @@ func TestBatchSubmissionRejectsChangedReviewedFile(t *testing.T) {
 				w.WriteHeader(500)
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-key"))
+			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-key"))
 			state, err := submitBatchRequest(context.Background(), client, nil, nil, path, "", reviewed)
 			if err == nil || !strings.Contains(err.Error(), "changed after review") || state.Stage != "preparation" || state.Uncertain {
 				t.Fatalf("state=%+v err=%v", state, err)

@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/openai/openai-cli/internal/commands/audio"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/ssestream"
-	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/ssestream"
+	"github.com/openai/openai-go/v4/responses"
 	"github.com/tidwall/gjson"
 )
 
@@ -178,7 +178,7 @@ func TestDeterministicStreamCleanupRepeatedLoopbackExit(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(server.Close)
-	client := openai.NewClient(option.WithAPIKey("sk-fake-cleanup-test"), option.WithBaseURL(server.URL), option.WithMaxRetries(0))
+	client := openai.NewClient(option.WithAPIKey("sk-fake-cleanup-test"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 	for range 3 {
 		for _, limit := range []int64{0, 1} {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

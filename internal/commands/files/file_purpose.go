@@ -22,19 +22,7 @@ func RequestInput(command *cli.Command, reader io.Reader) io.Reader {
 	if ctx == nil || !ok {
 		return reader
 	}
-	return purposeInput{context: ctx, file: file}
-}
-
-type purposeInput struct {
-	context context.Context
-	file    *os.File
-}
-
-func (reader purposeInput) Read(data []byte) (int, error) {
-	if err := reader.context.Err(); err != nil {
-		return 0, err
-	}
-	return input.ReadFile(reader.context, reader.file, data)
+	return input.NewBorrowedFileReader(ctx, file)
 }
 
 func configurePurposeValidation(root *cli.Command) {

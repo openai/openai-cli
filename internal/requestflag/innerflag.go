@@ -17,6 +17,7 @@ type InnerFlag[
 		string | float64 | int64 | bool |
 		*string | *float64 | *int64 | *bool | *DateTimeValue | *DateValue | *TimeValue,
 ] struct {
+	Completion  CompletionSpec
 	InputPolicy InputPolicy
 	Name        string
 	DefaultText string

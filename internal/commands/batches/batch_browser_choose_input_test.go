@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,7 +78,7 @@ func TestBatchBrowserUploadedInputRejectsMalformedPage(t *testing.T) {
 				_, _ = io.WriteString(w, body)
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithMaxRetries(0))
+			client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 			page, err := fetchBatchBrowserUploadedPage(t.Context(), client, nil, "")
 			require.Error(t, err)
 			require.Empty(t, page.items)
@@ -189,7 +189,7 @@ func TestBatchBrowserUploadedInputPagesAndConnection(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithMaxRetries(0))
+	client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 	step := 0
 	id, name, err := chooseBatchBrowserUploadedFile(t.Context(), client, []option.RequestOption{
 		option.WithProject("synthetic-project"), option.WithHeader("X-Selector-Test", "synthetic"),
@@ -231,7 +231,7 @@ func TestBatchBrowserUploadedInputFailureAllowsManualID(t *testing.T) {
 				_, _ = io.WriteString(w, `{"error":{"message":"DO_NOT_SHOW_RAW_BODY","type":"invalid_request_error"}}`)
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithMaxRetries(0))
+			client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 			id, name, err := chooseBatchBrowserUploadedFile(t.Context(), client, nil, func(ctx context.Context, m *batchBrowserScreen) error {
 				if m.flow.mode == "busy" {
 					return nil
@@ -266,7 +266,7 @@ func TestBatchBrowserUploadedInputStopsRepeatedCursors(t *testing.T) {
 		_, _ = io.WriteString(w, `{"data":[{"id":"`+id+`","purpose":"batch"}],"has_more":true}`)
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithMaxRetries(0))
+	client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 	step := 0
 	id, _, err := chooseBatchBrowserUploadedFile(t.Context(), client, nil, func(ctx context.Context, m *batchBrowserScreen) error {
 		if m.flow.mode == "busy" {
@@ -291,7 +291,7 @@ func TestBatchBrowserUploadedInputStopsRepeatedCursors(t *testing.T) {
 }
 
 func TestBatchBrowserUploadedInputPropagatesTerminalFailure(t *testing.T) {
-	client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL("http://127.0.0.1:1"), option.WithMaxRetries(0))
+	client := openai.NewClient(option.WithAPIKey("synthetic-input-key"), option.WithBaseURL("http://127.0.0.1:1"), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0))
 	failure := errors.New("synthetic terminal failure")
 	calls := 0
 	_, _, err := chooseBatchBrowserUploadedFile(t.Context(), client, nil, func(ctx context.Context, m *batchBrowserScreen) error {

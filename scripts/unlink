@@ -5,4 +5,6 @@ set -e
 cd "$(dirname "$0")/.."
 
 echo "==> Unlinking with local directory"
-go mod edit -dropreplace github.com/openai/openai-go/v3
+go mod edit -dropreplace github.com/openai/openai-go/v4
+# Linking drops the released SDK checksums from go.sum.
+go mod tidy

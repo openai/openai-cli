@@ -14,7 +14,7 @@ import (
 
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -170,7 +170,7 @@ func TestPollBatchIdentityBeforeProgressAndState(t *testing.T) {
 				defer server.Close()
 				opts := testOptions()
 				opts.DefaultRequestOptions = func(*cli.Command) []option.RequestOption {
-					return []option.RequestOption{option.WithBaseURL(server.URL), option.WithAPIKey("synthetic"), option.WithMaxRetries(0)}
+					return []option.RequestOption{option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic"), option.WithMaxRetries(0)}
 				}
 				var progress bytes.Buffer
 				var state batchWaitState

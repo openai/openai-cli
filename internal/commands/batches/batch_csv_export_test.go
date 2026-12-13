@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
@@ -70,7 +70,7 @@ func TestBatchCSVExportReordersAndRetainsEveryRow(t *testing.T) {
 		fmt.Fprint(w, data)
 	}))
 	t.Cleanup(server.Close)
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithMaxRetries(0), option.WithAPIKey("synthetic-export-key"))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0), option.WithAPIKey("synthetic-export-key"))
 	batch := gjson.Parse(`{"status":"completed","input_file_id":"input","output_file_id":"output","error_file_id":"error"}`)
 	require.NoError(t, exportBatchCSV(t.Context(), client, nil, batch, source, dest))
 	written, err := os.ReadFile(dest)
@@ -130,7 +130,7 @@ func TestBatchCSVExportRejectsAmbiguityAndSourceMismatch(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithMaxRetries(0), option.WithAPIKey("synthetic-export-key"))
+			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0), option.WithAPIKey("synthetic-export-key"))
 			batch := gjson.Parse(`{"status":"completed","input_file_id":"input","output_file_id":"output"}`)
 			err := exportBatchCSV(t.Context(), client, nil, batch, src, dest)
 			require.ErrorContains(t, err, tc.expected)
@@ -187,7 +187,7 @@ func TestBatchCSVExportCancellationAndCompetingDestination(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithMaxRetries(0), option.WithAPIKey("synthetic-export-key"))
+			client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithMaxRetries(0), option.WithAPIKey("synthetic-export-key"))
 			batch := gjson.Parse(`{"status":"expired","input_file_id":"input","output_file_id":"output"}`)
 			err := exportBatchCSV(ctx, client, nil, batch, src, dest)
 			require.Error(t, err)

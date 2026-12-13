@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -27,6 +28,21 @@ func TestNormalizeDownloadFilenamePreservesBytes(t *testing.T) {
 			require.Equal(t, tc.want, normalizeDownloadFilename(params["filename"]))
 		})
 	}
+}
+
+func TestAutomaticDownloadReceiptEscapesDirectionalMark(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const name = "résumé\u200e.bin"
+	response := &http.Response{
+		Header: http.Header{"Content-Disposition": {"attachment; filename*=UTF-8''" + url.PathEscape(name)}},
+		Body:   io.NopCloser(strings.NewReader("\x00file")),
+	}
+	message, err := writeAutomaticBinaryResponse(response, io.Discard)
+	require.NoError(t, err)
+	require.Equal(t, `Wrote output to: résumé\u200e.bin`, message)
+	got, err := os.ReadFile(name)
+	require.NoError(t, err)
+	require.Equal(t, "\x00file", string(got))
 }
 
 func TestCreateDownloadFileNormalizesDecodedControls(t *testing.T) {

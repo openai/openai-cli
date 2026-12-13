@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	appconfig "github.com/openai/openai-cli/internal/app"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	mtlstest "github.com/openai/openai-cli/internal/testutil/mtls"
-	appconfig "github.com/openai/openai-cli/internal/app"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -71,7 +71,7 @@ func TestAdminSetupVerificationPreservesMTLS(t *testing.T) {
 
 func TestAdminSetupVerificationRejectsRedirectWithoutChangingClient(t *testing.T) {
 	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Location", "/redirected")
@@ -80,10 +80,11 @@ func TestAdminSetupVerificationRejectsRedirectWithoutChangingClient(t *testing.T
 	}))
 	t.Cleanup(server.Close)
 	var originalRedirectCalls int
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	client := server.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
 		originalRedirectCalls++
 		return nil
-	}}
+	}
 	root := adminCredentialsTestCommand(t, func(ctx context.Context, command *cli.Command) error {
 		options, _, err := admin.TestRequestOptions(command, appconfig.GetDefaultRequestOptions)
 		if err != nil {

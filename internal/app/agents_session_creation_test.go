@@ -14,8 +14,8 @@ import (
 
 	"github.com/openai/openai-cli/internal/commands"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -138,7 +138,7 @@ func TestAgentsSessionCreationMiddlewareCapturesOnlyResolvedIntent(t *testing.T)
 		w.WriteHeader(http.StatusCreated)
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("synthetic-creation-key"), option.WithMaxRetries(0))
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-creation-key"), option.WithMaxRetries(0))
 	var mu sync.Mutex
 	var cells []*agentsSessionCreationIntent
 	type bodyKey struct{}

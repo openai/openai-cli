@@ -19,8 +19,8 @@ import (
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/packages/ssestream"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/packages/ssestream"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )

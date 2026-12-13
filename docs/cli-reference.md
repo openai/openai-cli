@@ -1,6 +1,7 @@
 # CLI configuration and input reference
 
 For installation and common tasks, see the [README](../README.md).
+See the [Admin command reference](admin-reference.md) for permissions, previews, exit codes, and Platform coverage.
 In an interactive zsh with command insertion enabled, type `openai` on a line by itself.
 If the reference exceeds the terminal height, it opens at the top.
 Scroll with the wheel, arrow keys, or Space. Press `q` to show the rest, or Escape to leave early.
@@ -32,6 +33,7 @@ Explicit help, pipes, redirects, and shells without this integration also use or
 | `OPENAI_MTLS_CLIENT_CERT_FILE` | no | `null` |
 | `OPENAI_MTLS_CLIENT_KEY_FILE` | no | `null` |
 | `OPENAI_UNTRUSTED_STDIN` | no | `false` |
+| `OPENAI_MAX_PIPED_INPUT_BYTES` | no | Unset. A positive byte count limits whole requests from stdin in either mode. |
 
 ## Global flags
 
@@ -50,7 +52,9 @@ Explicit help, pipes, redirects, and shells without this integration also use or
 - `--version`, `-v` - Show the CLI version
 - `--base-url` - Use a custom API backend URL. HTTPS is required except for
   `localhost` or literal loopback IP addresses such as `127.0.0.1` and `::1`.
-  This also applies to `OPENAI_BASE_URL`; remote HTTP backends must enable HTTPS.
+  The same rule applies to `OPENAI_BASE_URL`. For authenticated HTTP, the CLI
+  connects directly to loopback without a proxy. It tries `127.0.0.1` and
+  then `::1` for `localhost`. Use a literal IP to select one address.
 - `--header`, `-H` - Add a literal request header as `Name: Value`; repeat for multiple headers
 - `--format` - Change the output format (`auto`, `text`, `explore`, `json`, `jsonl`, `pretty`, `raw`, `yaml`); `auto` selects readable text unless extracting data
 - `--format-error` - Change the stderr error format (`auto`, `text`, `explore`, `json`, `jsonl`, `pretty`, `raw`, `yaml`); `auto` selects readable summaries unless extracting error data
@@ -188,6 +192,10 @@ use `--request-file -` for stdin. It buffers the full input before validation an
 waits for **EOF**, even after a complete JSON object. Pipe producers must close
 their output. There is no input-read timeout flag; use your process supervisor
 if you need to bound the invocation. HTTP timeouts do not cover input reading.
+
+[`decisions create`](decisions-playground.md) also accepts `--request-file PATH` or `--request-file -`.
+This command treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
+Use `--image PATH` once per missing image in the saved request. List input images first, then question images.
 
 - **`responses create`** uses the SDK default of up to two retries for eligible
   failures. Retries resend the prepared body without rereading stdin or rerunning

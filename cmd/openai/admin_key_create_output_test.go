@@ -48,6 +48,27 @@ func TestMainAdminKeyCreateRequiresExplicitDelivery(t *testing.T) {
 	}
 }
 
+func TestMainAdminKeyCreateErrorMessages(t *testing.T) {
+	server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
+	for _, test := range []struct {
+		flag, code, message string
+	}{
+		{"--invalid-option", "invalid_arguments", "Invalid Admin key creation options."},
+		{"--secret-output=stdout", "request_input_invalid", "Could not prepare the Admin key request."},
+	} {
+		got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server),
+			"openai", "--format", "json", "--format-error", "json", "admin", "admin-api-keys", "create", test.flag)
+		assertAdminKeyCreateFailure(t, got, 3, test.code, "not_sent", 0)
+		var diagnostic struct{ Message string }
+		if err := json.Unmarshal([]byte(got.stderr), &diagnostic); err != nil || diagnostic.Message != test.message {
+			t.Errorf("%s: want %q, got %s", test.flag, test.message, got.stderr)
+		}
+	}
+	if len(requests) != 0 {
+		t.Fatalf("invalid arguments sent %d requests", len(requests))
+	}
+}
+
 func TestMainAdminKeyCreateRejectsIncompatibleOutput(t *testing.T) {
 	server, requests := globalFlagsServer(t, fixtureAdminCreateResponse)
 	for _, tc := range []struct {
@@ -280,8 +301,8 @@ func TestMainAdminKeyCreateTreatsMissingCreatedKeyAsUnknown(t *testing.T) {
 	result := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server),
 		"openai", "--format", "json", "admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", "stdout")
 	assertAdminKeyCreateFailure(t, result, 1, "operation_outcome_unknown", "unknown", http.StatusNotFound)
-	if !strings.Contains(result.stderr, "openai admin admin-api-keys list") {
-		t.Fatal("the CLI did not direct the operator to check inventory first")
+	if !strings.Contains(result.stderr, "The CLI could not confirm whether the API created an Admin key.") || !strings.Contains(result.stderr, "openai admin admin-api-keys list") {
+		t.Fatalf("missing Admin key outcome or inventory guidance: %s", result.stderr)
 	}
 	globalFlagsOneRequest(t, requests)
 }

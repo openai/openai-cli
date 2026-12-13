@@ -33,7 +33,7 @@ updates:
           - patch
     # The hourly update-openai-go workflow owns this dependency, including fixes.
     ignore:
-      - dependency-name: "github.com/openai/openai-go/v3"
+      - dependency-name: "github.com/openai/openai-go/v4"
 
   - package-ecosystem: github-actions
     # Root scans workflows; setup-go also has its own composite action manifest.

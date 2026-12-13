@@ -14,7 +14,7 @@ import (
 	"sync"
 
 	"github.com/openai/openai-cli/internal/apiform"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 )
 
 // multipartRequestBody streams multipart encoding through an io.Pipe. Encoding

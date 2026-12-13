@@ -44,10 +44,10 @@ page out of Git status; the publishing checkout applies the same exact-file
 excludes in its local Git metadata so non-snapshot releases also pass
 GoReleaser's clean-tree validation when historical tags predate those rules.
 
-The publish workflow installs GoReleaser from its trusted workflow checkout
-before switching to the requested release tag. This allows existing release tags
-that predate the installer to be republished; the workflow checkout, not the
-historical tag, determines the reviewed GoReleaser version and artifact generator.
+Dispatch the publish workflow from `main` with the release tag as its input.
+The publisher verifies the tag against `main` and the commit used to generate release inputs.
+It then prepares GoReleaser, Go, and the vulnerability scanner from the exact workflow revision.
+It checks out the verified tag for scanning and packaging. This also supports tags that predate the installer.
 
 ## Historical artifact repairs
 

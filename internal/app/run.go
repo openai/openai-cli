@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	requestconfig "github.com/openai/openai-cli/internal/request"
@@ -72,6 +73,7 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 	}
 	if err != nil {
 		err = sanitizeAdminKeyCreateError(app, err)
+		prepareDoctorDiagnostic(app, args, err)
 		exitCode := 1
 
 		// Preserve custom exit codes through command-context wrappers.
@@ -117,7 +119,9 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 				return ctx, invalidDryRunOption()
 			}
 		}
-		if explicitURL := command.Root().String("base-url"); !localUtility && explicitURL != "" {
+		doctor := app.Command("doctor")
+		onlineDoctor := doctor != nil && app.Command(app.Args().First()) == doctor && doctor.Bool("online")
+		if explicitURL := command.Root().String("base-url"); (!localUtility || onlineDoctor) && explicitURL != "" {
 			// The SDK parses environment defaults before applying explicit options.
 			if _, parseErr := url.Parse(baseURL); baseURLSet && parseErr != nil {
 				if err := os.Setenv("OPENAI_BASE_URL", explicitURL); err != nil {
@@ -143,5 +147,5 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		}
 	}()
-	return app.Run(ctx, args)
+	return app.Run(admin.WithRemovalPreviewIntent(ctx, args), args)
 }

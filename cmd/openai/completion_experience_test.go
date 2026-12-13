@@ -112,7 +112,7 @@ func TestMainCompletionStaysLocalWithInvalidRequestConfiguration(t *testing.T) {
 }
 
 func TestMainCompletionDescriptionsStayInOneRecord(t *testing.T) {
-	want := map[string]bool{"create": true, "retrieve": true, "delete": true, "cancel": true, "compact": true, "input-items": true, "input-tokens": true}
+	want := map[string]bool{"create": true, "retrieve": true, "delete": true, "cancel": true, "compact": true, "ask": true, "input-items": true, "input-tokens": true}
 	for _, style := range []string{"zsh", "fish"} {
 		got := runMainDispatch(t, style, mainCompletionArgs(style, "responses", "")...)
 		if got.code != 0 || got.stderr != "" {
@@ -139,7 +139,12 @@ func TestMainCompletionDescriptionsStayInOneRecord(t *testing.T) {
 
 func TestMainCompletionHelpAndFileInputs(t *testing.T) {
 	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
-		for _, args := range [][]string{{"files", "create", "--file", ""}, {"audio", "transcriptions", "create", "--file", ""}, {"images", "edit", "--image", ""}} {
+		for _, args := range [][]string{
+			{"files", "create", "--file", ""},
+			{"audio", "transcriptions", "create", "--file", ""},
+			{"images", "edit", "--image", ""},
+			{"decisions", "create", "--image", ""},
+		} {
 			got := runMainDispatchWithEnv(t, style, []string{"OPENAI_CLI_COMPLETION_FILE_VALUES=1"}, mainCompletionArgs(style, args...)...)
 			if got.code != 10 || got.stdout != "" || got.stderr != "" {
 				t.Errorf("%s file completion failed for %q: %+v", style, args, got)

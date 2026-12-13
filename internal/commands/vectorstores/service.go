@@ -3,11 +3,12 @@ package vectorstores
 import (
 	"context"
 	"net/http"
+	"os"
 	"strings"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/respjson"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/respjson"
 	"github.com/tidwall/gjson"
 )
 
@@ -39,7 +40,7 @@ type Service interface {
 	DeleteStore(context.Context, string) error
 	ListFiles(context.Context, string, string) (FilePage, error)
 	ListSourceFiles(context.Context, string) (SourcePage, error)
-	UploadFile(context.Context, string) (*openai.FileObject, error)
+	UploadFile(context.Context, string, os.FileInfo) (*openai.FileObject, error)
 	AttachFile(context.Context, string, string, AttachOptions) (*openai.VectorStoreFile, error)
 	GetFile(context.Context, string, string) (*openai.VectorStoreFile, error)
 	UpdateFile(context.Context, string, string, map[string]any) (*openai.VectorStoreFile, error)

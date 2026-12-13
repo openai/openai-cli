@@ -22,7 +22,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
 
@@ -46,6 +46,7 @@ func ConfigureCommand(root *cli.Command) {
 	requestconfig.ConfigureRootFlags(root)
 	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
 	auth.Register(root)
+	auth.RegisterDoctor(root, GetDefaultRequestOptions)
 	auth.RegisterProfiles(root)
 	// Batch workflows preserve positional path inputs and need the same help annotations.
 	configureBatchCommands(root)
@@ -55,6 +56,8 @@ func ConfigureCommand(root *cli.Command) {
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
 	configureResponseAnswerOutput(root)
+	localcommands.ConfigureAsk(root)
+	configureSkillUse(root)
 	images.ConfigureResponseSaving(root, outputDiagnosticsAllowed)
 	configureModelsList(root)
 	images.ConfigureSaving(root, ImageSavingOptions())
@@ -77,10 +80,11 @@ func ConfigureCommand(root *cli.Command) {
 		}))
 	}
 	adminPolicy := registerAdminWorkflows(root)
-	admin.ConfigureProjectLifecycle(root)
+	admin.ConfigureProjectLifecycle(root, adminPolicy)
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)
+	configureDecisionsReplay(root)
 	// Configure reviewed generated actions before compatibility routes clone their flags.
 	for _, route := range []struct{ resource, action, path string }{
 		{"responses", "create", "/responses"},

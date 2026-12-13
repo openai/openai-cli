@@ -2,6 +2,7 @@ package clihelp
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -30,6 +31,14 @@ func helpOutputWidth(command *cli.Command, maximum int) int {
 		}
 	}
 	return 79 // Match gcloud's 80-column reference with the final column unused.
+}
+
+// NumberedStep aligns wrapped prose under its first word. Callers print
+// commands separately so copying them never introduces line breaks.
+func NumberedStep(cmd *cli.Command, number int, text string) string {
+	prefix := strconv.Itoa(number) + ". "
+	indent := strings.Repeat(" ", len(prefix))
+	return prefix + strings.TrimPrefix(wrapPlainDescription(text, indent, helpWidth(cmd)), indent)
 }
 
 // Wrap prose without splitting words, paths, flags or copyable commands.

@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -46,7 +46,7 @@ func TestProjectSetupCredentialReflection(t *testing.T) {
 
 func TestProjectSetupCreateDoesNotReplayOnReusedConnection(t *testing.T) {
 	var creates atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/warm" {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -86,7 +86,7 @@ func TestAdminPromptEOFUsesOperationOutcome(t *testing.T) {
 		_, _ = io.WriteString(w, `{"id":"key_a","object":"organization.project.api_key","created_at":100,"last_used_at":200}`)
 	}))
 	defer server.Close()
-	client := openai.NewClient(option.WithAdminAPIKey("synthetic-admin"), option.WithBaseURL(server.URL))
+	client := openai.NewClient(option.WithAdminAPIKey("synthetic-admin"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP())
 	cmd := &cli.Command{
 		Name: "cleanup", Reader: strings.NewReader("yes"), Flags: []cli.Flag{&cli.BoolFlag{Name: "apply"}},
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},

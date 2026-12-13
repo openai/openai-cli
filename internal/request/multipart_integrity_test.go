@@ -14,8 +14,8 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/apiform"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 )
 
@@ -81,6 +81,7 @@ func TestMultipartPrematureEOFDoesNotCommitFinalBoundary(t *testing.T) {
 	client := openai.NewClient(
 		option.WithAPIKey("test-key"),
 		option.WithBaseURL(server.URL+"/"),
+		option.WithUnsafeAllowHTTP(),
 	)
 
 	_, err = client.Files.New(context.Background(), openai.FileNewParams{}, options...)

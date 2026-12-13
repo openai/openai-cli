@@ -15,7 +15,7 @@ on:
         type: string
 jobs:
   release-inputs:
-    if: github.repository == 'openai/openai-cli'
+    if: github.ref == 'refs/heads/main' && github.repository == 'openai/openai-cli'
     runs-on: ubuntu-latest
     outputs:
       tag-sha: ${{ steps.trusted-tag.outputs.sha }}
@@ -25,6 +25,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        ref: ${{ github.workflow_sha }}
         fetch-depth: 0
         persist-credentials: false
     - name: Set up Go
@@ -126,7 +127,7 @@ jobs:
 
   goreleaser:
     needs: release-inputs
-    if: github.repository == 'openai/openai-cli'
+    if: github.ref == 'refs/heads/main' && github.repository == 'openai/openai-cli'
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -135,19 +136,9 @@ jobs:
     - name: Checkout
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        ref: ${{ github.workflow_sha }}
         fetch-depth: 0
         persist-credentials: false
-    - name: Set up verified GoReleaser
-      id: goreleaser
-      uses: ./.github/actions/setup-goreleaser
-    - name: Set up Go
-      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-      with:
-        go-version-file: .go-version
-        check-latest: true
-        cache: false
-    - name: Preserve trusted vulnerability scanner
-      run: install -m 0755 ./scripts/govulncheck "$RUNNER_TEMP/openai-cli-govulncheck"
     - name: Ensure release tag is on main
       env:
         GITHUB_TOKEN: ${{ github.token }}
@@ -183,8 +174,23 @@ jobs:
         echo "Release tag $TAG resolves to $tag_sha"
         test "$tag_sha" = "$EXPECTED_TAG_SHA"
         git merge-base --is-ancestor "$tag_sha" origin/main
-        git checkout --detach "$tag_sha"
-        test "$(git rev-parse HEAD)" = "$tag_sha"
+    - name: Set up verified GoReleaser
+      id: goreleaser
+      uses: ./.github/actions/setup-goreleaser
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: .go-version
+        check-latest: true
+        cache: false
+    - name: Preserve trusted vulnerability scanner
+      run: install -m 0755 ./scripts/govulncheck "$RUNNER_TEMP/openai-cli-govulncheck"
+    - name: Check out verified release source
+      env:
+        EXPECTED_TAG_SHA: ${{ needs.release-inputs.outputs.tag-sha }}
+      run: |
+        git checkout --detach "$EXPECTED_TAG_SHA"
+        test "$(git rev-parse HEAD)" = "$EXPECTED_TAG_SHA"
     - name: Check shipped CLI for reachable vulnerabilities
       run: |
         "$RUNNER_TEMP/openai-cli-govulncheck" "$GITHUB_WORKSPACE"

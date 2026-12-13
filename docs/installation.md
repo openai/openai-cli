@@ -103,3 +103,54 @@ fi
 If another command still wins, run the executable by its full path. For future shells, add your selected directory to PATH.
 
 </details>
+
+## Select the right executable in Bash or zsh
+
+If the shell cannot find `openai` or runs the wrong version, check what it finds.
+
+```sh
+type -a openai
+```
+
+A Python virtual environment, Go installation, or Homebrew installation can supply another `openai`.
+If an alias or function takes precedence, use the full path or change that definition.
+Changing `PATH` alone cannot override it.
+
+For a manual installation, check the executable directly.
+
+```sh
+"$HOME/.local/bin/openai" --version
+```
+
+For Homebrew, use the `bin` directory under `brew --prefix` instead of `$HOME/.local/bin`.
+For Go, use the [Go installation directory](#installing-with-go).
+If the expected executable is missing, check the installation before changing `PATH`.
+
+To select the manual installation in this shell, run the following line.
+Replace `$HOME/.local/bin` with your chosen directory for other installations.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+For future terminals, put the same line after other `PATH` changes in your shell’s startup file.
+
+- In zsh, use `~/.zshrc`. A login shell can change `PATH` again in `~/.zlogin`.
+- In Bash, use `~/.bashrc` for interactive non-login shells.
+  Login shells read the first readable file among `~/.bash_profile`, `~/.bash_login`, and `~/.profile`.
+  Check whether that file already loads `~/.bashrc`.
+
+Open a new terminal. Check the selected path before running the CLI.
+
+```sh
+command -v openai
+```
+
+If the path matches your chosen executable, verify the version and count tokens offline.
+
+```sh
+openai --version
+openai tokenizer count --text Hello --number
+```
+
+The token count should be `1`. If a virtual environment changes the path again, use the full path.

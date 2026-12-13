@@ -16,8 +16,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -65,7 +65,7 @@ func TestBatchBrowsePageValidationAndConnection(t *testing.T) {
 				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			client := openai.NewClient(option.WithAPIKey("synthetic-browser-key"), option.WithBaseURL(server.URL))
+			client := openai.NewClient(option.WithAPIKey("synthetic-browser-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP())
 			page, err := fetchBatchBrowsePage(t.Context(), client, []option.RequestOption{option.WithProject("project_browser"), option.WithHeader("X-Browser", "private-test"), option.WithQuery("limit", "99"), option.WithQuery("after", "wrong")}, "batch_before", 20)
 			if !tc.valid {
 				require.Error(t, err)

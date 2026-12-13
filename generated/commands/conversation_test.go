@@ -15,7 +15,7 @@ func TestConversationsCreate(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"conversations", "create",
-			"--item", "[{content: string, role: user, phase: commentary, type: message}]",
+			"--item", "{content: string, role: user, phase: commentary, type: message}",
 			"--metadata", "{foo: string}",
 		)
 	})

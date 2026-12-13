@@ -29,6 +29,11 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
       $completionArgs += $element.Extent.Text
     }
   }
+  if ($wordContent -cne $wordToComplete -and $currentElement -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+      $currentElement.StringConstantType -eq 'BareWord' -and $cursorPosition -eq $currentElement.Extent.EndOffset) {
+    # PowerShell already decoded an escaped quote in this bare word. It belongs to the argument.
+    $wordContent = $currentElement.Value
+  }
   if ($currentElement -and $wordContent -match '[[{].*@') {
     $offset = $cursorPosition - $currentElement.Extent.StartOffset
     $raw = $currentElement.Extent.Text
@@ -45,11 +50,22 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
       }
     }
   }
-  # Legacy native argument passing drops empty strings, including a new value after a space.
-  if ($wordContent.Length -eq 0 -and ($PSVersionTable.PSVersion -lt [version]'7.3' -or $PSNativeCommandArgumentPassing -eq 'Legacy')) {
-    $completionArgs += '""'
-  } else {
-    $completionArgs += $wordContent
+  $completionArgs += $wordContent
+  $legacyNative = $PSVersionTable.PSVersion -lt [version]'7.3' -or $PSNativeCommandArgumentPassing -eq 'Legacy'
+  $escapeLegacyQuotes = { param([string]$value) $value -replace '(\\*)"', '$1$1\"' }
+  if ($legacyNative) {
+    $backend = $ExecutionContext.InvokeCommand.GetCommand('__APPNAME__', [System.Management.Automation.CommandTypes]::All)
+    if ($backend -is [System.Management.Automation.AliasInfo]) { $backend = $backend.ResolvedCommand }
+    if ($backend -is [System.Management.Automation.ApplicationInfo]) {
+      # Legacy rebuilds a native command line. Quote each decoded word once, including empty words.
+      for ($i = 0; $i -lt $completionArgs.Count; $i++) {
+        $escaped = & $escapeLegacyQuotes $completionArgs[$i]
+        $completionArgs[$i] = '"' + ($escaped -replace '(\\+)\z', '$1$1') + '"'
+      }
+    } elseif ($wordContent.Length -eq 0) {
+      # Existing launchers can forward the empty cursor word through the Legacy native binder.
+      $completionArgs[-1] = '""'
+    }
   }
 
   $previousJsonCwd = $env:OPENAI_CLI_COMPLETION_JSON_CWD
@@ -57,6 +73,7 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
   $previousFileValues = $env:OPENAI_CLI_COMPLETION_FILE_VALUES
   $previousStdinPath = $env:OPENAI_CLI_COMPLETION_STDIN_PATH
   $previousPreserveWords = $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS
+  $previousSchemaValues = $env:OPENAI_CLI_COMPLETION_SCHEMA_VALUES
   $previousDescriptions = $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS
   try {
     $env:OPENAI_CLI_COMPLETION_JSON_CWD = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
@@ -64,6 +81,7 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
     $env:OPENAI_CLI_COMPLETION_FILE_VALUES = '1'
     $env:OPENAI_CLI_COMPLETION_STDIN_PATH = '1'
     $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS = '1'
+    $env:OPENAI_CLI_COMPLETION_SCHEMA_VALUES = '1'
     $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS = '1'
     $output = __APPNAME__ __complete @completionArgs 2>$null
     $exitCode = $LASTEXITCODE
@@ -73,6 +91,7 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
     $env:OPENAI_CLI_COMPLETION_FILE_VALUES = $previousFileValues
     $env:OPENAI_CLI_COMPLETION_STDIN_PATH = $previousStdinPath
     $env:OPENAI_CLI_COMPLETION_PRESERVE_WORDS = $previousPreserveWords
+    $env:OPENAI_CLI_COMPLETION_SCHEMA_VALUES = $previousSchemaValues
     $env:OPENAI_CLI_COMPLETION_DESCRIPTIONS = $previousDescriptions
   }
 
@@ -100,6 +119,27 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
     return
   }
 
+  if ($exitCode -eq 14) {
+    $suggestions = foreach ($value in $output) {
+      $argument = $value
+      if ($legacyNative -and $value.Contains('"')) {
+        # Legacy builds a native command line. Its whitespace quoting can change embedded quotes.
+        if ($value -match '\s') { continue }
+        $argument = & $escapeLegacyQuotes $value
+      }
+      $literal = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($argument)
+      [System.Management.Automation.CompletionResult]::new("'$literal'", $value, 'ParameterValue', $value)
+    }
+    if ($suggestions) {
+      $suggestions
+    } else {
+      # Preserve the entered prefix and suppress PowerShell's filename fallback.
+      $current = if ($wordToComplete) { $wordToComplete } else { ' ' }
+      [System.Management.Automation.CompletionResult]::new($current, $current, 'ParameterValue', $current)
+    }
+    return
+  }
+
   # Check for custom file completion patterns
   # Patterns can appear anywhere in the word (e.g., inside quotes: 'my file is @file://path')
   $prefix = ""
@@ -107,7 +147,7 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
   $forceFileCompletion = $false
 
 
-  if ($exitCode -ne 10 -and $exitCode -ne 12 -and $wordContent -match '^(.*)@(file://|data://)?(.*)$') {
+  if ($exitCode -notin 10,12,15 -and $wordContent -match '^(.*)@(file://|data://)?(.*)$') {
     $prefix = $Matches[1] + '@' + $Matches[2]
     $filePart = $Matches[3]
     $forceFileCompletion = $true
@@ -116,16 +156,17 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
   # References and literal file flags share path enumeration and argument quoting.
   $completionBehavior = if ($forceFileCompletion) { 10 } else { $exitCode }
   switch ($completionBehavior) {
-    { $_ -in 10,12 } {
+    { $_ -in 10,12,15 } {
       # A nonempty backend result identifies an assigned file flag.
       $assignment = if ($forceFileCompletion) { $prefix } else { [string]($output | Select-Object -First 1) }
       $fileValue = if ($forceFileCompletion) { $filePart } else { $wordContent }
       if (!$forceFileCompletion -and $assignment.Length -gt 0) {
         $fileValue = $wordContent.Substring($assignment.Length)
       }
-      if ($exitCode -eq 12) {
+      if ($exitCode -in 12,15) {
+        $description = if ($exitCode -eq 12) { 'Read the request from the command before |' } else { 'Write to standard output' }
         [System.Management.Automation.CompletionResult]::new(
-          "$assignment-", '-', 'ParameterValue', 'Read the request from the command before |'
+          "$assignment-", '-', 'ParameterValue', $description
         )
       }
       # Enumerate the literal parent. Provider wildcard completion can add
@@ -157,13 +198,13 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
             $type = 'ProviderContainer'
           }
           $literal = [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($assignment + $path)
-          $label = if ($exitCode -eq 12 -and $_.Name -eq '-') { $path } else { $_.Name }
+          $label = if ($exitCode -in 12,15 -and $_.Name -eq '-') { $path } else { $_.Name }
           [System.Management.Automation.CompletionResult]::new("'$literal'", $label, $type, $_.FullName)
         }
       })
       if ($fileMatches.Count -gt 0) {
         $fileMatches
-      } elseif ($exitCode -ne 12) {
+      } elseif ($exitCode -notin 12,15) {
         # Prevent PowerShell's wildcard fallback for unmatched literal paths.
         [System.Management.Automation.CompletionResult]::new(' ', ' ', 'ParameterValue', ' ')
       }

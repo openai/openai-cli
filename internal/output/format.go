@@ -2,6 +2,7 @@ package output
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -82,7 +83,11 @@ func FormatJSON(res gjson.Result, opts FormatOptions, destination io.Writer, ter
 		}
 		return []byte(value + "\n"), nil
 	}
-	switch strings.ToLower(opts.Format) {
+	format := strings.ToLower(opts.Format)
+	if terminal && (format == "json" || format == "jsonl" || format == "raw") {
+		res.Raw = jsonview.EscapeTerminalJSON(res.Raw)
+	}
+	switch format {
 	case "text":
 		var text bytes.Buffer
 		err := readable.Write(&text, res)
@@ -118,8 +123,42 @@ func FormatJSON(res gjson.Result, opts FormatOptions, destination io.Writer, ter
 		if err := json2yaml.Convert(&yaml, input); err != nil {
 			return nil, err
 		}
-		return []byte(yaml.String()), nil
+		rendered := yaml.String()
+		if terminal && jsonview.EscapeTerminalJSON(rendered) != rendered {
+			// JSON flow syntax quotes each scalar without changing YAML values.
+			return terminalYAMLFlow(res.Raw)
+		}
+		return []byte(rendered), nil
 	default:
 		return nil, fmt.Errorf("Invalid format: %s, valid formats are: %s", opts.Format, strings.Join(Formats, ", "))
+	}
+}
+
+// JSON flow syntax is also YAML. Normalize string escapes because YAML parsers
+// can interpret a JSON surrogate pair as two invalid characters. Retain object
+// order, numeric spelling, and quoted keys from the original JSON document.
+func terminalYAMLFlow(raw string) ([]byte, error) {
+	data := []byte(raw)
+	var out bytes.Buffer
+	for {
+		start := bytes.IndexByte(data, '"')
+		if start < 0 {
+			out.Write(data)
+			return indentJSON(out.Bytes()), nil
+		}
+		out.Write(data[:start])
+		data = data[start:]
+		end := jsonStringLength(data)
+		var value string
+		if err := json.Unmarshal(data[:end], &value); err != nil {
+			return nil, err
+		}
+		encoded, _ := json.Marshal(value) // A string always marshals successfully.
+		// YAML excludes these two code points from its printable range.
+		text := jsonview.EscapeTerminalJSON(string(encoded))
+		text = strings.ReplaceAll(text, "\ufffe", `\ufffe`)
+		text = strings.ReplaceAll(text, "\uffff", `\uffff`)
+		out.WriteString(text)
+		data = data[end:]
 	}
 }

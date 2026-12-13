@@ -103,10 +103,10 @@ func TestHelpThemeSeparatesHeadingsFlagsAndDefinitions(t *testing.T) {
 	}{
 		{"dark", "15;0", "\x1b[38;2;138;168;255m", "\x1b[38;2;164;172;194m", colorprofile.TrueColor},
 		{"light", "0;15", "\x1b[38;2;49;89;188m", "\x1b[38;2;96;107;128m", colorprofile.TrueColor},
-		{"unknown", "", "\x1b[1m", "", colorprofile.TrueColor},
-		{"malformed", "broken;15", "\x1b[1m", "", colorprofile.TrueColor},
-		{"unknown 256-color", "", "\x1b[1m", "", colorprofile.ANSI256},
-		{"unknown 16-color", "", "\x1b[1m", "", colorprofile.ANSI},
+		{"unknown", "", "\x1b[38;2;138;168;255m", "", colorprofile.TrueColor},
+		{"malformed", "broken;15", "\x1b[38;2;138;168;255m", "", colorprofile.TrueColor},
+		{"unknown 256-color", "", "\x1b[38;5;111m", "", colorprofile.ANSI256},
+		{"unknown 16-color", "", "\x1b[94m", "", colorprofile.ANSI},
 		{"16-color dark", "15;0", "\x1b[94m", "", colorprofile.ANSI},
 		{"16-color light", "0;15", "\x1b[34m", "", colorprofile.ANSI},
 	} {

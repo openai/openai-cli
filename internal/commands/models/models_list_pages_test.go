@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,7 +23,7 @@ func requestModelsFixture(t *testing.T, handler http.HandlerFunc) *modelRequestP
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	client := openai.NewClient(option.WithBaseURL(server.URL+"/v1/"), option.WithAPIKey("synthetic-models"),
+	client := openai.NewClient(option.WithBaseURL(server.URL+"/v1/"), option.WithUnsafeAllowHTTP(), option.WithAPIKey("synthetic-models"),
 		option.WithMaxRetries(0), option.WithOrganization("synthetic-org"), option.WithProject("synthetic-project"))
 	return &modelRequestPages{ctx: t.Context(), client: client, options: []option.RequestOption{
 		option.WithHeader("X-Synthetic-Fixture", "models"),

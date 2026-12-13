@@ -30,10 +30,16 @@ A stream that fails leaves any text it already wrote in the file.
 Use the exit status to check whether the answer is complete.
 
 In a terminal, list commands show a table below your command when the columns
-fit. Records that need more space or have unfamiliar fields use labeled text.
+fit. Compact tables keep their columns when the API adds ordinary scalar fields.
+Choose `--format text` to see additional fields. The CLI uses labeled text for
+diagnostics, unfamiliar nested data, and records that need more space.
 Pipes, explicit `--format text`, and live streams print individual records as
-they arrive. An empty list shows `No results.`
-and `--max-items 0` writes nothing.
+they arrive. An empty list shows `No results.` and `--max-items 0` writes nothing.
+
+For `openai projects api-keys list`, the table includes `KEY STATUS` when the
+API returns it. Key status and owner access are independent. A dash means the
+API omitted the status. The CLI shows details for a configured spend limit,
+a revocation time, or inactive owner access.
 
 Known API timestamps in readable records use your local time zone and include
 the UTC offset. The CLI uses the first set value of `LC_ALL`, `LC_TIME`, and
@@ -65,7 +71,12 @@ CI, piped input, and redirected output retain their existing behavior.
 Standard list commands now browse by default when both input and output are terminals.
 In v1.51.5, only Files, Batches, Models, and organization Projects browsed by default.
 Other list commands, including `openai webhooks list` and `openai skills list`, printed all requested rows and returned.
-Use `--pager` to open the full-screen viewer immediately.
+Use `--pager` to open the full-screen viewer immediately, even for short lists.
+
+For example, run `openai vector-stores list --pager`.
+Use the arrow keys to move the `>` marker to a store.
+Press `c` to copy its ID.
+Remote terminals can decline clipboard requests.
 
 This is a breaking change for terminal-attached scripts and shell chains.
 If more results remain, the list waits for keyboard input before the next command runs.
@@ -82,7 +93,8 @@ Complete results that fit return to the shell. Longer results show a footer, suc
 
 | Key | Action |
 | --- | --- |
-| ↓ or ↑ | Scroll one row. |
+| ↓ or ↑ | Scroll one row or move the marker on the last screen. |
+| c | Copy the marked record’s ID when available. |
 | Space | Open the full-screen view at the next unread row, then advance one screen at a time. |
 | b | Return to the previous screen. |
 | i | Leave the full-screen viewer, print all loaded rows in order, and continue in the terminal. |

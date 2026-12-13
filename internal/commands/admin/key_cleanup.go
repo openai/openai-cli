@@ -16,9 +16,9 @@ import (
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/output"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/urfave/cli/v3"
 )
 
@@ -158,7 +158,13 @@ func runKeyCleanup(ctx context.Context, cmd *cli.Command, policy Options, adminK
 		observed, plan.OrganizationID = true, id
 		return next(req)
 	})
-	org, err := orgWorkflowClient(cmd, policy, checkScope, option.WithMiddleware(checkAuditStatus))
+	options := []option.RequestOption{checkScope, option.WithMiddleware(checkAuditStatus)}
+	if apply {
+		// The deletion gets its single-attempt options after the review reads.
+		// Keep those connections out of the SDK's shared loopback pool too.
+		options = append(options, option.WithMiddleware(requestconfig.CloseLoopbackConnection))
+	}
+	org, err := orgWorkflowClient(cmd, policy, options...)
 	if err != nil {
 		return err
 	}

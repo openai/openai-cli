@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -42,17 +44,22 @@ func FuzzWriteTerminalTextChunking(f *testing.F) {
 }
 
 func TestWriteTerminalTextPreservesUnicode(t *testing.T) {
-	var input strings.Builder
+	var input, want strings.Builder
 	for r := rune(0xa0); r <= utf8.MaxRune; r++ {
 		if utf8.ValidRune(r) {
 			input.WriteRune(r)
+			if unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
+				fmt.Fprintf(&want, `\u%04x`, r)
+			} else {
+				want.WriteRune(r)
+			}
 		}
 	}
 	for _, chunk := range []int{7, 32767, 32768} {
 		var output bytes.Buffer
 		err := WriteTerminalText(&output, &terminalChunkReader{Reader: strings.NewReader(input.String()), size: chunk})
-		if err != nil || output.String() != input.String() {
-			t.Errorf("WriteTerminalText(valid Unicode above U+009F, chunk %d) = %d bytes, %v, want %d identical bytes, nil", chunk, output.Len(), err, input.Len())
+		if err != nil || output.String() != want.String() {
+			t.Errorf("WriteTerminalText(valid Unicode above U+009F, chunk %d) = %d bytes, %v, want %d display bytes, nil", chunk, output.Len(), err, want.Len())
 		}
 	}
 }

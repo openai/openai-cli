@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	appconfig "github.com/openai/openai-cli/internal/app"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	requestconfig "github.com/openai/openai-cli/internal/request"
-	appconfig "github.com/openai/openai-cli/internal/app"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -19,7 +19,7 @@ func TestAdminSetupOriginDisplayPreservesDestination(t *testing.T) {
 	for _, test := range []struct{ endpoint, display string }{
 		{"https://api.openai.com/v1", "https://api.openai.com"},
 		{"https://gateway.example.test:8443/v1", "https://gateway.example.test:8443"},
-		{"http://[::1]:8080/v1", "http://[::1]:8080"},
+		{"https://[::1]:8080/v1", "https://[::1]:8080"},
 		{"https://\u0430pi.example.test/v1", `https://\u0430pi.example.test`},
 		{"https://caf\u00e9.example.test/v1", `https://caf\u00e9.example.test`},
 		{"https://prefix\u202e.example.test/v1", `https://prefix\u202e.example.test`},

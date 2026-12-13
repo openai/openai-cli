@@ -9,7 +9,7 @@ import (
 	"github.com/openai/openai-cli/internal/apiquery"
 	custom "github.com/openai/openai-cli/internal/app"
 	"github.com/openai/openai-cli/internal/jsonview"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )

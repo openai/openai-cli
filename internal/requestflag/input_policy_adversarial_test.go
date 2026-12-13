@@ -125,7 +125,7 @@ func TestInputPolicyUntrustedPipedInnerUnderStructuredParent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = requestconfig.ReadPipedInput(cmd, bytes.NewReader(piped), &contents, security, true)
+	_, err = requestconfig.ReadPipedInput(t.Context(), cmd, bytes.NewReader(piped), &contents, security, true)
 	if err != nil {
 		t.Fatal(err)
 	}

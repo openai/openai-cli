@@ -51,10 +51,20 @@ The `health` array records `present`, `missing`, or `unknown` for each check.
 One visible user, group, or service account confirms a project access assignment.
 A missing assignment means all three lists returned empty for the calling Admin key.
 The spend alert check covers alerts directly attached to the project.
-Organization alerts and files fall outside these checks.
+The default health checks exclude organization alerts and files.
 Permission failures and incomplete responses leave unresolved checks unknown and return exit status 1.
 The report says whether the request explicitly selected an organization or relied on credential defaults.
-It records only the presence of the organization header.
+The report omits the organization ID.
+
+Use `--organization-alerts` to check for an organization spend alert once per audit.
+
+```sh
+openai org audit --health --organization-alerts --format json
+```
+
+The `organization_spend_alerts` field reports `present`, `missing`, or `unknown`.
+An organization alert does not satisfy the project alert check.
+You can omit `--health` to skip the project configuration checks.
 
 You can also supply your own stale-key cutoff and expected project owners.
 
@@ -66,7 +76,30 @@ Either option enables health checks.
 The cutoff adds the same read-only key review as `org keys cleanup`.
 Repeat `--allowed-owner` for each expected user ID.
 The report flags users the project users endpoint lists as owners outside your list.
-Group-inherited permissions and organization roles fall outside this comparison.
+The `unexpected_owners` field keeps this project user comparison separate.
+
+## Check organization owners and owner groups
+
+Add `--include-inherited` to compare organization owners and members of owner groups against the same list.
+
+```sh
+openai org audit --organization org_example --project-id proj_example --allowed-owner user_example --include-inherited --format json
+```
+
+The CLI reads organization users and groups even when you select one project.
+It checks organization group roles and each selected project's group roles.
+The CLI checks only groups visible through these endpoints. It reads members only for confirmed owner groups.
+It reuses each membership list across projects during the audit.
+
+`additional_owner_assignments` lists user IDs outside your list, with the scope and applicable project and group IDs.
+A user can appear once per source.
+Organization ownership alone does not prove a project role.
+The check uses predefined owner roles and ignores custom role names.
+It does not calculate effective permissions or change access.
+
+Use `--organization` to verify organization-specific role IDs.
+If a check fails, review `unknown` before you rely on the results.
+The CLI keeps confirmed assignments from successful pages and returns exit status 1 for incomplete checks.
 
 ## Review stale project keys
 

@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/jsonview"
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
-	"github.com/openai/openai-go/v3/packages/pagination"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/stretchr/testify/require"
 )
 
@@ -126,7 +126,7 @@ func TestRegisteredLocalListAfterRawLookup(t *testing.T) {
 				return listResponse(req, rawPage), nil
 			}
 			client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithMaxRetries(0),
-				option.WithBaseURL("http://127.0.0.1:1/v1/"), option.WithMiddleware(registeredListRequest, respond))
+				option.WithBaseURL("https://127.0.0.1:1/v1/"), option.WithMiddleware(registeredListRequest, respond))
 			rows := &sliceIterator[openai.FileObject]{items: files}
 			list := &registeredList{pageSize: pageSize}
 			var raw []byte

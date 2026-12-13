@@ -63,6 +63,9 @@ func RegisterProfiles(root *cli.Command) {
 	}
 	for _, command := range profile.Commands {
 		command.ArgsUsage = "NAME"
+		if command.Name != "create" && command.Name != "list" {
+			command.Metadata["completion-profile-name"] = true
+		}
 		command.Action = handleProfileCommand
 	}
 	list := profile.Command("list")
@@ -238,7 +241,7 @@ func handleProfileCommand(ctx context.Context, command *cli.Command) error {
 			result = profileReceipt{Action: action, Profile: savedProfileRecord(registry, name, secrets)}
 		}
 	}
-	if err := writeProfileReceipt(root.Writer, func(out io.Writer) error {
+	if err := writeAuthResult(root.Writer, func(out io.Writer) error {
 		if action == "list" && (format == "auto" || format == "text") &&
 			(command.Bool("pager") || command.Bool("browse")) && terminal.IsWriterTerminal(out) {
 			return clioutput.StreamToPager("Saved profiles", func(file *os.File) error {

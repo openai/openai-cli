@@ -241,20 +241,25 @@ func (m *workspace) layoutEditor() {
 }
 
 func (m *workspace) listRows(items []string, selected, count int, active bool, width int) []string {
-	if len(items) == 0 {
+	return m.visibleRows(len(items), selected, count, active, width, func(i int) string { return items[i] })
+}
+
+// Format only visible paths, even when a folder contains thousands of files.
+func (m *workspace) visibleRows(total, selected, count int, active bool, width int, item func(int) string) []string {
+	if total == 0 {
 		return []string{m.muted().Render("  No items yet.")}
 	}
 	count = max(1, count)
-	if len(items) > count && count > 1 {
+	if total > count && count > 1 {
 		count-- // Keep the range indicator inside the list's row budget.
 	}
-	first := max(0, min(selected-count+1, len(items)-count))
+	first := max(0, min(selected-count+1, total-count))
 	rows := make([]string, 0, count+1)
-	for i := first; i < min(len(items), first+count); i++ {
-		rows = append(rows, m.rowWidth(items[i], active && selected == i, width))
+	for i := first; i < min(total, first+count); i++ {
+		rows = append(rows, m.rowWidth(item(i), active && selected == i, width))
 	}
-	if len(items) > count && count > 1 {
-		rows = append(rows, m.muted().Render(fmt.Sprintf("  %d–%d of %d", first+1, min(len(items), first+count), len(items))))
+	if total > count && count > 1 {
+		rows = append(rows, m.muted().Render(fmt.Sprintf("  %d–%d of %d", first+1, min(total, first+count), total)))
 	}
 	return rows
 }
@@ -340,6 +345,10 @@ func (m *workspace) View() tea.View {
 		lines, footer = m.uploadLines(lines)
 	case "files", "batchfiles":
 		lines, footer = m.fileListLines(lines)
+	case "upload-batches":
+		lines, footer = m.uploadBatchLines(lines)
+	case "upload-review":
+		lines, footer = m.uploadReviewLines(lines)
 	case "browse":
 		lines, footer = m.browserLines(lines)
 	case "passage":
