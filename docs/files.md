@@ -7,7 +7,7 @@ Batch Read includes Files Read. Batch Write includes Files Read and Files Write.
 Run the commands in the same project from an empty working directory in Bash or Zsh.
 See [Files permissions](https://developers.openai.com/api/docs/guides/rbac).
 
-Save this line as `batch requests.jsonl`.
+Save this line as `input data.jsonl`.
 
 ```jsonl
 {"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-4.1-mini","input":"Return the word blue."}}
@@ -18,13 +18,13 @@ These commands use only the Files API.
 The `cmp` commands check that both downloads match the original bytes.
 
 ```sh
-file_id=$(openai files upload "batch requests.jsonl" --purpose batch --transform id --raw-output) &&
+file_id=$(openai files upload "input data.jsonl" --purpose batch --transform id --raw-output) &&
   if [[ "$file_id" == file-?* && "$file_id" != *[^a-zA-Z0-9_-]* ]]; then
     openai files get "$file_id" &&
       openai files download "$file_id" --output "downloaded copy.jsonl" &&
       openai files download "$file_id" > "redirected copy.jsonl" &&
-      cmp "batch requests.jsonl" "downloaded copy.jsonl" &&
-      cmp "batch requests.jsonl" "redirected copy.jsonl"
+      cmp "input data.jsonl" "downloaded copy.jsonl" &&
+      cmp "input data.jsonl" "redirected copy.jsonl"
   else
     printf '%s\n' 'Upload returned no usable file ID. Check recent files before retrying.' >&2
     false

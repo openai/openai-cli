@@ -507,7 +507,7 @@ func TestMainFilesWorkflowHelpGroupExamples(t *testing.T) {
 			}
 			// The Files guide uses a Batch input because user_data files cannot be downloaded.
 			require.Equal(t, []string{
-				`openai files upload "batch requests.jsonl" --purpose batch`,
+				`openai files upload "input data.jsonl" --purpose batch`,
 				"openai files get file-example",
 				`openai files download file-example --output "downloaded copy.txt"`,
 			}, commands)
@@ -576,30 +576,27 @@ func TestMainFilesWorkflowHelpAfterOperands(t *testing.T) {
 		require.Empty(t, got.stderr)
 		require.True(t, strings.HasPrefix(got.stdout, "openai files "+args[1]+" "), got.stdout)
 		output := strings.Join(strings.Fields(got.stdout), " ")
-		require.Contains(t, output, "both the key and your project role")
-		if args[1] == "upload" {
-			require.Contains(t, output, "Uploads require Files Write. Batch Write includes Files Write.")
-		} else {
-			require.Contains(t, output, "You need Files Read.")
-		}
+		require.Contains(t, output, "Your API key and project role")
 	}
 }
 
 func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 	env := []string{"OPENAI_BASE_URL=invalid-files-help-url"}
+	const read = "Your API key and project role need Files Read."
+	const write = "Your API key and project role need Files Write."
 	for _, tc := range []struct {
 		path  string
 		wants []string
 	}{
-		{"files", []string{"Uploads require Files Write.", "require Files Read."}},
-		{"files upload", []string{"Uploads require Files Write.", "Batch Write includes Files Write."}},
-		{"files create", []string{"Uploads require Files Write.", "Batch Write includes Files Write."}},
-		{"files get", []string{"You need Files Read."}},
-		{"files retrieve", []string{"You need Files Read."}},
-		{"files list", []string{"You need Files Read."}},
-		{"files download", []string{"You need Files Read.", "The API does not allow downloads of user_data files."}},
-		{"files content", []string{"You need Files Read."}},
-		{"files delete", []string{"allow file deletion."}},
+		{"files", []string{"both the key and your project role", "Uploads require Files Write.", "Use Files Read to list, get, or download files."}},
+		{"files upload", []string{write}},
+		{"files create", []string{write}},
+		{"files get", []string{read}},
+		{"files retrieve", []string{read}},
+		{"files list", []string{read}},
+		{"files download", []string{read, "The API does not allow downloads of user_data files."}},
+		{"files content", []string{read}},
+		{"files delete", []string{"Your API key and project role must allow file deletion."}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			path := strings.Fields(tc.path)
@@ -609,13 +606,16 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 				require.Zero(t, got.code, "%+v", got)
 				require.Empty(t, got.stderr)
 				output := strings.Join(strings.Fields(got.stdout), " ")
-				require.Equal(t, 1, strings.Count(output, "For restricted keys"), output)
-				require.Contains(t, output, "both the key and your project role")
+				require.Equal(t, 1, strings.Count(output, "project role"), output)
 				for _, want := range tc.wants {
 					require.Contains(t, output, want)
 				}
-				if tc.path == "files delete" {
+				switch tc.path {
+				case "files delete":
 					require.NotContains(t, output, "Files Write")
+					require.NotContains(t, output, "Batch Write")
+				case "files upload":
+					require.NotContains(t, output, "Files Read")
 				}
 			}
 			require.NotContains(t, brief.stdout, "Key setup:")
@@ -624,15 +624,8 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 	}
 }
 
-func TestMainFilesPermissionHelpPreservesExamplesAndScope(t *testing.T) {
+func TestMainFilesPermissionHelpIsScopedToFiles(t *testing.T) {
 	env := []string{"OPENAI_BASE_URL=invalid-files-help-url"}
-	upload := runMainDispatchWithEnv(t, "bash", env, "openai", "files", "upload", "--help")
-	require.Zero(t, upload.code, "%s", upload.stderr)
-	require.Contains(t, strings.Join(strings.Fields(upload.stdout), " "), `files upload "upload space.txt" --purpose user_data`)
-	require.NotContains(t, upload.stdout, "Files Read")
-	deletion := runMainDispatchWithEnv(t, "bash", env, "openai", "files", "delete", "--help")
-	require.Zero(t, deletion.code, "%s", deletion.stderr)
-	require.NotContains(t, deletion.stdout, "Batch Write")
 	other := runMainDispatchWithEnv(t, "bash", env, "openai", "responses", "create", "--help")
 	require.Zero(t, other.code, "%s", other.stderr)
 	require.NotContains(t, other.stdout, "For restricted keys")

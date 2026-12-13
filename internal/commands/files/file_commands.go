@@ -56,8 +56,10 @@ func Configure(root *cli.Command) {
 	}
 	files.Metadata["help-content"] = clihelp.Content{
 		Description: files.Description,
+		InputNote: "For restricted keys, check permissions on both the key and your project role. " +
+			"Uploads require Files Write. Use Files Read to list, get, or download files.",
 		Examples: []clihelp.Example{
-			{Description: "Upload a Batch input file:", Command: `files upload "batch requests.jsonl" --purpose batch`},
+			{Description: "Upload a Batch input file:", Command: `files upload "input data.jsonl" --purpose batch`},
 			{Description: "Replace file-example with the returned file ID to see metadata:", Command: `files get file-example`},
 			{Description: "Save its contents using the same file ID:", Command: `files download file-example --output "downloaded copy.txt"`},
 		},
@@ -150,12 +152,32 @@ func Configure(root *cli.Command) {
 		files.Commands = append(files.Commands, command)
 		localcommands.MarkCompatibilityCommand(source)
 	}
-	for name, rank := range map[string]int{"upload": 10, "get": 20, "download": 30} {
-		if command := files.Command(name); command != nil {
+	const (
+		read  = "Your API key and project role need Files Read."
+		write = "Your API key and project role need Files Write."
+	)
+	for _, action := range []struct {
+		name   string
+		rank   int
+		access string
+	}{
+		{"upload", 10, write},
+		{"get", 20, read},
+		{"download", 30, read},
+		{"create", 0, write},
+		{"retrieve", 0, read},
+		{"content", 0, read},
+		{"list", 0, read},
+		{"delete", 0, "Your API key and project role must allow file deletion."},
+	} {
+		if command := files.Command(action.name); command != nil {
 			if command.Metadata == nil {
 				command.Metadata = map[string]any{}
 			}
-			command.Metadata["help-command-rank"] = rank
+			if action.rank != 0 {
+				command.Metadata["help-command-rank"] = action.rank
+			}
+			command.Metadata["help-permission-note"] = action.access
 		}
 	}
 }

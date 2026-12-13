@@ -61,15 +61,16 @@ func commandContent(command *cli.Command, path string) (Content, bool) {
 	if !supplied {
 		content = Content{Description: command.Description, Examples: examples[path]}
 	}
-	if note := filesPermissionNote(path); note != "" {
-		if path == "files" {
-			// Show prerequisites before the workflow and the group navigation.
-			content.InputNote = joinHelpDescriptions(content.InputNote, note)
-		} else {
-			content.Notes = joinHelpDescriptions(content.Notes, note)
-		}
-	}
 	return content, supplied
+}
+
+// Render action prerequisites separately from the searchable description.
+// Common permission terms can otherwise hide unrelated search results.
+func writePermissionNote(out *strings.Builder, command *cli.Command, width int) {
+	if note, _ := command.Metadata["help-permission-note"].(string); note != "" {
+		out.WriteByte('\n')
+		out.WriteString(wrapPlainDescription(terminalProse(note), "  ", width))
+	}
 }
 
 func commandHelpAtWidth(command *cli.Command, invocation, path string, width int) string {
@@ -159,6 +160,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		out.WriteByte('\n')
 		out.WriteString(wrapDescription(note, "  ", width))
 	}
+	writePermissionNote(&out, command, width)
 	if request.RequestFileFlag(command) != nil {
 		out.WriteByte('\n')
 		out.WriteString(wrapDescription("Read JSON or YAML from a pipe with --request-file -.", "  ", width))
@@ -269,9 +271,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		}
 	}
 	hasChildren := native != "" && (path == "" || full) && len(VisibleCommands(command)) > 0
-	// Files permission guidance supplements the usual key setup link.
-	showKeySetup := native != "" && path != "" && full && content.InheritedFlagHelp == nil &&
-		(content.Notes == "" || filesPermissionNote(path) != "")
+	showKeySetup := native != "" && path != "" && full && content.InheritedFlagHelp == nil && content.Notes == ""
 	if hasChildren || path == "" || showKeySetup || content.Notes != "" {
 		out.WriteString("\n" + heading("NOTES") + "\n")
 	}
@@ -297,8 +297,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		out.WriteString(style.render(style.note, wrapDescription(content.Notes, "  ", width)))
 	} else if path == "" {
 		out.WriteString(style.render(style.note, wrapDescription("Help needs no API key or internet.", "  ", width)))
-	}
-	if showKeySetup {
+	} else if showKeySetup {
 		topic := "help setup"
 		if topicFor, ok := command.Root().Metadata["help-key-setup-topic"].(func(*cli.Command) string); ok {
 			topic = topicFor(command)
@@ -351,16 +350,19 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 			out.WriteString(wrapPlainDescription(note, "  ", width))
 		}
 	}
-	notes := terminalProse(content.CompactNote)
-	if supplied && notes == "" {
-		notes = joinHelpDescriptions(terminalProse(content.InputNote), descriptionAfterSummary(terminalProse(content.Description), summary))
-	}
-	for _, text := range []string{notes, terminalProse(content.GlobalOptionsNote), terminalProse(content.Notes)} {
-		if text != "" {
-			out.WriteByte('\n')
-			out.WriteString(wrapPlainDescription(text, "  ", width))
+	if supplied {
+		notes := terminalProse(content.CompactNote)
+		if notes == "" {
+			notes = joinHelpDescriptions(terminalProse(content.InputNote), descriptionAfterSummary(terminalProse(content.Description), summary))
+		}
+		for _, text := range []string{notes, terminalProse(content.GlobalOptionsNote), terminalProse(content.Notes)} {
+			if text != "" {
+				out.WriteByte('\n')
+				out.WriteString(wrapPlainDescription(text, "  ", width))
+			}
 		}
 	}
+	writePermissionNote(&out, command, width)
 	referenceTitle := "FULL REFERENCE"
 	rows, complete := commonFlagRows(command, example, width)
 	if rows != "" {

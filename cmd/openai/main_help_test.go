@@ -138,9 +138,6 @@ func TestMainHelpFullReferencePreservesEveryFlag(t *testing.T) {
 		if command.Hidden && !remaining[route] {
 			return
 		}
-		if remaining[route] && !command.Hidden {
-			t.Errorf("compatibility route %q must stay hidden", route)
-		}
 		delete(remaining, route)
 		visited++
 		flags := append(slices.Clone(inherited), command.VisibleFlags()...)

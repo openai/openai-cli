@@ -10,7 +10,7 @@ import (
 // Examples have their own catalog entries and should not supply route keywords.
 func SearchCommandText(command *cli.Command, path string) (summary, detail string) {
 	content, supplied := commandContent(command, path)
-	if !supplied && content.InputNote == "" && content.Notes == "" {
+	if !supplied {
 		return command.Usage, content.Description
 	}
 	summary = content.Summary
