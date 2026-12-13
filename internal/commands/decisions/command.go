@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -122,6 +123,22 @@ func openRequests(ctx context.Context, cmd *cli.Command) ([]requestPage, error) 
 
 type submit func(context.Context, []byte) ([]byte, error)
 
+// Bubble Tea can queue several keys from one terminal read while the editor
+// draws a large prompt. Remember what had reached the terminal at read time.
+type editorInput struct {
+	*os.File
+	written *atomic.Uint64
+	seen    atomic.Uint64
+}
+
+func (in *editorInput) Read(b []byte) (int, error) {
+	n, err := in.File.Read(b)
+	if n > 0 {
+		in.seen.Store(in.written.Load())
+	}
+	return n, err
+}
+
 // Bubble Tea owns the terminal until Run returns. Stop on a failed frame so
 // unseen keyboard input cannot authorize a request.
 type checkedOutput struct {
@@ -159,8 +176,13 @@ func runEditor(parent context.Context, in, out *os.File, pages []requestPage, se
 		dark: terminal.DarkBackground(os.Getenv("COLORFGBG")),
 	}
 	w := &checkedOutput{TerminalWriter: output.TerminalWriter{Writer: output.Writer{Context: context.Background(), Sink: out}, File: out}, stop: cancel}
-	m.frames = &w.frames
-	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(w), tea.WithContext(ctx), tea.WithoutSignalHandler(), tea.WithWindowSize(width, height), tea.WithColorProfile(profile))
+	reader := &editorInput{File: in, written: &w.frames}
+	m.frames, m.inputFrame = &w.frames, &reader.seen
+	if runtime.GOOS == "windows" {
+		// The Windows console adapter reads events directly from the handle.
+		m.inputFrame = m.frames
+	}
+	p := tea.NewProgram(m, tea.WithInput(reader), tea.WithOutput(w), tea.WithContext(ctx), tea.WithoutSignalHandler(), tea.WithWindowSize(width, height), tea.WithColorProfile(profile))
 	_, runErr := p.Run()
 	cancel()
 	m.workers.Wait()

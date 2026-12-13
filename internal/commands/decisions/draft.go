@@ -61,6 +61,9 @@ func problem(message string) error { return &commands.LocalError{Message: messag
 // Load only fields the editor can display and send. Never drop an unrecognized
 // field or interpret a string in the document as a local path.
 func loadDraft(ctx context.Context, path string) (draft, error) {
+	if path == "-" {
+		return draft{}, problem("The editor needs a regular file. Use ./- for a file named - or decisions create --request-file - for stdin.")
+	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return draft{}, problem("Use a readable regular JSON or YAML file with --request-file.")

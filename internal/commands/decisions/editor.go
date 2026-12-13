@@ -37,6 +37,8 @@ type editor struct {
 	preview               thumbnail
 	workers               sync.WaitGroup
 	frames                *atomic.Uint64
+	inputFrame            *atomic.Uint64
+	reviewPending         bool
 	reviewFrame           uint64
 	returnMode            string
 	returnScroll          int
@@ -94,6 +96,9 @@ func (m *editor) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height
+		if m.mode == "review" && (m.width < 40 || m.height < 12) {
+			m.reviewPending = true
+		}
 	case reply:
 		if v.err != nil {
 			m.failure = v.err
@@ -391,7 +396,7 @@ func (m *editor) review() {
 		return
 	}
 	m.mode, m.scroll = "review", 0
-	m.reviewFrame = m.frames.Load()
+	m.reviewPending = true
 }
 
 func (m *editor) showPicture() {
@@ -488,8 +493,11 @@ func (m *editor) modal(key string) tea.Cmd {
 	case "y":
 		// Enter only edits and navigates. A queued send key must never
 		// submit a draft before a successful terminal write after review.
-		if m.mode == "review" && m.frames.Load() > m.reviewFrame {
-			return m.run()
+		if m.mode == "review" {
+			if !m.reviewPending && m.inputFrame.Load() > m.reviewFrame {
+				return m.run()
+			}
+			m.notice = "Review the request, then press y to send."
 		}
 	case "e":
 		if m.mode == "answers" {
@@ -512,7 +520,7 @@ func (m *editor) back() {
 	if m.mode == "picture" || m.mode == "command" || m.mode == "input" || m.mode == "output" {
 		m.mode, m.scroll = m.returnMode, m.returnScroll
 		if m.mode == "review" {
-			m.reviewFrame = m.frames.Load()
+			m.reviewPending = true
 		}
 		return
 	}

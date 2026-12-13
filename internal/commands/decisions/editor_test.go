@@ -3,6 +3,7 @@ package decisions
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,7 +17,8 @@ import (
 func testEditor(t *testing.T) *editor {
 	t.Helper()
 	pages := []requestPage{{d: testDraft(t, ticket)}}
-	return &editor{ctx: t.Context(), pages: pages, requestPage: &pages[0], width: 88, height: 25, frames: &atomic.Uint64{}}
+	frames := &atomic.Uint64{}
+	return &editor{ctx: t.Context(), pages: pages, requestPage: &pages[0], width: 88, height: 25, frames: frames, inputFrame: frames}
 }
 
 func letter(s rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: s, Text: string(s)} }
@@ -89,6 +91,7 @@ func TestEditorReviewBeforeOneSubmission(t *testing.T) {
 	m.key(ctrl('r'))
 	require.Equal(t, "review", m.mode)
 	require.Nil(t, m.key(letter('y')), "queued key before review output")
+	m.View()
 	m.frames.Add(1)
 	require.Nil(t, m.key(tea.KeyPressMsg{Code: tea.KeyEnter}))
 	m.key(letter('c'))
@@ -96,6 +99,7 @@ func TestEditorReviewBeforeOneSubmission(t *testing.T) {
 	m.key(letter('b'))
 	require.Nil(t, m.key(letter('y')), "must see review again")
 	require.Zero(t, calls.Load())
+	m.View()
 	m.frames.Add(1)
 	wait := m.key(letter('y'))
 	require.NotNil(t, wait)
@@ -120,6 +124,39 @@ func TestEditorReviewBeforeOneSubmission(t *testing.T) {
 	require.Empty(t, m.mode)
 }
 
+func TestEditorCoalescedConfirmation(t *testing.T) {
+	m := testEditor(t)
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	defer r.Close()
+	defer w.Close()
+	reader := &editorInput{File: r, written: m.frames}
+	m.inputFrame = &reader.seen
+	_, err = w.Write([]byte("\t\x12y"))
+	require.NoError(t, err)
+	buf := make([]byte, 3)
+	n, err := reader.Read(buf)
+	require.NoError(t, err)
+	require.Equal(t, 3, n)
+	m.key(tea.KeyPressMsg{Code: tea.KeyTab})
+	m.key(ctrl('r'))
+	m.frames.Add(1) // A pending edit repaint finishes during review layout.
+	m.View()
+	m.frames.Add(1) // Review finally reaches the terminal.
+	require.Nil(t, m.key(letter('y')))
+	require.Equal(t, "review", m.mode)
+	require.Contains(t, m.notice, "press y")
+	_, err = w.Write([]byte("y"))
+	require.NoError(t, err)
+	_, err = reader.Read(buf)
+	require.NoError(t, err)
+	m.send = func(context.Context, []byte) ([]byte, error) { return nil, errors.New("sent") }
+	wait := m.key(letter('y'))
+	require.NotNil(t, wait)
+	require.ErrorContains(t, wait().(reply).err, "sent")
+	m.workers.Wait()
+}
+
 func TestEditorCancellationAndErrors(t *testing.T) {
 	m := testEditor(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -131,6 +168,7 @@ func TestEditorCancellationAndErrors(t *testing.T) {
 		return nil, ctx.Err()
 	}
 	m.review()
+	m.View()
 	m.frames.Add(1)
 	wait := m.key(letter('y'))
 	<-started

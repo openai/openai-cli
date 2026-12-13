@@ -315,5 +315,12 @@ func (m *editor) View() tea.View {
 	for _, line := range footer {
 		frame = append(frame, " "+fit(line, w-2))
 	}
-	return tea.NewView(strings.Join(frame, "\n"))
+	view := tea.NewView(strings.Join(frame, "\n"))
+	if m.mode == "review" && m.reviewPending {
+		// An edit repaint can complete while constructing this view. Only
+		// count writes after the first review view is ready for rendering.
+		m.reviewFrame = m.frames.Load()
+		m.reviewPending = false
+	}
+	return view
 }

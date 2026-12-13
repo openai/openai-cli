@@ -108,7 +108,7 @@ try:
         expect(b"Picture")
         os.write(master, b"b")
         expect(b"Ctrl+R")
-        os.write(master, b"\x12\r")
+        os.write(master, b"\t\x12y" if mode == "cancel" else b"\x12\r")
         expect(b"y send")
         if mode == "cancel":
             os.write(master, b"q")

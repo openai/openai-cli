@@ -26,6 +26,8 @@ func testDraft(t *testing.T, body string) draft {
 }
 
 func TestDraftRoundTrip(t *testing.T) {
+	_, err := loadDraft(t.Context(), "-")
+	require.ErrorContains(t, err, "./-")
 	for _, body := range []string{ticket, `{"model":"m","input":"@in","questions":[{"type":"predicate","instructions":"@q"}]}`, strings.Replace(ticket, `[{"type":"input_text","text":"@receipt"}]`, `"@receipt"`, 1)} {
 		d := testDraft(t, body)
 		got, err := d.request(false)
