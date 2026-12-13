@@ -330,7 +330,12 @@ func (w workflow) collectBatchFiles(ctx context.Context, cmd *cli.Command, clien
 			_, err = writeBatchDownloadInDirectory(ctx, destination.path, name, response.Body, destination.info)
 		}
 		if err != nil {
-			message := fmt.Sprintf("Could not save %s.jsonl. Retry with batches download --file %s --output NEW_PATH.", selection, selection)
+			message := fmt.Sprintf("Could not save %s.jsonl. ", selection)
+			if id := batchHintID(batch); id != "" && !batchHintNeedsRequestOptions(cmd.Root()) {
+				message += fmt.Sprintf("Retry with batches download --batch-id=%s --file %s --output NEW_PATH.", id, selection)
+			} else {
+				message += fmt.Sprintf("Retry batches download with the same --batch-id and project settings. Use --file %s --output NEW_PATH.", selection)
+			}
 			var local *WorkflowError
 			var apierr *openai.Error
 			switch {

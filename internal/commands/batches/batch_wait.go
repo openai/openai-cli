@@ -243,6 +243,9 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 			}
 			return &WorkflowError{message: identity.Error(), cause: identity}
 		}
+		if batchOutcomeRepeated(batch) {
+			return batchError("The API repeated a batch status or request count field. Local waiting stopped. Retrieve the batch again to check its status.")
+		}
 		terminal, result := batchWaitResult(batch)
 		if terminal && state != nil {
 			// Retain the observed status even if progress, downloads, or output fail.
@@ -356,21 +359,28 @@ func ShowNextCommand(batch gjson.Result, opts HintOptions) error {
 	if !ok || !opts.HumanTerminal(opts.Context, cmd.Root()) {
 		return nil
 	}
-	id := batch.Get("id").String()
-	if id == "" {
+	if !gjson.Valid(batch.Raw) || batchOutcomeRepeated(batch) {
 		return nil
 	}
-	// A safe token works in all supported shells. Suppress unusual IDs rather
-	// than interpolate untrusted syntax into a copyable command.
-	for _, r := range id {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
-			return nil
-		}
+	id := batchHintID(batch)
+	if id == "" || cmd.Name == "create" && !batchMatchesInput(batch, cmd.String("input-file-id")) {
+		return nil
 	}
 	if batchHintNeedsRequestOptions(cmd.Root()) {
 		return readable.WriteText(opts.Stderr, "To wait for this batch, reuse the same connection and authentication options with batches retrieve --wait.")
 	}
 	return readable.WriteText(opts.Stderr, fmt.Sprintf("Follow this batch:\n  %s batches retrieve --batch-id=%s --wait", clihelp.DisplayInvocation(cmd.Root()), id))
+}
+
+// Only interpolate an unambiguous token that works in all supported shells.
+func batchHintID(batch gjson.Result) string {
+	id := batchResponseID(batch)
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return ""
+		}
+	}
+	return id
 }
 
 // A new process inherits environment configuration but loses command-line

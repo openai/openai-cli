@@ -105,7 +105,7 @@ func fetchBatchBrowsePage(ctx context.Context, client openai.Client, options []o
 		if ctx.Err() != nil {
 			return false
 		}
-		if batchResponseID(item) == "" {
+		if batchResponseID(item) == "" || batchOutcomeRepeated(item) {
 			invalid = true
 			return false
 		}
@@ -116,7 +116,7 @@ func fetchBatchBrowsePage(ctx context.Context, client openai.Client, options []o
 		return batchBrowsePage{}, err
 	}
 	if invalid {
-		return batchBrowsePage{}, batchError("The API returned a Batch without an ID. Refresh the browser to retry.")
+		return batchBrowsePage{}, batchError("The API returned an invalid batch ID or repeated status or count fields. Refresh the browser to retry.")
 	}
 	if more.Bool() {
 		if len(page.items) == 0 || page.items[len(page.items)-1].Get("id").Str == after {

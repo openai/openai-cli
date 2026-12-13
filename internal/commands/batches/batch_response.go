@@ -30,23 +30,49 @@ func (r *batchObjectResponse) object() gjson.Result {
 	return gjson.ParseBytes(r.body)
 }
 
-// Check decoded names, including escaped keys. Preserve IDs exactly.
-// An empty or missing field can mean no file, but whitespace is not an ID.
-func batchIDField(object gjson.Result, name string) (gjson.Result, bool) {
-	var id gjson.Result
-	valid := true
+// Get returns the first match. Other JSON readers can choose the last one.
+// Compare decoded names so an escaped key cannot hide a second value.
+func batchUniqueField(object gjson.Result, name string) (gjson.Result, bool) {
+	var field gjson.Result
+	unique := true
 	object.ForEach(func(key, value gjson.Result) bool {
 		if key.Str != name {
 			return true
 		}
-		if id.Exists() || (value.Str != "" && strings.TrimSpace(value.Str) == "") {
-			valid = false
+		if field.Exists() {
+			unique = false
 			return false
 		}
-		id = value
+		field = value
 		return true
 	})
-	return id, valid
+	return field, unique
+}
+
+// Check only fields used to decide whether work finished or succeeded.
+// Missing counts still follow the normal rules for the reported status.
+func batchOutcomeRepeated(batch gjson.Result) bool {
+	if _, ok := batchUniqueField(batch, "status"); !ok {
+		return true
+	}
+	counts, ok := batchUniqueField(batch, "request_counts")
+	if !ok {
+		return true
+	}
+	if counts.IsObject() {
+		for _, name := range []string{"total", "completed", "failed"} {
+			if _, ok := batchUniqueField(counts, name); !ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// An empty or missing field can mean no file, but whitespace is not an ID.
+func batchIDField(object gjson.Result, name string) (gjson.Result, bool) {
+	id, unique := batchUniqueField(object, name)
+	return id, unique && (id.Str == "" || strings.TrimSpace(id.Str) != "")
 }
 
 func batchResponseID(object gjson.Result) string {
@@ -58,6 +84,15 @@ func batchResponseID(object gjson.Result) string {
 		return ""
 	}
 	return id.Str
+}
+
+// Compatible servers may omit the input file, but must not contradict it.
+func batchMatchesInput(batch gjson.Result, expected string) bool {
+	input, valid := batchIDField(batch, "input_file_id")
+	if !valid || !input.Exists() {
+		return valid
+	}
+	return input.Type == gjson.String && input.Str != "" && (expected == "" || input.Str == expected)
 }
 
 // A missing, null or empty file ID means no file is available. A conflicting

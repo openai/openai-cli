@@ -19,6 +19,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestBatchWatchRejectsAmbiguousOutcome(t *testing.T) {
+	store, err := newBatchRecordStore(t.Context())
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.close()) }()
+	snapshot := batchWatchSnapshot{store: store}
+	err = snapshot.fetch("", -1, func(string) ([]byte, error) {
+		return []byte(`{"data":[{"id":"batch_one","status":"completed","status":"failed"}],"has_more":false}`), nil
+	})
+	require.ErrorContains(t, err, "repeated")
+	require.Zero(t, store.recordCount)
+}
+
 func TestBatchWatchSpoolPreservesRecordsAndCursorHistory(t *testing.T) {
 	for _, tc := range []struct {
 		name, after string

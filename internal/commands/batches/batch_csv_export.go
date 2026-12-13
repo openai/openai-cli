@@ -35,6 +35,9 @@ type batchCSVFile struct {
 
 // Validate the entire join before fetching any of its files.
 func batchCSVFiles(batch gjson.Result) ([]batchCSVFile, error) {
+	if batchOutcomeRepeated(batch) {
+		return nil, batchError("The API repeated a batch status or request count field. Refresh the batch before exporting results.")
+	}
 	if !batchCSVTerminalStatus(batch.Get("status").Str) {
 		return nil, batchError("This batch has not finished. Refresh its status before exporting results.")
 	}

@@ -64,6 +64,13 @@ func TestBatchCSVExportRejectsAmbiguousFileIDBeforeReadingFiles(t *testing.T) {
 	}
 }
 
+func TestBatchCSVRejectsAmbiguousStatus(t *testing.T) {
+	batch := gjson.Parse(`{"status":"completed","status":"in_progress","input_file_id":"input","output_file_id":"output"}`)
+	files, err := batchCSVFiles(batch)
+	require.Error(t, err)
+	require.Empty(t, files)
+}
+
 func TestBatchCSVExportReordersAndRetainsEveryRow(t *testing.T) {
 	dir := t.TempDir()
 	source, dest := filepath.Join(dir, "tickets.csv"), filepath.Join(dir, "joined.csv")

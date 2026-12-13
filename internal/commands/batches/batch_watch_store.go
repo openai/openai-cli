@@ -22,6 +22,9 @@ func batchWatchStorageError(err error) error {
 
 func (s *batchWatchSnapshot) fetch(after string, maximum int64, fetch func(string) ([]byte, error)) error {
 	return s.store.fetchList(s.store.ctx, after, maximum, fetch, func(item gjson.Result) error {
+		if batchOutcomeRepeated(item) {
+			return batchError("The API repeated a batch status or request count field. Retry batches list --watch.")
+		}
 		return s.appendRecord(item.Raw)
 	}, s.rememberCursor)
 }

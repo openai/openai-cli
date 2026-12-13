@@ -139,6 +139,7 @@ If upload succeeded, reuse its file ID with `create` instead of repeating `submi
 Transport failures, server failures, and redirected access failures can leave the mutation outcome uncertain.
 The CLI also stops for blank or conflicting receipt IDs, or multiple JSON documents in one response.
 An ambiguous upload receipt stops creation. An ambiguous creation receipt stops automatic waiting.
+If only the status or request counts conflict, the CLI keeps the verified batch ID for recovery.
 Check `files list` after an uncertain upload, or `batches list` after uncertain creation.
 Reuse the same connection and project settings.
 Then use `create --input-file-id` if you confirm that no batch exists.
@@ -225,6 +226,8 @@ A new directory uses private permissions. Each new file uses private permissions
 Successful files remain saved if another download fails or local work stops.
 Ordinary download failures still allow the other available file to download.
 If the API repeats a file ID field, the CLI skips that file and exits nonzero.
+If collection hits both a local error and an API error, `--format-error text` reports both.
+For `batches wait`, `--format-error json` preserves the API error object.
 The browser also rejects ambiguous file IDs. CSV export checks all file IDs before fetching any records.
 Ctrl+C stops further local work.
 
@@ -324,12 +327,15 @@ openai --transform status --raw-output batches retrieve batch_example --wait
 Progress and create hints use stderr only with human output and terminal stdout/stderr.
 Pipes, extraction, and machine formats for either results or errors receive no progress or hints.
 A successful create can show a follow-up command containing its returned batch ID.
+The CLI omits this hint if the response repeats an ID or contradicts the submitted input file ID.
 Explicit connection or authentication overrides instead show a reminder to reuse those options.
 The CLI never copies private option values into a hint.
 Interruption during final output can leave partial data on stdout.
 
 Wait continues through `validating`, `in_progress`, `finalizing`, and `cancelling`.
 It stops at `completed`, `failed`, `expired`, or `cancelled`.
+Repeated status or request count fields stop the wait before progress, output, or downloads for that response.
+The browser, list watch, and CSV export also reject these ambiguous results.
 An unknown future status prints the response and exits nonzero.
 
 | Wait result | Exit status |

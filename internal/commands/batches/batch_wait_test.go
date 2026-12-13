@@ -53,6 +53,52 @@ func TestBatchWaitResult(t *testing.T) {
 	}
 }
 
+func TestBatchOutcomeIgnoresUnrelatedFields(t *testing.T) {
+	batch := gjson.Parse(`{"st\u0061tus":"completed","metadata":{"status":"test","status":"other"},"request_counts":{"total":1,"completed":1,"f\u0061iled":0,"other":1,"other":2}}`)
+	if batchOutcomeRepeated(batch) {
+		t.Fatal("unrelated repeated fields changed the outcome")
+	}
+	if terminal, err := batchWaitResult(batch); !terminal || err != nil {
+		t.Fatalf("escaped field did not complete: %v", err)
+	}
+}
+
+func TestBatchCreateHintRequiresVerifiableReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		hint bool
+	}{
+		{`{"id":"batch_ok","input_file_id":"file_one"}`, true},
+		{`{"id":"batch_ok"}`, true},
+		{`{"id":"batch_ok","\u0069d":"other"}`, false},
+		{`{"id":"batch_ok","input_file_id":"other"}`, false},
+		{`{"id":"batch_ok","input_file_id":"file_one","input_file_id":null}`, false},
+		{`{"id":"batch_ok","status":"completed","status":"failed"}`, false},
+		{`{"id":"batch_ok"} {}`, false},
+		{`{"id":42}`, false},
+		{`{"id":"batch_ok;other"}`, false},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			var stderr bytes.Buffer
+			cmd := &cli.Command{Name: "create", Flags: []cli.Flag{&cli.StringFlag{Name: "input-file-id"}},
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return ShowNextCommand(gjson.Parse(tc.body), HintOptions{
+						Context: context.WithValue(ctx, batchCreateContextKey{}, cmd),
+						Route:   "(resource) batches > (method) create", Terminal: true, Response: true,
+						Format: "text", Stderr: &stderr, HumanTerminal: func(context.Context, *cli.Command) bool { return true },
+					})
+				},
+			}
+			if err := cmd.Run(t.Context(), []string{"create", "--input-file-id", "file_one"}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.hint && !bytes.Contains(stderr.Bytes(), []byte("batches retrieve --batch-id=batch_ok --wait")) || !tc.hint && stderr.Len() > 0 {
+				t.Fatalf("unexpected creation hint: %q", stderr.String())
+			}
+		})
+	}
+}
+
 func TestBatchHintRetainsOnlyReproducibleRequestContext(t *testing.T) {
 	for _, tc := range []struct {
 		name, flag, environment, inherited string

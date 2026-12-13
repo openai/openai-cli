@@ -94,9 +94,7 @@ func submitBatchRequest(ctx context.Context, client openai.Client, options []opt
 	if id == "" {
 		return state, batchError("The batch creation response did not contain a batch ID that the CLI could verify.")
 	}
-	// Compatible servers may omit the input file, but must not contradict it.
-	input, valid := batchIDField(receipt, "input_file_id")
-	if !valid || input.Exists() && input.Str != inputFileID {
+	if !batchMatchesInput(receipt, inputFileID) {
 		return state, batchError("The batch creation response did not match the submitted input file ID.")
 	}
 	var batch openai.Batch
@@ -105,6 +103,10 @@ func submitBatchRequest(ctx context.Context, client openai.Client, options []opt
 	}
 	state.Batch = &batch
 	state.Stage = "receipt"
+	// A bad status must not discard a verified ID or invite another submission.
+	if batchOutcomeRepeated(receipt) {
+		return state, batchError("The batch creation response repeated a status or request count field.")
+	}
 	return state, nil
 }
 

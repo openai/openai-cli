@@ -52,6 +52,7 @@ func TestBatchBrowsePageValidationAndConnection(t *testing.T) {
 		{`{"data":[{"id":"batch_before"}],"has_more":true}`, false},
 		{`{"data":[{"status":"completed"}],"has_more":false}`, false},
 		{`{"data":[{"id":"batch_one","id":"batch_other"}],"has_more":false}`, false},
+		{`{"data":[{"id":"batch_one","status":"completed","status":"failed"}],"has_more":false}`, false},
 		{`{"data":[],"has_more":"false"}`, false},
 		{`{`, false},
 	} {
@@ -257,7 +258,7 @@ func TestBatchBrowserExecutesActionsAndPreservesConnection(t *testing.T) {
 }
 
 func TestBatchBrowserOverviewRefreshAndFailurePreserveState(t *testing.T) {
-	for _, failure := range []string{"API", "wrong ID", "duplicate ID"} {
+	for _, failure := range []string{"API", "wrong ID", "duplicate ID", "duplicate count"} {
 		t.Run(failure, func(t *testing.T) {
 			gets := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -282,6 +283,8 @@ func TestBatchBrowserOverviewRefreshAndFailurePreserveState(t *testing.T) {
 						_, _ = io.WriteString(w, `{"error":{"message":"synthetic denied","type":"permission_error"}}`)
 					} else if failure == "duplicate ID" {
 						_, _ = io.WriteString(w, `{"id":"batch_one","id":"wrong_batch","status":"failed"}`)
+					} else if failure == "duplicate count" {
+						_, _ = io.WriteString(w, `{"id":"batch_one","status":"completed","request_counts":{"failed":0,"failed":1}}`)
 					} else {
 						_, _ = io.WriteString(w, `{"id":"wrong_batch","status":"failed"}`)
 					}

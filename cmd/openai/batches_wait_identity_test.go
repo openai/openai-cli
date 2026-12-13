@@ -50,6 +50,112 @@ func TestMainBatchesWaitAmbiguousFileID(t *testing.T) {
 	}
 }
 
+func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
+	const counts = `{"total":1,"completed":1,"failed":0}`
+	for _, tc := range []struct{ route, name, fields string }{
+		{"wait", "status", `"status":"completed","status":"failed","request_counts":` + counts},
+		{"retrieve", "escaped", `"status":"completed","st\u0061tus":"failed","request_counts":` + counts},
+		{"submit", "counts", `"status":"completed","request_counts":` + counts + `,"request_counts":null`},
+		{"submit", "receipt", `"status":"completed","status":"failed"`},
+		{"wait", "null_first", `"status":"completed","request_counts":null,"request_counts":` + counts},
+		{"wait", "progress", `"status":"in_progress","status":"completed","request_counts":` + counts},
+		{"wait", "total", `"status":"completed","request_counts":{"total":1,"total":2,"completed":1,"failed":0}`},
+		{"wait", "completed", `"status":"completed","request_counts":{"total":1,"completed":1,"completed":0,"failed":0}`},
+		{"wait", "failed", `"status":"completed","request_counts":{"total":1,"completed":1,"failed":0,"f\u0061iled":1}`},
+	} {
+		t.Run(tc.route+"/"+tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "POST /files":
+					fmt.Fprint(w, `{"id":"file_input"}`)
+				case "POST /batches":
+					if tc.name == "receipt" {
+						fmt.Fprintf(w, `{"id":"batch_synthetic","input_file_id":"file_input",%s}`, tc.fields)
+						return
+					}
+					fmt.Fprint(w, `{"id":"batch_synthetic","input_file_id":"file_input"}`)
+				case "GET /batches/batch_synthetic":
+					fmt.Fprintf(w, `{"id":"batch_synthetic","output_file_id":"file_private",%s}`, tc.fields)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			dir := filepath.Join(t.TempDir(), "results")
+			args := []string{"--format", "json", "--format-error", "json", "batches", tc.route}
+			wantRequests := int32(1)
+			switch tc.route {
+			case "submit":
+				args = append(args, simpleBatchPath(t, simpleBatchInput), "--wait", "--output-dir", dir)
+				wantRequests = 3
+				if tc.name == "receipt" {
+					wantRequests = 2
+				}
+			case "retrieve":
+				args = append(args, "batch_synthetic", "--wait")
+			case "wait":
+				args = append(args, "batch_synthetic", "--output-dir", dir)
+			}
+			got := runReadableCommand(t, server, append(args, "--wait-timeout", "1s")...)
+			if got.code != 1 || got.stdout != "" || requests.Load() != wantRequests ||
+				!json.Valid([]byte(got.stderr)) || !strings.Contains(got.stderr, "repeated") || strings.Contains(got.stderr, "file_private") {
+				t.Fatalf("ambiguous outcome: %+v requests=%d", got, requests.Load())
+			}
+			if tc.route == "submit" {
+				if !strings.Contains(got.stderr, "batch_synthetic") || !strings.Contains(got.stderr, "Do not repeat submit") {
+					t.Fatalf("lost the recovery receipt: %s", got.stderr)
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Fatalf("unexpected download: %v %v", entries, err)
+				}
+			} else if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("destination created: %v", err)
+			}
+		})
+	}
+}
+
+func TestMainBatchesWaitCombinedFailure(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != http.MethodGet || r.Header.Get("OpenAI-Project") != "proj_override" {
+			t.Error("request changed method or lost the project override")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/batches/batch_synthetic":
+			fmt.Fprint(w, `{"id":"batch_synthetic","status":"completed","output_file_id":null,"output_file_id":"wrong","error_file_id":"file_error","request_counts":{"total":1,"completed":1,"failed":0}}`)
+		case "/files/file_error/content":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"error":{"message":"synthetic denied","type":"unauthorized"}}`)
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	for _, format := range []string{"json", "text"} {
+		got := runReadableCommand(t, server, "--project", "proj_override", "--format", "json", "--format-error", format,
+			"batches", "wait", "batch_synthetic", "--output-dir", t.TempDir())
+		if got.code != 1 || !json.Valid([]byte(got.stdout)) || requests.Swap(0) != 2 {
+			t.Fatalf("lost batch or retried: %+v", got)
+		}
+		if format == "json" {
+			var api map[string]string
+			if json.Unmarshal([]byte(got.stderr), &api) != nil || api["type"] != "unauthorized" || api["message"] != "synthetic denied" {
+				t.Fatalf("changed API error: %s", got.stderr)
+			}
+		} else if !strings.Contains(got.stderr, "invalid output file ID") || !strings.Contains(got.stderr, "HTTP 403") ||
+			!strings.Contains(got.stderr, "same --batch-id and project settings") || strings.Contains(got.stderr, "proj_override") {
+			t.Fatalf("incomplete or unsafe recovery: %s", got.stderr)
+		}
+	}
+}
+
 func TestMainBatchesWaitResponseIdentity(t *testing.T) {
 	for _, route := range []string{"wait", "retrieve"} {
 		for _, tc := range []struct{ name, field string }{
