@@ -53,6 +53,9 @@ func TestSchemaValueCompletionProtocol(t *testing.T) {
 				{"filename starting with at", "1", []string{"--object", `{"contact":"@@notes`}, 13, "!\"}\n=.txt\n"},
 				{"assigned reference", "1", []string{`--object={"contact":"@file://@notes`}, 13, "!\"}\n=.txt\n"},
 				{"missing reference", "1", []string{"--object", `{"contact":"@absent`}, 13, ""},
+				{"nullable list element", "1", []string{"--item", `{"content":"@file://@notes`}, 13, "!\"}\n=.txt\n"},
+				{"nullable whole list", "1", []string{"--item", `[{"content":"@file://@notes`}, 13, "!\"}]\n=.txt\n"},
+				{"assigned nullable whole list", "1", []string{`--tool=[{"description":"@data://@notes`}, 13, "!\"}]\n=.txt\n"},
 				{"unmatched email", "1", []string{`--object={"contact":"other@`}, 13, ""},
 				{"stale adapter with email", "", []string{"--object", `{"contact":"a@`}, 13, ""},
 				{"stale adapter with reference", "", []string{`--object={"contact":"@@notes`}, 13, "!\"}\n=.txt\n"},
@@ -66,6 +69,8 @@ func TestSchemaValueCompletionProtocol(t *testing.T) {
 						Name: "openai", SkipFlagParsing: true, Writer: &output,
 						Flags: []cli.Flag{
 							&requestflag.Flag[any]{Name: "choice", Completion: domain},
+							&requestflag.Flag[[]map[string]any]{Name: "item", BodyPath: "items", NullableObjectArray: true},
+							&requestflag.Flag[[]map[string]any]{Name: "tool", BodyPath: "tools", NullableObjectArray: true},
 							&requestflag.Flag[any]{Name: "object", BodyPath: "value", Completion: requestflag.CompletionSpec{
 								Domain: requestflag.CompletionClosed,
 								Values: []string{

@@ -76,3 +76,21 @@ func TestListStylePreservesNavigationAndNarrowHints(t *testing.T) {
 		require.Equal(t, plain, ansi.Strip(model.View().Content))
 	}
 }
+
+func TestHeadingStyleBackground(t *testing.T) {
+	for _, example := range []struct{ hint, prefix string }{
+		{"15;0", "\x1b[38;2;138;168;255m"},
+		{"0;15", "\x1b[38;2;49;89;188m"},
+		{"", "\x1b[38;2;138;168;255m"},
+		{"invalid;15", "\x1b[38;2;138;168;255m"},
+	} {
+		style := NewHeadingStyle(colorprofile.TrueColor, example.hint)
+		require.Equal(t, example.prefix+"Sources\x1b[m", style.Label("Sources"))
+		require.Equal(t, "Sources", NewHeadingStyle(colorprofile.NoTTY, example.hint).Label("Sources"))
+	}
+	require.Equal(t, "\x1b[38;5;111mSources\x1b[m", NewHeadingStyle(colorprofile.ANSI256, "").Label("Sources"))
+	require.Equal(t, "\x1b[94mSources\x1b[m", NewHeadingStyle(colorprofile.ANSI, "").Label("Sources"))
+	require.Equal(t, "Sources", NewHeadingStyle(colorprofile.ASCII, "").Label("Sources"))
+	require.Equal(t, "offline", NewHeadingStyle(colorprofile.TrueColor, "").Note("offline"))
+	require.Equal(t, "\x1b[1mSources\x1b[m", NewFieldStyle(colorprofile.TrueColor, "").Label("Sources"))
+}

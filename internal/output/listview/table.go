@@ -54,13 +54,12 @@ func RenderProjection(projection transformers.ListTableProjection, width int, di
 	if len(projection.Headers) == 0 {
 		return "", false, nil
 	}
-	var content string
-	var fits bool
-	if projection.FullValues {
-		content, fits = readable.ListTableFullValues(projection.Headers, projection.Rows, width)
-	} else {
-		content, fits = readable.ListTable(projection.Headers, projection.Rows, width, projection.ProtectedColumn)
-	}
+	content, fits := renderColumns(projection, func(p transformers.ListTableProjection) (string, bool) {
+		if p.FullValues {
+			return readable.ListTableFullValues(p.Headers, p.Rows, width)
+		}
+		return readable.ListTable(p.Headers, p.Rows, width, p.ProtectedColumn)
+	})
 	if !fits {
 		return "", false, nil
 	}
@@ -71,4 +70,14 @@ func RenderProjection(projection transformers.ListTableProjection, width int, di
 		}
 	}
 	return content, true, nil
+}
+
+// Both interactive screens and printed pages try the selected columns first.
+// Only the resource projection can authorize a narrower set of columns.
+func renderColumns(projection transformers.ListTableProjection, render func(transformers.ListTableProjection) (string, bool)) (string, bool) {
+	content, fits := render(projection)
+	if !fits && projection.Compact != nil {
+		return render(*projection.Compact)
+	}
+	return content, fits
 }

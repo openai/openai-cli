@@ -38,7 +38,7 @@ func TestBodylessCancelHTTP2Reset(t *testing.T) {
 			server.EnableHTTP2 = true
 			server.Config.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){
 				"h2": func(_ *http.Server, conn *tls.Conn, _ http.Handler) {
-					resetBatchRequests(t, conn, &requests)
+					resetRequests(t, conn, &requests, http.MethodPost, "/v1/batches/batch_test/cancel")
 				},
 			}
 			server.StartTLS()
@@ -53,7 +53,7 @@ func TestBodylessCancelHTTP2Reset(t *testing.T) {
 
 // The peer refuses the first stream before sending headers. A different reset
 // on any subsequent stream makes a replay observable without a retry backoff.
-func resetBatchRequests(t *testing.T, conn *tls.Conn, requests *atomic.Int32) {
+func resetRequests(t *testing.T, conn *tls.Conn, requests *atomic.Int32, method, path string) {
 	t.Helper()
 	preface := make([]byte, len(http2.ClientPreface))
 	_, err := io.ReadFull(conn, preface)
@@ -76,8 +76,8 @@ func resetBatchRequests(t *testing.T, conn *tls.Conn, requests *atomic.Int32) {
 				return
 			}
 		case *http2.MetaHeadersFrame:
-			assert.Equal(t, http.MethodPost, frame.PseudoValue("method"))
-			assert.Equal(t, "/v1/batches/batch_test/cancel", frame.PseudoValue("path"))
+			assert.Equal(t, method, frame.PseudoValue("method"))
+			assert.Equal(t, path, frame.PseudoValue("path"))
 			code := http2.ErrCodeRefusedStream
 			if requests.Add(1) > 1 {
 				code = http2.ErrCodeCancel
@@ -179,4 +179,25 @@ func TestLoopbackSingleAttemptAfterRedirectedRead(t *testing.T) {
 	_, err = client.Batches.Cancel(t.Context(), "batch_test", option.WithHeader("Idempotency-Key", "synthetic"))
 	require.Error(t, err)
 	require.Equal(t, int32(1), writes.Load(), "a dropped response must not replay the write on a reused connection")
+}
+
+func TestDoctorDiagnosticClientDoesNotReplayHTTP2(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewUnstartedServer(nil)
+	server.EnableHTTP2 = true
+	server.Config.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){
+		"h2": func(_ *http.Server, conn *tls.Conn, _ http.Handler) {
+			resetRequests(t, conn, &requests, http.MethodGet, "/v1/models")
+		},
+	}
+	server.StartTLS()
+	defer server.Close()
+	root := &cli.Command{Metadata: map[string]any{MTLSHTTPClientMetadata: server.Client()}}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/v1/models", nil)
+	require.NoError(t, err)
+	_, err = DiagnosticClient(root).Do(req)
+	require.ErrorContains(t, err, http2.ErrCodeRefusedStream.String())
+	require.EqualValues(t, 1, requests.Load())
 }
