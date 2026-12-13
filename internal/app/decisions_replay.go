@@ -2,20 +2,21 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
+	"os"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
+	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/commands/decisions"
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/terminal"
+	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
 )
-
-// A repeated local path flag uses the same help and completion as other file inputs.
-type playgroundImageFlag struct{ cli.StringSliceFlag }
-
-func (*playgroundImageFlag) IsFileInput() bool { return true }
 
 func configureDecisionsReplay(root *cli.Command) {
 	group := root.Command("decisions")
@@ -29,11 +30,32 @@ func configureDecisionsReplay(root *cli.Command) {
 	request.EnableRequestFile(create)
 	request.RequestFileFlag(create).Usage += " Keep @ strings in the request literal."
 	create.DisableSliceFlagSeparator = true // A comma can be part of a filename.
-	create.Flags = append(create.Flags, &playgroundImageFlag{cli.StringSliceFlag{
-		Name:      "playground-image",
-		Usage:     "Fill a Playground image placeholder from a local file with --request-file. Repeat in input order, then question order.",
-		TakesFile: true,
-	}})
+	create.Flags = append(create.Flags, decisions.PlaygroundImageFlag())
+	group.Commands = append(group.Commands, decisions.EditCommand(sendDecision))
+}
+
+// Only the bare resource in an interactive shell opens the editor. Leave
+// explicit help, automation, unknown subcommands and generated actions alone.
+func decisionEditorArgs(args []string) []string {
+	if len(args) == 2 && args[1] == "decisions" && term.IsTerminal(os.Stdin.Fd()) &&
+		terminal.AutomaticPresentation("auto", term.IsTerminal(os.Stdout.Fd()), os.Getenv) {
+		return []string{args[0], "decisions", "edit"}
+	}
+	return args
+}
+
+func sendDecision(ctx context.Context, cmd *cli.Command, body []byte) ([]byte, error) {
+	// The editor owns stdin and has already resolved the operator's attachments.
+	// Reuse the CLI's header, authentication, endpoint and mTLS policy.
+	options, err := FlagOptions(cmd, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatBrackets, EmptyBody, true)
+	if err != nil {
+		return nil, err
+	}
+	client := openai.NewClient(GetDefaultRequestOptions(cmd)...)
+	var response []byte
+	options = append(options, option.WithRequestBody("application/json", body), option.WithResponseBodyInto(&response), option.WithMaxRetries(0))
+	_, err = client.Decisions.New(ctx, openai.DecisionNewParams{}, options...)
+	return response, err
 }
 
 // Only the two image positions exported by Playground can consume a path.
@@ -79,15 +101,12 @@ func decisionImageURL(ctx context.Context, path, placeholder string, position in
 		return "", err
 	}
 	kind := strings.TrimSuffix(strings.TrimPrefix(placeholder, "data:"), ";base64,...")
-	var result strings.Builder
-	result.WriteString(strings.TrimSuffix(placeholder, "..."))
-	encoder := base64.NewEncoder(base64.StdEncoding, &result)
-	err := images.CopyAttachmentImage(ctx, encoder, path, kind)
+	url, err := images.AttachmentURL(ctx, path, kind)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if err != nil || encoder.Close() != nil {
+	if err != nil {
 		return "", &commands.LocalError{Message: fmt.Sprintf("Check --playground-image %d. Use a readable PNG, JPEG or WebP file matching the export. Keep it unchanged during replay.", position)}
 	}
-	return result.String(), nil
+	return url, nil
 }

@@ -1,6 +1,53 @@
-# Replay a Decisions Playground request in the CLI
+# Create and replay Decisions in the CLI
 
 Decisions answers classification questions about text or images. For example, it can route a support ticket, flag damage, and score severity in one request.
+
+## Edit in the terminal
+
+Run `openai decisions` in an interactive terminal to start a new request.
+Use `openai decisions --help` for the command list.
+
+```sh
+# Start with a local image
+openai decisions edit --image photo.png
+
+# Review an exported request with one missing image
+openai decisions edit --request-file request.json --playground-image photo.png
+
+# Open two requests and switch between them
+openai decisions edit --request-file first.json --request-file second.json
+```
+
+1. Press Enter to select the suggested model. You can also supply `--model`.
+2. Select **Input** to enter text, or **+ Input image** to attach a file.
+3. Use the arrow keys on **Type** to select choice, predicate or score.
+4. Enter the question and any choices or score levels.
+5. Press Ctrl+R to review the request.
+6. Press `y` to send it once. API charges may apply.
+
+Tab and Shift+Tab move between fields. Enter edits or applies a value. Esc cancels an edit.
+Use `n` to add a question. Switch questions with `[` and `]`.
+Press Ctrl+D to remove the selected image or option. Ctrl+Up and Ctrl+Down reorder options.
+
+Press `p` outside a text field to enlarge a picture. Use the arrow keys to switch pictures.
+The editor uses colored terminal cells for PNG, JPEG and WebP previews. Narrow terminals show pictures in the enlarged view.
+With color disabled, the editor shows filenames. It never downloads remote images.
+
+Press `c` on the review or results screen to inspect the replay command.
+It can include your input text and local paths. The command rereads files when you run it.
+The editor sends the image bytes it loaded and leaves the original files unchanged.
+Press `i` to inspect input JSON with image bytes omitted. Press Enter on the results screen to inspect output JSON.
+Use Up and Down to scroll. Press `b` to go back, `e` to edit a result, or `q` to finish.
+
+Ctrl+N starts another request in the same session. Number keys 1 through 9 select open requests.
+Left and Right switch requests outside text fields and the **Type** selector.
+With multiple exports, supply missing images in file order. Each request needs its own review and confirmation.
+The editor keeps one result per request until you edit it. Closing the editor discards the session.
+
+The editor supports one user input, text choices and labeled score levels.
+Use `decisions create` for other request shapes, scripts and machine-readable output.
+
+## Replay a Playground request
 
 1. Open the [Decisions Playground](https://platform.openai.com/decisions) and configure a decision.
 2. Open **Code** and select **JSON** in **View code**.

@@ -58,7 +58,7 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 		prepareForAutocomplete(app)
 	}
 
-	args, _, err := ConfigureHelp(app, argv)
+	args, _, err := ConfigureHelp(app, decisionEditorArgs(argv))
 	ConfigureCommandErrors(app)
 
 	if err == nil {

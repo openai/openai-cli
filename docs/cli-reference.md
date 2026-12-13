@@ -173,6 +173,8 @@ if you need to bound the invocation. HTTP timeouts do not cover input reading.
 [`decisions create`](decisions-playground.md) also accepts `--request-file PATH` or `--request-file -`.
 This command treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
 For missing Playground images, repeat `--playground-image PATH` in input order, then question order.
+Run [`openai decisions`](decisions-playground.md#edit-in-the-terminal) in a terminal to edit questions and preview local images.
+Press Ctrl+R to review. Only `y` on that screen sends the request. The editor disables automatic retries.
 
 - **`responses create`** uses the SDK default of up to two retries for eligible
   failures. Retries resend the prepared body without rereading stdin or rerunning
