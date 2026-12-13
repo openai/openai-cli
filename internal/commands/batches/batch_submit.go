@@ -238,20 +238,22 @@ func (w workflow) submitBatch(ctx context.Context, cmd *cli.Command) (err error)
 	}
 	client := openai.NewClient(w.options.DefaultRequestOptions(cmd)...)
 	submission, err = submitBatchRequest(ctx, client, options, headers, path, "", snapshot)
-	if err != nil {
-		if submission.RepeatedOutcome {
-			return errors.Join(err, w.showAmbiguousBatch(ctx, cmd, gjson.Parse(submission.Batch.RawJSON()), "create"))
-		}
+	if err != nil && !submission.RepeatedOutcome {
 		return err
+	}
+	// The wait deadline covers output after creation, even if the receipt
+	// itself prevents the first poll.
+	waitCtx := ctx
+	if timeout := cmd.Duration("wait-timeout"); timeout > 0 {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	if submission.RepeatedOutcome {
+		return w.ambiguousBatchError(waitCtx, cmd, gjson.Parse(submission.Batch.RawJSON()), "create", err)
 	}
 	if cmd.Bool("wait") {
 		submission.Stage = "wait"
-		waitCtx := ctx
-		if timeout := cmd.Duration("wait-timeout"); timeout > 0 {
-			var cancel context.CancelFunc
-			waitCtx, cancel = context.WithTimeout(ctx, timeout)
-			defer cancel()
-		}
 		if w.options.HumanTerminal(waitCtx, cmd.Root()) {
 			if err := w.batchCollectionReceipt(waitCtx, cmd, "Batch created: "+strconv.Quote(submission.Batch.ID)+". Waiting for completion."); err != nil {
 				return err

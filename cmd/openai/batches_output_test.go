@@ -44,6 +44,35 @@ func TestMainBatchesWaitRejectsMalformedJSON(t *testing.T) {
 	}
 }
 
+func TestMainBatchesWaitAmbiguousWriteFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"batch_synthetic","status":"failed","status":"completed"}`)
+	}))
+	defer server.Close()
+	// A read-only file exercises a real write failure without a broken pipe signal.
+	out, err := os.Open(simpleBatchPath(t, simpleBatchInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			child := batchesWorkflowProcess(t, t.Context(), server, "batches", "wait", "batch_synthetic",
+				"--format", "json", "--format-error", format)
+			var stderr bytes.Buffer
+			child.Stdout, child.Stderr = out, &stderr
+			err := child.Run()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 1 || format == "json" && !json.Valid(stderr.Bytes()) ||
+				!strings.Contains(stderr.String(), "repeated") || !strings.Contains(stderr.String(), "Output may be incomplete") ||
+				strings.Contains(stderr.String(), out.Name()) {
+				t.Fatalf("combined error: %v stderr=%q", err, stderr.String())
+			}
+		})
+	}
+}
+
 func TestMainBatchesBlockedStdoutCancellation(t *testing.T) {
 	for _, operation := range []string{"wait_interrupt", "wait_timeout", "download_interrupt", "receipt_interrupt"} {
 		t.Run(operation, func(t *testing.T) {

@@ -259,7 +259,7 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 		}
 		if batchOutcomeRepeated(batch) {
 			err := batchError("The API repeated a batch status or request count field. Local waiting stopped. Retrieve the batch again to check its status.")
-			return errors.Join(err, w.showAmbiguousBatch(ctx, cmd, batch, "retrieve"))
+			return w.ambiguousBatchError(ctx, cmd, batch, "retrieve", err)
 		}
 		terminal, result := batchWaitResult(batch)
 		if terminal && state != nil {
@@ -353,16 +353,26 @@ func batchProgress(batch gjson.Result) string {
 
 // Only display a verified batch in formats that preserve every repeated key.
 // A summary or path lookup could present one of the values as authoritative.
-func (w workflow) showAmbiguousBatch(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string) error {
+func (w workflow) ambiguousBatchError(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string, conflict error) error {
 	root := cmd.Root()
 	if root.String("transform") != "" {
-		return nil
+		return conflict
 	}
 	switch clioutput.ResolveFormat(clioutput.FormatOptions{Format: root.String("format"), RawOutput: root.Bool("raw-output")}) {
 	case "json", "jsonl", "raw":
-		return w.batchShowJSON(ctx, cmd, batch, operation)
+		outputErr := w.batchShowJSON(ctx, cmd, batch, operation)
+		if ctx.Err() != nil {
+			return batchContextError(errors.Join(ctx.Err(), context.Cause(ctx), conflict, outputErr))
+		}
+		if outputErr != nil {
+			// Keep both failures in the structured diagnostic without exposing a path.
+			return &WorkflowError{
+				message: WorkflowErrorMessage(conflict) + "\n" + batchOutputFailureMessage,
+				cause:   errors.Join(conflict, outputErr),
+			}
+		}
 	}
-	return nil
+	return conflict
 }
 
 func (w workflow) batchShowJSON(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string) error {
