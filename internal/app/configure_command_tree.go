@@ -16,6 +16,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/explore"
 	filecommands "github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
+	"github.com/openai/openai-cli/internal/commands/inventory"
 	"github.com/openai/openai-cli/internal/commands/manpages"
 	"github.com/openai/openai-cli/internal/commands/tokenize"
 	"github.com/openai/openai-cli/internal/commands/usage"
@@ -100,6 +101,7 @@ func ConfigureCommand(root *cli.Command) {
 	registerLimitsCommands(root)
 	localcommands.ConfigureTasks(root)
 	admin.RegisterOrganizationAudit(root, GetDefaultRequestOptions, prepareAdminRead)
+	inventory.Register(root, inventory.Options{DefaultRequestOptions: GetDefaultRequestOptions})
 	admin.RegisterOrgCommands(root, adminPolicy)
 	registerAudioCommands(root)
 	filecommands.Configure(root)
