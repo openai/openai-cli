@@ -90,3 +90,12 @@ func TestTabLeavesRecentSuggestionsInShellOrder(t *testing.T) {
 	require.Equal(t, []int{0, 1}, m.matches)
 	require.NotContains(t, ansi.Strip(m.View().Content), "Tab")
 }
+
+func TestPartialWorkflowTitlePreservesOtherMatches(t *testing.T) {
+	workflow := Candidate{Command: "openai doctor --format json", Workflow: &Workflow{Title: "Check setup for a coding agent"}}
+	route := Candidate{Command: "openai tasks list", path: "tasks list", Description: "List agent tasks"}
+	catalog := []Candidate{workflow, route}
+	require.Equal(t, []Candidate{route, workflow}, Search(catalog, "agent"))
+	require.Equal(t, []Candidate{workflow}, Search(catalog, "coding agent"))
+	require.Equal(t, []Candidate{workflow}, Search(catalog, workflow.Workflow.Title))
+}

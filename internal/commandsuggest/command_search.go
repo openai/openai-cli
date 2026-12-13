@@ -24,6 +24,7 @@ type searchIndex struct {
 	candidates []Candidate
 	entries    []searchEntry
 	browse     []int
+	workflows  []int
 	catalog    bool
 	help       *helpIndex
 	optionHelp *helpIndex
@@ -61,8 +62,8 @@ func newSearchIndex(candidates []Candidate) *searchIndex {
 			routeWords: strings.FieldsFunc(candidate.path, func(r rune) bool { return !searchWordRune(r) }),
 			length:     utf8.RuneCountInString(command),
 		}
-		if w := candidate.Workflow; w != nil {
-			index.entries[i].prose += " " + searchableProse(w.Title)
+		if candidate.Workflow != nil {
+			index.workflows = append(index.workflows, i)
 		}
 		if cmd := candidate.definition; cmd != nil {
 			if index.verbs == nil {
@@ -88,6 +89,9 @@ func newSearchIndex(candidates []Candidate) *searchIndex {
 			index.entries[i].phrases = append(index.entries[i].phrases, phrase.indexed())
 		}
 	}
+	slices.SortFunc(index.workflows, func(a, b int) int {
+		return cmp.Compare(candidates[a].Workflow.Order, candidates[b].Workflow.Order)
+	})
 	return index
 }
 
@@ -159,12 +163,20 @@ func (index *searchIndex) search(query string) []int {
 		}
 		return slices.Compare(a.rank[:], b.rank[:])
 	})
-	if len(matches) == 0 {
-		return nil
+	var result []int
+	if len(matches) > 0 {
+		result = make([]int, len(matches))
+		for i, match := range matches {
+			result[i] = match.index
+		}
 	}
-	result := make([]int, len(matches))
-	for i, match := range matches {
-		result[i] = match.index
+	// Partial workflow titles must not prevent natural queries, typo
+	// recovery or help matches. Add them after those results.
+	for _, i := range index.workflows {
+		title := searchEntry{prose: searchableProse(index.candidates[i].Workflow.Title)}
+		if len(words) > 0 && title.rankWords(query, words, &[6]int{}) && !slices.Contains(result, i) {
+			result = append(result, i)
+		}
 	}
 	return result
 }

@@ -1,7 +1,6 @@
 package commandsuggest
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,7 +27,6 @@ var ErrCanceled = errors.New("command selection canceled")
 
 type commandPicker struct {
 	candidates      []Candidate
-	workflows       []int
 	allCommands     bool
 	search          *searchIndex
 	matches         []int
@@ -51,14 +49,6 @@ type commandPicker struct {
 
 func newCommandPicker(candidates []Candidate, title string, enterAction EnterAction) *commandPicker {
 	m := &commandPicker{candidates: candidates, search: newSearchIndex(candidates), title: title, enterAction: enterAction, dark: true}
-	for i, candidate := range candidates {
-		if candidate.Workflow != nil {
-			m.workflows = append(m.workflows, i)
-		}
-	}
-	slices.SortFunc(m.workflows, func(a, b int) int {
-		return cmp.Compare(candidates[a].Workflow.Order, candidates[b].Workflow.Order)
-	})
 	m.filter()
 	return m
 }
@@ -97,12 +87,12 @@ func (m *commandPicker) checkWindowSize() (resize tea.Cmd, ready bool) {
 }
 
 func (m *commandPicker) showingWorkflows() bool {
-	return len(m.workflows) != 0 && !m.allCommands && len(m.query) == 0
+	return len(m.search.workflows) != 0 && !m.allCommands && len(m.query) == 0
 }
 
 func (m *commandPicker) filter() {
 	if m.showingWorkflows() {
-		m.matches = m.workflows
+		m.matches = m.search.workflows
 	} else {
 		m.matches = m.search.search(string(m.query))
 	}
@@ -154,7 +144,7 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "tab":
-			if !msg.IsRepeat && len(m.query) == 0 && len(m.workflows) != 0 {
+			if !msg.IsRepeat && len(m.query) == 0 && len(m.search.workflows) != 0 {
 				m.allCommands = !m.allCommands
 				m.filter()
 			}
