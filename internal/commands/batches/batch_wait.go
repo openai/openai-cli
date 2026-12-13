@@ -77,6 +77,11 @@ func (w workflow) configureBatchCommands(root *cli.Command) {
 			case "list":
 				w.configureBatchListWatch(command)
 			case "create":
+				for _, flag := range command.Flags {
+					if endpoint, ok := flag.(*requestflag.Flag[string]); ok && endpoint.Name == "endpoint" {
+						endpoint.Usage = batchCreateEndpointUsage()
+					}
+				}
 				submit = w.newBatchSubmitCommand(command)
 				previous := command.Action
 				command.Action = func(ctx context.Context, cmd *cli.Command) error {
@@ -230,10 +235,10 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 			return batchError("The API returned invalid batch JSON. Local waiting stopped; retrieve the batch again to check its status.")
 		}
 		batch := gjson.ParseBytes(raw)
-		returnedID := batch.Get("id")
-		if returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
+		returnedID, unique := batchIDField(batch, "id")
+		if !unique || returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
 			identity := &batchIdentityError{Requested: id}
-			if returnedID.Type == gjson.String {
+			if unique && returnedID.Type == gjson.String {
 				identity.Returned = &returnedID.Str
 			}
 			return &WorkflowError{message: identity.Error(), cause: identity}

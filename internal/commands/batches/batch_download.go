@@ -65,23 +65,35 @@ func (w workflow) handleBatchDownload(ctx context.Context, command *cli.Command)
 	return w.downloadBatchFile(ctx, command, client, options, command.String("batch-id"), selection, path)
 }
 
-// downloadBatchFile preserves exact-byte downloads and the existing no-overwrite publication.
-func (w workflow) downloadBatchFile(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption, batchID, selection, path string) error {
-	batch, err := client.Batches.Get(ctx, batchID, options...)
+// getBatchFile verifies the requested batch before following any file ID,
+// including a fresh lookup when recovering a partial download.
+func getBatchFile(ctx context.Context, client openai.Client, options []option.RequestOption, batchID, selection string) (gjson.Result, string, error) {
+	var response batchObjectResponse
+	if _, err := client.Batches.Get(ctx, batchID, response.options(options)...); err != nil {
+		return gjson.Result{}, "", err
+	}
+	batch := response.object()
+	if !batch.Exists() {
+		return gjson.Result{}, "", batchError("The API returned invalid batch JSON. Retrieve the batch again to check its file IDs.")
+	}
+	if batchID == "" || batchResponseID(batch) != batchID {
+		return gjson.Result{}, "", batchError("The API returned a missing, invalid, or mismatched batch ID. Retrieve the requested batch again to check its file IDs.")
+	}
+	fileID, err := batchFileID(batch, selection)
 	if err != nil {
-		return err
-	}
-	if batch == nil {
-		return batchError("The API returned no batch object. Retrieve the batch again to check its file IDs.")
-	}
-	fileID := batch.OutputFileID
-	if selection == "error" {
-		fileID = batch.ErrorFileID
-	} else if selection == "input" {
-		fileID = batch.InputFileID
+		return gjson.Result{}, "", err
 	}
 	if fileID == "" {
-		return batchError("The batch has no selected file available. Retrieve the batch to check its status and file IDs.")
+		return gjson.Result{}, "", batchError("The batch has no selected file available. Retrieve the batch to check its status and file IDs.")
+	}
+	return batch, fileID, nil
+}
+
+// downloadBatchFile preserves exact-byte downloads and the existing no-overwrite publication.
+func (w workflow) downloadBatchFile(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption, batchID, selection, path string) error {
+	_, fileID, err := getBatchFile(ctx, client, options, batchID, selection)
+	if err != nil {
+		return err
 	}
 	response, err := client.Files.Content(ctx, fileID, options...)
 	if err != nil {
@@ -104,7 +116,7 @@ func (w workflow) downloadBatchFile(ctx context.Context, command *cli.Command, c
 		FileID  string `json:"file_id"`
 		Output  string `json:"output"`
 		Bytes   int64  `json:"bytes"`
-	}{batch.ID, selection, fileID, path, written})
+	}{batchID, selection, fileID, path, written})
 	if err != nil {
 		return err
 	}
@@ -300,20 +312,19 @@ func (w workflow) collectBatchFiles(ctx context.Context, cmd *cli.Command, clien
 		if err := ctx.Err(); err != nil {
 			return errors.Join(err, finish())
 		}
-		value := batch.Get(selection + "_file_id")
-		if value.Type == gjson.Null || value.Type == gjson.String && value.String() == "" {
+		fileID, err := batchFileID(batch, selection)
+		if err != nil {
+			problems = append(problems, err.Error())
+			failures = append(failures, err)
+			continue
+		}
+		if fileID == "" {
 			if err := w.batchCollectionReceipt(ctx, cmd, "No "+selection+" file returned."); err != nil {
 				failures = append(failures, err)
 			}
 			continue
 		}
-		if value.Type != gjson.String {
-			message := "The batch returned an invalid " + selection + " file ID. Inspect the batch response before downloading."
-			problems = append(problems, message)
-			failures = append(failures, batchError(message))
-			continue
-		}
-		response, err := client.Files.Content(ctx, value.String(), options...)
+		response, err := client.Files.Content(ctx, fileID, options...)
 		name := selection + ".jsonl"
 		if err == nil {
 			_, err = writeBatchDownloadInDirectory(ctx, destination.path, name, response.Body, destination.info)

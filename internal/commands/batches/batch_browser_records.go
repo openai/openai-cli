@@ -16,13 +16,13 @@ import (
 )
 
 // Each action downloads once. Navigation and view changes reuse private records.
-func (w workflow) browseBatchRecords(ctx context.Context, cmd *cli.Command, client openai.Client, options []option.RequestOption, batch gjson.Result, selection string, actions *batchBrowserScreen, show func(context.Context, *batchBrowserScreen) error, beforeOutput func(context.Context) error) (err error) {
+func (w workflow) browseBatchRecords(ctx context.Context, cmd *cli.Command, client openai.Client, options []option.RequestOption, batch gjson.Result, selection, fileID string, actions *batchBrowserScreen, show func(context.Context, *batchBrowserScreen) error, beforeOutput func(context.Context) error) (err error) {
 	store, err := newBatchRecordStore(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, store.close()) }()
-	fileID, batchID := batch.Get(selection+"_file_id").Str, batch.Get("id").Str
+	batchID := batch.Get("id").Str
 	if err = readBatchRecordsFile(ctx, client, options, fileID, selection, "", false, false, store); err != nil {
 		return err
 	}

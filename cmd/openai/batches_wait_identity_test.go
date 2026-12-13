@@ -12,10 +12,49 @@ import (
 	"testing"
 )
 
+func TestMainBatchesWaitAmbiguousFileID(t *testing.T) {
+	for _, tc := range []struct{ selection, other, first string }{
+		{"output", "error", `"file_wrong"`},
+		{"error", "output", `null`},
+	} {
+		t.Run(tc.selection, func(t *testing.T) {
+			directory := t.TempDir()
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				switch r.URL.Path {
+				case "/batches/batch_synthetic":
+					w.Header().Set("Content-Type", "application/json")
+					batch := batchesWorkflowResponse("completed", batchesWorkflowCounts)
+					fmt.Fprintf(w, `{"%s\u005ffile_id":%s,%s`, tc.selection, tc.first, batch[1:])
+				case "/files/file_" + tc.other + "/content":
+					fmt.Fprint(w, batchesWorkflowContent)
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			got := runReadableCommand(t, server, "batches", "wait", "batch_synthetic", "--output-dir", directory, "--format", "json")
+			if got.code != 1 || requests.Load() != 2 || !json.Valid([]byte(got.stdout)) || !strings.Contains(got.stderr, "invalid "+tc.selection+" file ID") {
+				t.Fatalf("result=%+v requests=%d", got, requests.Load())
+			}
+			data, err := os.ReadFile(filepath.Join(directory, tc.other+".jsonl"))
+			if err != nil || string(data) != batchesWorkflowContent {
+				t.Fatalf("valid file: %q %v", data, err)
+			}
+			if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+				t.Fatalf("unexpected files: %v %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestMainBatchesWaitResponseIdentity(t *testing.T) {
 	for _, route := range []string{"wait", "retrieve"} {
 		for _, tc := range []struct{ name, field string }{
 			{"missing", ""}, {"null", `"id":null,`}, {"number", `"id":123,`},
+			{"duplicate", `"id":"batch_synthetic","\u0069d":null,`},
 			{"object", `"id":{"private":"synthetic-private"},`}, {"empty", `"id":"",`},
 			{"mismatch", `"id":"batch_other",`}, {"controls", `"id":"batch_\u001b[31m\nother",`},
 		} {

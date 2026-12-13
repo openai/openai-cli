@@ -117,7 +117,17 @@ const batchInputContent = "model instructions input messages prompt suffix previ
 const batchEchoedSettings = "background conversation max_output_tokens max_tool_calls max_tokens max_completion_tokens metadata parallel_tool_calls previous_response_id prompt_cache_key prompt_cache_options prompt_cache_retention reasoning safety_identifier service_tier store stream temperature text tool_choice tools top_logprobs logprobs top_p truncation user frequency_penalty presence_penalty n seed stop response_format prediction modalities audio"
 
 func batchResponseBody(out *batchRecordProjection, body gjson.Result) bool {
-	if !batchKnownFields(body, "id object created_at completed_at status error incomplete_details output usage model instructions access_programs billing moderation tool_usage "+batchEchoedSettings) || !body.Get("output").IsArray() {
+	if !batchKnownFields(body, "id object created_at completed_at status error incomplete_details output usage model instructions access_programs billing moderation tool_usage image input_transformations "+batchEchoedSettings) || !body.Get("output").IsArray() {
+		return false
+	}
+	image, transformations := body.Get("image"), body.Get("input_transformations")
+	if image.Exists() {
+		compression := image.Get("context_compression").Str
+		if !batchKnownFields(image, "context_compression") || (compression != "disabled" && compression != "enabled") {
+			return false
+		}
+	}
+	if transformations.Exists() && !transformations.IsArray() {
 		return false
 	}
 	status := body.Get("status").Str
@@ -136,6 +146,12 @@ func batchResponseBody(out *batchRecordProjection, body gjson.Result) bool {
 	var blocks []gjson.Result
 	refused, incomplete := false, false
 	body.Get("output").ForEach(func(_, item gjson.Result) bool {
+		// Keep the position of encrypted-only items without printing ciphertext.
+		// Preserve summaries, incomplete items and unfamiliar fields in full.
+		if batchEncryptedReasoningOnly(item) {
+			blocks = append(blocks, gjson.Parse(`{"encrypted_reasoning":"available in full JSON"}`))
+			return true
+		}
 		parts, refusal, ok := batchResponseMessage(item)
 		if !ok {
 			parts = []gjson.Result{item}
@@ -160,6 +176,12 @@ func batchResponseBody(out *batchRecordProjection, body gjson.Result) bool {
 	out.add("output", batchOutputBlocks(blocks))
 	out.add("model", body.Get("model"))
 	out.add("usage", batchUsage(body.Get("usage")))
+	if image.Get("context_compression").Str == "enabled" {
+		out.add("image", image)
+	}
+	if !emptyOptionalArray(transformations) {
+		out.add("input_transformations", transformations)
+	}
 	for _, name := range []string{"access_programs", "billing", "moderation"} {
 		if field := body.Get(name); !batchNullOrEmpty(field) {
 			out.add(name, field)
@@ -169,6 +191,16 @@ func batchResponseBody(out *batchRecordProjection, body gjson.Result) bool {
 		out.add("tool_usage", usage)
 	}
 	return true
+}
+
+func batchEncryptedReasoningOnly(item gjson.Result) bool {
+	if item.Get("type").Str != "reasoning" || !batchKnownFields(item, "id type status summary content encrypted_content") {
+		return false
+	}
+	status, summary := item.Get("status"), item.Get("summary")
+	return item.Get("id").Str != "" && item.Get("encrypted_content").Str != "" &&
+		(!status.Exists() || status.Str == "completed") && summary.IsArray() &&
+		emptyOptionalArray(summary) && emptyOptionalArray(item.Get("content"))
 }
 
 func batchResponseMessage(item gjson.Result) ([]gjson.Result, bool, bool) {
@@ -288,7 +320,9 @@ func batchUsage(value gjson.Result) gjson.Result {
 	value.ForEach(func(key, field gjson.Result) bool {
 		known := ""
 		switch key.Str {
-		case "input_tokens_details", "prompt_tokens_details":
+		case "input_tokens_details":
+			known = "cached_tokens cache_write_tokens cache_write_tokens_details audio_tokens"
+		case "prompt_tokens_details":
 			known = "cached_tokens cache_write_tokens audio_tokens"
 		case "output_tokens_details", "completion_tokens_details":
 			known = "reasoning_tokens audio_tokens accepted_prediction_tokens rejected_prediction_tokens"
@@ -296,6 +330,13 @@ func batchUsage(value gjson.Result) gjson.Result {
 		if known != "" && batchKnownFields(field, known) {
 			var details batchRecordProjection
 			field.ForEach(func(name, counter gjson.Result) bool {
+				if name.Str == "cache_write_tokens_details" {
+					if !batchZeroCounters(counter, "ttl_12h_tokens ttl_30m_tokens") ||
+						!counter.Get("ttl_12h_tokens").Exists() || !counter.Get("ttl_30m_tokens").Exists() {
+						details.add(name.Str, counter)
+					}
+					return true
+				}
 				if counter.Type != gjson.Number || counter.Raw != "0" {
 					details.add(name.Str, counter)
 				}

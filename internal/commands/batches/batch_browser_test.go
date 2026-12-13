@@ -51,6 +51,7 @@ func TestBatchBrowsePageValidationAndConnection(t *testing.T) {
 		{`{"data":[],"has_more":true}`, false},
 		{`{"data":[{"id":"batch_before"}],"has_more":true}`, false},
 		{`{"data":[{"status":"completed"}],"has_more":false}`, false},
+		{`{"data":[{"id":"batch_one","id":"batch_other"}],"has_more":false}`, false},
 		{`{"data":[],"has_more":"false"}`, false},
 		{`{`, false},
 	} {
@@ -76,6 +77,34 @@ func TestBatchBrowsePageValidationAndConnection(t *testing.T) {
 				require.Equal(t, "9007199254740993", page.items[0].Get("future").Raw)
 				require.Equal(t, "batch_one", page.next)
 			}
+		})
+	}
+}
+
+func TestBatchBrowserRejectsAmbiguousFileID(t *testing.T) {
+	for _, action := range []string{"output", "save:output", "raw-output", "input", "error"} {
+		t.Run(action, func(t *testing.T) {
+			selection := strings.TrimPrefix(strings.TrimPrefix(action, "save:"), "raw-")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/batches/batch_one" {
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"id":"batch_one","%s_file_id":"file_wrong","%s\u005ffile_id":null}`, selection, selection)
+			}))
+			defer server.Close()
+			client := openai.NewClient(option.WithAPIKey("synthetic-browser-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP())
+			actions := newBatchBrowserActions("batch_one")
+			actions.chosen = action
+			show := func(context.Context, *batchBrowserScreen) error {
+				t.Fatal("unexpected file picker or record viewer")
+				return nil
+			}
+			err := (workflow{options: testOptions()}).renderBatchBrowserAction(t.Context(), &cli.Command{}, client, nil, "batch_one", actions, show, nil, io.Discard)
+			require.ErrorContains(t, err, "invalid "+selection+" file ID")
+			require.NotContains(t, err.Error(), "file_wrong")
 		})
 	}
 }
@@ -228,7 +257,7 @@ func TestBatchBrowserExecutesActionsAndPreservesConnection(t *testing.T) {
 }
 
 func TestBatchBrowserOverviewRefreshAndFailurePreserveState(t *testing.T) {
-	for _, failure := range []string{"API", "invalid JSON"} {
+	for _, failure := range []string{"API", "wrong ID", "duplicate ID"} {
 		t.Run(failure, func(t *testing.T) {
 			gets := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -251,6 +280,8 @@ func TestBatchBrowserOverviewRefreshAndFailurePreserveState(t *testing.T) {
 					if failure == "API" {
 						w.WriteHeader(http.StatusForbidden)
 						_, _ = io.WriteString(w, `{"error":{"message":"synthetic denied","type":"permission_error"}}`)
+					} else if failure == "duplicate ID" {
+						_, _ = io.WriteString(w, `{"id":"batch_one","id":"wrong_batch","status":"failed"}`)
 					} else {
 						_, _ = io.WriteString(w, `{"id":"wrong_batch","status":"failed"}`)
 					}

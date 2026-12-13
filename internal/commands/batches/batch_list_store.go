@@ -37,12 +37,12 @@ func (s *batchRecordStore) fetchList(
 			if ctx.Err() != nil || maximum >= 0 && s.recordCount >= maximum {
 				return false
 			}
-			id := item.Get("id")
-			if !item.IsObject() || id.Type != gjson.String || id.Str == "" {
+			id := batchResponseID(item)
+			if id == "" {
 				itemErr = batchError("The API returned a list item without a valid ID. Results may be incomplete; retry the list operation.")
 				return false
 			}
-			last = id.Str
+			last = id
 			itemErr = appendItem(item)
 			return itemErr == nil
 		})

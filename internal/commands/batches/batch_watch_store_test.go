@@ -61,6 +61,11 @@ func TestBatchWatchSpoolPreservesRecordsAndCursorHistory(t *testing.T) {
 			cursors: []string{""}, ids: []string{"kept"},
 		},
 		{
+			name: "ambiguous-cursor", maximum: -1,
+			pages:   []string{`{"data":[{"id":"kept"},{"id":"first","\u0069d":"second"}],"has_more":true}`},
+			cursors: []string{""}, ids: []string{"kept"}, failure: "without a valid ID",
+		},
+		{
 			name: "valid-prefix-before-invalid-item", maximum: -1,
 			pages:   []string{`{"data":[{"id":"kept"},{"invalid":true}],"has_more":true}`},
 			cursors: []string{""}, ids: []string{"kept"}, failure: "without a valid ID",
