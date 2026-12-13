@@ -93,6 +93,7 @@ func (m *workspace) managementLines() ([]string, string) {
 		footer := "↑↓ choose · Enter open · Esc back · Ctrl+C exit"
 		var lines []string
 		if m.page == "manage" && m.store != nil {
+			footer = "↑↓ choose · Enter open · c copy ID · Esc back"
 			lines = append(lines, m.muted().Render(cleanLine(m.store.ID))+"  "+m.status(string(m.store.Status)))
 		}
 		if m.page == "file" && m.file != nil {

@@ -43,6 +43,7 @@ func ConfigureCommand(root *cli.Command) {
 	configureCertificateCompatibility(root)
 	configureAudioVoices(root)
 	configureVectorStoreSearch(root)
+	configureVectorStoreNames(root)
 	requestconfig.ConfigureRootFlags(root)
 	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
 	auth.Register(root)
