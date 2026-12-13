@@ -18,6 +18,7 @@ type batchSubmission struct {
 	Stage               string
 	InputFileID         string
 	Batch               *openai.Batch
+	RepeatedOutcome     bool
 	Rejected, Uncertain bool
 }
 
@@ -105,6 +106,7 @@ func submitBatchRequest(ctx context.Context, client openai.Client, options []opt
 	state.Stage = "receipt"
 	// A bad status must not discard a verified ID or invite another submission.
 	if batchOutcomeRepeated(receipt) {
+		state.RepeatedOutcome = true
 		return state, batchError("The batch creation response repeated a status or request count field.")
 	}
 	return state, nil

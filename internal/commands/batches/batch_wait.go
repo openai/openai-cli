@@ -12,6 +12,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -257,7 +258,8 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 			return &WorkflowError{message: identity.Error(), cause: identity}
 		}
 		if batchOutcomeRepeated(batch) {
-			return batchError("The API repeated a batch status or request count field. Local waiting stopped. Retrieve the batch again to check its status.")
+			err := batchError("The API repeated a batch status or request count field. Local waiting stopped. Retrieve the batch again to check its status.")
+			return errors.Join(err, w.showAmbiguousBatch(ctx, cmd, batch, "retrieve"))
 		}
 		terminal, result := batchWaitResult(batch)
 		if terminal && state != nil {
@@ -347,6 +349,20 @@ func batchProgress(batch gjson.Result) string {
 		return fmt.Sprintf("Processing: %d of %d requests finished.", completed+failed, total)
 	}
 	return "Batch status: " + status
+}
+
+// Only display a verified batch in formats that preserve every repeated key.
+// A summary or path lookup could present one of the values as authoritative.
+func (w workflow) showAmbiguousBatch(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string) error {
+	root := cmd.Root()
+	if root.String("transform") != "" {
+		return nil
+	}
+	switch clioutput.ResolveFormat(clioutput.FormatOptions{Format: root.String("format"), RawOutput: root.Bool("raw-output")}) {
+	case "json", "jsonl", "raw":
+		return w.batchShowJSON(ctx, cmd, batch, operation)
+	}
+	return nil
 }
 
 func (w workflow) batchShowJSON(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string) error {

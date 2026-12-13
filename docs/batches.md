@@ -140,6 +140,7 @@ Transport failures, server failures, and redirected access failures can leave th
 The CLI also stops for blank or conflicting receipt IDs, or multiple JSON documents in one response.
 An ambiguous upload receipt stops creation. An ambiguous creation receipt stops automatic waiting.
 If only the status or request counts conflict, the CLI keeps the verified batch ID for recovery.
+Use `--format json` without `--transform` to keep the full creation response in this case.
 Check `files list` after an uncertain upload, or `batches list` after uncertain creation.
 Reuse the same connection and project settings.
 Then use `create --input-file-id` if you confirm that no batch exists.
@@ -334,7 +335,10 @@ Interruption during final output can leave partial data on stdout.
 
 Wait continues through `validating`, `in_progress`, `finalizing`, and `cancelling`.
 It stops at `completed`, `failed`, `expired`, or `cancelled`.
-Repeated status or request count fields stop the wait before progress, output, or downloads for that response.
+Repeated status or request count fields stop the wait before the CLI reports progress or downloads files.
+For a matching batch ID, `--format json`, `jsonl`, and `raw` preserve the full response, including repeated fields.
+The CLI reports the conflict on stderr and exits 1. Check the exit status before processing the response.
+The CLI skips summaries and `--transform` output because they could hide a conflicting value.
 The browser, list watch, and CSV export also reject these ambiguous results.
 An unknown future status prints the response and exits nonzero.
 

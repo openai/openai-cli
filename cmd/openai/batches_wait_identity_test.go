@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -57,6 +58,7 @@ func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
 		{"retrieve", "escaped", `"status":"completed","st\u0061tus":"failed","request_counts":` + counts},
 		{"submit", "counts", `"status":"completed","request_counts":` + counts + `,"request_counts":null`},
 		{"submit", "receipt", `"status":"completed","status":"failed"`},
+		{"submit", "without_wait", `"status":"completed","status":"failed"`},
 		{"wait", "null_first", `"status":"completed","request_counts":null,"request_counts":` + counts},
 		{"wait", "progress", `"status":"in_progress","status":"completed","request_counts":` + counts},
 		{"wait", "total", `"status":"completed","request_counts":{"total":1,"total":2,"completed":1,"failed":0}`},
@@ -64,6 +66,12 @@ func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
 		{"wait", "failed", `"status":"completed","request_counts":{"total":1,"completed":1,"failed":0,"f\u0061iled":1}`},
 	} {
 		t.Run(tc.route+"/"+tc.name, func(t *testing.T) {
+			response := `{"id":"batch_synthetic","output_file_id":"file_private","metadata":{"note":"keep me"},` + tc.fields + "}"
+			wait := tc.name != "without_wait"
+			receipt := tc.name == "receipt" || !wait
+			if receipt {
+				response = `{"id":"batch_synthetic","input_file_id":"file_input",` + tc.fields + "}"
+			}
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
@@ -72,13 +80,13 @@ func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
 				case "POST /files":
 					fmt.Fprint(w, `{"id":"file_input"}`)
 				case "POST /batches":
-					if tc.name == "receipt" {
-						fmt.Fprintf(w, `{"id":"batch_synthetic","input_file_id":"file_input",%s}`, tc.fields)
+					if receipt {
+						fmt.Fprint(w, response)
 						return
 					}
 					fmt.Fprint(w, `{"id":"batch_synthetic","input_file_id":"file_input"}`)
 				case "GET /batches/batch_synthetic":
-					fmt.Fprintf(w, `{"id":"batch_synthetic","output_file_id":"file_private",%s}`, tc.fields)
+					fmt.Fprint(w, response)
 				default:
 					http.NotFound(w, r)
 				}
@@ -89,9 +97,12 @@ func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
 			wantRequests := int32(1)
 			switch tc.route {
 			case "submit":
-				args = append(args, simpleBatchPath(t, simpleBatchInput), "--wait", "--output-dir", dir)
+				args = append(args, simpleBatchPath(t, simpleBatchInput))
+				if wait {
+					args = append(args, "--wait", "--output-dir", dir)
+				}
 				wantRequests = 3
-				if tc.name == "receipt" {
+				if receipt {
 					wantRequests = 2
 				}
 			case "retrieve":
@@ -99,20 +110,63 @@ func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
 			case "wait":
 				args = append(args, "batch_synthetic", "--output-dir", dir)
 			}
-			got := runReadableCommand(t, server, append(args, "--wait-timeout", "1s")...)
-			if got.code != 1 || got.stdout != "" || requests.Load() != wantRequests ||
+			if wait {
+				args = append(args, "--wait-timeout", "1s")
+			}
+			got := runReadableCommand(t, server, args...)
+			// Compare the JSON directly. A map would discard repeated keys.
+			var compact bytes.Buffer
+			if got.code != 1 || json.Compact(&compact, []byte(got.stdout)) != nil || compact.String() != response || requests.Load() != wantRequests ||
 				!json.Valid([]byte(got.stderr)) || !strings.Contains(got.stderr, "repeated") || strings.Contains(got.stderr, "file_private") {
 				t.Fatalf("ambiguous outcome: %+v requests=%d", got, requests.Load())
 			}
 			if tc.route == "submit" {
-				if !strings.Contains(got.stderr, "batch_synthetic") || !strings.Contains(got.stderr, "Do not repeat submit") {
+				if !strings.Contains(got.stderr, "batch_synthetic") || !strings.Contains(got.stderr, "Do not repeat submit") ||
+					strings.Contains(got.stderr, "Could not display") || strings.Contains(got.stderr, "Last reported status") {
 					t.Fatalf("lost the recovery receipt: %s", got.stderr)
 				}
+			}
+			if tc.route == "submit" && wait {
 				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 					t.Fatalf("unexpected download: %v %v", entries, err)
 				}
 			} else if _, err := os.Stat(dir); !os.IsNotExist(err) {
 				t.Fatalf("destination created: %v", err)
+			}
+		})
+	}
+}
+
+func TestMainBatchesWaitAmbiguousOutputModes(t *testing.T) {
+	const response = `{"id":"batch_synthetic","status":"completed","status":"failed"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, response)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"jsonl", []string{"--format", "jsonl"}, response + "\n"},
+		{"raw", []string{"--format", "raw"}, response + "\n"},
+		{"raw_output", []string{"--raw-output"}, `{
+  "id": "batch_synthetic",
+  "status": "completed",
+  "status": "failed"
+}
+`},
+		{"default", nil, ""},
+		{"text", []string{"--format", "text"}, ""},
+		{"transform", []string{"--format", "json", "--transform", "status"}, ""},
+		{"extract", []string{"--transform", "status", "--raw-output"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"batches", "wait", "batch_synthetic", "--format-error", "json"}
+			got := runReadableCommand(t, server, append(args, tc.args...)...)
+			if got.code != 1 || got.stdout != tc.want || !json.Valid([]byte(got.stderr)) || !strings.Contains(got.stderr, "repeated") {
+				t.Fatalf("ambiguous output: %+v", got)
 			}
 		})
 	}
@@ -161,6 +215,7 @@ func TestMainBatchesWaitResponseIdentity(t *testing.T) {
 		for _, tc := range []struct{ name, field string }{
 			{"missing", ""}, {"null", `"id":null,`}, {"number", `"id":123,`},
 			{"duplicate", `"id":"batch_synthetic","\u0069d":null,`},
+			{"conflict_with_wrong_id", `"id":"batch_other","status":"failed",`},
 			{"object", `"id":{"private":"synthetic-private"},`}, {"empty", `"id":"",`},
 			{"mismatch", `"id":"batch_other",`}, {"controls", `"id":"batch_\u001b[31m\nother",`},
 		} {
