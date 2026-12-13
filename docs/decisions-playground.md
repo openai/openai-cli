@@ -21,25 +21,27 @@ Explicit flags override matching fields and retain their usual file syntax.
 
 ## Replay an exported PNG
 
-Playground can export an uploaded PNG as `data:image/png;base64,...`. The `...` stands for the missing image bytes.
+Suppose your saved request asks whether a package looks damaged.
+If you see `data:image/png;base64,...` in the JSON, Playground left out the photo.
+Use `--image` to supply the original file. The CLI leaves your saved request unchanged.
 
-Pass the original file for each placeholder. The CLI inserts the bytes in memory and leaves the export unchanged.
+Omit `--image` if the request already includes the photo or its URL.
 
 ```sh
-openai decisions create --request-file request.json --playground-image image.png
+openai decisions create --request-file request.json --image photo.png
 ```
 
-Match **input images first**, in message and content order. Then match **instruction images** in question and instruction order.
+Repeat `--image` for each missing image. List **input images first** in message order, then **question images** in instruction order.
 For example, supply an input photo first and a reference image from the question second.
 
 ```sh
 openai --format json decisions create --request-file request.json \
-  --playground-image photo.png --playground-image reference.png
+  --image photo.png --image reference.png
 ```
 
 Use local PNG, JPEG or WebP files matching the exported media types. The CLI checks their signatures.
 Keep each file unchanged until replay finishes. The CLI stops if it detects a change during encoding.
-Skip complete URLs and embedded images. The CLI stops before sending if the number of files differs from the placeholder count.
+The CLI stops before sending if the number of files differs from the number of missing images.
 Check the order yourself. The export omits filenames, so the CLI cannot distinguish two photos of the same type.
 
 <details>
