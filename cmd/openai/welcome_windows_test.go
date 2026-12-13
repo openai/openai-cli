@@ -75,9 +75,10 @@ func withoutWelcomeReference(t *testing.T, help string) string {
 	intro, usageAndRest, hasUsage := strings.Cut(help, "\nUSAGE\n")
 	_, startAndRest, hasStartHere := strings.Cut(usageAndRest, startHere)
 	examples, reference, hasShortcuts := strings.Cut(startAndRest, shortcuts)
-	startup, fullOnlyExamples, hasModels := strings.Cut(examples, "\n  openai models list")
-	if !hasUsage || !hasStartHere || !hasShortcuts || !hasModels ||
-		!strings.Contains(fullOnlyExamples, "\n  openai help piping") {
+	startup, afterAuth, hasAuth := strings.Cut(examples, "\n  openai auth status")
+	_, afterModels, hasModels := strings.Cut(afterAuth, "\n  openai models list")
+	if !hasUsage || !hasStartHere || !hasShortcuts || !hasAuth || !hasModels ||
+		!strings.Contains(afterModels, "\n  openai help piping") {
 		t.Fatalf("explicit help lacks the expected sections or examples: %q", help)
 	}
 	return intro + startHere + strings.TrimRight(startup, "\n") + "\n" + shortcuts + reference
