@@ -100,6 +100,30 @@ your organization or project, follow the
 [OpenAI Mutual TLS Beta Program](https://help.openai.com/en/articles/10876024-openai-mutual-tls-beta-program)
 instructions.
 
+### Check certificate status
+
+An upload registers a CA certificate. Activation is a separate operation.
+The upload receipt shows the organization activation state when the API returns it.
+If the API omits that state, the CLI shows `not reported`.
+
+Use an Admin API key to check each scope. Replace `proj_example` with the intended project ID.
+
+```sh
+openai admin certificates list
+openai admin projects certificates list --project-id proj_example
+```
+
+An activation request does not test mTLS enforcement.
+If the CLI cannot confirm activation, check the applicable list before retrying.
+Use `--format json` for returned records or `--format raw` for the activation response envelope.
+
+### Verify client authentication
+
+Use a dedicated test project. Test a read request with the project API key and matching client certificate.
+Check that the same request fails without the required client certificate.
+During rotation, verify both certificates before retiring the old one.
+After retirement, verify that only the replacement still works.
+
 To authenticate API-key requests with a mutual TLS client certificate, provide
 the client certificate and private key as separate PEM files. If certificate
 chain support is enabled for your organization, the certificate file must
