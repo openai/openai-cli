@@ -50,7 +50,7 @@ func Configure(root *cli.Command) {
 		return
 	}
 	files.Usage = "Upload, inspect, and download files."
-	files.Description = "Use upload for a local file, get for metadata, and download for contents.\nExisting create, retrieve, and content commands remain available."
+	files.Description = "Existing create, retrieve, and content commands remain available."
 	if files.Metadata == nil {
 		files.Metadata = map[string]any{}
 	}
@@ -59,8 +59,8 @@ func Configure(root *cli.Command) {
 		InputNote: "For restricted keys, check permissions on both the key and your project role. " +
 			"Uploads require Files Write. Use Files Read to list, get, or download files.",
 		Examples: []clihelp.Example{
-			{Description: "Upload a Batch input file:", Command: `files upload "input data.jsonl" --purpose batch`},
-			{Description: "Replace file-example with the returned file ID to see metadata:", Command: `files get file-example`},
+			{Description: "Upload a file for Batch:", Command: `files upload "sample file.jsonl" --purpose batch`},
+			{Description: "Inspect its metadata with the returned ID in place of file-example:", Command: `files get file-example`},
 			{Description: "Save its contents using the same file ID:", Command: `files download file-example --output "downloaded copy.txt"`},
 		},
 	}
@@ -140,7 +140,8 @@ func Configure(root *cli.Command) {
 				return next(context.WithValue(ctx, fileCommandKey{}, fileGetCommand), command)
 			}
 		} else {
-			command.Description = "The API does not allow downloads of user_data files.\nUse --output PATH to save the contents, or redirect stdout to a file.\nUse --output - to force stdout."
+			command.Description = "Use --output PATH to save the contents, or redirect stdout to a file.\n" +
+				"Use --output - to force stdout. In a terminal, the CLI displays text and saves binary files by default."
 		}
 		if command.Metadata == nil {
 			command.Metadata = map[string]any{}
@@ -153,8 +154,9 @@ func Configure(root *cli.Command) {
 		localcommands.MarkCompatibilityCommand(source)
 	}
 	const (
-		read  = "Your API key and project role need Files Read."
-		write = "Your API key and project role need Files Write."
+		read     = "Your API key and project role need Files Read."
+		write    = "Your API key and project role need Files Write."
+		download = read + " The API does not allow downloads of user_data files."
 	)
 	for _, action := range []struct {
 		name   string
@@ -163,10 +165,10 @@ func Configure(root *cli.Command) {
 	}{
 		{"upload", 10, write},
 		{"get", 20, read},
-		{"download", 30, read},
+		{"download", 30, download},
 		{"create", 0, write},
 		{"retrieve", 0, read},
-		{"content", 0, read},
+		{"content", 0, download},
 		{"list", 0, read},
 		{"delete", 0, "Your API key and project role must allow file deletion."},
 	} {

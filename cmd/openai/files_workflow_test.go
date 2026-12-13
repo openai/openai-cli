@@ -507,12 +507,12 @@ func TestMainFilesWorkflowHelpGroupExamples(t *testing.T) {
 			}
 			// The Files guide uses a Batch input because user_data files cannot be downloaded.
 			require.Equal(t, []string{
-				`openai files upload "input data.jsonl" --purpose batch`,
+				`openai files upload "sample file.jsonl" --purpose batch`,
 				"openai files get file-example",
 				`openai files download file-example --output "downloaded copy.txt"`,
 			}, commands)
 			text := strings.Join(strings.Fields(examples), " ")
-			require.Contains(t, text, "Replace file-example with the returned file ID to see metadata: $ "+commands[1])
+			require.Contains(t, text, "Inspect its metadata with the returned ID in place of file-example: $ "+commands[1])
 			require.Contains(t, text, "Save its contents using the same file ID: $ "+commands[2])
 		})
 	}
@@ -595,7 +595,7 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 		{"files retrieve", []string{read}},
 		{"files list", []string{read}},
 		{"files download", []string{read, "The API does not allow downloads of user_data files."}},
-		{"files content", []string{read}},
+		{"files content", []string{read, "The API does not allow downloads of user_data files."}},
 		{"files delete", []string{"Your API key and project role must allow file deletion."}},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
