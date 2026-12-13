@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestMainBatchCreateEndpointHelp(t *testing.T) {
+	got := runMainDispatch(t, "bash", "openai", "help", "--all", "batches", "create")
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("batch create help failed: %+v", got)
+	}
+	output := strings.Join(strings.Fields(got.stdout), " ")
+	for _, want := range []string{"/v1/images/generations", "/v1/images/edits", "50,000", "legacy /v1/videos endpoint only with compatible servers"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("missing %q in batch create help: %s", want, output)
+		}
+	}
+}
+
 func TestMainBatchHelpDiscoveryIsOffline(t *testing.T) {
 	var requests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

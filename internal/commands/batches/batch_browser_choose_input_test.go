@@ -68,6 +68,7 @@ func TestBatchBrowserUploadedInputRejectsMalformedPage(t *testing.T) {
 	for _, body := range []string{
 		`{"data":[],"has_more":true}`,
 		`{"data":[{"filename":"missing-id.jsonl","purpose":"batch"}],"has_more":false}`,
+		`{"data":[{"id":"first","\u0069d":"other","purpose":"batch"}],"has_more":false}`,
 		`{"data":[],"has_more":"false"}`,
 		`{"data":{},"has_more":false}`,
 		`{`,

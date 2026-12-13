@@ -12,6 +12,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
+	"github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/commands/skills"
@@ -92,6 +93,7 @@ func flagOptionsWithStdin(
 			return files.ValidatePurpose(cmd, contents)
 		},
 		ResolvedJSONOptions: func(parameters map[string]any, headers http.Header, body []byte) []option.RequestOption {
+			batches.ObserveCreateInput(cmd, body)
 			return agentsResolvedRequestOptions(cmd, parameters, headers, body)
 		},
 		Encoding: requestconfig.EncodingHooks{

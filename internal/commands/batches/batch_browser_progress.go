@@ -45,7 +45,7 @@ func fetchBatchBrowserDetails(ctx context.Context, client openai.Client, options
 		return gjson.Result{}, err
 	}
 	batch := gjson.ParseBytes(raw)
-	if !gjson.ValidBytes(raw) || !batch.IsObject() || batch.Get("id").Str != id {
+	if !gjson.ValidBytes(raw) || id == "" || batchResponseID(batch) != id || batchOutcomeRepeated(batch) {
 		return gjson.Result{}, batchError("The API returned invalid Batch details. Return to the action menu and retry Batch details.")
 	}
 	return batch, nil

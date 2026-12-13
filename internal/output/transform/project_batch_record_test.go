@@ -28,6 +28,59 @@ func TestProjectBatchRecordOrdinaryResponse(t *testing.T) {
 	}
 }
 
+func TestProjectBatchRecordResponseSettings(t *testing.T) {
+	const base = `{"object":"response","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"login"}]}],`
+	for _, test := range []struct {
+		name, fields, path, want string
+	}{
+		{"default image", `"image":{"context_compression":"disabled"}`, "image", ""},
+		{"active image", `"image":{"context_compression":"enabled"}`, "image.context_compression", `"enabled"`},
+		{"empty transformations", `"input_transformations":[ ]`, "input_transformations", ""},
+		{"transformations", `"input_transformations":[{"reason":"withheld","future":9007199254740993}]`, "input_transformations.0.future", "9007199254740993"},
+		{"unused cache", `"usage":{"input_tokens_details":{"cached_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0}}}`, "usage.input_tokens_details", ""},
+		{"used cache", `"usage":{"input_tokens_details":{"cache_write_tokens_details":{"ttl_12h_tokens":45,"ttl_30m_tokens":0}}}`, "usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens", "45"},
+		{"future cache", `"usage":{"input_tokens_details":{"cache_write_tokens_details":{"new_counter":0}}}`, "usage.input_tokens_details.cache_write_tokens_details.new_counter", "0"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, kind := range []string{"result", "matched_result"} {
+				result, err := ProjectBatchRecord(t.Context(), gjson.Parse(batchProjectionResult(base+test.fields+"}")), kind)
+				require.NoError(t, err)
+				require.Equal(t, "login", result.Get("output").Str)
+				require.Equal(t, test.want, result.Get(test.path).Raw)
+			}
+		})
+	}
+}
+
+func TestProjectBatchRecordEncryptedReasoning(t *testing.T) {
+	const prefix = `{"object":"response","status":"completed","output":[{"type":"reasoning","id":"rs_synthetic","encrypted_content":"opaque","summary":[],`
+	const suffix = `},{"type":"message","content":[{"type":"output_text","text":"login"}]}]}`
+	for _, test := range []struct {
+		name, fields string
+		compact      bool
+	}{
+		{"encrypted only", `"content":[]`, true},
+		{"completed", `"status":"completed"`, true},
+		{"incomplete", `"status":"incomplete"`, false},
+		{"content", `"content":[{"text":"preserve"}]`, false},
+		{"extension", `"future":1`, false},
+		{"duplicate", `"encrypted_content":"other"`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			record := gjson.Parse(batchProjectionResult(prefix + test.fields + suffix))
+			result, err := ProjectBatchRecord(t.Context(), record, "result")
+			require.NoError(t, err)
+			require.Equal(t, "login", result.Get("output.1").Str)
+			if test.compact {
+				require.Equal(t, "available in full JSON", result.Get("output.0.encrypted_reasoning").Str)
+				require.NotContains(t, result.Raw, "opaque")
+			} else {
+				require.Equal(t, record.Get("response.body.output.0").Raw, result.Get("output.0").Raw)
+			}
+		})
+	}
+}
+
 func TestProjectBatchRecordPreservesOrderedOutputAndMeaningfulDetails(t *testing.T) {
 	body := `{"object":"response","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"first"},{"type":"refusal","refusal":"cannot comply"}]},{"type":"function_call","name":"lookup","arguments":"{\"n\":1}"},{"type":"message","status":"incomplete","content":[{"type":"output_text","text":"partial"}]},{"type":"future","value":9007199254740993}],"usage":{"input_tokens":0,"output_tokens":0,"input_tokens_details":{"cached_tokens":3,"future":0}},"billing":{"payer":"new_payer","unknown":null},"moderation":{"flagged":false},"tool_usage":{"web_search":{"num_requests":1},"future":{"used":0}}}`
 	result, err := ProjectBatchRecord(context.Background(), gjson.Parse(batchProjectionResult(body)), "result")
@@ -61,6 +114,9 @@ func TestProjectBatchRecordFallsBackWithoutLosingMalformedIdentityOrUnknownField
 		strings.Replace(ordinary, `"custom_id":"request-1"`, `"custom_id":null`, 1),
 		strings.Replace(ordinary, `"custom_id":"request-1"`, `"custom_id":""`, 1),
 		strings.Replace(ordinary, `"output":[]`, `"output":[],"future":null`, 1),
+		strings.Replace(ordinary, `"output":[]`, `"output":[],"image":{"context_compression":"disabled","future":null}`, 1),
+		strings.Replace(ordinary, `"output":[]`, `"output":[],"image":{"context_compression":"enabled","context_compression":"disabled"}`, 1),
+		strings.Replace(ordinary, `"output":[]`, `"output":[],"input_transformations":{}`, 1),
 		strings.Replace(ordinary, `"status_code":200`, `"status_code":200.5`, 1),
 		strings.Replace(ordinary, `"status_code":200`, `"status_code":200,"status_code":400`, 1),
 	} {

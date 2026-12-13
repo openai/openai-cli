@@ -34,6 +34,23 @@ func TestBatchSubmitEndpointSupportedRequests(t *testing.T) {
 	require.Equal(t, "/v1/responses", endpoint)
 }
 
+func TestBatchBrowserLegacyEndpoint(t *testing.T) {
+	var found bool
+	for _, choice := range batchBrowserEndpoints() {
+		if choice.value != "/v1/videos" {
+			require.Equal(t, choice.value, choice.title)
+			continue
+		}
+		found = true
+		require.Contains(t, choice.title, "legacy")
+		draft := batchBrowserDraft{endpoint: choice.value}
+		body, err := draft.body()
+		require.NoError(t, err)
+		require.JSONEq(t, `{"endpoint":"/v1/videos","completion_window":"24h"}`, string(body))
+	}
+	require.True(t, found)
+}
+
 func TestBatchSubmitEndpointLargeRecords(t *testing.T) {
 	for _, size := range []int{128 * 1024, 8 * 1024 * 1024} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
