@@ -177,15 +177,20 @@ func TestMainExploreRanksCommandsForCommonTasks(t *testing.T) {
 		{"stale project keys", "org audit --unused-before 2026-09-01"},
 		{"review stale project keys", "org keys cleanup --project-id proj_example --unused-before 2025-01-01"},
 		{"old project keys", "org keys cleanup --project-id proj_example --unused-before 2025-01-01"},
+		{"keys with unknown last use", "admin admin-api-keys cleanup --organization org_example --unused-before 2025-01-01"},
 		{"stale organization admin keys", "admin admin-api-keys cleanup --organization org_example --unused-before 2025-01-01"},
 		{"unused API keys", "org audit --unused-before 2026-09-01"},
 		{"report last month's spend", "org costs report --since last-month"},
 		{"last month’s spend", "org costs report --since last-month"},
 		{"last month’s spending", "org costs report --since last-month"},
 		{"last month costs", "org costs report --since last-month"},
+		{"last month API costs", "org costs report --since last-month"},
 		{"last month usage", "org usage report --since last-month"},
 		{"last month API usage", "org usage report --since last-month"},
 		{"usage for last month", "org usage report --since last-month"},
+		{"last month usage by model", "org usage report --since last-month --group-by model"},
+		{"last month usage by user", "org usage report --since last-month --group-by user"},
+		{"usage relative range", "org usage report"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url"}, "openai", "explore", tc.query)
