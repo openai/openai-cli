@@ -53,6 +53,7 @@ func ConfigureCommand(root *cli.Command) {
 	configureSkillFolders(root)
 	clihelp.DescribeRequestInputs(root)
 	configureSkillDownload(root)
+	configureStoredCompletions(root)
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
 	configureResponseAnswerOutput(root)

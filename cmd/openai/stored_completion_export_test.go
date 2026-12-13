@@ -1,0 +1,257 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const completionFirstRow = `{"id":"chatcmpl_one","choices":[{"message":{"role":"assistant","content":"line\n太陽","tool_calls":[{"function":{"name":"demo","arguments":"{}"}}]}}],"metadata":{"run":"a & b"},"future":[9007199254740993,1.2300e+45,null]}`
+const completionFirstPage = `{"object":"list","data":[` + completionFirstRow + `],"last_id":"chatcmpl_one","has_more":true}`
+const completionLastPage = `{"data":[{"id":"chatcmpl_two", "choices":[]}],"has_more":false}`
+
+func TestStoredCompletionRoutes(t *testing.T) {
+	const lines = completionFirstRow + "\n" + `{"id":"chatcmpl_two","choices":[]}` + "\n"
+	const receipt = "Stored completions: 2\nAll pages fetched.\n"
+	path := filepath.Join(t.TempDir(), "stored completions.jsonl")
+	for _, tc := range []struct {
+		name           string
+		command        []string
+		stdout, stderr string
+	}{
+		{"file", []string{"chat", "completions", "export", "--output", path}, "", "Saved " + path + "\n" + receipt},
+		{"stdout", []string{"chat:completions", "export", "-o", "-"}, lines, receipt},
+		{"quiet", []string{"chat", "completions", "export", "-o", "-", "--quiet"}, lines, ""},
+		{"list", []string{"chat", "completions", "list", "--format", "jsonl", "--max-items", "-1"}, lines, ""},
+		{"projection", []string{"chat:completions", "list", "--format", "jsonl", "--transform", "id", "--raw-output"}, "chatcmpl_one\nchatcmpl_two\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/chat/completions", r.URL.Path)
+				assert.Equal(t, "test-project", r.Header.Get("OpenAI-Project"))
+				assert.Equal(t, "example", r.Header.Get("X-Test"))
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				assert.Empty(t, body)
+				cursor, page := "start", completionFirstPage
+				switch calls.Add(1) {
+				case 1:
+				case 2:
+					cursor, page = "chatcmpl_one", completionLastPage
+				default:
+					t.Error("unexpected page or message request")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				assert.Equal(t, url.Values{"model": {"model-demo"}, "metadata[run]": {"a & b"}, "after": {cursor}, "order": {"desc"}, "limit": {"1"}}, r.URL.Query())
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, page)
+			}))
+			defer server.Close()
+			args := append(tc.command, "--project", "test-project", "--header", "X-Test: example",
+				"--limit", "1", "--after", "start", "--order", "desc", "--model", "model-demo", "--metadata", `{"run":"a & b"}`)
+			got := runReadableCommand(t, server, args...)
+			require.Equal(t, mainDispatchResult{0, tc.stdout, tc.stderr}, got)
+			require.EqualValues(t, 2, calls.Load())
+			if tc.name == "file" {
+				data, err := os.ReadFile(path)
+				require.NoError(t, err)
+				require.Equal(t, lines, string(data))
+				info, err := os.Stat(path)
+				require.NoError(t, err)
+				if runtime.GOOS != "windows" {
+					require.Zero(t, info.Mode().Perm()&0o077)
+				}
+			}
+		})
+	}
+}
+
+func TestStoredCompletionEmptyAndNoOverwrite(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, "model-demo", r.URL.Query().Get("model"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[],"has_more":false}`)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "empty.jsonl")
+	args := []string{"chat", "completions", "export", "--model", "model-demo", "--output", path}
+	got := runReadableCommand(t, server, args...)
+	require.Equal(t, mainDispatchResult{0, "", "Saved " + path + "\nStored completions: 0\nAll pages fetched.\n"}, got)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Empty(t, data)
+	got = runReadableCommand(t, server, args...)
+	require.Equal(t, 1, got.code)
+	require.Contains(t, got.stderr, "already exists")
+	require.EqualValues(t, 1, calls.Load())
+}
+
+func TestStoredCompletionInvalidFiltersAndModes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("invalid export started a request")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, flags := range [][]string{
+		{"--query", "x"}, {"--start-date", "2026-01-01"}, {"--tool", "x"},
+		{"--max-items", "1"}, {"--transform", "id"}, {"--raw-output"}, {"--format", "raw"},
+	} {
+		got := runReadableCommand(t, server, append([]string{"chat", "completions", "export", "-o", "-"}, flags...)...)
+		require.Equal(t, 1, got.code, "%v", flags)
+		require.Empty(t, got.stdout)
+	}
+	for _, input := range []string{`{"query":"private"}`, `{"model":"model-demo","tool":"private"}`, "start_date: private", `["private"]`} {
+		got := runMainDispatchWithStdin(t, "bash", []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-test"},
+			shellFileInput(t, []byte(input)), "openai", "chat:completions", "export", "--output", "-")
+		require.Equal(t, 1, got.code)
+		require.Empty(t, got.stdout)
+		require.NotContains(t, got.stderr, "private")
+	}
+}
+
+func TestStoredCompletionLatePageFailure(t *testing.T) {
+	const cause = `{"message":"private","type":"permission_error","code":"permission_denied","param":null}`
+	for _, failure := range []string{"API", "missing data", "cycle"} {
+		for _, destination := range []string{"file", "stdout", "list"} {
+			t.Run(failure+"/"+destination, func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					switch calls.Add(1) {
+					case 1:
+						_, _ = io.WriteString(w, completionFirstPage)
+						return
+					case 2:
+					default:
+						t.Error("retried a failed page")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					switch failure {
+					case "API":
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = io.WriteString(w, `{"error":`+cause+`}`)
+					case "missing data":
+						_, _ = io.WriteString(w, `{"object":"list","has_more":false}`)
+					case "cycle":
+						_, _ = io.WriteString(w, completionFirstPage)
+					}
+				}))
+				defer server.Close()
+				dir := t.TempDir()
+				args := []string{"chat", "completions", "export", "-o", "-"}
+				want := completionFirstRow + "\n"
+				switch destination {
+				case "file":
+					args[4], want = filepath.Join(dir, "failed.jsonl"), ""
+				case "list":
+					args = []string{"chat", "completions", "list", "--format", "jsonl", "--max-items", "-1"}
+				}
+				got := runReadableCommand(t, server, args...)
+				require.Equal(t, 1, got.code, "%+v", got)
+				require.EqualValues(t, 2, calls.Load())
+				require.Equal(t, want, got.stdout)
+				require.NotContains(t, got.stderr, "All pages fetched.")
+				if destination == "list" && failure == "API" {
+					require.JSONEq(t, cause, got.stderr)
+				} else {
+					require.NotContains(t, got.stderr, "private")
+				}
+				if destination == "stdout" {
+					require.Contains(t, got.stderr, "Complete records written: 1.")
+				}
+				entries, err := os.ReadDir(dir)
+				require.NoError(t, err)
+				require.Empty(t, entries)
+			})
+		}
+	}
+}
+
+func TestStoredCompletionHelp(t *testing.T) {
+	for _, route := range []string{"chat completions", "chat:completions"} {
+		got := runMainDispatch(t, "bash", strings.Fields("openai help --all "+route+" export")...)
+		require.Zero(t, got.code, "%+v", got)
+		for _, flag := range []string{"--output=PATH", "--model", "--metadata=JSON", "--order", "--limit", "--after", "store=true"} {
+			require.Contains(t, got.stdout, flag)
+		}
+		require.NotContains(t, got.stdout, "--max-items")
+	}
+}
+
+func TestStoredCompletionInterruption(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows requires native pipe and signal checks")
+	}
+	for _, mode := range []string{"interrupt file", "closed stdout"} {
+		t.Run(mode, func(t *testing.T) {
+			ready, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch calls.Add(1) {
+				case 1:
+					_, _ = io.WriteString(w, completionFirstPage)
+				case 2:
+					close(ready)
+					select {
+					case <-r.Context().Done():
+						close(stopped)
+					case <-release:
+						_, _ = io.WriteString(w, completionLastPage)
+					}
+				default:
+					t.Error("unexpected extra page")
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			dir := t.TempDir()
+			path, want := filepath.Join(dir, "result.jsonl"), 130
+			if mode == "closed stdout" {
+				path, want = "-", 1
+			}
+			child, stdout, stderr, ctx := startStreamingTextCommand(t, server, "chat", "completions", "export", "-o", path)
+			if path == "-" {
+				readStreamingTextPrefix(t, ctx, stdout, completionFirstRow+"\n")
+				require.NoError(t, stdout.Close())
+				close(release)
+			} else {
+				select {
+				case <-ready:
+				case <-ctx.Done():
+					t.Fatal("export did not request page two")
+				}
+				require.NoError(t, child.Process.Signal(os.Interrupt))
+				select {
+				case <-stopped:
+				case <-ctx.Done():
+					t.Fatal("interrupted export left the request open")
+				}
+			}
+			require.Error(t, child.Wait())
+			require.NoError(t, ctx.Err())
+			require.Equal(t, want, child.ProcessState.ExitCode(), stderr.String())
+			require.NotContains(t, stderr.String(), "All pages fetched.")
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			require.Empty(t, entries)
+		})
+	}
+}

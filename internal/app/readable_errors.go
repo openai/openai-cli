@@ -180,6 +180,12 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		} else {
 			message = readableLocalErrorMessage(root, failure, presenter)
 		}
+		var export *storedCompletionExportError
+		if errors.As(failure, &export) && !strings.Contains(message, export.Error()) {
+			// Keep the safe API or transport guidance alongside the export
+			// outcome. Structured errors retain the original API payload.
+			message += "\n" + export.Error()
+		}
 		var missingInput *clihelp.MissingInputError
 		if !isAPI && !isStream && !interrupted && errors.As(failure, &missingInput) {
 			autoHelp = true
