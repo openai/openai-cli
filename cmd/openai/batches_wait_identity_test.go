@@ -110,9 +110,8 @@ func TestMainBatchesWaitAmbiguousOutcome(t *testing.T) {
 			case "wait":
 				args = append(args, "batch_synthetic", "--output-dir", dir)
 			}
-			if wait {
-				args = append(args, "--wait-timeout", "1s")
-			}
+			// The process harness bounds this test. A one-second CLI deadline
+			// also measures the race detector's delay when the output helper exits.
 			got := runReadableCommand(t, server, args...)
 			// Compare the JSON directly. A map would discard repeated keys.
 			var compact bytes.Buffer
