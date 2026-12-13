@@ -27,7 +27,7 @@ var ErrCanceled = errors.New("command selection canceled")
 
 type commandPicker struct {
 	candidates      []Candidate
-	allCommands     bool
+	workflowView    bool
 	search          *searchIndex
 	matches         []int
 	query           []rune
@@ -86,8 +86,12 @@ func (m *commandPicker) checkWindowSize() (resize tea.Cmd, ready bool) {
 	return func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} }, false
 }
 
+func (m *commandPicker) canSwitchViews() bool {
+	return len(m.query) == 0 && len(m.search.workflows) != 0
+}
+
 func (m *commandPicker) showingWorkflows() bool {
-	return len(m.search.workflows) != 0 && !m.allCommands && len(m.query) == 0
+	return m.workflowView && len(m.query) == 0
 }
 
 func (m *commandPicker) filter() {
@@ -144,8 +148,8 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch msg.String() {
 		case "tab":
-			if !msg.IsRepeat && len(m.query) == 0 && len(m.search.workflows) != 0 {
-				m.allCommands = !m.allCommands
+			if !msg.IsRepeat && m.canSwitchViews() {
+				m.workflowView = !m.workflowView
 				m.filter()
 			}
 			return m, nil
@@ -425,8 +429,11 @@ func (m *commandPicker) View() (view tea.View) {
 	} else if len(m.matches) == 1 {
 		count = "1 command"
 	}
-	if m.allCommands && len(m.query) == 0 {
-		count += " · Tab workflows"
+	if !m.workflowView && m.canSwitchViews() {
+		const hint = "Tab workflows · "
+		if ansi.StringWidth(m.title+"  "+hint+count) <= width {
+			count = hint + count
+		}
 	}
 	title := m.title
 	if m.showingWorkflows() && ansi.StringWidth(title+" "+count) > width {

@@ -62,19 +62,19 @@ On [supported private installations](docs/automatic-updates.md#supported-install
 
 ### Explore commands
 
-Browse common workflows or search for a command. Explore works offline without an API key.
+Browse all commands alphabetically or type to search. Explore works offline without an API key.
 
 ```sh
 openai explore
 ```
 
-Use the arrow keys to preview a workflow, such as **Invite a teammate**.
-Press **Enter** to see help and the exact example.
+Use the arrow keys to highlight a command. Press **Enter** to see its help.
 With [shell insertion](docs/command-insertion.md) enabled, **Enter** selects the command for editing.
 Explore never runs the selected command.
 
-Press **Tab** with an empty search to browse all commands alphabetically.
-Start typing from either view to search everything. Try `count tokens offline`.
+With an empty search, press **Tab** to preview workflows such as **Invite a teammate**.
+Press **Tab** again to return to all commands. Typing in either view searches the full catalog.
+Try `count tokens offline`.
 
 You can also search from a script.
 

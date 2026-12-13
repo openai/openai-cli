@@ -54,7 +54,8 @@ The admin help links to local context, organization workflows, and project setup
 Use `openai profile --help` to save or switch defaults.
 Use `openai org --help` to browse common workflows.
 
-Run `openai explore` to browse [workflow previews](command-insertion.md#workflow-previews) without an API key.
+Run `openai explore` to browse all commands without an API key.
+Press **Tab** with an empty search to see [workflow previews](command-insertion.md#workflow-previews).
 You can also search by task. The first two suggested commands preview changes without making API requests.
 
 ```sh

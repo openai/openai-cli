@@ -124,8 +124,9 @@ openai_command_insertion_disable
 
 Run `openai explore` to search the CLI command tree and declared examples.
 The catalog updates with the installed CLI. Search uses no API calls or model requests.
-The picker opens on common workflows. Use the arrow keys to preview each command and its requirements.
-Press **Tab** with an empty search to switch between workflows and the full alphabetical list.
+The picker opens on the full alphabetical list of commands.
+Press **Tab** with an empty search to preview common workflows and their requirements.
+Press **Tab** again to return to all commands.
 Typing searches the full catalog from either view. Clearing the query restores the last view.
 The recent suggestions shortcut keeps commands in their original order.
 Use words such as `files upload`, `models`, or `response` to filter commands and descriptions.

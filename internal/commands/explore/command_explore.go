@@ -44,7 +44,7 @@ func Register(root *cli.Command) {
 		Metadata:    map[string]any{localcommands.LocalUtilityMetadata: true, "help-command-section": "Local tools"},
 		Usage:       "Search local CLI commands and examples without running them.",
 		ArgsUsage:   "[SEARCH_TERMS...]",
-		Description: "Browse common workflows with the arrow keys. Press Tab to switch to all commands in alphabetical order. Type to search both views. Without shell integration, Enter shows help. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\n\nPass search terms to print matching commands and examples. Search works offline and in pipes.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
+		Description: "Browse all commands alphabetically with the arrow keys. Type to search the full catalog. With an empty search, press Tab to view common workflows or return to all commands. Without shell integration, Enter shows help. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\n\nPass search terms to print matching commands and examples. Search works offline and in pipes.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: "full-screen", Usage: "Start interactive search expanded to fill the terminal."},
 			&cli.BoolFlag{Name: "suggestions", Hidden: true},

@@ -7,16 +7,15 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from image_picker_harness import ANSI, Terminal
 
-binary, query, key = sys.argv[1:]
+binary, keys, key = sys.argv[1:]
 args = ["-test.run=^TestMainDispatchProcess$", "--", "openai", "explore"]
 terminal = Terminal(binary, args, os.environ, width=120, height=36, deadline=time.monotonic() + 12)
 try:
     terminal.wait("Esc cancels")
-    if not query:
-        terminal.wait("Workflows 1/10")
+    terminal.wait("openai admin --help")
     start = len(terminal.raw)
     # The PTY preserves input order. The picker can redraw a query in pieces.
-    terminal.send(query.encode() + (b"\r" if key == "enter" else b"\x1b"))
+    terminal.send(keys.encode() + (b"\r" if key == "enter" else b"\x1b"))
     while terminal.running():
         terminal.read()
     terminal.drain_eof()
