@@ -11,7 +11,8 @@ openai admin usage report --since 30d --activity embeddings --group-by model --e
 ```
 
 The default report covers all usage activities for the last 30 complete UTC days, grouped by project.
-`--since` accepts a positive number of days followed by `d`.
+Use `--since last-month` for the previous UTC calendar month.
+For a rolling period, use a positive number of complete UTC days followed by `d`.
 Use `--from` and `--to` together for explicit UTC dates.
 The start date is inclusive. The end date is exclusive.
 

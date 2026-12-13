@@ -294,13 +294,15 @@ func pluralPair(a, b string) bool {
 // Retain directions such as "to" and never reinterpret flags or shell syntax.
 func taskQuery(query string) string {
 	for _, r := range query {
-		if !searchWordRune(r) && r != ' ' && r != '-' && r != '?' {
+		if !searchWordRune(r) && r != ' ' && r != '-' && r != '?' && r != '’' {
 			return query
 		}
 	}
 	if strings.HasPrefix(query, "-") || strings.Contains(query, " -") {
 		return query
 	}
+	// A smart apostrophe in a question can match plain help text.
+	query = strings.ReplaceAll(query, "’", "'")
 	query = strings.TrimSuffix(query, "?")
 	for _, prefix := range []string{"how do i ", "how can i ", "i want to ", "please "} {
 		query = strings.TrimPrefix(query, prefix)

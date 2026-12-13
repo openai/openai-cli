@@ -43,8 +43,9 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 	require.NoError(t, err)
 	candidates := explore.CandidatesForTest(root, "openai", "openai", "bash")
 
-	for path, phrases := range explore.TaskPhrasesForTest {
-		t.Run(path, func(t *testing.T) {
+	for command, phrases := range explore.TaskPhrasesForTest {
+		t.Run(command, func(t *testing.T) {
+			path, _, _ := strings.Cut(command, " --")
 			target := root
 			for _, name := range strings.Split(path, " ") {
 				target = target.Command(name)
@@ -57,7 +58,7 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 					require.NotEmpty(t, strings.TrimSpace(phrase.Text), "task phrase cannot be blank")
 					matches := commandsuggest.Search(candidates, phrase.Text)
 					require.NotEmpty(t, matches, "no results for %q", phrase.Text)
-					require.Equal(t, "openai "+path, strings.TrimSuffix(matches[0].Command, " --help"),
+					require.Equal(t, "openai "+command, strings.TrimSuffix(matches[0].Command, " --help"),
 						"first result for %q", phrase.Text)
 				})
 			}

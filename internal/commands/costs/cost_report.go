@@ -61,7 +61,7 @@ func Register(root *cli.Command, options Options) {
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "from", Usage: "Inclusive start date, YYYY-MM-DD (requires --to)", OnlyOnce: true},
 				&cli.StringFlag{Name: "to", Usage: "Exclusive end date, YYYY-MM-DD (requires --from)", OnlyOnce: true},
-				&cli.StringFlag{Name: "since", Usage: "Last N complete UTC days, for example 30d", OnlyOnce: true},
+				&cli.StringFlag{Name: "since", Usage: "Complete UTC days (e.g. 30d) or the previous UTC calendar month (last-month)", OnlyOnce: true},
 				&cli.StringFlag{Name: "timezone", Usage: "Timezone for both dates. Both local midnights must coincide with midnight UTC.", Value: "UTC", OnlyOnce: true},
 				&cli.StringFlag{Name: "compare", Usage: "Compare with the previous equal-length period or YYYY-MM-DD..YYYY-MM-DD", OnlyOnce: true},
 				&cli.StringFlag{Name: "group-by", Usage: "Group costs by project or line-item", Value: "project", OnlyOnce: true},
@@ -111,7 +111,7 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 		}
 	}
 	if command.IsSet("since") && (command.IsSet("from") || command.IsSet("to") || command.String("since") == "") {
-		return &localcommands.LocalError{Message: "Use --since with a day count such as 30d and omit --from and --to."}
+		return &localcommands.LocalError{Message: "Use --since last-month or a day count such as --since 30d. Omit --from and --to."}
 	}
 	from, to, err := reporting.ResolveDates(command.String("from"), command.String("to"), command.String("since"), time.Now())
 	if err != nil {

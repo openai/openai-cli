@@ -54,6 +54,17 @@ The admin help links to local context, organization workflows, and project setup
 Use `openai profile --help` to save or switch defaults.
 Use `openai org --help` to browse common workflows.
 
+These searches show read-only examples without contacting the API.
+
+```sh
+openai explore "last month spend"
+openai explore "audit stale keys"
+```
+
+Use `openai org costs report --since last-month` for the previous UTC calendar month.
+For `openai org audit --unused-before 2026-09-01`, replace the example date with your UTC cutoff.
+The audit also checks project health. It reports unknown last use separately and never deletes keys.
+
 | Job | Terminal command | Public API or local operation | Result or limit |
 | --- | --- | --- | --- |
 | Select an organization or project | `openai profile set work --organization org_example --project proj_example` | Local profile registry | Create the profile first. Activate it with `openai profile activate work`. |

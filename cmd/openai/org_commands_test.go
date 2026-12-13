@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -203,6 +205,32 @@ func TestMainOrgReportRoutes(t *testing.T) {
 			require.Positive(t, count.Load())
 		})
 	}
+}
+
+func TestMainOrgReportsLastMonth(t *testing.T) {
+	before := time.Now().UTC()
+	checkMonth := func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		start, err := strconv.ParseInt(query.Get("start_time"), 10, 64)
+		assert.NoError(t, err)
+		end, err := strconv.ParseInt(query.Get("end_time"), 10, 64)
+		assert.NoError(t, err)
+		until := time.Unix(end, 0).UTC()
+		assert.Equal(t, 1, until.Day())
+		assert.EqualValues(t, 0, end%86400)
+		assert.Equal(t, until.AddDate(0, -1, 0).Unix(), start)
+		assert.False(t, until.After(time.Now()))
+		assert.True(t, before.Before(until.AddDate(0, 1, 0)))
+		_, _ = io.WriteString(w, `{"object":"page","data":[],"has_more":false,"next_page":null}`)
+	}
+	costs, costRequests := costReportServer(t, checkMonth)
+	usage, usageRequests := usageReportFixture(t, "embeddings", "project_id", checkMonth)
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(costs), "openai", "org", "costs", "report", "--since", "last-month")
+	require.Zero(t, got.code, got.stderr)
+	require.EqualValues(t, 1, costRequests.Load())
+	got = runMainDispatchWithEnv(t, "bash", usageReportEnv(usage), "openai", "org", "usage", "report", "--since", "last-month", "--activity", "embeddings")
+	require.Zero(t, got.code, got.stderr)
+	require.EqualValues(t, 1, usageRequests.Load())
 }
 
 func TestMainOrgCreateCombinesFlagsAndStdin(t *testing.T) {

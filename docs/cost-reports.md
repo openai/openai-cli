@@ -16,11 +16,14 @@ openai costs report --from 2026-10-01 --to 2026-10-08 --project-id proj_example
 openai --format json costs report --from 2026-10-01 --to 2026-10-08
 openai costs report --from 2026-10-01 --to 2026-10-08 --export csv > costs.csv
 openai costs report --since 30d --group-by project
+openai costs report --since last-month
 openai costs report --since 30d --group-by line-item --export csv
 ```
 
 Use an inclusive start date and an exclusive end date, both in `YYYY-MM-DD`.
 Alternatively, `--since 30d` selects the 30 complete days ending at today's UTC midnight.
+`--since last-month` selects the previous UTC calendar month.
+On March 15, 2024, it covers February 1 through February 29.
 For all of October, use `--from 2026-10-01 --to 2026-11-01`.
 The Costs API reports whole UTC days. UTC is the default.
 A named timezone works only when both local midnights coincide with UTC midnights.
@@ -86,6 +89,7 @@ openai costs report --from 2026-10-01 --to 2026-11-01 --compare 2026-09-01..2026
 ```
 
 `previous` selects the preceding period with the same number of UTC days.
+With `--since last-month`, that period can cross a month boundary.
 Explicit comparison dates use the same timezone and exclusive end as the primary dates.
 Both requests use the same project filters and grouping.
 Each row includes the current amount, comparison amount, and change (current minus comparison).

@@ -59,7 +59,7 @@ func ReportCommand(options Options) *cli.Command {
 			},
 		},
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "since", Usage: "Relative range of complete UTC days, such as 30d (default)", OnlyOnce: true},
+			&cli.StringFlag{Name: "since", Usage: "Complete UTC days (default 30d) or the previous UTC calendar month (last-month)", OnlyOnce: true},
 			&cli.StringFlag{Name: "from", Usage: "Inclusive UTC start date (YYYY-MM-DD)", OnlyOnce: true},
 			&cli.StringFlag{Name: "to", Usage: "Exclusive UTC end date (YYYY-MM-DD)", OnlyOnce: true},
 			&cli.StringFlag{Name: "group-by", Usage: "Group by project, user, api-key, or model, where supported", Value: "project", OnlyOnce: true},

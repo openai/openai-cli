@@ -56,8 +56,8 @@ func (c Candidate) HelpCommand(root *cli.Command) *cli.Command {
 	return target
 }
 
-// TaskPhrase describes a search for an installed command. Keep the default
-// word order when reversing the words could change the requested operation.
+// TaskPhrase describes a search for an installed command or help example.
+// Keep word order when reversing the words could change the operation.
 type TaskPhrase struct {
 	Text         string
 	AnyWordOrder bool
@@ -111,6 +111,7 @@ func Catalog(root *cli.Command, invocation string, taskPhrases map[string][]Task
 	walk = func(command *cli.Command, path string) {
 		for _, candidate := range examples(command, path) {
 			candidate.exampleOwner = command
+			candidate.taskPhrases = taskPhrases[candidate.commandText]
 			add(candidate, path)
 		}
 		for _, child := range children(command) {

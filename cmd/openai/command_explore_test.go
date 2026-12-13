@@ -172,6 +172,13 @@ func TestMainExploreRanksCommandsForCommonTasks(t *testing.T) {
 		{"run a skill", "skills use"},
 		{"upload a file for a future batch", "files upload"},
 		{"start a batch", "batches submit requests.jsonl"},
+		{"audit stale keys", "org audit --unused-before 2026-09-01"},
+		{"stale keys", "org audit --unused-before 2026-09-01"},
+		{"unused API keys", "org audit --unused-before 2026-09-01"},
+		{"report last month's spend", "org costs report --since last-month"},
+		{"last month’s spend", "org costs report --since last-month"},
+		{"last month costs", "org costs report --since last-month"},
+		{"last month usage", "org usage report --since last-month"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			got := runMainDispatchWithEnv(t, "zsh", []string{"OPENAI_BASE_URL=not%url"}, "openai", "explore", tc.query)

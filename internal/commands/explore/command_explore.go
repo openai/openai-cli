@@ -113,6 +113,13 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "voice cloning"},
 	},
 	"audio voices delete": {{Text: "delete a custom voice", AnyWordOrder: true}},
+	// The bare audit checks owner access. Only the example asks for last use.
+	"org audit --unused-before 2026-09-01": {
+		{Text: "stale keys"},
+		{Text: "stale API keys"},
+		{Text: "unused keys"},
+		{Text: "unused API keys"},
+	},
 }
 
 func exploreCandidates(root *cli.Command, native, bash, shell string) []commandsuggest.Candidate {
