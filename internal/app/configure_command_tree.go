@@ -84,6 +84,7 @@ func ConfigureCommand(root *cli.Command) {
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)
+	configureDecisionsReplay(root)
 	// Configure reviewed generated actions before compatibility routes clone their flags.
 	for _, route := range [][2]string{{"responses", "create"}, {"chat:completions", "create"}, {"responses:input-tokens", "count"}} {
 		if resource := root.Command(route[0]); resource != nil {
