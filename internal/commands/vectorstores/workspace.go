@@ -437,6 +437,15 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if m.page == "filter" && (key == "down" || key == "tab" || key == "shift+tab") {
 			return m, m.applyStoreFilter()
 		}
+		if m.page == "upload-review" && (key == "y" || key == "r") {
+			// Modified keys can carry printable text. Require a plain key for either write.
+			if msg.Keystroke() != key {
+				return m, nil
+			}
+			if key == "y" && !m.paused && !msg.IsRepeat {
+				return m, m.continueUploads()
+			}
+		}
 		switch key {
 		case "/":
 			if m.page == "stores" {
@@ -479,9 +488,6 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.continueUploads()
 			}
 		case "enter":
-			if m.page == "upload-review" && msg.IsRepeat {
-				return m, nil
-			}
 			if m.retryNeedsInput || !m.lastMutation.IsZero() && time.Since(m.lastMutation) < 750*time.Millisecond {
 				return m, nil
 			}
@@ -766,10 +772,6 @@ func (m *workspace) activate() tea.Cmd {
 		m.batchIndex = m.selected
 		m.batch = m.uploadBatches[m.batchIndex]
 		return m.enter("batch")
-	case "upload-review":
-		if !m.paused {
-			return m.continueUploads()
-		}
 	case "browse":
 		switch m.focus {
 		case 3:
