@@ -20,8 +20,8 @@ func TestVectorFilesRejectInvalidLaterPages(t *testing.T) {
 	for name, second := range cases {
 		t.Run(name, func(t *testing.T) {
 			parent := familyResult{Complete: true, Status: "complete", Items: []map[string]any{{"id": "vs_a"}}}
-			calls, usedBytes, usedItems := 0, 0, 0
-			result := collectVectorFiles(t.Context(), parent, nil, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
+			calls := 0
+			c := collector{read: func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 				calls++
 				if path != "vector_stores/vs_a/files" {
 					t.Fatalf("unexpected path: %s", path)
@@ -34,13 +34,14 @@ func TestVectorFilesRejectInvalidLaterPages(t *testing.T) {
 				}
 				t.Fatalf("unexpected call %d cursor %q", calls, q.Get("after"))
 				return nil, 0, nil
-			}, &usedBytes, &usedItems)
+			}}
+			result := c.vectorFiles(t.Context(), parent)
 			if calls != 2 || result.Complete || result.Status != "incomplete" || result.Parents == nil || len(*result.Parents) != 1 {
 				t.Fatalf("unexpected result: %#v calls=%d", result, calls)
 			}
 			store := (*result.Parents)[0]
 			if store.Complete || store.Status != "invalid_page" || store.Pages != 1 || store.Items != 1 ||
-				usedItems != 1 || result.Pages != 1 || len(result.Items) != 1 || result.Items[0]["id"] != "file_a" {
+				c.usedItems != 1 || result.Pages != 1 || len(result.Items) != 1 || result.Items[0]["id"] != "file_a" {
 				t.Fatalf("invalid page changed retained results: %#v, %#v", store, result.Items)
 			}
 			data, err := json.Marshal(result)

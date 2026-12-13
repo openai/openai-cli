@@ -1,54 +1,14 @@
 package inventory
 
-import (
-	"context"
-	"net/url"
-	"reflect"
-	"strings"
-	"testing"
-)
-
-func spendLimitTestFamily(t *testing.T) family {
-	t.Helper()
-	for _, f := range families {
-		if f.name == "spend_limit" {
-			return f
-		}
-	}
-	t.Fatal("spend_limit family is not registered")
-	return family{}
-}
+import "testing"
 
 func TestSpendLimitInventoryProjection(t *testing.T) {
-	spendLimitTestFamily(t)
-	calls := 0
-	r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{"spend_limit"}, []string{"private-value"}, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
-		calls++
-		if !f.admin || !f.single || path != "organization/projects/proj_example/spend_limit" || len(q) != 0 {
-			t.Fatalf("unexpected request: family=%s path=%s query=%v", f.name, path, q)
-		}
-		return []byte(`{"object":"project.spend_limit","threshold_amount":12345,"currency":"USD","interval":"month","enforcement":{"status":"enforcing","private":"private-value"},"private":"private-value"}`), 200, nil
-	})
-	if !strings.Contains(r.Redaction, "financial policy") || !strings.Contains(r.Redaction, "sensitive") {
-		t.Fatal("report omits retained financial sensitivity")
-	}
-	if !r.Complete || calls != 1 {
-		t.Fatalf("complete=%v calls=%d", r.Complete, calls)
-	}
-	var selected *familyResult
-	for i := range r.Families {
-		if r.Families[i].Name == "spend_limit" {
-			selected = &r.Families[i]
-		}
-	}
 	want := []map[string]any{{"object": "project.spend_limit", "threshold_amount": int64(12345), "currency": "USD", "interval": "month", "enforcement": map[string]any{"status": "enforcing"}}}
-	if selected == nil || !selected.Selected || !selected.Complete || selected.Status != "complete" || selected.Pages != 1 || !reflect.DeepEqual(selected.Items, want) {
-		t.Fatalf("unexpected spend limit result: %#v", selected)
-	}
+	checkSettingProjection(t, "spend_limit", "spend_limit", `{"object":"project.spend_limit","threshold_amount":12345,"currency":"USD","interval":"month","enforcement":{"status":"enforcing","private":"private-value"},"private":"private-value"}`, want)
 }
 
 func TestSpendLimitInventoryValidation(t *testing.T) {
-	f := spendLimitTestFamily(t)
+	f := testFamily("spend_limit")
 	valid := []string{
 		`{"object":"project.spend_limit","threshold_amount":0,"currency":"USD","interval":"month","enforcement":{"status":"inactive"}}`,
 		`{"object":"project.spend_limit","threshold_amount":9223372036854775807,"currency":"USD","interval":"month","enforcement":{"status":"enforcing"}}`,

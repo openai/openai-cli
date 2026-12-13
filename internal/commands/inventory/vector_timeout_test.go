@@ -8,8 +8,8 @@ import (
 
 func TestVectorFilesTimeoutContinues(t *testing.T) {
 	parent := familyResult{Complete: true, Status: "complete", Items: []map[string]any{{"id": "vs_a"}, {"id": "vs_b"}}}
-	calls, usedBytes, usedItems := 0, 0, 0
-	result := collectVectorFiles(t.Context(), parent, nil, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
+	calls := 0
+	c := collector{read: func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 		calls++
 		switch calls {
 		case 1:
@@ -31,7 +31,8 @@ func TestVectorFilesTimeoutContinues(t *testing.T) {
 			t.Fatalf("unexpected read %d", calls)
 			return nil, 0, nil
 		}
-	}, &usedBytes, &usedItems)
+	}}
+	result := c.vectorFiles(t.Context(), parent)
 	if result.Complete || result.Status != "incomplete" || calls != 3 || result.Parents == nil || len(*result.Parents) != 2 || result.UnattemptedParents == nil || *result.UnattemptedParents != 0 || len(result.Items) != 2 {
 		t.Fatalf("unexpected aggregate result: %#v, calls=%d", result, calls)
 	}

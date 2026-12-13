@@ -23,13 +23,14 @@ func TestVectorFilesSharedBudgetBoundaries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			parent := familyResult{Complete: true, Status: "complete", Items: []map[string]any{{"id": "vs_a"}, {"id": "vs_b"}}}
 			calls := 0
-			got := collectVectorFiles(t.Context(), parent, nil, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
+			c := collector{usedBytes: tc.bytes, usedItems: tc.items, read: func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 				calls++
 				if path != "vector_stores/vs_a/files" || calls != 1 {
 					t.Fatalf("unexpected read %d: %s", calls, path)
 				}
 				return []byte(tc.body), 200, nil
-			}, &tc.bytes, &tc.items)
+			}}
+			got := c.vectorFiles(t.Context(), parent)
 			if got.Complete || got.Status != "limit_reached" || calls != 1 || got.UnattemptedParents == nil || *got.UnattemptedParents != 1 || got.Parents == nil || len(*got.Parents) != 1 {
 				t.Fatalf("unexpected coverage: %#v calls=%d", got, calls)
 			}

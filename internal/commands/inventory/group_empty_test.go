@@ -87,6 +87,14 @@ func TestGroupCursorCompatibility(t *testing.T) {
 	}
 }
 
+func TestLosslessCursorTruncatedEscape(t *testing.T) {
+	for _, raw := range []string{`\`, `\u`, `\u0`, `\u00`, `\u000`} {
+		if losslessCursor([]byte(raw), "\uFFFD") {
+			t.Fatalf("accepted truncated escape %q", raw)
+		}
+	}
+}
+
 func TestGroupCursorUnicode(t *testing.T) {
 	// Supply JSON escapes verbatim. An empty want means the entire page must fail.
 	for _, tc := range []struct{ name, raw, want string }{

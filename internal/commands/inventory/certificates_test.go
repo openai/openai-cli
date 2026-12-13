@@ -9,15 +9,6 @@ import (
 )
 
 func TestProjectCertificatesInventoryPaginationAndProjection(t *testing.T) {
-	found := false
-	for _, f := range families {
-		if f.name == "certificates" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("project certificates family is not registered")
-	}
 	calls := 0
 	r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{"certificates"}, []string{"private-value"}, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 		calls++
@@ -43,13 +34,8 @@ func TestProjectCertificatesInventoryPaginationAndProjection(t *testing.T) {
 	if !r.Complete || calls != 2 {
 		t.Fatalf("incomplete result: complete=%v calls=%d", r.Complete, calls)
 	}
-	var selected *familyResult
-	for i := range r.Families {
-		if r.Families[i].Name == "certificates" {
-			selected = &r.Families[i]
-		}
-	}
-	if selected == nil || !selected.Complete || selected.Pages != 2 || len(selected.Items) != 2 {
+	selected := selectedResult(t, r, "certificates")
+	if !selected.Complete || selected.Pages != 2 || len(selected.Items) != 2 {
 		t.Fatalf("wrong certificates result: %#v", selected)
 	}
 	if selected.Items[0]["active"] != true || selected.Items[1]["active"] != false || selected.Items[0]["created_at"] != int64(10) {
@@ -69,15 +55,6 @@ func TestProjectCertificatesInventoryPaginationAndProjection(t *testing.T) {
 }
 
 func TestProjectCertificatePageValidation(t *testing.T) {
-	found := false
-	for _, f := range families {
-		if f.name == "certificates" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("project certificates family is not registered")
-	}
 	f := testFamily("certificates")
 	cases := []struct{ name, body string }{
 		{"null active", `{"object":"list","data":[{"object":"organization.project.certificate","id":"cert_a","active":null}],"has_more":false,"first_id":"cert_a","last_id":"cert_a"}`},

@@ -9,15 +9,6 @@ import (
 )
 
 func TestProjectRolesInventoryPaginationAndProjection(t *testing.T) {
-	found := false
-	for _, f := range families {
-		if f.name == "roles" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("project roles family is not registered")
-	}
 	calls := 0
 	r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{"roles"}, []string{"private-value"}, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 		calls++
@@ -43,13 +34,8 @@ func TestProjectRolesInventoryPaginationAndProjection(t *testing.T) {
 	if !r.Complete || calls != 2 {
 		t.Fatalf("incomplete result: complete=%v calls=%d", r.Complete, calls)
 	}
-	var selected *familyResult
-	for i := range r.Families {
-		if r.Families[i].Name == "roles" {
-			selected = &r.Families[i]
-		}
-	}
-	if selected == nil || !selected.Complete || selected.Pages != 2 || len(selected.Items) != 2 {
+	selected := selectedResult(t, r, "roles")
+	if !selected.Complete || selected.Pages != 2 || len(selected.Items) != 2 {
 		t.Fatalf("wrong role result: %#v", selected)
 	}
 	if selected.Items[0]["predefined_role"] != true || selected.Items[1]["predefined_role"] != false {

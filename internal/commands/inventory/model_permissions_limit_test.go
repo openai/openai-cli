@@ -22,13 +22,8 @@ func TestModelPermissionIDLimit(t *testing.T) {
 			r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{"model_permissions"}, nil, func(context.Context, family, string, url.Values) ([]byte, int, error) {
 				return []byte(body), 200, nil
 			})
-			var selected *familyResult
-			for i := range r.Families {
-				if r.Families[i].Name == "model_permissions" {
-					selected = &r.Families[i]
-				}
-			}
-			if selected == nil || !selected.Selected || selected.Complete != tc.complete || selected.Status != tc.status || r.Complete != tc.complete {
+			selected := selectedResult(t, r, "model_permissions")
+			if selected.Complete != tc.complete || selected.Status != tc.status || r.Complete != tc.complete {
 				t.Fatalf("unexpected limit result: report complete=%v", r.Complete)
 			}
 			if tc.complete {

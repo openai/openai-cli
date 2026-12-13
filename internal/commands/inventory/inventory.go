@@ -109,161 +109,155 @@ func collect(ctx context.Context, target scope, selected []string, secrets []str
 	r := report{SchemaVersion: 1, Scope: target, Filters: selected, KeyFilter: "any", Complete: true,
 		Families: []familyResult{}, Omitted: []string{"batches (organization listing scope not verified)", "responses", "conversations", "chat_completions", "assistants_threads", "evals", "fine_tuning", "uploads", "webhooks", "skills", "audio", "models", "vector_store_files", "file_contents", "role_permissions_and_inherited_access", "other_spend_limits", "other_hosted_tools", "organization_resources", "other_unlisted_families"},
 		Redaction: "allowlisted_metadata_only; names, filenames, emails, contents, metadata, key values (including redacted_value), and unknown fields omitted; financial policy and security posture may be retained and are sensitive; identifiers retained"}
-	usedBytes, usedItems := 0, 0
-	childSelected := false
-	for _, name := range selected {
-		if name == vectorFilesFamily.name {
-			childSelected = true
-		}
-	}
+	c := collector{read: read, secrets: secrets}
+	childSelected := slices.Contains(selected, vectorFilesFamily.name)
 	var vectorParent familyResult
-
 	for _, f := range families {
-		result := familyResult{Name: f.name, Status: "not_selected", Items: []map[string]any{}}
-		for _, name := range selected {
-			if name == f.name {
-				result.Selected = true
-			}
-		}
-		if f.name == "vector_stores" && childSelected && !result.Selected {
-			result.Selected = true
-			result.Dependency = true
-		}
-
-		if !result.Selected {
-			r.Families = append(r.Families, result)
+		requested := slices.Contains(selected, f.name)
+		discover := childSelected && f.name == "vector_stores"
+		if !requested && !discover {
+			r.Families = append(r.Families, familyResult{Name: f.name, Status: "not_selected", Items: []map[string]any{}})
 			continue
 		}
-		result.Status = "incomplete"
-		path := f.path
-		if f.projectPath {
-			path = "projects/" + url.PathEscape(target.ProjectID) + "/" + f.path
-		} else if f.admin {
-			path = "organization/projects/" + url.PathEscape(target.ProjectID)
-			if f.path != "" {
-				path += "/" + f.path
-			}
-		}
-		seen := map[string]bool{}
-		cursors := map[string]bool{}
-		after := ""
-		for {
-			if ctx.Err() != nil {
-				result.Status = "cancelled"
-				break
-			}
-			if result.Pages >= maxPagesPerFamily || usedBytes >= maxTotalPageBytes || usedItems >= maxTotalItems {
-				result.Status = "limit_reached"
-				break
-			}
-			query := url.Values{}
-			if !f.single {
-				query.Set("limit", "100")
-			}
-			if after != "" {
-				if f.pageCursor {
-					query.Set("page", after)
-				} else {
-					query.Set("after", after)
-				}
-			}
-			if f.name == "api_keys" {
-				query.Set("owner_project_access", "any")
-			}
-			body, status, err := readWithin(ctx, pageReadTimeout, f, path, query, read)
-			if ctx.Err() != nil {
-				result.Status = "cancelled"
-				break
-			}
-			if errors.Is(err, context.DeadlineExceeded) {
-				result.Status = "timed_out"
-				break
-			}
-			if errors.Is(err, errLimit) || len(body) > maxPageBytes || len(body) > maxTotalPageBytes-usedBytes {
-				result.Status = "limit_reached"
-				break
-			}
-			usedBytes += len(body)
-			if err != nil || status != 200 {
-				result.Status = "request_failed"
-				if status == 401 || status == 403 {
-					result.Status = "permission_denied"
-				}
-				if status >= 100 && status <= 599 {
-					result.HTTPStatus = status
-				}
-				break
-			}
-			items, more, cursor, err := projectPage(body, f, target.ProjectID, secrets)
-			if err != nil {
-				result.Status = "invalid_page"
-				if errors.Is(err, errLimit) {
-					result.Status = "limit_reached"
-				}
-				break
-			}
-			if len(items) > maxTotalItems-usedItems {
-				result.Status = "limit_reached"
-				break
-			}
-			if f.id != "" {
-				duplicate := false
-				for _, item := range items {
-					if seen[item[f.id].(string)] {
-						duplicate = true
-					}
-				}
-				if duplicate {
-					result.Status = "invalid_page"
-					break
-				}
-				for _, item := range items {
-					seen[item[f.id].(string)] = true
-				}
-			} else if !f.single {
-				result.Status = "invalid_page"
-				break
-			}
-			if more && cursors[cursor] {
-				result.Status = "invalid_page"
-				break
-			}
-			cursors[cursor] = true
-			usedItems += len(items)
-			result.Pages++
-			result.Items = append(result.Items, items...)
-			if !more {
-				result.Complete = true
-				result.Status = "complete"
-				break
-			}
-			after = cursor
-		}
-		if !result.Complete {
-			r.Complete = false
-		}
-		if f.name == "vector_stores" && childSelected {
+		remaining := maxPagesPerFamily
+		result := c.pages(ctx, f, target.ProjectID, &remaining)
+		if discover {
+			result.Dependency = !requested
 			vectorParent = result
 		}
-
+		r.Complete = r.Complete && result.Complete
 		r.Families = append(r.Families, result)
 	}
 	if childSelected {
-		child := collectVectorFiles(ctx, vectorParent, secrets, read, &usedBytes, &usedItems)
-		if !child.Complete {
-			r.Complete = false
-		}
+		child := c.vectorFiles(ctx, vectorParent)
+		r.Complete = r.Complete && child.Complete
 		r.Families = append(r.Families, child)
-		omitted := r.Omitted[:0]
-		for _, name := range r.Omitted {
-			if name != vectorFilesFamily.name {
-				omitted = append(omitted, name)
-			}
+		r.Omitted = slices.DeleteFunc(r.Omitted, func(name string) bool { return name == vectorFilesFamily.name })
+	}
+	return r
+}
+
+// A report shares byte and item limits across all reads, including child pages.
+type collector struct {
+	read                 readPage
+	secrets              []string
+	usedBytes, usedItems int
+}
+
+func (c *collector) full() bool {
+	return c.usedBytes >= maxTotalPageBytes || c.usedItems >= maxTotalItems
+}
+
+// Each root resource gets its own request allowance. All stores share one
+// allowance for file reads, including failed attempts. Cursors stay local.
+func (c *collector) pages(ctx context.Context, f family, owner string, remaining *int) familyResult {
+	result := familyResult{Name: f.name, Selected: true, Items: []map[string]any{}}
+	path := f.path
+	switch {
+	case f.name == vectorFilesFamily.name:
+		// URL resolution normalizes dot segments even after PathEscape.
+		if owner == "." || owner == ".." {
+			result.Status = "invalid_page"
+			return result
 		}
-		r.Omitted = omitted
+		path = "vector_stores/" + url.PathEscape(owner) + "/files"
+	case f.projectPath:
+		path = "projects/" + url.PathEscape(owner) + "/" + f.path
+	case f.admin:
+		path = "organization/projects/" + url.PathEscape(owner)
+		if f.path != "" {
+			path += "/" + f.path
+		}
 	}
 
-	return r
+	seen, cursors := map[string]bool{}, map[string]bool{}
+	after := ""
+	for {
+		if ctx.Err() != nil {
+			result.Status = "cancelled"
+			break
+		}
+		if *remaining == 0 || c.full() {
+			result.Status = "limit_reached"
+			break
+		}
+		query := url.Values{}
+		if !f.single {
+			query.Set("limit", "100")
+		}
+		if after != "" {
+			if f.pageCursor {
+				query.Set("page", after)
+			} else {
+				query.Set("after", after)
+			}
+		}
+		if f.name == "api_keys" {
+			query.Set("owner_project_access", "any")
+		}
+		*remaining--
+		body, status, err := readWithin(ctx, pageReadTimeout, f, path, query, c.read)
+		if ctx.Err() != nil {
+			result.Status = "cancelled"
+			break
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			result.Status = "timed_out"
+			break
+		}
+		if errors.Is(err, errLimit) || len(body) > maxPageBytes || len(body) > maxTotalPageBytes-c.usedBytes {
+			result.Status = "limit_reached"
+			break
+		}
+		c.usedBytes += len(body)
+		if err != nil || status != 200 {
+			result.Status = "request_failed"
+			if status == 401 || status == 403 {
+				result.Status = "permission_denied"
+			}
+			if status >= 100 && status <= 599 {
+				result.HTTPStatus = status
+			}
+			break
+		}
+		items, more, cursor, err := projectPage(body, f, owner, c.secrets)
+		if err != nil {
+			result.Status = "invalid_page"
+			if errors.Is(err, errLimit) {
+				result.Status = "limit_reached"
+			}
+			break
+		}
+		if len(items) > maxTotalItems-c.usedItems {
+			result.Status = "limit_reached"
+			break
+		}
+		if (more && cursors[cursor]) || (f.id == "" && !f.single) {
+			result.Status = "invalid_page"
+			break
+		}
+		if f.id != "" {
+			for _, item := range items {
+				id := item[f.id].(string)
+				if seen[id] {
+					result.Status = "invalid_page"
+					return result
+				}
+				seen[id] = true
+			}
+		}
+		c.usedItems += len(items)
+		result.Pages++
+		result.Items = append(result.Items, items...)
+		if !more {
+			result.Complete = true
+			result.Status = "complete"
+			break
+		}
+		cursors[cursor] = true
+		after = cursor
+	}
+	return result
 }
 
 var errInvalid = errors.New("invalid inventory page")
@@ -307,15 +301,21 @@ func losslessCursor(raw json.RawMessage, decoded string) bool {
 	if !strings.ContainsRune(decoded, utf8.RuneError) {
 		return true
 	}
-	// stringField checked JSON syntax. Each Unicode escape has four hex digits.
+	// stringField checked JSON syntax. Keep bounds checks local to the scanner.
 	for len(raw) > 0 {
 		if raw[0] != '\\' {
 			raw = raw[1:]
 			continue
 		}
+		if len(raw) < 2 {
+			return false
+		}
 		if raw[1] != 'u' {
 			raw = raw[2:] // Skip the entire escape, including escaped backslashes.
 			continue
+		}
+		if len(raw) < 6 {
+			return false
 		}
 		first, _ := strconv.ParseUint(string(raw[2:6]), 16, 16)
 		raw = raw[6:]

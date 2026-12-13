@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,36 @@ func testFamily(name string) family {
 		}
 	}
 	panic("unknown test family")
+}
+
+func selectedResult(t *testing.T, r report, name string) familyResult {
+	t.Helper()
+	for _, f := range r.Families {
+		if f.Name == name && f.Selected {
+			return f
+		}
+	}
+	t.Fatalf("missing selected resource %q", name)
+	return familyResult{}
+}
+
+func checkSettingProjection(t *testing.T, name, path, body string, want []map[string]any) {
+	t.Helper()
+	calls := 0
+	r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{name}, []string{"private-value"}, func(_ context.Context, f family, got string, q url.Values) ([]byte, int, error) {
+		calls++
+		if !f.admin || !f.single || got != "organization/projects/proj_example/"+path || len(q) != 0 {
+			t.Fatalf("unexpected request for %s: %s %v", name, got, q)
+		}
+		return []byte(body), 200, nil
+	})
+	if !strings.Contains(r.Redaction, "financial policy") || !strings.Contains(r.Redaction, "sensitive") {
+		t.Fatal("report omits retained financial sensitivity")
+	}
+	got := selectedResult(t, r, name)
+	if !r.Complete || calls != 1 || !got.Complete || got.Status != "complete" || got.Pages != 1 || !reflect.DeepEqual(got.Items, want) {
+		t.Fatalf("%s returned %#v after %d requests", name, got, calls)
+	}
 }
 
 func TestEveryFamilyProjectsOnlyReviewedFields(t *testing.T) {

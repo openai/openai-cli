@@ -8,19 +8,8 @@ import (
 	"testing"
 )
 
-func spendAlertFamily(t *testing.T) family {
-	t.Helper()
-	for _, f := range families {
-		if f.name == "spend_alerts" {
-			return f
-		}
-	}
-	t.Fatal("spend alerts family is not registered")
-	return family{}
-}
-
 func TestProjectSpendAlertProjection(t *testing.T) {
-	f := spendAlertFamily(t)
+	f := testFamily("spend_alerts")
 	page := `{"object":"list","data":[{"id":"alert_a","object":"project.spend_alert","threshold_amount":9223372036854775807,"currency":"USD","interval":"month","notification_channel":{"recipients":["private-value"],"subject_prefix":"private-value"},"unknown":"private-value"}],"has_more":false,"first_id":"alert_a","last_id":"alert_a"}`
 	items, more, cursor, err := projectPage([]byte(page), f, "proj_example", []string{"private-value"})
 	if err != nil || more || cursor != "alert_a" || len(items) != 1 {
@@ -40,7 +29,6 @@ func TestProjectSpendAlertProjection(t *testing.T) {
 }
 
 func TestProjectSpendAlertsPagination(t *testing.T) {
-	spendAlertFamily(t)
 	calls := 0
 	r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{"spend_alerts"}, []string{"private-value"}, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 		calls++
@@ -78,7 +66,7 @@ func TestProjectSpendAlertsPagination(t *testing.T) {
 }
 
 func TestProjectSpendAlertValidation(t *testing.T) {
-	f := spendAlertFamily(t)
+	f := testFamily("spend_alerts")
 	valid := `{"id":"alert_a","object":"project.spend_alert","threshold_amount":100,"currency":"USD","interval":"month"}`
 	cases := []struct{ name, record string }{
 		{"missing amount", strings.Replace(valid, `"threshold_amount":100,`, "", 1)},

@@ -9,15 +9,6 @@ import (
 )
 
 func TestHealthAlertRulesPaginationAndProjection(t *testing.T) {
-	found := false
-	for _, f := range families {
-		if f.name == "health_alert_rules" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("health alert rules family is not registered")
-	}
 	calls := 0
 	r := collect(t.Context(), scope{ProjectID: "proj_example"}, []string{"health_alert_rules"}, []string{"private-value"}, func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 		calls++
@@ -48,13 +39,8 @@ func TestHealthAlertRulesPaginationAndProjection(t *testing.T) {
 	if !r.Complete || calls != 3 {
 		t.Fatalf("incomplete result: complete=%v calls=%d", r.Complete, calls)
 	}
-	var selected *familyResult
-	for i := range r.Families {
-		if r.Families[i].Name == "health_alert_rules" {
-			selected = &r.Families[i]
-		}
-	}
-	if selected == nil || !selected.Complete || selected.Pages != 3 || len(selected.Items) != 2 {
+	selected := selectedResult(t, r, "health_alert_rules")
+	if !selected.Complete || selected.Pages != 3 || len(selected.Items) != 2 {
 		t.Fatalf("wrong family result: %#v", selected)
 	}
 	if selected.Items[0]["enabled"] != true || selected.Items[1]["enabled"] != false || len(selected.Items[0]) != 6 {
@@ -70,15 +56,7 @@ func TestHealthAlertRulesPaginationAndProjection(t *testing.T) {
 }
 
 func TestHealthAlertRulePageValidation(t *testing.T) {
-	var f family
-	for _, candidate := range families {
-		if candidate.name == "health_alert_rules" {
-			f = candidate
-		}
-	}
-	if f.name == "" {
-		t.Fatal("health alert rules family is not registered")
-	}
+	f := testFamily("health_alert_rules")
 	cases := []struct{ name, body string }{
 		{"wrong envelope", `{"object":"list","data":[],"has_more":false,"next":null}`},
 		{"missing data", `{"object":"page","has_more":false,"next":null}`},
@@ -129,13 +107,8 @@ func TestHealthAlertRulesPartialAndRepeatedCursor(t *testing.T) {
 				}
 				return []byte(tc.page2), tc.status, nil
 			})
-			var selected *familyResult
-			for i := range r.Families {
-				if r.Families[i].Name == "health_alert_rules" {
-					selected = &r.Families[i]
-				}
-			}
-			if r.Complete || calls != 2 || selected == nil || selected.Complete || selected.Status != tc.want || selected.Pages != 1 || len(selected.Items) != 1 {
+			selected := selectedResult(t, r, "health_alert_rules")
+			if r.Complete || calls != 2 || selected.Complete || selected.Status != tc.want || selected.Pages != 1 || len(selected.Items) != 1 {
 				t.Fatalf("wrong partial result: calls=%d family=%#v", calls, selected)
 			}
 			encoded, err := json.Marshal(r)
