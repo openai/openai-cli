@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Search returns declared candidates in the same order as the interactive picker.
+// Search ranks typed queries and returns the alphabetical catalog for empty input.
 func Search(candidates []Candidate, query string) []Candidate {
 	indices := newSearchIndex(candidates).search(query)
 	matches := make([]Candidate, 0, len(indices))
@@ -60,6 +60,9 @@ func newSearchIndex(candidates []Candidate) *searchIndex {
 			path: path, arguments: arguments, prose: searchableProse(candidate.Description),
 			routeWords: strings.FieldsFunc(candidate.path, func(r rune) bool { return !searchWordRune(r) }),
 			length:     utf8.RuneCountInString(command),
+		}
+		if w := candidate.Workflow; w != nil {
+			index.entries[i].prose += " " + searchableProse(w.Title)
 		}
 		if cmd := candidate.definition; cmd != nil {
 			if index.verbs == nil {
@@ -211,6 +214,8 @@ func (index *searchIndex) literalMatches(query string, words []string, direction
 		match := searchMatch{index: i}
 		if candidate.path != "" && candidate.path == route {
 			match.task = literalRoute
+		} else if candidate.Workflow != nil && strings.EqualFold(candidate.Workflow.Title, query) {
+			match.task = exactTask
 		} else if len(words) > 1 {
 			for _, phrase := range entry.phrases {
 				match.task = max(match.task, phrase.match(query, words))

@@ -16,6 +16,7 @@ import (
 type Candidate struct {
 	Command     string
 	Description string
+	Workflow    *Workflow
 	// Only installed routes contribute a command path and flags to search.
 	path         string
 	taskPhrases  []TaskPhrase
@@ -25,6 +26,12 @@ type Candidate struct {
 	// Catalog entries keep the command body separate from shell-specific executable quoting.
 	commandText string
 	browseKey   string
+}
+
+// Workflow labels an existing catalog entry. Selection still uses Candidate.Command.
+type Workflow struct {
+	Title, Requires, Detail string
+	Order                   int
 }
 
 // Example keeps the exact shell invocation for selection and its arguments for discovery.

@@ -548,8 +548,11 @@ var examples = map[string][]Example{
 		{"Return complete JSON:", "models list --format json"},
 		{"Print model IDs for a script:", "models list --transform id --raw-output"},
 	},
-	"models retrieve":   {{"Inspect a model:", "models retrieve --model gpt-5.5"}},
-	"responses create":  {{"Create a text response:", `responses create --input "Say hello"`}},
+	"models retrieve": {{"Inspect a model:", "models retrieve --model gpt-5.5"}},
+	"responses create": {
+		{"Create a text response:", `responses create --input "Say hello"`},
+		{"Extract structured data with a request file containing a JSON schema:", "responses create --request-file extract.json --answer-only"},
+	},
 	"files create":      {{"Upload an existing file:", `files create --file ./example.txt --purpose assistants`}},
 	"files upload":      {{"Upload an existing file:", `files upload --file ./example.txt --purpose assistants`}},
 	"skills create":     {{"Upload a skill from a folder containing SKILL.md:", "skills create --files ./demo-skill"}},

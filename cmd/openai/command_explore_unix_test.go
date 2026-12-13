@@ -28,6 +28,8 @@ func TestMainExploreStandaloneSelection(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	for _, tc := range []struct{ name, query, key, want string }{
+		{"workflow", "", "enter", "openai org costs report --period last-month"},
+		{"preview", "invite a teammate", "enter", "Invite a teammate · Offline preview"},
 		{"list", "skills list", "enter", "openai skills list [FLAGS]"},
 		{"required input", "files delete", "enter", "Required request inputs: --file-id"},
 		{"cancel", "skills list", "escape", "Command selection canceled."},

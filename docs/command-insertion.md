@@ -124,7 +124,9 @@ openai_command_insertion_disable
 
 Run `openai explore` to search the CLI command tree and declared examples.
 The catalog updates with the installed CLI. Search uses no API calls or model requests.
-The empty picker lists commands alphabetically. Type to rank matches by relevance. Clearing the query restores alphabetical order.
+The picker opens on common workflows. Use the arrow keys to preview each command and its requirements.
+Press **Tab** with an empty search to switch between workflows and the full alphabetical list.
+Typing searches the full catalog from either view. Clearing the query restores the last view.
 The recent suggestions shortcut keeps commands in their original order.
 Use words such as `files upload`, `models`, or `response` to filter commands and descriptions.
 Both `openai explore "count tokens offline"` and `openai explore "offline token count"` find `openai tokenizer count`.
@@ -154,6 +156,25 @@ It supports `--format auto` and `--format text` only.
 Structured formats, transformations, and raw output are unavailable for command search.
 Command search also requires auto or text error output without error transformations.
 The existing `--format explore` JSON viewer remains separate.
+
+### Workflow previews
+
+Explore shows workflows supported by the installed CLI. Selecting one never runs it.
+Without shell insertion, the selected example appears after the command help.
+Review sample values before running any command. Keep `--dry-run` to preview changes offline.
+
+| Task | What you need | What the command does when you run it |
+| --- | --- | --- |
+| [Report last month's spend](cost-reports.md) | Admin API key with cost access | Lists costs by project for the previous UTC calendar month. |
+| [Create a production project](admin-workflows.md#set-up-a-project) | No key for the preview | Previews a project named `production` in the EU. |
+| [Invite a teammate](admin-workflows.md#find-the-right-workflow) | No key for the preview | Previews an invitation to `alice@example.com` for `production`. |
+| [Audit stale keys](organization-audit.md) | Admin API key with project and key access | Reports keys last used before your UTC cutoff. Unknown dates stay separate. |
+| [Review project access](admin-workflows.md#find-the-right-workflow) | Admin API key with role access, project and user ID | Shows organization and project roles as JSON. |
+| [Show last month's usage by model](admin-workflows.md#find-the-right-workflow) | Admin API key with usage access | Groups supported activities by model for the previous UTC calendar month. |
+| [Upload a file and run a batch](batches.md#prepare-and-submit) | API key with Files and Batch access, `requests.jsonl` | Submits billable work and saves completed results in `./results`. |
+| [Extract structured data](readable-output.md#extract-structured-data) | API key with Responses access, `extract.json` | Sends a billable request and prints the structured answer. |
+| [Generate an image from a prompt](image-generation-saving.md) | API key with image model access | Sends a billable request for one image. |
+| [Check setup for a coding agent](../README.md#use-the-cli-from-a-coding-agent) | No key | Reports local configuration sources and issues as JSON. |
 
 ## Experimental click insertion in Kitty with zsh
 

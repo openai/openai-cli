@@ -62,14 +62,28 @@ On [supported private installations](docs/automatic-updates.md#supported-install
 
 ### Explore commands
 
-Find a command by describing what you want to do. No API key needed.
+Browse common workflows or search for a command. Explore works offline without an API key.
 
 ```sh
 openai explore
 ```
 
-Try searching for `count tokens offline`. Use the arrow keys to highlight a command. Press **Enter** to see its help.
-With shell insertion enabled, **Enter** selects the command for editing at your prompt.
+Use the arrow keys to preview a workflow, such as **Invite a teammate**.
+Press **Enter** to see help and the exact example.
+With [shell insertion](docs/command-insertion.md) enabled, **Enter** selects the command for editing.
+Explore never runs the selected command.
+
+Press **Tab** with an empty search to browse all commands alphabetically.
+Start typing from either view to search everything. Try `count tokens offline`.
+
+You can also search from a script.
+
+```sh
+openai explore "how much did I spend last month?"
+openai explore "extract structured data"
+```
+
+See [workflow requirements](docs/command-insertion.md#workflow-previews) before running an example.
 
 ### Authentication
 
@@ -276,6 +290,14 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 
 The optional [OpenAI CLI skill](skills/openai-cli/SKILL.md) helps a shell agent choose API commands and interpret their output.
 Install the CLI in the environment where the agent runs.
+
+Try this first instruction in your coding agent.
+
+> Run `openai doctor --format json`. Summarize any missing settings without showing credentials.
+> Find the batch submission command with `openai explore "upload a file and run a batch"`.
+> Show the command and its required inputs. Stop before uploading files or changing settings.
+
+Both commands work offline. The [batch guide](docs/batches.md#prepare-and-submit) includes a sample input file.
 
 From your project, use GitHub CLI to install the skill from a tagged release that includes it:
 

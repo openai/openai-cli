@@ -187,3 +187,37 @@ func TestExploreSearchesResolvedHelp(t *testing.T) {
 		})
 	}
 }
+
+func TestExploreWorkflowsSelectInstalledExamples(t *testing.T) {
+	root := commands.Command
+	app.ConfigureCommand(root)
+	_, _, err := app.ConfigureHelp(root, []string{"openai", "explore"})
+	require.NoError(t, err)
+	for _, shell := range []string{"bash", "zsh", "fish", "pwsh"} {
+		t.Run(shell, func(t *testing.T) {
+			native, bash := clihelp.ShellInvocations(root, "/tmp/test dir/openai", shell)
+			candidates := explore.CandidatesForTest(root, native, bash, shell)
+			orders := map[int]string{}
+			for _, c := range candidates {
+				w := c.Workflow
+				if w == nil {
+					continue
+				}
+				require.NotEmpty(t, w.Requires)
+				require.NotEmpty(t, w.Detail)
+				require.NotContains(t, orders, w.Order)
+				orders[w.Order] = w.Title
+				require.True(t, strings.HasPrefix(c.Command, native+" "), c.Command)
+				require.NotNil(t, c.HelpCommand(root))
+				matches := commandsuggest.Search(candidates, w.Title)
+				require.NotEmpty(t, matches, w.Title)
+				require.Equal(t, c.Command, matches[0].Command, w.Title)
+				if w.Requires == "Offline preview" {
+					require.True(t, strings.HasSuffix(c.Command, " --dry-run"), c.Command)
+				}
+			}
+			require.Len(t, orders, 10)
+			require.Equal(t, "Report last month's spend", orders[0])
+		})
+	}
+}

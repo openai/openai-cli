@@ -54,7 +54,8 @@ The admin help links to local context, organization workflows, and project setup
 Use `openai profile --help` to save or switch defaults.
 Use `openai org --help` to browse common workflows.
 
-These offline searches suggest commands. The first two examples preview changes without making API requests.
+Run `openai explore` to browse [workflow previews](command-insertion.md#workflow-previews) without an API key.
+You can also search by task. The first two suggested commands preview changes without making API requests.
 
 ```sh
 openai explore "create a production project"
