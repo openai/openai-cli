@@ -328,13 +328,13 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 	// Custom input notes can describe conditional requirements and forms.
 	var inputNote string
 	if content.InputNote == "" {
-		if remaining, matched := remainingInputs(command); !matched {
-			inputNote = synopsisInputNote(command)
-		} else if len(remaining) != 0 {
+		if remaining := remainingInputs(command); len(remaining) != 0 {
 			names, keys := inputLabels(remaining)
 			out.WriteString("\n" + style.render(style.section, "REQUIRED FLAGS NOT SUPPLIED") + "\n")
 			out.WriteString(wrapDescription(names, "  ", width))
 			out.WriteString(wrapDescription(keys, "  ", width))
+		} else {
+			inputNote = synopsisInputNote(command)
 		}
 	}
 

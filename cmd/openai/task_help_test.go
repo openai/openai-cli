@@ -31,8 +31,10 @@ func TestMainTaskHelpRemainingInputs(t *testing.T) {
 	}
 }
 
-func TestMainTaskHelpKeepsReferenceWhenInputsAreUnknown(t *testing.T) {
+func TestMainTaskHelpKeepsReferenceOutsidePartialCommands(t *testing.T) {
 	for _, tc := range []struct{ reference, withInput string }{
+		{"embeddings create --help", "embeddings create --model private --input private --help"},
+		{"vector-stores files retrieve --help", "vector-stores files retrieve private --file-id private --help"},
 		{"chat completions create --help", "chat completions create --model private --request-file @private --help"},
 		{"files upload --help", "files upload private --help"},
 		{"images edit --help", "images edit --prompt private --help"},

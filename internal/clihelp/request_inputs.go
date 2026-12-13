@@ -1,6 +1,7 @@
 package clihelp
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/request"
@@ -10,14 +11,14 @@ import (
 
 // Match only explicit command-line inputs. Help must not inspect values, read
 // stdin or open request files. A complete set of flags does not validate a request.
-func remainingInputs(command *cli.Command) ([]requiredInput, bool) {
+func remainingInputs(command *cli.Command) []requiredInput {
 	meta := command.Root().Metadata
 	if meta["help-selected-command"] != command || command.Args() == nil {
-		return nil, false
+		return nil
 	}
 	explicit, _ := meta["help-supplied-flags"].(map[cli.Flag]bool)
 	if (len(explicit) == 0 && command.NArg() == 0) || explicit[request.RequestFileFlag(command)] {
-		return nil, false
+		return nil
 	}
 	supplied := make(map[cli.Flag]bool)
 	for flag := range explicit {
@@ -40,18 +41,15 @@ func remainingInputs(command *cli.Command) ([]requiredInput, bool) {
 		}
 	}
 	if operands > 0 {
-		return nil, false
+		return nil
 	}
-	var remaining []requiredInput
-	matched := false
-	for _, input := range requiredInputs(flags) {
-		if supplied[input.flag] {
-			matched = true
-		} else {
-			remaining = append(remaining, input)
-		}
+	inputs := requiredInputs(flags)
+	remaining := slices.DeleteFunc(inputs, func(input requiredInput) bool { return supplied[input.flag] })
+	// Keep the reference intact unless the command is partially filled in.
+	if len(remaining) == len(inputs) {
+		return nil
 	}
-	return remaining, matched
+	return remaining
 }
 
 // DescribeRequestInputs annotates generated handlers before handwritten commands
