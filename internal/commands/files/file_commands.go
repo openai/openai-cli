@@ -50,14 +50,14 @@ func Configure(root *cli.Command) {
 		return
 	}
 	files.Usage = "Upload, inspect, and download files."
-	files.Description = "Existing create, retrieve, and content commands remain available."
+	files.Description = "Use upload for a local file, get for metadata, and download for contents.\nExisting create, retrieve, and content commands remain available."
 	if files.Metadata == nil {
 		files.Metadata = map[string]any{}
 	}
 	files.Metadata["help-content"] = clihelp.Content{
 		Description: files.Description,
 		InputNote: "For restricted keys, check permissions on both the key and your project role. " +
-			"Uploads require Files Write. Use Files Read to list, get, or download files.",
+			"Uploads require Files Write. Listing, inspecting, and downloading files require Files Read.",
 		Examples: []clihelp.Example{
 			{Description: "Upload a file for Batch:", Command: `files upload "sample file.jsonl" --purpose batch`},
 			{Description: "Inspect its metadata with the returned ID in place of file-example:", Command: `files get file-example`},
@@ -79,7 +79,7 @@ func Configure(root *cli.Command) {
 				"The existing piped JSON/YAML keys are file and purpose.",
 			Description: upload.Description,
 			Examples: []clihelp.Example{
-				{Description: "Upload an existing file:", Command: `files upload "upload space.txt" --purpose user_data`},
+				{Description: "Upload a local file:", Command: `files upload "upload space.txt" --purpose user_data`},
 			},
 		}
 		upload.Arguments = []cli.Argument{&cli.StringArgs{Name: "path", Max: 1}}
@@ -140,7 +140,7 @@ func Configure(root *cli.Command) {
 				return next(context.WithValue(ctx, fileCommandKey{}, fileGetCommand), command)
 			}
 		} else {
-			command.Description = "Use --output PATH to save the contents, or redirect stdout to a file.\n" +
+			command.Description = "Use --output PATH to save the contents, or redirect stdout to a file. The CLI overwrites an existing file at PATH.\n" +
 				"Use --output - to force stdout. In a terminal, the CLI displays text and saves binary files by default."
 		}
 		if command.Metadata == nil {

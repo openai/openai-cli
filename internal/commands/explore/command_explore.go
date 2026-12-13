@@ -86,6 +86,7 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "file permissions", AnyWordOrder: true},
 		{Text: "permissions for files"},
 	},
+	"files list": {{Text: "files list permissions"}},
 	"files upload": {
 		// AnyWordOrder would also promote this command for "files JSONL".
 		{Text: "upload a JSONL file"},

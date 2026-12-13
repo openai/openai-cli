@@ -588,7 +588,7 @@ func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
 		path  string
 		wants []string
 	}{
-		{"files", []string{"both the key and your project role", "Uploads require Files Write.", "Use Files Read to list, get, or download files."}},
+		{"files", []string{"both the key and your project role", "Uploads require Files Write.", "Listing, inspecting, and downloading files require Files Read."}},
 		{"files upload", []string{write}},
 		{"files create", []string{write}},
 		{"files get", []string{read}},
