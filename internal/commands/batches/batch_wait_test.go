@@ -80,7 +80,7 @@ func TestBatchCreateHintRequiresVerifiableReceipt(t *testing.T) {
 	} {
 		t.Run(tc.body, func(t *testing.T) {
 			var stderr bytes.Buffer
-			cmd := &cli.Command{Name: "create", Flags: []cli.Flag{&cli.StringFlag{Name: "input-file-id"}},
+			cmd := &cli.Command{Name: "create", Metadata: map[string]any{batchCreateInputKey: "file_one"},
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					return ShowNextCommand(gjson.Parse(tc.body), HintOptions{
 						Context: context.WithValue(ctx, batchCreateContextKey{}, cmd),
@@ -89,7 +89,7 @@ func TestBatchCreateHintRequiresVerifiableReceipt(t *testing.T) {
 					})
 				},
 			}
-			if err := cmd.Run(t.Context(), []string{"create", "--input-file-id", "file_one"}); err != nil {
+			if err := cmd.Run(t.Context(), []string{"create"}); err != nil {
 				t.Fatal(err)
 			}
 			if tc.hint && !bytes.Contains(stderr.Bytes(), []byte("batches retrieve --batch-id=batch_ok --wait")) || !tc.hint && stderr.Len() > 0 {

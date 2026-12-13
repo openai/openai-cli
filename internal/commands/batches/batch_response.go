@@ -92,7 +92,7 @@ func batchMatchesInput(batch gjson.Result, expected string) bool {
 	if !valid || !input.Exists() {
 		return valid
 	}
-	return input.Type == gjson.String && input.Str != "" && (expected == "" || input.Str == expected)
+	return input.Type == gjson.String && input.Str != "" && input.Str == expected
 }
 
 // A missing, null or empty file ID means no file is available. A conflicting

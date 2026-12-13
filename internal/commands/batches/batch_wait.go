@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/readable"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -66,6 +67,16 @@ func batchContextError(err error) error {
 
 type batchCreateContextKey struct{}
 
+const batchCreateInputKey = "batch-create-input-file-id"
+
+// ObserveCreateInput remembers only the file ID sent by this create command.
+// The flag value alone does not include piped JSON or YAML.
+func ObserveCreateInput(cmd *cli.Command, body []byte) {
+	if _, ok := cmd.Metadata[batchCreateInputKey]; ok {
+		cmd.Metadata[batchCreateInputKey] = gjson.GetBytes(body, "input_file_id").Str
+	}
+}
+
 func (w workflow) configureBatchCommands(root *cli.Command) {
 	for _, resource := range root.Commands {
 		if resource.Name != "batches" {
@@ -85,7 +96,9 @@ func (w workflow) configureBatchCommands(root *cli.Command) {
 				submit = w.newBatchSubmitCommand(command)
 				previous := command.Action
 				command.Action = func(ctx context.Context, cmd *cli.Command) error {
-					return previous(context.WithValue(ctx, batchCreateContextKey{}, cmd), cmd)
+					create := localcommands.CloneResourceCommand(cmd)
+					create.Metadata[batchCreateInputKey] = ""
+					return previous(context.WithValue(ctx, batchCreateContextKey{}, create), create)
 				}
 			case "retrieve":
 				command.Flags = append(command.Flags,
@@ -363,7 +376,10 @@ func ShowNextCommand(batch gjson.Result, opts HintOptions) error {
 		return nil
 	}
 	id := batchHintID(batch)
-	if id == "" || cmd.Name == "create" && !batchMatchesInput(batch, cmd.String("input-file-id")) {
+	if id == "" {
+		return nil
+	}
+	if input, create := cmd.Metadata[batchCreateInputKey].(string); create && (input == "" || !batchMatchesInput(batch, input)) {
 		return nil
 	}
 	if batchHintNeedsRequestOptions(cmd.Root()) {
