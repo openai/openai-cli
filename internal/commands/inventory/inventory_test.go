@@ -249,3 +249,22 @@ func TestPartialFailureAndCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestOpaqueCursorDecoding(t *testing.T) {
+	for _, name := range []string{"groups", "roles", "health_alert_rules"} {
+		t.Run(name, func(t *testing.T) {
+			f := testFamily(name)
+			object := "list"
+			if f.pageCursor {
+				object = "page"
+			}
+			prefix := `{"object":"` + object + `","data":[],"has_more":true,"next":"`
+			if _, more, next, err := projectPage([]byte(prefix+`\ud800"}`), f, "proj_example", nil); err != errInvalid || more || next != "" {
+				t.Error("accepted a damaged cursor")
+			}
+			if _, more, next, err := projectPage([]byte(prefix+`\ufffd"}`), f, "proj_example", nil); err != nil || !more || next != "\uFFFD" {
+				t.Error("lost a genuine replacement character")
+			}
+		})
+	}
+}

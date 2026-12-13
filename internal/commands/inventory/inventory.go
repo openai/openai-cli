@@ -303,7 +303,7 @@ func stringField(raw json.RawMessage) (string, bool) {
 
 // encoding/json replaces unpaired surrogates with U+FFFD. Check the original
 // escapes only when decoding could have introduced a replacement character.
-func losslessGroupCursor(raw json.RawMessage, decoded string) bool {
+func losslessCursor(raw json.RawMessage, decoded string) bool {
 	if !strings.ContainsRune(decoded, utf8.RuneError) {
 		return true
 	}
@@ -565,7 +565,7 @@ func projectPage(body []byte, f family, project string, secrets []string) ([]map
 			if !ok || !validCursor {
 				return nil, false, "", errInvalid
 			}
-			if f.name == "groups" && !losslessGroupCursor(envelope["next"], cursor) {
+			if !losslessCursor(envelope["next"], cursor) {
 				return nil, false, "", errInvalid
 			}
 			return items, more, cursor, nil

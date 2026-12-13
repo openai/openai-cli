@@ -167,3 +167,26 @@ func TestInventoryUnknownOperandNeverRequests(t *testing.T) {
 		t.Fatalf("unexpected requests: %d", calls.Load())
 	}
 }
+
+func TestInventoryExportScopeAndHelp(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	env := inventoryScopeEnv(server)
+	for _, args := range [][]string{
+		{"openai", "inventory", "--family", "files", "export", "--project-id", "proj_scope"},
+		{"openai", "inventory", "--project-id", "proj_other", "export", "--project-id", "proj_scope", "--family", "files"},
+	} {
+		got := runMainDispatchWithEnv(t, "bash", env, args...)
+		if got.code == 0 || calls.Load() != 0 || !strings.Contains(got.stderr, "after export") {
+			t.Errorf("misplaced selector: exit=%d requests=%d stderr=%q", got.code, calls.Load(), got.stderr)
+		}
+	}
+	help := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "export", "--help")
+	if help.code != 0 || !strings.Contains(help.stdout, "inventory export --project-id proj_example --family files") {
+		t.Error("export help must demonstrate a scoped JSON export")
+	}
+}

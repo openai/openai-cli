@@ -35,6 +35,10 @@ func Register(root *cli.Command, policy Options) {
 }
 
 func newCommand(name string, policy Options, export bool) *cli.Command {
+	example := clihelp.Example{Description: "Inspect one project's supported metadata.", Command: "inventory --project-id proj_example"}
+	if export {
+		example = clihelp.Example{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --family files"}
+	}
 	return &cli.Command{
 		Name: name, Usage: "Read selected project resource metadata with conservative redaction.", HideHelpCommand: true,
 		Flags: []cli.Flag{
@@ -49,10 +53,7 @@ func newCommand(name string, policy Options, export bool) *cli.Command {
 				"Export writes a versioned, projected JSON report to stdout, including partial results; incomplete reports exit nonzero. " +
 				"No resource contents, raw fields, key values, or effective/inherited access graph are exported. " +
 				"No stdin, transformations, debug capture, or Authorization or method/route override headers. This is not a backup or transactional snapshot.",
-			Examples: []clihelp.Example{
-				{Description: "Inspect one project's supported metadata.", Command: "inventory --project-id proj_example"},
-				{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --family files"},
-			},
+			Examples: []clihelp.Example{example},
 		}},
 		Action: func(ctx context.Context, cmd *cli.Command) error { return run(ctx, cmd, policy, export) },
 	}
@@ -62,6 +63,12 @@ func localError(message string) error { return &commands.LocalError{Message: mes
 
 func run(parent context.Context, cmd *cli.Command, policy Options, export bool) error {
 	root := cmd.Root()
+	if export {
+		parentCommand := cmd.Lineage()[1]
+		if parentCommand.IsSet("family") || parentCommand.IsSet("project-id") {
+			return localError("Place --project-id and --family after export.")
+		}
+	}
 	if cmd.Args().Present() {
 		return localError("Inventory takes no positional arguments.")
 	}
