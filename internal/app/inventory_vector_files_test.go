@@ -202,7 +202,7 @@ func TestInventoryVectorFilesPartialRead(t *testing.T) {
 	if err == nil || len(calls) != len(want) {
 		t.Fatal("partial text inventory did not return an error and expected request count")
 	}
-	for _, s := range []string{"Parent discovery: complete", "store results: 2 (incomplete: 1)", "known stores without a result: 0", "Use inventory export for projected records and coverage."} {
+	for _, s := range []string{"1 of 2 checks complete", "Vector store files   2 found so far", "Store discovery: complete", "File checks complete for 1 of 2 known stores.", "Check API key permissions", "inventory export --project-id proj_synthetic --family vector_store_files"} {
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("text summary missing %q", s)
 		}
@@ -216,13 +216,13 @@ func TestInventoryVectorFilesPartialRead(t *testing.T) {
 
 func TestInventoryVectorFilesTextDiscovery(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		status          int
-		body, discovery string
-		wantErr         bool
+		name    string
+		status  int
+		body    string
+		wantErr bool
 	}{
-		{"empty", 200, `{"object":"list","data":[],"has_more":false}`, "complete", false},
-		{"denied", 403, "fixture-private-body", "permission_denied", true},
+		{"empty", 200, `{"object":"list","data":[],"has_more":false}`, false},
+		{"denied", 403, "fixture-private-body", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -245,12 +245,16 @@ func TestInventoryVectorFilesTextDiscovery(t *testing.T) {
 			if <-calls != "/v1/vector_stores" {
 				t.Fatal("unexpected child request")
 			}
-			wantComplete := "true"
+			want := []string{"2 of 2 checks complete", "Vector stores           0", "Vector store files      0"}
 			if tc.wantErr {
-				wantComplete = "false"
+				want = []string{"0 of 2 checks complete", "Vector stores   Unknown (permission denied, HTTP 403)", "Vector store files   Unknown", "Store discovery: permission denied"}
 			}
-			want := "Parent discovery: " + tc.discovery + "; store results: 0 (incomplete: 0); known stores without a result: 0"
-			if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), "Complete for selected families: "+wantComplete) || strings.Contains(out.String(), "fixture-private-body") {
+			for _, fragment := range want {
+				if !strings.Contains(out.String(), fragment) {
+					t.Errorf("missing %q in %q", fragment, out.String())
+				}
+			}
+			if strings.Contains(out.String(), "fixture-private-body") {
 				t.Fatal("incorrect discovery summary or private value")
 			}
 		})

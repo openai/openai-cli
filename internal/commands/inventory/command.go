@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -212,25 +211,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	if format == "json" {
 		err = json.NewEncoder(writer).Encode(result)
 	} else {
-		_, err = fmt.Fprintf(writer, "Project inventory: %s\nComplete for selected families: %t\n", target, result.Complete)
-		for _, f := range result.Families {
-			if err != nil {
-				break
-			}
-			_, err = fmt.Fprintf(writer, "%s: %s (items: %d, validated reads: %d)\n", f.Name, f.Status, len(f.Items), f.Pages)
-			if err == nil && f.ParentDiscovery != nil && f.Parents != nil && f.UnattemptedParents != nil {
-				incomplete := 0
-				for _, p := range *f.Parents {
-					if !p.Complete {
-						incomplete++
-					}
-				}
-				_, err = fmt.Fprintf(writer, "  Parent discovery: %s; store results: %d (incomplete: %d); known stores without a result: %d\n", f.ParentDiscovery.Status, len(*f.Parents), incomplete, *f.UnattemptedParents)
-			}
-		}
-		if err == nil {
-			_, err = fmt.Fprintf(writer, "Omitted families: %s\nUse inventory export for projected records and coverage. Permission denial is unknown, not empty.\n%s\n", strings.Join(result.Omitted, ", "), result.Redaction)
-		}
+		_, err = writer.WriteString(textSummary(result, clihelp.DisplayInvocation(root), root.Writer))
 	}
 	if err != nil {
 		return localError("Could not write inventory. Check the output file or pipe; output may be incomplete.")
@@ -239,6 +220,9 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		return localError("Inventory canceled. Output may be incomplete; check the exit status before using it.")
 	}
 	if !result.Complete {
+		if format == "text" {
+			return localError("Inventory incomplete.")
+		}
 		return localError("Inventory incomplete. Inspect per-family status; retained items are only the validated pages. Check credentials, permissions, and connectivity before retrying.")
 	}
 	return nil

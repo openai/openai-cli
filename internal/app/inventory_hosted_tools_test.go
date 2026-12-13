@@ -175,7 +175,7 @@ func TestInventoryHostedToolsTextSummary(t *testing.T) {
 	if err != nil || calls.Load() != 1 {
 		t.Fatalf("text summary failed: calls=%d err=%v", calls.Load(), err)
 	}
-	for _, want := range []string{"hosted_tools: complete (items: 1, validated reads: 1)", "Use inventory export for projected records", "Permission denial is unknown, not empty."} {
+	for _, want := range []string{"proj_synthetic  ·  1 of 1 check complete", "Hosted tools           3 of 5 enabled", "openai inventory export --project-id proj_synthetic --family hosted_tools"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("text summary missing %q", want)
 		}

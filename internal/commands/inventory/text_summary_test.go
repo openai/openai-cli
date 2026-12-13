@@ -1,0 +1,81 @@
+package inventory
+
+import (
+	"io"
+	"math"
+	"strings"
+	"testing"
+)
+
+func TestTextSummary(t *testing.T) {
+	r := report{
+		Scope:   scope{ProjectID: "proj_demo"},
+		Filters: []string{"project", "files", "users", "api_keys", "certificates", "model_permissions", "data_retention"},
+		Families: []familyResult{
+			{Name: "project", Selected: true, Complete: true, Items: []map[string]any{{"status": "active"}}},
+			{Name: "files", Selected: true, Complete: true, Items: make([]map[string]any, 1240)},
+			{Name: "vector_stores", Status: "not_selected"},
+			{Name: "users", Selected: true, Complete: true, Items: []map[string]any{{"id": "hidden"}}},
+			{Name: "api_keys", Selected: true, Status: "permission_denied", HTTPStatus: 403},
+			{Name: "certificates", Selected: true, Complete: true},
+			{Name: "model_permissions", Selected: true, Complete: true, Items: []map[string]any{{"mode": "deny_list", "model_ids": []string{"hidden"}}}},
+			{Name: "data_retention", Selected: true, Complete: true, Items: []map[string]any{{"type": "organization_default"}}},
+		},
+	}
+	const want = `proj_demo  ·  Active  ·  6 of 7 checks complete
+
+API keys   Unknown (permission denied, HTTP 403)
+           Check Admin API key permissions for this project.
+
+Storage
+  Files               1,240
+
+Access
+  Users                   1      Certificates           0
+
+Settings
+  Model permissions      1 model on the deny list
+  Data retention         Organization default
+
+For records and coverage, run
+  openai inventory export --project-id proj_demo --family project --family files --family users --family api_keys --family certificates --family model_permissions --family data_retention
+`
+	if got := textSummary(r, "openai", io.Discard); got != want {
+		t.Fatalf("unexpected text summary:\n%s", got)
+	}
+}
+
+func TestTextSummaryIncompletePages(t *testing.T) {
+	r := report{Scope: scope{ProjectID: "proj_demo"}, Filters: []string{"files"}, Families: []familyResult{
+		{Name: "files", Selected: true, Status: "permission_denied", HTTPStatus: 403, Items: []map[string]any{{"id": "file_private"}}},
+	}}
+	got := textSummary(r, "'./my cli'", io.Discard)
+	for _, want := range []string{"0 of 1 check complete", "Files   1 found so far (permission denied, HTTP 403)", "Check API key permissions", "'./my cli' inventory export --project-id proj_demo --family files"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "file_private") || strings.Contains(got, "Admin") || strings.Contains(got, "Storage") {
+		t.Fatalf("unexpected detail in partial report: %q", got)
+	}
+}
+
+func TestTextSpendLimit(t *testing.T) {
+	for _, tc := range []struct {
+		cents        int64
+		status, want string
+	}{
+		{50000, "enforcing", "$500 USD/month (enforced)"},
+		{0, "inactive", "$0 USD/month (inactive)"},
+		{5, "enforcing", "$0.05 USD/month (enforced)"},
+		{120, "inactive", "$1.20 USD/month (inactive)"},
+		{-1, "inactive", "-$0.01 USD/month (inactive)"},
+		{math.MaxInt64, "enforcing", "$92233720368547758.07 USD/month (enforced)"},
+		{math.MinInt64, "inactive", "-$92233720368547758.08 USD/month (inactive)"},
+	} {
+		f := familyResult{Name: "spend_limit", Items: []map[string]any{{"threshold_amount": tc.cents, "enforcement": map[string]any{"status": tc.status}}}}
+		if got := settingValue(f); got != tc.want {
+			t.Errorf("%d cents: got %q, want %q", tc.cents, got, tc.want)
+		}
+	}
+}

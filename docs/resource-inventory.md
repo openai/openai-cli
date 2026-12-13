@@ -10,6 +10,15 @@ openai inventory --project-id proj_example --family files --family vector_stores
 openai inventory export --project-id proj_example
 ```
 
+The text summary groups successful checks under Storage, Access and Settings.
+It shows the project status when available. It counts selected checks, including required vector store discovery.
+A zero count means a complete read found no visible records.
+An incomplete read shows `Unknown` or the number of records found so far.
+The export example retains your family selection. Reuse your connection and profile options when running it.
+
+The summary can reveal sensitive policy settings, including the monthly spend limit and its enforcement status.
+JSON keeps the original amount in cents and includes detailed coverage.
+
 Use an ordinary API key for files/vector stores and an Admin API key for management
 families. Both can be configured through the existing credential environment
 variables. The command selects them separately; an admin credential is never used
