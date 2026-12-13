@@ -137,7 +137,7 @@ Direct HTTP 401/403 responses report an access rejection.
 Correct access before retrying the failed operation.
 If upload succeeded, reuse its file ID with `create` instead of repeating `submit`.
 Transport failures, server failures, and redirected access failures can leave the mutation outcome uncertain.
-The CLI also stops if an upload or creation receipt contains conflicting IDs or multiple JSON documents.
+The CLI also stops for blank or conflicting receipt IDs, or multiple JSON documents in one response.
 An ambiguous upload receipt stops creation. An ambiguous creation receipt stops automatic waiting.
 Check `files list` after an uncertain upload, or `batches list` after uncertain creation.
 Reuse the same connection and project settings.
@@ -189,7 +189,7 @@ Output expiration accepts 3,600 through 2,592,000 seconds, anchored at `created_
 The CLI forwards fields without adding endpoint or model restrictions.
 
 The [Batch creation reference](https://developers.openai.com/api/reference/resources/batches/methods/create) lists the supported OpenAI endpoints, including `/v1/images/generations` and `/v1/images/edits`.
-OpenAI [retired the Videos API](https://developers.openai.com/api/docs/deprecations) on September 24, 2026.
+OpenAI [retired the Videos API](https://developers.openai.com/api/docs/guides/your-data) on September 24, 2026.
 The CLI still recognizes `/v1/videos` for compatible servers.
 
 ## Wait and save results
@@ -487,11 +487,10 @@ openai --format json batches results batch_example --custom-id example-1 --match
 
 Readable results omit reviewed configuration fields that repeat request settings.
 They show active image compression and any input transformations.
-When a reasoning item contains only encrypted data, the readable view marks its position without printing the ciphertext.
-Use `--format json` to retrieve the encrypted data.
+Compact results mark the position of encrypted-only reasoning items without printing their ciphertext.
 JSON, JSONL, raw output, and extraction retain the complete selected data.
 Large records and unfamiliar structures use a labeled detailed view.
-The detailed view preserves complete content without imposing a new size limit.
+The detailed view preserves complete content, including any ciphertext, without imposing a new size limit.
 
 The response contains a `data` array and supports normal output formats and extraction.
 The explorer supports interactive inspection when a terminal is available.

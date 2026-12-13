@@ -235,10 +235,10 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 			return batchError("The API returned invalid batch JSON. Local waiting stopped; retrieve the batch again to check its status.")
 		}
 		batch := gjson.ParseBytes(raw)
-		returnedID, unique := batchIDField(batch, "id")
-		if !unique || returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
+		returnedID, validID := batchIDField(batch, "id")
+		if !validID || returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
 			identity := &batchIdentityError{Requested: id}
-			if unique && returnedID.Type == gjson.String {
+			if validID && returnedID.Type == gjson.String {
 				identity.Returned = &returnedID.Str
 			}
 			return &WorkflowError{message: identity.Error(), cause: identity}

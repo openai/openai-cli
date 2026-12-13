@@ -95,8 +95,8 @@ func submitBatchRequest(ctx context.Context, client openai.Client, options []opt
 		return state, batchError("The batch creation response did not contain a batch ID that the CLI could verify.")
 	}
 	// Compatible servers may omit the input file, but must not contradict it.
-	input, unique := batchIDField(receipt, "input_file_id")
-	if !unique || input.Exists() && input.Str != inputFileID {
+	input, valid := batchIDField(receipt, "input_file_id")
+	if !valid || input.Exists() && input.Str != inputFileID {
 		return state, batchError("The batch creation response did not match the submitted input file ID.")
 	}
 	var batch openai.Batch

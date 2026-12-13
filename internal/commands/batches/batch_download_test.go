@@ -440,6 +440,7 @@ func TestBatchFileResponseIdentity(t *testing.T) {
 		{"duplicate", `{"id":"123","\u0069d":"batch_other",` + files},
 		{"duplicate_files", `{"id":"123","input_file_id":"other","output_file_id":"other","error_file_id":"other",` + files},
 		{"numeric_files", `{"id":"123","input_file_id":456,"output_file_id":456,"error_file_id":456}`},
+		{"blank_files", `{"id":"123","input_file_id":" ","output_file_id":"\t","error_file_id":" \t "}`},
 		{"second_document", `{"id":"123",` + files + `{"id":"batch_other"}`},
 	} {
 		for _, mode := range []string{"download", "stdout", "results", "match"} {
