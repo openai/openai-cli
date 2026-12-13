@@ -43,7 +43,11 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 		return nil
 	}
 	for id, name := range names {
-		if counts[name] > 1 || ids[name] || strings.EqualFold(name, "total") || name == "(unattributed)" {
+		// A literal name like "Sales (proj_a)" can otherwise impersonate
+		// the disambiguated label for a second project called "Sales".
+		suffix := strings.LastIndex(name, " (")
+		hasID := suffix >= 0 && strings.HasSuffix(name, ")") && ids[name[suffix+2:len(name)-1]]
+		if counts[name] > 1 || ids[name] || hasID {
 			names[id] = name + " (" + id + ")"
 		}
 	}

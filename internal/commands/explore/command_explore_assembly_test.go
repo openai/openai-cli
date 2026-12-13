@@ -48,6 +48,9 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 			path, _, _ := strings.Cut(command, " --")
 			target := root
 			for _, name := range strings.Split(path, " ") {
+				if len(target.Commands) == 0 {
+					break // Positional example arguments follow the leaf command.
+				}
 				target = target.Command(name)
 				require.NotNil(t, target, "unknown command in task phrase registry: %s", path)
 				require.Equal(t, name, target.Name, "use the canonical command path")
@@ -58,6 +61,7 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 					require.NotEmpty(t, strings.TrimSpace(phrase.Text), "task phrase cannot be blank")
 					matches := commandsuggest.Search(candidates, phrase.Text)
 					require.NotEmpty(t, matches, "no results for %q", phrase.Text)
+					require.Same(t, target, matches[0].HelpCommand(root))
 					require.Equal(t, "openai "+command, strings.TrimSuffix(matches[0].Command, " --help"),
 						"first result for %q", phrase.Text)
 				})

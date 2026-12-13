@@ -44,11 +44,10 @@ func Register(root *cli.Command, options Options) {
 			Metadata: map[string]any{
 				admin.CredentialsRequiredMetadata: true,
 				"help-content": clihelp.Content{
-					Description: "Requires an organization Admin API key. Start is inclusive; end is exclusive. " +
-						"The Costs API reports whole UTC days. Both dates must start at midnight UTC. " +
-						"Terminal project reports look up names when permitted. Redirect for exact IDs and amounts. " +
-						"Supports --format text or json, or --export csv. " +
-						"Does not read stdin or support --transform or --raw-output.",
+					Description: "Requires an organization Admin API key. The Costs API uses whole UTC days. " +
+						"Both dates must start at midnight UTC, even with --timezone. Repeat --project-id to filter. " +
+						"Terminal reports look up project names when permitted. " +
+						"Use --format json or --export csv for IDs and exact amounts.",
 					Examples: []clihelp.Example{
 						{Description: "Report the last 30 complete UTC days:", Command: "costs report --since 30d"},
 						{Description: "Compare the last 30 days with the preceding 30 days:", Command: "costs report --since 30d --compare previous"},

@@ -113,6 +113,14 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "voice cloning"},
 	},
 	"audio voices delete": {{Text: "delete a custom voice", AnyWordOrder: true}},
+	"admin org projects create production --geography eu --dry-run": {
+		{Text: "create a production project"},
+		{Text: "create production project"},
+	},
+	"org members invite alice@example.com --project production --dry-run": {
+		{Text: "invite a teammate"},
+		{Text: "invite teammate"},
+	},
 	"org costs report --period last-month": {
 		{Text: "how much did I spend last month"},
 		{Text: "how much did we spend last month"},
@@ -132,6 +140,8 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "which keys are stale"},
 		{Text: "which API keys are unused"},
 		{Text: "which API keys are stale"},
+		{Text: "which project keys are unused"},
+		{Text: "which project keys are stale"},
 	},
 }
 

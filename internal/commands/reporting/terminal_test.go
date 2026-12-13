@@ -22,3 +22,11 @@ func TestTerminalDateRange(t *testing.T) {
 		require.Equal(t, test.want, DateRange(date(test.from), date(test.to), "UTC"))
 	}
 }
+
+func TestTerminalLiteralLabels(t *testing.T) {
+	for _, label := range []string{"Total", "total", "(unattributed)", "(empty ID)", "(empty project ID)", "(empty line item)"} {
+		require.Equal(t, `"`+label+`"`, GroupLabel(label))
+		require.NotEqual(t, GroupLabel(label), GroupLabel(`"`+label+`"`))
+	}
+	require.Equal(t, "Research", GroupLabel("Research"))
+}

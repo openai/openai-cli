@@ -375,14 +375,18 @@ func writeActivity(ctx context.Context, out io.Writer, dimension string, summary
 	if _, err := fmt.Fprintln(table, strings.Join(header, "\t")); err != nil {
 		return err
 	}
-	if tty {
-		totals, err := transform.UsageTotals(ctx, summary.Rows, activity.metrics)
-		if err != nil {
-			return err
+	writeRow := func(group string, counts map[string]*string) error {
+		record := []string{group}
+		for _, metric := range activity.metrics {
+			value := counts[metric.Name]
+			if tty && value != nil {
+				record = append(record, reporting.Digits(*value))
+			} else {
+				record = append(record, valueOr(value, "unknown"))
+			}
 		}
-		if totals != nil {
-			summary.Rows = append(summary.Rows, transform.UsageRow{GroupID: new("Total"), Metrics: totals})
-		}
+		_, err := fmt.Fprintln(table, strings.Join(record, "\t"))
+		return err
 	}
 	for _, row := range summary.Rows {
 		if err := ctx.Err(); err != nil {
@@ -390,25 +394,31 @@ func writeActivity(ctx context.Context, out io.Writer, dimension string, summary
 		}
 		group := "(unattributed)"
 		if row.GroupID != nil {
-			group = safeCell(*row.GroupID)
-			if name := projectNames[*row.GroupID]; name != "" {
-				group = safeCell(name)
+			group = *row.GroupID
+			if name := projectNames[group]; name != "" {
+				group = name
 			}
+			if tty {
+				group = reporting.GroupLabel(group)
+			}
+			group = safeCell(group)
 			if group == "" {
 				group = "(empty ID)"
 			}
 		}
-		record := []string{group}
-		for _, metric := range activity.metrics {
-			value := row.Metrics[metric.Name]
-			if tty && value != nil {
-				record = append(record, reporting.Digits(*value))
-			} else {
-				record = append(record, valueOr(value, "unknown"))
-			}
-		}
-		if _, err := fmt.Fprintln(table, strings.Join(record, "\t")); err != nil {
+		if err := writeRow(group, row.Metrics); err != nil {
 			return err
+		}
+	}
+	if tty {
+		totals, err := transform.UsageTotals(ctx, summary.Rows, activity.metrics)
+		if err != nil {
+			return err
+		}
+		if totals != nil {
+			if err := writeRow("Total", totals); err != nil {
+				return err
+			}
 		}
 	}
 	return table.Flush()

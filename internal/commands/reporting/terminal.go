@@ -1,6 +1,7 @@
 package reporting
 
 import (
+	"strconv"
 	"strings"
 	"time"
 )
@@ -35,4 +36,14 @@ func Digits(value string) string {
 		out.WriteString(value[i : i+3])
 	}
 	return out.String()
+}
+
+// GroupLabel distinguishes literal API labels from totals and missing IDs.
+// Quote leading quotes too so a literal quoted name cannot collide.
+func GroupLabel(value string) string {
+	if strings.HasPrefix(value, `"`) || strings.EqualFold(value, "total") ||
+		value == "(unattributed)" || value == "(empty ID)" || value == "(empty project ID)" || value == "(empty line item)" {
+		return strconv.Quote(value)
+	}
+	return value
 }

@@ -306,7 +306,7 @@ func taskQuery(query string) string {
 		}
 	}
 	query = strings.TrimSuffix(query, "?")
-	for _, prefix := range []string{"how do i ", "how can i ", "i want to ", "please "} {
+	for _, prefix := range []string{"how do i ", "how can i ", "i want to ", "please ", "what was my ", "what was our "} {
 		query = strings.TrimPrefix(query, prefix)
 	}
 	words := strings.Fields(strings.ReplaceAll(query, "-", " "))

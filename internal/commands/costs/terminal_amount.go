@@ -57,9 +57,11 @@ func terminalRows(rows, totals []transform.CostRow, names map[string]string) []t
 	for i := range rows {
 		row := &rows[i]
 		if i < count && row.Label != nil {
-			if name := names[*row.Label]; name != "" {
-				row.Label = &name
+			label := *row.Label
+			if name := names[label]; name != "" {
+				label = name
 			}
+			row.Label = new(reporting.GroupLabel(label))
 		}
 		row.Amount = terminalAmount(row.Amount, row.Currency)
 		row.ComparisonAmount = terminalAmount(row.ComparisonAmount, row.Currency)

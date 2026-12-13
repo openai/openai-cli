@@ -26,7 +26,7 @@ func TestMainOrgReportsTerminal(t *testing.T) {
 	const costs = `{"object":"organization.costs.result","project_id":"proj_a","amount":{"currency":"usd","value":1234.994}},
 		{"object":"organization.costs.result","project_id":"proj_b","amount":{"currency":"usd","value":0.004}},
 		{"object":"organization.costs.result","project_id":"proj_c","amount":{"currency":"eur","value":17.05}}`
-	const usage = `{"object":"organization.usage.completions.result","model":"test-a","project_id":"proj_a","input_tokens":10000,"output_tokens":9,"num_model_requests":1234},
+	const usage = `{"object":"organization.usage.completions.result","model":"Total","project_id":"proj_a","input_tokens":10000,"output_tokens":9,"num_model_requests":1234},
 		{"object":"organization.usage.completions.result","model":"test-b","project_id":"proj_b","input_tokens":1,"output_tokens":null,"num_model_requests":3}`
 	var lookups atomic.Int32
 	var deny atomic.Bool
@@ -52,7 +52,7 @@ func TestMainOrgReportsTerminal(t *testing.T) {
 				_, _ = io.WriteString(w, `{"error":{"message":"private message"}}`)
 				return
 			}
-			_, _ = io.WriteString(w, `{"data":[{"id":"proj_b","name":"Research","status":"archived"},{"id":"proj_c","name":"Training"}],"has_more":false}`)
+			_, _ = io.WriteString(w, `{"data":[{"id":"proj_b","name":"Research","status":"archived"},{"id":"proj_c","name":"Research (proj_a)"}],"has_more":false}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -74,7 +74,7 @@ func TestMainOrgReportsTerminal(t *testing.T) {
 	require.Contains(t, cost, "Period: Oct 1–7, 2026 UTC")
 	require.Contains(t, cost, "Research (proj_a)")
 	require.Contains(t, cost, "Research (proj_b)")
-	require.Contains(t, cost, "Training")
+	require.Contains(t, cost, "Research (proj_a) (proj_c)")
 	require.Contains(t, cost, "$1,234.99")
 	require.Contains(t, cost, "<$0.01")
 	require.Regexp(t, `Total +usd +\$1,235\.00`, cost)
@@ -86,7 +86,7 @@ func TestMainOrgReportsTerminal(t *testing.T) {
 	require.Regexp(t, `Total +10,001 +unknown +1,237`, byProject)
 	require.EqualValues(t, 4, lookups.Load())
 	byModel := run("usage", "--group-by", "model")
-	require.Contains(t, byModel, "test-a")
+	require.Regexp(t, `"Total" +10,000 +9 +1,234`, byModel)
 	require.Regexp(t, `Total +10,001 +unknown +1,237`, byModel)
 	for _, resource := range []string{"costs", "usage"} {
 		for _, flags := range [][]string{{"--format", "json"}, {"--export", "csv"}} {
