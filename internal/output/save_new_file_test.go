@@ -122,6 +122,19 @@ func TestSaveNewFileRejectsModifiedContents(t *testing.T) {
 	}
 }
 
+func TestSaveNewFileKeepsInterruptionDuringVerification(t *testing.T) {
+	for _, reason := range []error{context.Canceled, context.DeadlineExceeded} {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		cancel(reason)
+		file, err := os.CreateTemp(t.TempDir(), "stage")
+		require.NoError(t, err)
+		failure := unpublishedFileError(errors.Join(verifyNewFile(ctx, file, nil), file.Close()))
+		require.ErrorIs(t, failure, reason)
+		var storage *DownloadSaveError
+		require.False(t, errors.As(failure, &storage), "interruption must not suggest a storage failure")
+	}
+}
+
 func requireEmptySaveDirectory(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)

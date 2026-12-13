@@ -57,8 +57,10 @@ func SaveNewFile(ctx context.Context, path string, write func(io.Writer) error) 
 	if err = errors.Join(err, DownloadContextError(ctx)); err != nil {
 		return err
 	}
-	if err = errors.Join(file.Sync(), verifyNewFile(ctx, file, digest.Sum(nil)), stage.closeWriter(), stage.verify(), DownloadContextError(ctx)); err != nil {
-		return NewDownloadSaveError("Could not finish the temporary file. Check the output directory and available space.", err)
+	err = errors.Join(file.Sync(), verifyNewFile(ctx, file, digest.Sum(nil)),
+		stage.closeWriter(), stage.verify(), DownloadContextError(ctx))
+	if err != nil {
+		return unpublishedFileError(err)
 	}
 	parent, parentErr := os.Stat(directory)
 	pinned, pinnedErr := stage.root.Stat(".")
@@ -75,10 +77,22 @@ func SaveNewFile(ctx context.Context, path string, write func(io.Writer) error) 
 		case errors.Is(err, os.ErrExist):
 			return NewDownloadSaveError("The destination already exists. Choose a new --output path.", err)
 		default:
-			return NewDownloadSaveError("Could not save the file. Check available space and choose a new --output path.", err)
+			return unpublishedFileError(err)
 		}
 	}
 	return nil
+}
+
+// Leave cancellation to the caller's interruption handler. A cancellation
+// during verification or an exclusive copy is not evidence of a disk error.
+func unpublishedFileError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if errors.Is(err, ErrDownloadDestinationChanged) {
+		return NewDownloadSaveError("The temporary file changed. Check the output directory before retrying.", err)
+	}
+	return NewDownloadSaveError("Could not save the file. Check the output directory and available space.", err)
 }
 
 // Identity checks alone cannot detect a same-inode edit between pages.
