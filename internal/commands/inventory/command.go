@@ -80,10 +80,8 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	if cmd.Args().Present() {
 		return localError("Inventory takes no positional arguments.")
 	}
-	for _, name := range []string{"debug", "debug-body", "debug-sse", "debug-event-timing", "debug-max-bytes", "debug-max-events", "transform", "raw-output", "request-file"} {
-		if root.IsSet(name) || cmd.IsSet(name) {
-			return localError("Inventory does not support debug capture, request files, transforms, or raw output.")
-		}
+	if unsupportedInventoryInput(cmd) {
+		return localError("Inventory does not support debug capture, request files, transforms, or raw output.")
 	}
 	format := root.String("format")
 	if format == "" || format == "auto" {
@@ -102,7 +100,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		return localError("Inventory accepts at most 128 custom header entries and 32768 bytes.")
 	}
 	secrets := request.ConfiguredCredentials(root, os.LookupEnv)
-	secrets = inventoryHeaderValues(secrets, root.StringSlice("header"), os.Getenv("OPENAI_CUSTOM_HEADERS"))
+	secrets = request.AppendPrivateHeaderValues(secrets, root.StringSlice("header"), os.Getenv("OPENAI_CUSTOM_HEADERS"))
 	targets, err := selectProjects(cmd, secrets)
 	if err != nil {
 		return err
@@ -121,45 +119,88 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 			targetScope.OrganizationContext = "configured"
 		}
 	}
+	headers, err := inventoryHeaders(cmd)
+	if err != nil {
+		return err
+	}
+	reader := inventoryPageReader(cmd, policy, headers, "")
+	complete, err := writeReports(parent, root, targets, targetScope, selected, secrets, reader, format)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		if format == "text" {
+			return localError("Inventory incomplete.")
+		}
+		return localError("Inventory incomplete. Inspect per-family status; retained items are only the validated pages. Check credentials, permissions, and connectivity before retrying.")
+	}
+	return nil
+}
+
+func unsupportedInventoryInput(cmd *cli.Command) bool {
+	root := cmd.Root()
+	for _, name := range []string{"debug", "debug-body", "debug-sse", "debug-event-timing"} {
+		if root.Bool(name) || cmd.Bool(name) {
+			return true
+		}
+	}
+	for _, name := range []string{"debug-max-bytes", "debug-max-events", "transform", "raw-output", "request-file"} {
+		if root.IsSet(name) || cmd.IsSet(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func inventoryHeaders(cmd *cli.Command) (http.Header, error) {
 	headers, err := request.Headers(cmd)
 	if err != nil {
-		return localError("Inventory request headers are invalid.")
+		return nil, localError("Inventory request headers are invalid.")
 	}
 	for name := range headers {
-		if inventoryOverrideHeader(name) {
-			return localError("Inventory does not support method or route override headers.")
+		if request.IsRouteOverrideHeader(name) {
+			return nil, localError("Inventory does not support method or route override headers.")
 		}
 	}
 	if _, ok := headers["Authorization"]; ok {
-		return localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
+		return nil, localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
 	}
 	for line := range strings.SplitSeq(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n") {
 		name, _, ok := strings.Cut(line, ":")
-		if ok && inventoryOverrideHeader(name) {
-			return localError("Inventory does not support method or route override headers.")
+		if ok && request.IsRouteOverrideHeader(name) {
+			return nil, localError("Inventory does not support method or route override headers.")
 		}
 		if ok && strings.EqualFold(strings.TrimSpace(name), "Authorization") {
-			return localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
+			return nil, localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
 		}
 	}
+	return headers, nil
+}
+
+// A storage-only caller pins the final Authorization header to a separate
+// project key. Full inventory also supports admin reads and custom gateways.
+func inventoryPageReader(cmd *cli.Command, policy Options, headers http.Header, projectKey string) func(string) readPage {
 	// Only literal headers are accepted; no generic request input/file expansion.
 	prepared := request.HeaderOptions(headers)
 	base := policy.DefaultRequestOptions(cmd)
-	base = append(base, option.WithMaxRetries(0), option.WithHTTPClient(request.DiagnosticClient(root)))
+	base = append(base, option.WithMaxRetries(0), option.WithHTTPClient(request.DiagnosticClient(cmd.Root())))
 	api := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAdminAPIKey(""))...)
 	admin := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAPIKey(""))...)
-	reader := func(target string) readPage {
+	return func(target string) readPage {
 		return func(ctx context.Context, f family, path string, query url.Values) (*http.Response, error) {
 			var response *http.Response
 			opts := append([]option.RequestOption{}, prepared...)
 			opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 				// Enforce scope against the final request, after all flag/environment headers.
 				for name := range req.Header {
-					if inventoryOverrideHeader(name) {
+					if request.IsRouteOverrideHeader(name) {
 						return nil, errInvalid
 					}
 				}
 				if req.Method != http.MethodGet || (req.Header.Get("OpenAI-Project") != "" && req.Header.Get("OpenAI-Project") != target) {
+					return nil, errInvalid
+				}
+				if projectKey != "" && (f.admin || len(req.Header.Values("Authorization")) != 1 || req.Header.Get("Authorization") != "Bearer "+projectKey) {
 					return nil, errInvalid
 				}
 				if target != "" {
@@ -182,17 +223,6 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 			return response, err
 		}
 	}
-	complete, err := writeReports(parent, root, targets, targetScope, selected, secrets, reader, format)
-	if err != nil {
-		return err
-	}
-	if !complete {
-		if format == "text" {
-			return localError("Inventory incomplete.")
-		}
-		return localError("Inventory incomplete. Inspect per-family status; retained items are only the validated pages. Check credentials, permissions, and connectivity before retrying.")
-	}
-	return nil
 }
 
 // inventoryInterruptContext limits the SIGINT handler to collection.
@@ -228,31 +258,6 @@ func inventoryInterruptContext(parent context.Context) (context.Context, func(),
 		cancel()
 	}
 	return ctx, finish, cleanup
-}
-
-// inventoryHeaderValues conservatively protects user-supplied header values
-// from being reflected in projected identifiers. Project context is explicit.
-func inventoryHeaderValues(secrets, headers []string, inherited string) []string {
-	lines := append([]string(nil), headers...)
-	lines = append(lines, strings.Split(inherited, "\n")...)
-	for _, line := range lines {
-		name, value, ok := strings.Cut(line, ":")
-		if !ok || strings.EqualFold(strings.TrimSpace(name), "OpenAI-Project") {
-			continue
-		}
-		if value = strings.TrimSpace(value); value != "" {
-			secrets = append(secrets, value)
-		}
-	}
-	return secrets
-}
-
-func inventoryOverrideHeader(name string) bool {
-	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {
-	case "x-http-method-override", "x-http-method", "x-method-override", "x-original-url", "x-rewrite-url":
-		return true
-	}
-	return false
 }
 
 // inventoryHeadersWithinBudget bounds the custom values used in identifier checks.

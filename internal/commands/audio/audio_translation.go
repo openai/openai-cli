@@ -46,9 +46,10 @@ func ConfigureLiveTranslation(root *cli.Command, policy TranslationOptions) {
 		HideHelpCommand: true,
 		Metadata: map[string]any{
 			"help-content": clihelp.Content{
-				CompactNote: "Choose microphone, audio file, or typed text. Press Enter to start.",
+				CompactNote: "Choose microphone, audio file, or typed text. Press Enter to start. Press H to reopen a saved translation.",
 				Description: "Choose Microphone, Audio file, or Typed text in your terminal. Select a target language.\n" +
 					"Press Enter to start microphone capture, then Space to stop.\n" +
+					"Press M to mute or resume. Press H to read or replay translations saved in the current output folder.\n" +
 					"Audio input uses FFmpeg. Playback uses FFplay. Use --no-playback for captions alone.\n" +
 					"On Windows, provide the DirectShow microphone name with --input-device. Linux uses PulseAudio.",
 				Examples: []clihelp.Example{
@@ -62,6 +63,7 @@ func ConfigureLiveTranslation(root *cli.Command, policy TranslationOptions) {
 			&cli.StringFlag{Name: "file", TakesFile: true, Usage: "Select a local audio file in the terminal"},
 			&cli.StringFlag{Name: "target-language", Value: "en", Usage: "Initial terminal translation language (e.g. fr, es, ja)"},
 			&cli.StringFlag{Name: "input-device", Usage: "Microphone name or macOS audio device index"},
+			&cli.BoolFlag{Name: "timing", Usage: "Report local capture, caption, and translated audio timing after a terminal session"},
 			&cli.BoolFlag{Name: "no-playback", Usage: "Show terminal captions with audio playback off"},
 			&cli.BoolFlag{Name: "noise-reduction", Usage: "Enable near-field noise reduction for terminal audio input"},
 			&cli.StringFlag{Name: "output-dir", Value: audioDefaultSaveFolder, TakesFile: true, Usage: "Parent folder for saved terminal translations"},
@@ -75,17 +77,18 @@ func ConfigureLiveTranslation(root *cli.Command, policy TranslationOptions) {
 	if command == nil {
 		return
 	}
-	command.Usage = "Translate a saved file into English."
-	command.UsageText = "openai audio translate --file AUDIO --model whisper-1 [OPTIONS]"
+	command.Usage = "Translate a saved recording. The default language is English."
+	command.UsageText = "openai audio translate --file AUDIO --model MODEL [OPTIONS]"
 	if command.Metadata == nil {
 		command.Metadata = map[string]any{}
 	}
 	command.Metadata["help-content"] = clihelp.Content{
-		CompactNote: "Supply --file and --model through flags or piped JSON/YAML. Use audio translate-live for interactive translation.",
+		CompactNote: "Supply --file and --model through flags or piped JSON/YAML. Realtime requires FFmpeg. Choose another output language with --target-language fr. Use audio translate-live for interactive translation.",
 		InputNote:   "File translation requires file and model inputs through flags or piped JSON/YAML.",
-		Description: "Translate a saved recording into English. Use audio translate-live for interactive translation. The --live flag opens the browser panel.",
+		Description: "Translate a saved recording with FFmpeg and Realtime. Use --target-language for languages other than English. Use audio translate-live for interactive translation. The --live flag opens the browser panel.",
 		Examples: []clihelp.Example{
-			{Description: "Translate a saved recording into English:", Command: "audio translate --file recording.wav --model whisper-1"},
+			{Description: "Translate a saved recording into English:", Command: "audio translate --file recording.wav --model " + modeldefaults.Translation},
+			{Description: "Translate browser tab audio.", Command: "audio translate --live"},
 		},
 	}
 	next := command.Action
@@ -106,7 +109,7 @@ func ConfigureLiveTranslation(root *cli.Command, policy TranslationOptions) {
 		}
 		for _, name := range []string{"model", "prompt", "response-format", "temperature"} {
 			if command.IsSet(name) {
-				return audioFailure("Use --file and --model for file translation into English. Omit --live.", nil)
+				return audioFailure("Use --file and --model for file translation. Omit --live.", nil)
 			}
 		}
 		return runInteractiveTranslation(ctx, command, policy, true)
@@ -118,7 +121,10 @@ func runInteractiveTranslation(ctx context.Context, command *cli.Command, policy
 		return audioFailure("Live translation does not accept positional arguments. Choose an input in the panel.", nil)
 	}
 	if browser {
-		for _, name := range []string{"file", "target-language", "input-device", "no-playback", "noise-reduction", "output-dir"} {
+		if command.IsSet("target-language") {
+			return audioFailure("Choose the language in the browser panel. Use --target-language for terminal or Realtime file translation.", nil)
+		}
+		for _, name := range []string{"file", "input-device", "no-playback", "noise-reduction", "output-dir", "timing"} {
 			if command.IsSet(name) {
 				return audioFailure("--"+name+" requires terminal translation. Use audio translate-live without --browser.", nil)
 			}
@@ -226,6 +232,11 @@ func connectAudioTranslation(ctx context.Context, config audiolive.Config, optio
 	if config.TranscriptionModel == "" {
 		config.TranscriptionModel = modeldefaults.TranslationTranscript
 	}
+	return openTranslationSession(ctx, config, options)
+}
+
+// File translation only needs translated captions. Interactive sessions also request source captions.
+func openTranslationSession(ctx context.Context, config audiolive.Config, options []option.RequestOption) (audiolive.Session, error) {
 	client := openai.NewClient(options...)
 	var response *http.Response
 	session, err := client.Realtime.ConnectTranslation(ctx, config.Model, realtime.TranslationConnectionOptions{}, option.WithResponseInto(&response))
@@ -242,9 +253,9 @@ func connectAudioTranslation(ctx context.Context, config audiolive.Config, optio
 			session.Abort()
 		}
 	}()
-	input := map[string]any{
-		"transcription":   map[string]string{"model": config.TranscriptionModel},
-		"noise_reduction": nil,
+	input := map[string]any{"noise_reduction": nil}
+	if config.TranscriptionModel != "" {
+		input["transcription"] = map[string]string{"model": config.TranscriptionModel}
 	}
 	if config.NoiseReduction {
 		input["noise_reduction"] = map[string]string{"type": "near_field"}
@@ -294,7 +305,7 @@ type translationEvent struct {
 	ContentIndex int                     `json:"content_index"`
 	Transcript   *string                 `json:"transcript"`
 	Type         string                  `json:"type"`
-	Delta        string                  `json:"delta"`
+	Delta        *string                 `json:"delta"`
 	ElapsedMS    *float64                `json:"elapsed_ms"`
 	Format       string                  `json:"format"`
 	SampleRate   int                     `json:"sample_rate"`
@@ -329,10 +340,15 @@ func (s *apiTranslationSession) Receive(ctx context.Context) (audiolive.Event, e
 			Type: event.Type, Tokens: event.Usage.TotalTokens,
 			InputTokens: event.Usage.InputTokens, OutputTokens: event.Usage.OutputTokens,
 		}
+		if event.Delta != nil {
+			update.Delta = *event.Delta
+		} else if event.Type == "session.output_transcript.delta" || event.Type == "session.output_audio.delta" {
+			return audiolive.Event{}, audiolive.Failure("The service returned an incomplete translation event.")
+		}
 		switch event.Type {
 		case "session.input_transcript.delta", "conversation.item.input_audio_transcription.delta",
 			"input_audio_buffer.transcription.delta", "input_audio_transcription.delta":
-			update.Type, update.Delta = "session.input_transcript.delta", event.Delta
+			update.Type = "session.input_transcript.delta"
 			update.ItemID, update.ContentIndex, update.ElapsedMS = event.ItemID, event.ContentIndex, event.ElapsedMS
 			return update, nil
 		case "session.input_transcript.completed", "conversation.item.input_audio_transcription.completed",
@@ -345,7 +361,7 @@ func (s *apiTranslationSession) Receive(ctx context.Context) (audiolive.Event, e
 			update.ItemID, update.ContentIndex, update.ElapsedMS = event.ItemID, event.ContentIndex, event.ElapsedMS
 			return update, nil
 		case "session.output_transcript.delta", "session.output_audio.delta", "session.closed":
-			update.Delta, update.ElapsedMS = event.Delta, event.ElapsedMS
+			update.ElapsedMS = event.ElapsedMS
 			update.Format, update.SampleRate, update.Channels = event.Format, event.SampleRate, event.Channels
 			return update, nil
 		case "error":

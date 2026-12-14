@@ -79,7 +79,7 @@ func readObject(dec *json.Decoder, keep func(string) bool, data func() error) (m
 }
 
 func (f family) recordField(key string) bool {
-	if key == "object" || key == f.id {
+	if key == "object" || key == f.id || (f.presenceOnly && key == "project_id") {
 		return true
 	}
 	switch f.name {
@@ -104,7 +104,8 @@ func decodeEnvelope(body io.Reader, f family, project string, secrets []string, 
 	keep := f.recordField
 	if !f.single {
 		keep = func(key string) bool {
-			return key == "object" || key == "has_more" || key == "last_id" || key == "next"
+			return key == "object" || key == "has_more" || key == "last_id" || key == "next" ||
+				(f.presenceOnly && (key == "first_id" || key == "project_id"))
 		}
 		data = func() error {
 			var err error

@@ -190,6 +190,11 @@ func TestMainOrgReportRoutes(t *testing.T) {
 				assert.True(t, strings.HasPrefix(r.URL.Path, tc.paths), r.URL.Path)
 				assert.Equal(t, "Bearer "+setupAdminKey, r.Header.Get("Authorization"))
 				w.Header().Set("Content-Type", "application/json")
+				if tc.action == "audit" {
+					assert.Equal(t, "/organization/projects", r.URL.Path)
+					_, _ = io.WriteString(w, `{"object":"list","data":[],"has_more":false,"first_id":null,"last_id":null}`)
+					return
+				}
 				_, _ = io.WriteString(w, `{"object":"page","data":[],"has_more":false,"next_page":null}`)
 			}))
 			defer server.Close()

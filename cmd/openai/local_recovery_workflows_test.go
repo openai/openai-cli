@@ -90,19 +90,21 @@ func TestMainRecoveryRequiredValidationStages(t *testing.T) {
 			}{
 				{[]string{"batches", "download"}, "--output"},
 				{[]string{"batches", "download", "--output", "-"}, "--batch-id"},
+				{[]string{"batches", "download", "synthetic-private-batch"}, "--output"},
 			} {
 				args := append([]string{"--project", "synthetic-private-project"}, stage.args...)
 				failed := runLocalRecovery(t, env, mode, args...)
 				message := localRecoveryMessage(t, failed, mode, 1)
 				want := "Missing required options: " + stage.flag + ".\nOptions and examples: openai batches download --help"
-				helpCommand := "openai batches download --help"
+				helpArgs := append(append([]string{"openai"}, args...), "--help")
 				if mode.structured || mode.extract {
 					if message != want {
 						t.Fatalf("structured input recovery: %q; want %q", message, want)
 					}
-					_, helpCommand, _ = strings.Cut(message, "Options and examples: ")
+					_, helpCommand, _ := strings.Cut(message, "Options and examples: ")
+					helpArgs = strings.Fields(helpCommand)
 				}
-				help := runMainDispatchWithEnv(t, "", env, strings.Fields(helpCommand)...)
+				help := runMainDispatchWithEnv(t, "", env, helpArgs...)
 				if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "openai batches download") || requests.Load() != 0 {
 					t.Fatalf("copied required input help failed: %+v; requests=%d", help, requests.Load())
 				}

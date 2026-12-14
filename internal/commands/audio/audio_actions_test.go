@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -197,10 +196,7 @@ func TestAudioActionsInstructionsExampleIsEditableAndSeededOnce(t *testing.T) {
 func TestAudioActionsLegacyModelPreservesInstructionDraft(t *testing.T) {
 	m := audioReviewModel(t)
 	m.instructions.SetValue("An edited instruction stays in the draft.")
-	m.focus, m.setting = 2, 0
-	audioReviewKey(m, tea.KeyEnter)
-	m.choice = slices.Index(m.choices, "tts-1")
-	require.Nil(t, audioReviewKey(m, tea.KeyEnter))
+	m.settings.Model = "tts-1"
 	require.False(t, m.instructionsSupported())
 	require.Equal(t, "An edited instruction stays in the draft.", m.instructions.Value())
 	require.Empty(t, m.effectiveSettings().Instructions)
@@ -214,7 +210,7 @@ func TestAudioActionsLegacyModelPreservesInstructionDraft(t *testing.T) {
 	require.Equal(t, 0, m.focus, "Up must skip the disabled editor")
 	m.focus, m.setting = 2, 0
 	audioReviewKey(m, tea.KeyEnter)
-	m.choice = slices.Index(m.choices, "gpt-4o-mini-tts")
+	require.Equal(t, realtimeSpeechModel, m.choices[m.choice])
 	audioReviewKey(m, tea.KeyEnter)
 	require.Equal(t, m.instructions.Value(), m.effectiveSettings().Instructions)
 }

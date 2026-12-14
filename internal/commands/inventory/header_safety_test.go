@@ -3,10 +3,12 @@ package inventory
 import (
 	"strings"
 	"testing"
+
+	"github.com/openai/openai-cli/internal/request"
 )
 
 func TestInventoryHeaderValues(t *testing.T) {
-	got := inventoryHeaderValues(nil, []string{
+	got := request.AppendPrivateHeaderValues(nil, []string{
 		"OpenAI-Project: proj_scope", "X-Private:  a:b  ",
 		"X-Short: x", "X-Empty: ", "malformed",
 	}, "x-other: two\nopenai-project: proj_scope")
