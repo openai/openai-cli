@@ -24,6 +24,7 @@ import (
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -182,6 +183,17 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	secrets := request.ConfiguredCredentials(root, os.LookupEnv)
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if request.ReflectsCredential(row.Currency, secrets) ||
+			(row.Label != nil && request.ReflectsCredential(*row.Label, secrets)) {
+			return &localcommands.LocalError{Message: "The Costs API returned an invalid report label. The CLI wrote no report. " +
+				"Check any --base-url or OPENAI_BASE_URL override before retrying."}
+		}
 	}
 	report := costReport{ReportRange: period, ComparisonPeriod: comparison, GroupBy: group, Rows: rows}
 	if format == "text" && terminal.IsWriterTerminal(root.Writer) && len(rows) > 0 {

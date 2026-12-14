@@ -54,13 +54,25 @@ func TestReportProjectNamesRejectAmbiguousDirectory(t *testing.T) {
 	}
 }
 
-func TestReportProjectNamesRejectNonJSONMedia(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte(`{"data":[{"id":"proj_a","name":"Alpha"}],"has_more":false}`))
-	}))
-	defer s.Close()
-	client := openai.NewClient(option.WithBaseURL(s.URL), option.WithUnsafeAllowHTTP(), option.WithAdminAPIKey("synthetic-admin"))
-	got := ReportProjectNames(t.Context(), &cli.Command{}, client.Admin.Organization.Projects, nil, map[string]bool{"proj_a": true})
-	require.Nil(t, got)
+func TestReportProjectNamesRequireCompleteJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		media  string
+	}{
+		{"wrong media type", http.StatusOK, "text/plain"},
+		{"partial response", http.StatusPartialContent, "application/json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tc.media)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"data":[{"id":"proj_a","name":"Alpha"}],"has_more":false}`))
+			}))
+			defer s.Close()
+			client := openai.NewClient(option.WithBaseURL(s.URL), option.WithUnsafeAllowHTTP(), option.WithAdminAPIKey("synthetic-admin"))
+			got := ReportProjectNames(t.Context(), &cli.Command{}, client.Admin.Organization.Projects, nil, map[string]bool{"proj_a": true})
+			require.Nil(t, got)
+		})
+	}
 }

@@ -29,7 +29,7 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 	secrets := request.ConfiguredCredentials(cmd.Root(), os.LookupEnv)
 	names := make(map[string]string)
 	counts := make(map[string]int)
-	_, gap := collectAuditIDs(ctx, auditResourceID, func(after string) (*pagination.ConversationCursorPage[openai.Project], error) {
+	_, gap := collectAuditIDs(ctx, "", auditResourceID, func(after string) (*pagination.ConversationCursorPage[openai.Project], error) {
 		query := openai.AdminOrganizationProjectListParams{Limit: openai.Int(100), IncludeArchived: openai.Bool(true)}
 		if after != "" {
 			query.After = openai.String(after)

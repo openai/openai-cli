@@ -44,7 +44,8 @@ Credits below one cent keep their exact amounts. Rounded rows may not add up to 
 If exact addition exceeds the precision limit, the report keeps the rows and marks the total unavailable.
 
 Project tables request current names from the Projects API, including archived projects.
-Duplicate names include the project ID. Missing names or unavailable lookups leave the original IDs.
+Duplicate names include the project ID. Missing names and incomplete or inconsistent project lists leave the original IDs.
+The CLI stops before printing a report if it detects a credential in a group label or currency.
 Redirected text, JSON and CSV keep IDs and exact amounts without a name lookup or total rows.
 Long rows can wrap in narrow terminals.
 Missing or null group values appear as `(unattributed)`.
@@ -137,13 +138,13 @@ Do not treat one raw page as a complete report.
 
 The CLI requires HTTP 200 for every Costs API page before it prints a report.
 An accepted or partial response cannot establish a complete total.
-Any request, parsing, or pagination failure exits nonzero without a partial total.
+Failures during Costs API requests, parsing or pagination cause a nonzero exit without a partial total.
 Ctrl+C cancels requests and aggregation, then exits with status 130.
 Output failures also exit nonzero; a redirected file can contain incomplete output.
 Shell redirection can create or truncate its destination before the command runs.
 
 This feature reports money returned by the Costs API.
-It does not report token usage, estimate prices, change billing, resolve project names, or reconcile invoices.
+It does not report token usage, estimate prices, change billing, or reconcile invoices.
 Other usage and billing workflows remain separate.
 No live organization account was used for the synthetic client tests.
 

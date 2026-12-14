@@ -86,7 +86,8 @@ The terminal shows the first and last included days and separate activity tables
 It groups digits and totals additive counts across rows. A missing count keeps the corresponding total unknown.
 A sum of project storage peaks would misrepresent daily usage. Vector store tables omit that total.
 Project tables request current names from the Projects API, including archived projects.
-Duplicate names include IDs. Unavailable names or failed lookups leave the original IDs.
+Duplicate names include IDs. Missing names and incomplete or inconsistent project lists leave the original IDs.
+The CLI stops before printing a report if it detects a credential in a group label.
 Redirected text, JSON and CSV keep the original identifiers and counts without a lookup or total rows.
 
 JSON includes the UTC period, grouping, and activities.

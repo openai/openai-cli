@@ -26,6 +26,7 @@ import (
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -144,15 +145,27 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 		if err := collectActivities(ctx, client, options, names, dimension, &result); err != nil {
 			return err
 		}
+		secrets := request.ConfiguredCredentials(root, os.LookupEnv)
+		var ids map[string]bool
 		if format == "text" && dimension == "project_id" && terminal.IsWriterTerminal(root.Writer) {
-			ids := make(map[string]bool)
-			for _, section := range result.Activities {
-				for _, row := range section.Rows {
-					if row.GroupID != nil && *row.GroupID != "" {
-						ids[*row.GroupID] = true
-					}
+			ids = make(map[string]bool)
+		}
+		for _, section := range result.Activities {
+			for _, row := range section.Rows {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				id := valueOr(row.GroupID, "")
+				if request.ReflectsCredential(id, secrets) {
+					return &commands.LocalError{Message: "The Usage API returned an invalid report label. The CLI wrote no report. " +
+						"Check any --base-url or OPENAI_BASE_URL override before retrying."}
+				}
+				if ids != nil && id != "" {
+					ids[id] = true
 				}
 			}
+		}
+		if len(ids) > 0 {
 			result.projectNames = admin.ReportProjectNames(ctx, command, client.Admin.Organization.Projects, options, ids)
 		}
 		return ctx.Err()
