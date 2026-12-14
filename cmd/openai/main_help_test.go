@@ -27,6 +27,15 @@ func TestMainHelpWelcome(t *testing.T) {
 			t.Errorf("welcome lacks %q: %s", text, want.stdout)
 		}
 	}
+	start := helpSection(want.stdout, "START HERE", "SHORTCUTS")
+	if !strings.Contains(start, "openai auth status") {
+		t.Errorf("missing local context check: %s", start)
+	}
+	for _, name := range []string{"files", "batches", "responses", "admin usage"} {
+		if strings.Contains(start, "openai "+name+" --help") {
+			t.Errorf("START HERE repeats the %s menu: %s", name, start)
+		}
+	}
 	for _, args := range [][]string{
 		{"openai", "help"}, {"openai", "--help"}, {"openai", "-h"}, {"openai", "--h"},
 		{"openai", "--debug", "help"}, {"openai", "--organization", "help", "--help"},
@@ -114,12 +123,22 @@ func TestMainHelpCommandRoutes(t *testing.T) {
 // Check the public executable rather than only template configuration: the
 // generated command tree remains the authority for each available option.
 func TestMainHelpFullReferencePreservesEveryFlag(t *testing.T) {
+	// These public compatibility routes remain callable outside the visible tree.
+	remaining := map[string]bool{
+		"files create":              true,
+		"files retrieve":            true,
+		"files content":             true,
+		"chat:completions:messages": true,
+		"admin:organization:projects:service-accounts:api-keys": true,
+	}
 	visited := 0
 	var visit func(*cli.Command, []string, []cli.Flag)
 	visit = func(command *cli.Command, path []string, inherited []cli.Flag) {
-		if command.Hidden {
+		route := strings.Join(path, " ")
+		if command.Hidden && !remaining[route] {
 			return
 		}
+		delete(remaining, route)
 		visited++
 		flags := append(slices.Clone(inherited), command.VisibleFlags()...)
 		t.Run(strings.Join(append([]string{"openai"}, path...), "/"), func(t *testing.T) {
@@ -191,6 +210,9 @@ func TestMainHelpFullReferencePreservesEveryFlag(t *testing.T) {
 		}
 	}
 	visit(commands.Command, nil, nil)
+	for route := range remaining {
+		t.Errorf("missing compatibility route %q", route)
+	}
 	if visited < 100 {
 		t.Fatalf("complete-help coverage visited only %d commands", visited)
 	}

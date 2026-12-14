@@ -101,7 +101,7 @@ func TestSynopsisOmitsNestedFieldsOnlyWithVisibleParent(t *testing.T) {
 	inner := &visibleSynopsisInnerFlag{InnerFlag: &requestflag.InnerFlag[string]{Name: "settings.mode", OuterFlag: outer}}
 	command := &cli.Command{Name: "create", Flags: []cli.Flag{outer, inner}}
 	got := commandSynopsis(command, "openai items create", "openai", 80)
-	if !strings.Contains(got, "[--settings=TEXT=VALUE]") || strings.Contains(got, "settings.mode") {
+	if !strings.Contains(got, "[--settings=JSON]") || strings.Contains(got, "settings.mode") {
 		t.Fatalf("nested synopsis is redundant: %s", got)
 	}
 	help := commandHelpAtWidth(command, "openai", "items create", 80)
@@ -149,5 +149,19 @@ func TestSynopsisWrapsLongAlternativesBetweenCompleteTokens(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(strings.Fields(got), " "), "[PROJECT_RESOURCE_IDENTIFIER | --project-resource-identifier=PROJECT_RESOURCE_IDENTIFIER]") {
 		t.Fatalf("synopsis changed positional alternatives: %s", got)
+	}
+}
+
+func TestSynopsisNamesOnlyInstalledStructuredAlternatives(t *testing.T) {
+	input := &requestflag.Flag[any]{Name: "query", Required: true, BodyPath: "query", InputPolicy: requestflag.InputPolicyTextStructured}
+	command := &cli.Command{Name: "search", Flags: []cli.Flag{input}}
+	requestflag.AddStructuredFlags(command)
+	note := synopsisInputNote(command)
+	if !strings.Contains(note, "--query or --query-structured") || !strings.HasSuffix(note, "JSON/YAML keys: query.") {
+		t.Fatalf("expected two ways to supply one request field: %s", note)
+	}
+	command.Flags[1] = &cli.StringFlag{Name: "query-structured"}
+	if note := synopsisInputNote(command); strings.Contains(note, "--query-structured") {
+		t.Fatalf("unrelated flag described as a substitute: %s", note)
 	}
 }

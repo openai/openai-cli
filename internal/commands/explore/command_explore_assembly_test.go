@@ -36,6 +36,19 @@ func TestExploreBrowsesInstalledCommandsAlphabetically(t *testing.T) {
 	}
 }
 
+func TestExploreFilesGetExampleStandsAlone(t *testing.T) {
+	root := commands.Command
+	app.ConfigureCommand(root)
+	_, _, err := app.ConfigureHelp(root, []string{"openai", "explore"})
+	require.NoError(t, err)
+	candidates := explore.CandidatesForTest(root, "openai", "openai", "bash")
+
+	matches := commandsuggest.Search(candidates, "files get file-example")
+	require.NotEmpty(t, matches)
+	require.Equal(t, "openai files get file-example", matches[0].Command)
+	require.Equal(t, "Inspect its metadata with the returned ID in place of file-example:", matches[0].Description)
+}
+
 func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 	root := commands.Command
 	app.ConfigureCommand(root)
