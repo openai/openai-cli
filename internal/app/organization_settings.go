@@ -77,34 +77,32 @@ func runProjectServiceTierRequest(ctx context.Context, command *cli.Command, pro
 		return invalid("The API returned invalid JSON for project service tier settings.")
 	}
 	settings := gjson.ParseBytes(response)
-	if !validProjectServiceTiers(settings) {
-		return invalid("The API did not return complete project service tier settings.")
+	if !validProjectServiceTiers(settings, projectID, update) {
+		return invalid("The project service tier response is incomplete or conflicts with the request.")
 	}
 	return showAdminSettings(ctx, command, settings)
 }
 
 // The SDK's raw body option bypasses decoding. Require unambiguous settings
 // while allowing additional fields and future tier names.
-func validProjectServiceTiers(settings gjson.Result) bool {
+func validProjectServiceTiers(settings gjson.Result, projectID string, update *openai.AdminOrganizationProjectServiceTierSettingUpdateParams) bool {
 	if !settings.IsObject() {
 		return false
 	}
-	var hasDefault, hasEnabled, hasObject bool
+	var hasDefault, hasEnabled, hasObject, hasProject bool
 	valid := true
 	settings.ForEach(func(key, value gjson.Result) bool {
 		switch key.Str {
 		case "default":
-			valid = !hasDefault && strings.TrimSpace(value.Str) != ""
+			valid = !hasDefault && strings.TrimSpace(value.Str) != "" &&
+				(update == nil || update.Default == "" || value.Str == string(update.Default))
 			hasDefault = true
 		case "enabled_tiers":
-			valid = !hasEnabled && (value.Str == "all" || value.IsArray())
-			if valid && value.IsArray() {
-				value.ForEach(func(_, tier gjson.Result) bool {
-					valid = strings.TrimSpace(tier.Str) != ""
-					return valid
-				})
-			}
+			valid = !hasEnabled && enabledProjectTiersMatch(value, update)
 			hasEnabled = true
+		case "project_id":
+			valid = !hasProject && value.Str == projectID
+			hasProject = true
 		case "object":
 			valid = !hasObject && value.Str == "project.service_tier_settings"
 			hasObject = true
@@ -114,6 +112,44 @@ func validProjectServiceTiers(settings gjson.Result) bool {
 		return valid
 	})
 	return valid && hasDefault && hasEnabled
+}
+
+// Compare explicitly requested tiers as a set. A nil list omits the change,
+// an empty list clears it, and "all" also enables future tiers.
+func enabledProjectTiersMatch(value gjson.Result, update *openai.AdminOrganizationProjectServiceTierSettingUpdateParams) bool {
+	var list []openai.ProjectOptionalServiceTier
+	if update != nil {
+		if update.EnabledTiers.OfAll != "" {
+			return value.Str == "all"
+		}
+		list = update.EnabledTiers.OfProjectOptionalServiceTierArray
+	}
+	if value.Str == "all" {
+		return list == nil
+	}
+	if !value.IsArray() {
+		return false
+	}
+	requested := make(map[string]bool)
+	for _, tier := range list {
+		requested[string(tier)] = false
+	}
+	valid := true
+	value.ForEach(func(_, tier gjson.Result) bool {
+		if list == nil {
+			valid = strings.TrimSpace(tier.Str) != ""
+		} else {
+			_, valid = requested[tier.Str]
+			requested[tier.Str] = true
+		}
+		return valid
+	})
+	for _, present := range requested {
+		if !present {
+			return false
+		}
+	}
+	return valid
 }
 
 func showAdminSettings(ctx context.Context, command *cli.Command, settings gjson.Result) error {

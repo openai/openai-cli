@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,6 @@ import (
 )
 
 func TestProjectServiceTierCommands(t *testing.T) {
-	const response = `{"object":"project.service_tier_settings","default":"standard","enabled_tiers":["fast"],"future":true}`
 	for _, tc := range []struct{ name, command, body string }{
 		{"retrieve", "admin projects service-tier-settings retrieve", ""},
 		{"default only", "projects service-tier-settings update --default scale", `{"default":"scale"}`},
@@ -24,6 +24,12 @@ func TestProjectServiceTierCommands(t *testing.T) {
 		{"atomic", "admin projects service-tier-settings update --default fast --enabled-tiers flex,fast --enabled-tiers ultrafast", `{"default":"fast","enabled_tiers":["flex","fast","ultrafast"]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			settings := map[string]any{"object": "project.service_tier_settings", "default": "standard", "enabled_tiers": []string{"fast"}, "future": true}
+			if tc.body != "" {
+				require.NoError(t, json.Unmarshal([]byte(tc.body), &settings))
+			}
+			response, err := json.Marshal(settings)
+			require.NoError(t, err)
 			var count atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				count.Add(1)
@@ -42,7 +48,7 @@ func TestProjectServiceTierCommands(t *testing.T) {
 					assert.JSONEq(t, tc.body, string(body))
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, response)
+				_, _ = w.Write(response)
 			}))
 			defer server.Close()
 			args := strings.Fields("openai --project proj_context " + tc.command + " --project-id proj_target --format json")
@@ -51,7 +57,7 @@ func TestProjectServiceTierCommands(t *testing.T) {
 			}, args...)
 			require.Zero(t, got.code, got.stderr)
 			require.EqualValues(t, 1, count.Load())
-			require.JSONEq(t, response, got.stdout)
+			require.JSONEq(t, string(response), got.stdout)
 		})
 	}
 }
@@ -115,6 +121,13 @@ func TestProjectServiceTierResponseContract(t *testing.T) {
 		{"future tier", "retrieve", 200, `{"default":"future","enabled_tiers":["future"],"extra":true}`, ""},
 		{"all tiers", "update", 200, `{"default":"standard","enabled_tiers":"all"}`, ""},
 		{"no optional tiers", "update", 200, settings, ""},
+		{"reordered tiers", "update --enabled-tiers flex,fast", 200, `{"default":"standard","enabled_tiers":["fast","flex"],"project_id":"proj_example","extra":true}`, ""},
+		{"different project", "retrieve", 200, `{"default":"standard","enabled_tiers":[],"project_id":"proj_other"}`, "conflicts"},
+		{"different default", "update", 200, `{"default":"scale","enabled_tiers":[]}`, "conflicts"},
+		{"missing tier", "update --enabled-tiers flex,fast", 200, `{"default":"standard","enabled_tiers":["fast"]}`, "conflicts"},
+		{"additional tier", "update --enabled-tiers []", 200, `{"default":"standard","enabled_tiers":["fast"]}`, "conflicts"},
+		{"all differs from list", "update --enabled-tiers all", 200, `{"default":"standard","enabled_tiers":["fast","flex","ultrafast"]}`, "conflicts"},
+		{"list differs from all", "update --enabled-tiers flex", 200, `{"default":"standard","enabled_tiers":"all"}`, "conflicts"},
 		{"redirect", "retrieve", 307, settings, "307"},
 		{"partial read", "retrieve", 206, settings, "206"},
 		{"accepted write", "update", 202, settings, "202"},
@@ -143,8 +156,8 @@ func TestProjectServiceTierResponseContract(t *testing.T) {
 				_, _ = io.WriteString(w, tc.body)
 			}))
 			defer server.Close()
-			args := []string{"openai", "projects", "service-tier-settings", tc.action, "--project-id", "proj_example", "--format", "json"}
-			if tc.action == "update" {
+			args := strings.Fields("openai projects service-tier-settings " + tc.action + " --project-id proj_example --format json")
+			if tc.action != "retrieve" {
 				args = append(args, "--default", "standard")
 			}
 			got := runMainDispatchWithEnv(t, "bash", []string{
@@ -159,7 +172,7 @@ func TestProjectServiceTierResponseContract(t *testing.T) {
 			require.NotZero(t, got.code)
 			require.Empty(t, got.stdout)
 			require.Contains(t, got.stderr, tc.want)
-			if tc.action == "update" {
+			if tc.action != "retrieve" {
 				require.Contains(t, got.stderr, "Retrieve the project settings before retrying")
 			}
 		})

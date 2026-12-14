@@ -258,7 +258,8 @@ openai admin projects service-tier-settings update --project-id proj_example --e
 Use a JSON array, repeat the flag with individual names, or supply comma-separated names.
 Valid names are `flex`, `fast`, and `ultrafast`. An empty string also clears the list.
 The value `all` includes future optional tiers. Organization restrictions and project eligibility still apply.
-After an interrupted update, retrieve the settings before deciding whether to retry.
+The CLI checks that the response confirms each requested change. Tier order does not matter.
+If an update stops or returns conflicting settings, retrieve the settings before deciding whether to retry.
 
 ## Other project settings
 
