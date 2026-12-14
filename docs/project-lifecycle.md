@@ -261,6 +261,15 @@ The value `all` includes future optional tiers. Organization restrictions and pr
 The CLI checks that the response confirms each requested change. Tier order does not matter.
 If an update stops or returns conflicting settings, retrieve the settings before deciding whether to retry.
 
+If either command returns HTTP 404, check the project with the same Admin key, organization and API address.
+
+```sh
+openai admin projects retrieve --project-id proj_example
+```
+
+If the lookup succeeds, check whether that API supports project service tier settings.
+Organization settings apply more broadly. Do not use them to retry a project update.
+
 ## Other project settings
 
 Residency support does not imply support for project key policy or other dashboard settings.

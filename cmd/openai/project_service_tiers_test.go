@@ -93,6 +93,45 @@ func TestProjectServiceTierInvalidInputsStayOffline(t *testing.T) {
 	}
 }
 
+func TestProjectServiceTierNotFound(t *testing.T) {
+	const detail = `{"message":"No project found","code":"object_not_found","param":"project_id"}`
+	for _, tc := range []struct{ name, args, want string }{
+		{"read", "projects service-tier-settings retrieve", "could not retrieve"},
+		{"write", "admin projects service-tier-settings update --default standard", "did not confirm"},
+		{"structured", "projects service-tier-settings update --default fast --format-error json", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				count.Add(1)
+				assert.Equal(t, "/v1/organization/projects/proj_example/service_tier_settings", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Request-ID", "req_tiers")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = io.WriteString(w, `{"error":`+detail+`}`)
+			}))
+			defer server.Close()
+			args := strings.Fields("openai " + tc.args + " --project-id proj_example")
+			got := runMainDispatchWithEnv(t, "bash", []string{
+				"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=synthetic-admin",
+			}, args...)
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.EqualValues(t, 1, count.Load())
+			if tc.want == "" {
+				require.JSONEq(t, detail, got.stderr)
+				return
+			}
+			require.Contains(t, got.stderr, tc.want)
+			require.Contains(t, got.stderr, "help admin projects retrieve")
+			require.Contains(t, got.stderr, "HTTP 404")
+			require.Contains(t, got.stderr, "req_tiers")
+			require.NotContains(t, got.stderr, "model ID")
+			require.NotContains(t, got.stderr, "synthetic-admin")
+		})
+	}
+}
+
 func TestProjectServiceTierUncertainWrite(t *testing.T) {
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
