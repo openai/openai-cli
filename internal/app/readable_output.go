@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
@@ -71,4 +72,13 @@ func registeredListEmptyMessage(opts ShowJSONOpts) string {
 		}
 	}
 	return keyInventoryEmptyMessage(opts)
+}
+
+func writeReadableIterator(iter jsonview.Iterator[clioutput.JSON], opts ShowJSONOpts) error {
+	output := readableOutputOptions(opts)
+	state := certificateRequestFrom(opts.Context)
+	if state == nil || state.target == "" || state.status < 200 || state.status >= 300 || opts.OutputKind != OutputPageItem {
+		return clioutput.WriteReadableIterator(iter, output)
+	}
+	return state.writeActivation(iter, output)
 }

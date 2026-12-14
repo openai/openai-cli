@@ -10,6 +10,17 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+const pipedInputValidator = "openai-piped-input-validator"
+
+// SetPipedInputValidator lets a command reject unsupported fields before
+// bodyless request preparation discards them. Explicit @- values bypass it.
+func SetPipedInputValidator(cmd *cli.Command, validate func(any) error) {
+	if cmd.Metadata == nil {
+		cmd.Metadata = map[string]any{}
+	}
+	cmd.Metadata[pipedInputValidator] = validate
+}
+
 // ReadPipedInput reads borrowed request input and merges it with explicit flags.
 // The caller decides whether stdin is eligible for whole-request input. The result
 // reports whether nonempty input consumed stdin, including input that failed to parse.
@@ -28,6 +39,11 @@ func ReadPipedInput(ctx context.Context, cmd *cli.Command, stdin io.Reader, cont
 		}
 		if err != nil {
 			return true, errors.New("invalid piped data: expected one YAML or JSON document")
+		}
+		if validate, ok := cmd.Metadata[pipedInputValidator].(func(any) error); ok {
+			if err := validate(bodyData); err != nil {
+				return true, err
+			}
 		}
 		if bodyMap, ok := bodyData.(map[string]any); ok {
 			return true, mergeRequestObject(cmd, bodyMap, contents, stdinSecurity, acceptBody)

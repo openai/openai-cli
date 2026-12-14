@@ -1,20 +1,24 @@
 # Project inventory and redacted export
 
-`openai inventory --project-id proj_example` summarizes selected project metadata.
-`openai inventory export --project-id proj_example` writes the same report with
-projected records as JSON to stdout. Neither command changes remote resources.
-They issue only the explicitly reviewed GET operations below.
+Before archiving a project, check how many files it holds and how many people belong to it.
+Use `openai inventory` for counts and settings. Use `openai inventory export` for individual records as JSON or YAML.
+Both commands only read data.
 
 ```sh
-openai inventory --project-id proj_example --only files,vector-stores
-openai inventory export --project-id proj_example
+openai inventory --project-id proj_example --only files,vector-stores,users
+openai inventory export --project-id proj_example --only vector-store-files
 ```
 
-The text summary groups successful checks under Storage, Access and Settings.
-It shows the project status when available. It counts selected checks, including required vector store discovery.
+The first command counts files, vector stores and project members. Vector stores organize files for search.
+The second command shows which file IDs belong to each store. A file can belong to multiple stores.
+
+The terminal groups results under Storage, Access and Settings. It shows the project status when available.
+It puts counts first and flags incomplete checks above the results.
+Redirected text keeps the completion count, including any required vector store discovery.
 A zero count means a complete read found no visible records.
 An incomplete read shows `Unknown` or the number of records found so far.
 The export example retains your resource selection. Reuse your connection and profile options when running it.
+Use [project configuration](project-configuration.md) to manage resources from a separate source file.
 
 The summary can reveal sensitive policy settings, including the monthly spend limit and its enforcement status.
 JSON keeps the original amount in cents and includes detailed coverage.
@@ -32,13 +36,47 @@ intermediary behavior or a custom endpoint.
 The API controls visibility and permissions. An absent credential or denied family
 is an incomplete read, never evidence that the project contains no resources.
 
-The required `--project-id` is literal (no `@file` expansion). It supplies the
+For one project, `--project-id` is literal (no `@file` expansion). It supplies the
 outgoing project header when no project is configured. Any nonempty effective
 project from flags, environment, profiles, or literal headers must match it;
 conflicts fail before collection. The report retains this project ID, but reports
 only whether organization context is configured; it never dumps header values.
 Connection, proxy, mTLS, and organization settings use existing CLI policy.
 Redirects and SDK retries are disabled for these reads.
+
+## Multiple projects
+
+Select exactly one project scope. Clear any configured project before selecting multiple projects.
+Use the same organization and credentials throughout the run.
+
+```sh
+openai inventory --projects proj_one,proj_two --only users,api-keys
+openai inventory export --all-projects --only project,rate-limits --format yaml
+```
+
+`--projects` accepts distinct IDs in input order. You can repeat the flag.
+`--all-projects` uses the Admin API key to list visible projects, including archived projects.
+Discovery calls `GET /organization/projects` without a project header. It follows the validated ID cursor.
+For `--all-projects`, the CLI uses each validated list record for the `project` check.
+It counts one source page for that record. The discovery section counts the actual list pages.
+Explicit project IDs still use individual project lookups.
+Other checks send the project ID with each request. They can fail even when the organization lists the project.
+A project-scoped API key can fail on other projects. Use management selectors for an admin-only report.
+
+The text view compares project status and resource counts in one row per project.
+Include `project` in `--only` to see status totals.
+`Unknown` means the status or count was unavailable. `Partial` means the CLI retained some records before a read failed.
+The CLI prints the reason and any retained count below the affected row.
+Policy values, vector store file checks, incomplete discovery and wide tables use the grouped view.
+One export command preserves the project and resource selections in either view.
+
+Multi-project JSON and YAML wrap the individual reports in a `projects` array.
+The wrapper contains `schema_version` 1, `discovery` and `complete`.
+Discovery reports its mode, status, validated page count, project count and any HTTP failure status.
+Explicit selection skips discovery and reports status `explicit`.
+Each project gets separate page and item budgets. Discovery also has its own budget.
+The CLI streams reports in order. Any failed discovery or selected read makes the command exit nonzero.
+Check the exit status and final `complete` flag before accepting output. A broken pipe can truncate the document.
 
 ## Coverage and projection
 
@@ -96,7 +134,7 @@ This is not an overall runtime limit.
 
 | `--only` value | Reviewed GET route | Retained fields |
 | --- | --- | --- |
-| `project` | `/organization/projects/{project_id}` | ID, object, created/archived timestamps, status |
+| `project` | `/organization/projects` for `--all-projects`, otherwise `/organization/projects/{project_id}` | ID, object, created/archived timestamps, status |
 | `files` | `/files` with explicit project header | ID, object, created/expiry timestamps, bytes, purpose |
 | `vector-stores` | `/vector_stores` with explicit project header | ID, object, created/expiry/last-active timestamps, usage bytes, status |
 | `vector-store-files` (opt-in) | `/vector_stores/{vector_store_id}/files` with explicit project header | ID, object, parent store ID, usage bytes, created timestamp, status |
@@ -171,8 +209,8 @@ entries count toward these limits. A limit failure occurs before any API request
 
 ## Machine and script contract
 
-`inventory export` always emits JSON. `inventory --format json` emits the same
-schema. `inventory` defaults to a text summary. Other formats, transforms, raw
+`inventory export` defaults to JSON. `inventory --format json` emits the same
+schema. Both commands support `--format yaml`. `inventory` defaults to a text summary. Other formats, transforms, raw
 output, request files, stdin inputs, and debug capture are unsupported. No normal
 list-command or generated output contract is changed.
 
