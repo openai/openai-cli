@@ -2,6 +2,9 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
+	"mime"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -22,7 +25,7 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	opts = append(opts, option.WithMaxRetries(0), option.WithMiddleware(checkAuditStatus))
+	opts = append(opts[:len(opts):len(opts)], option.WithMaxRetries(0), option.WithMiddleware(checkAuditStatus))
 	secrets := request.ConfiguredCredentials(cmd.Root(), os.LookupEnv)
 	names := make(map[string]string)
 	counts := make(map[string]int)
@@ -31,9 +34,24 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 		if after != "" {
 			query.After = openai.String(after)
 		}
-		page, err := projects.List(ctx, query, opts...)
-		if err != nil || page == nil {
-			return page, err
+		// The SDK decoder accepts the first JSON value from a concatenated
+		// response. Require a single page and preserve the SDK's media types.
+		var raw []byte
+		var response *http.Response
+		pageOptions := append(opts, option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
+		if _, err := projects.List(ctx, query, pageOptions...); err != nil {
+			return nil, err
+		}
+		if response == nil || ctx.Err() != nil {
+			return nil, errIncompleteOrgLookup
+		}
+		media, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
+		if !strings.Contains(media, "application/json") && !strings.HasSuffix(media, "+json") {
+			return nil, errIncompleteOrgLookup
+		}
+		var page pagination.ConversationCursorPage[openai.Project]
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, err
 		}
 		fields := reportDirectoryFields(page.RawJSON(), "list", "data", "has_more", "last_id")
 		more := fields["has_more"].Type
@@ -41,7 +59,7 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 			(page.HasMore && fields["last_id"].Type != gjson.String) {
 			return nil, errIncompleteOrgLookup
 		}
-		return page, nil
+		return &page, nil
 	}, func(p openai.Project) (string, bool) {
 		fields := reportDirectoryFields(p.RawJSON(), "organization.project", "id", "name")
 		id, label := fields["id"], fields["name"]

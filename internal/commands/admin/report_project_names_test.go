@@ -31,16 +31,19 @@ func TestReportProjectNamesRejectAmbiguousDirectory(t *testing.T) {
 		{"duplicate data", `{"data":[` + valid + `],"data":[],"has_more":false}`, nil},
 		{"wrong page type", `{"object":"organization.user","data":[` + valid + `],"has_more":false}`, nil},
 		{"page error", `{"data":[` + valid + `],"has_more":false,"error":{"code":"failed"}}`, nil},
+		{"trailing error", `{"data":[` + valid + `],"has_more":false}{"error":{"code":"failed"}}`, nil},
+		{"trailing garbage", `{"data":[` + valid + `],"has_more":false} incomplete`, nil},
 		{"duplicate pagination", `{"data":[` + valid + `],"has_more":false,"has_more":true}`, nil},
 		{"invalid pagination", `{"data":[` + valid + `],"has_more":0}`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
 				if r.URL.Query().Get("after") == "" {
+					w.Header().Set("Content-Type", "application/vnd.openai+json; charset=utf-8")
 					_, _ = w.Write([]byte(first))
 					return
 				}
+				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(tc.last))
 			}))
 			defer s.Close()
@@ -49,4 +52,15 @@ func TestReportProjectNamesRejectAmbiguousDirectory(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestReportProjectNamesRejectNonJSONMedia(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(`{"data":[{"id":"proj_a","name":"Alpha"}],"has_more":false}`))
+	}))
+	defer s.Close()
+	client := openai.NewClient(option.WithBaseURL(s.URL), option.WithUnsafeAllowHTTP(), option.WithAdminAPIKey("synthetic-admin"))
+	got := ReportProjectNames(t.Context(), &cli.Command{}, client.Admin.Organization.Projects, nil, map[string]bool{"proj_a": true})
+	require.Nil(t, got)
 }
