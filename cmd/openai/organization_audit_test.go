@@ -102,6 +102,7 @@ func TestMainOrganizationAuditEmptyAndInvalidPages(t *testing.T) {
 		{name: "missing completion marker", response: `{"data":[]}`, reason: "invalid_page"},
 		{name: "partial content", response: `{"data":[],"has_more":false}`, status: 206, reason: "request_failed"},
 		{name: "redirect body", response: `{"data":[],"has_more":false}`, status: 302, reason: "request_failed"},
+		{name: "usage page instead of project list", response: `{"object":"page","data":[],"has_more":false,"next_page":null}`, reason: "invalid_page"},
 		{name: "error envelope", response: `{"object":"error","data":[],"has_more":false}`, reason: "invalid_page"},
 		{name: "nonboolean marker", response: `{"data":[],"has_more":0}`, reason: "invalid_page"},
 		{name: "short body", response: `{"data":[],"has_more":false}`, reason: "request_failed"},
