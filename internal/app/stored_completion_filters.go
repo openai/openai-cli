@@ -19,13 +19,15 @@ func storedCompletionFilterFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{Name: "from", OnlyOnce: true, Usage: "Include completions created on or after this UTC date (YYYY-MM-DD)."},
 		&cli.StringFlag{Name: "to", OnlyOnce: true, Usage: "Include completions created before this UTC date (YYYY-MM-DD)."},
-		&cli.StringFlag{Name: "input-contains", Aliases: []string{"search"}, OnlyOnce: true,
+		&cli.StringFlag{Name: "input-contains", OnlyOnce: true,
 			Usage: "Find text in stored input messages. Makes additional requests for each remaining completion."},
 		&cli.StringFlag{Name: "output-contains", OnlyOnce: true, Usage: "Find text in any assistant response, refusal or audio transcript."},
 		&cli.StringFlag{Name: "tool", OnlyOnce: true, Usage: "Match the exact, case-sensitive name of a tool the assistant called."},
-		&cli.StringFlag{Name: "tool-call", OnlyOnce: true, Usage: "Find text in a tool call ID, name, arguments or custom input."},
+		&cli.StringFlag{Name: "tool-call-contains", OnlyOnce: true, Usage: "Find text in a tool call ID, name, arguments or custom input."},
 		&cli.BoolFlag{Name: "has-tool-calls", OnlyOnce: true, HideDefault: true,
-			Usage: "Require a tool call. Use --has-tool-calls=false to exclude calls. Omit this flag to include both."},
+			Usage: "Include only completions with tool calls."},
+		&cli.BoolFlag{Name: "no-tool-calls", OnlyOnce: true, HideDefault: true,
+			Usage: "Include only completions without tool calls. Equivalent to --has-tool-calls=false."},
 	}
 }
 
@@ -40,7 +42,7 @@ type storedCompletionFilters struct {
 
 func storedCompletionFiltersFromFlags(cmd *cli.Command) (storedCompletionFilters, error) {
 	var f storedCompletionFilters
-	for _, name := range []string{"input-contains", "output-contains", "tool", "tool-call"} {
+	for _, name := range []string{"input-contains", "output-contains", "tool", "tool-call-contains"} {
 		if cmd.IsSet(name) && strings.TrimSpace(cmd.String(name)) == "" {
 			return f, &commands.LocalError{Message: "Supply nonempty text for --" + name + "."}
 		}
@@ -48,11 +50,18 @@ func storedCompletionFiltersFromFlags(cmd *cli.Command) (storedCompletionFilters
 	f.input = storedTextFold.String(cmd.String("input-contains"))
 	f.output = storedTextFold.String(cmd.String("output-contains"))
 	f.tool = cmd.String("tool")
-	f.call = storedTextFold.String(cmd.String("tool-call"))
-	if cmd.IsSet("has-tool-calls") {
-		want := cmd.Bool("has-tool-calls")
+	f.call = storedTextFold.String(cmd.String("tool-call-contains"))
+	has, without := cmd.IsSet("has-tool-calls"), cmd.IsSet("no-tool-calls")
+	if has || without {
+		if has && without {
+			return f, &commands.LocalError{Message: "Use either --has-tool-calls or --no-tool-calls."}
+		}
+		want, exclude := cmd.Bool("has-tool-calls"), "--has-tool-calls=false"
+		if without {
+			want, exclude = !cmd.Bool("no-tool-calls"), "--no-tool-calls"
+		}
 		if !want && (f.tool != "" || f.call != "") {
-			return f, &commands.LocalError{Message: "Remove --has-tool-calls=false when matching a tool name or call."}
+			return f, &commands.LocalError{Message: "Remove " + exclude + " when matching a tool name or call."}
 		}
 		f.hasCalls = &want
 	}

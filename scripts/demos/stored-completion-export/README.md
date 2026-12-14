@@ -37,4 +37,6 @@ bash scripts/demos/stored-completion-export/record.sh \
 Both builds export from the same two pages. The first saves three records to `all.jsonl`.
 The second checks dates, tool calls and response text before reading input messages.
 Only the third record needs input lookup. Its second message page contains the search term.
-The recorder verifies the six requests and checks that `matches.jsonl` contains only that complete record.
+The final command uses `--no-tool-calls` to save the other two records without reading input messages.
+The recorder verifies all eight requests and compares all three files with the original records.
+Review `comparison.gif`, `before.png`, `after.png` and `without.png`.

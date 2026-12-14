@@ -37,14 +37,15 @@ def demo_pages(filters):
                          "function": {"name": "lookup_order", "arguments": '{"order":"A123"}'}}],
         )
     query = {"limit": ["2"], "model": ["model-demo"]}
-    for scene in ("before", "after"):
+    scenes = ("before", "after", "without") if filters else ("before", "after")
+    for scene in scenes:
         path = f"/{scene}/v1/chat/completions"
         yield path, query, records[:2], True
         yield path, {**query, "after": [records[1]["id"]]}, records[2:], False
-    if filters:
-        path = "/after/v1/chat/completions/chatcmpl_demo_3/messages"
-        yield path, {}, [{"id": "m1", "role": "system", "content": "Check the order."}], True
-        yield path, {"after": ["m1"]}, [{"id": "m2", "role": "user", "content": "Where is my tracking link?"}], False
+        if filters and scene == "after":
+            path += "/chatcmpl_demo_3/messages"
+            yield path, {}, [{"id": "m1", "role": "system", "content": "Check the order."}], True
+            yield path, {"after": ["m1"]}, [{"id": "m2", "role": "user", "content": "Where is my tracking link?"}], False
 
 
 def stop(*_):
@@ -103,3 +104,4 @@ if __name__ == "__main__":
     (output / "expected.jsonl").write_bytes(b"".join(encode(row) + b"\n" for row in records))
     if filters:
         (output / "matching.jsonl").write_bytes(encode(records[2]) + b"\n")
+        (output / "without.jsonl").write_bytes(b"".join(encode(row) + b"\n" for row in records[:2]))

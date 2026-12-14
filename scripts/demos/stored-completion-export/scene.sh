@@ -27,13 +27,15 @@ printf '\033[92m$\033[0m %s \\' "${command[*]}"
 sleep 0.35
 if [ "$DEMO_MODE" = --filters ] && [ "$DEMO_STEP" = after ]; then
   dates=(--from 2026-01-01 --to 2026-02-01)
-  calls=(--tool lookup_order --tool-call A123)
-  text=(--output-contains shipped --search tracking)
+  calls=(--tool lookup_order --tool-call-contains A123)
+  text=(--input-contains tracking --output-contains shipped)
   for line in "${dates[*]}" "${calls[*]}" "${text[*]}"; do
     printf '\n    %s \\' "$line"
     sleep 0.4
   done
   command+=("${dates[@]}" "${calls[@]}" "${text[@]}")
+elif [ "$DEMO_STEP" = without ]; then
+  options=(--no-tool-calls "${options[@]}")
 fi
 printf '\n    %s%s' "${options[*]}" "$redirect"
 sleep 0.55

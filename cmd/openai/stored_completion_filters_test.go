@@ -19,56 +19,52 @@ const matchingStoredCompletion = `{"id":"target","created":1704067200,"choices":
 func TestStoredCompletionLocalFiltersAcrossPages(t *testing.T) {
 	// All records on the first page fail locally. Only the matching candidate
 	// should cause a message lookup, with its own cursor and no list filters.
-	for _, flag := range []string{"--input-contains", "--search"} {
-		t.Run(flag, func(t *testing.T) {
-			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				assert.Equal(t, "GET", r.Method)
-				assert.Equal(t, "Bearer sk-fake-readable-test", r.Header.Get("Authorization"))
-				assert.Equal(t, "test-project", r.Header.Get("OpenAI-Project"))
-				assert.Equal(t, "local", r.Header.Get("X-Fixture"))
-				var response string
-				step := requests.Add(1)
-				switch step {
-				case 1, 2:
-					cursor := "start"
-					response = `{"data":[{"id":"old","created":1704067199}],"has_more":true}`
-					if step == 2 {
-						cursor = "old"
-						response = `{"data":[` + matchingStoredCompletion + `],"has_more":false}`
-					}
-					assert.Equal(t, "/chat/completions", r.URL.Path)
-					assert.Equal(t, url.Values{"model": {"model-demo"}, "metadata[run]": {"a & b"}, "after": {cursor}, "limit": {"1"}, "order": {"desc"}}, r.URL.Query())
-				case 3, 4:
-					assert.Equal(t, "/chat/completions/target/messages", r.URL.Path)
-					if step == 3 {
-						assert.Empty(t, r.URL.Query())
-						response = `{"data":[{"id":"first","content":"No match"}],"has_more":true}`
-					} else {
-						assert.Equal(t, url.Values{"after": {"first"}}, r.URL.Query())
-						response = `{"data":[{"id":"second","content":null,"content_parts":[{"type":"text","text":"Private Parcel Καφές"}]}],"has_more":true}`
-					}
-				default:
-					t.Errorf("unexpected request %v", r.URL)
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				_, _ = io.WriteString(w, response)
-			}))
-			defer server.Close()
-			file := filepath.Join(t.TempDir(), "matched.jsonl")
-			got := runReadableCommand(t, server, "--project", "test-project", "--header", "X-Fixture: local",
-				"chat", "completions", "export", "-o", file, "--model", "model-demo", "--metadata", `{"run":"a & b"}`,
-				"--limit", "1", "--order", "desc", "--after", "start", "--from", "2024-01-01", "--to", "2024-01-02",
-				"--output-contains", "ZÜRICH", "--tool", "ship", "--tool-call", "bern", flag, "parcel ΚΑΦΈΣ")
-			require.Equal(t, mainDispatchResult{0, "", "Saved " + file + "\nStored completions: 1\nAll pages fetched.\n"}, got)
-			data, err := os.ReadFile(file)
-			require.NoError(t, err)
-			require.Equal(t, matchingStoredCompletion+"\n", string(data))
-			require.EqualValues(t, 4, requests.Load())
-		})
-	}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		assert.Equal(t, "GET", r.Method)
+		assert.Equal(t, "Bearer sk-fake-readable-test", r.Header.Get("Authorization"))
+		assert.Equal(t, "test-project", r.Header.Get("OpenAI-Project"))
+		assert.Equal(t, "local", r.Header.Get("X-Fixture"))
+		var response string
+		step := requests.Add(1)
+		switch step {
+		case 1, 2:
+			cursor := "start"
+			response = `{"data":[{"id":"old","created":1704067199}],"has_more":true}`
+			if step == 2 {
+				cursor = "old"
+				response = `{"data":[` + matchingStoredCompletion + `],"has_more":false}`
+			}
+			assert.Equal(t, "/chat/completions", r.URL.Path)
+			assert.Equal(t, url.Values{"model": {"model-demo"}, "metadata[run]": {"a & b"}, "after": {cursor}, "limit": {"1"}, "order": {"desc"}}, r.URL.Query())
+		case 3, 4:
+			assert.Equal(t, "/chat/completions/target/messages", r.URL.Path)
+			if step == 3 {
+				assert.Empty(t, r.URL.Query())
+				response = `{"data":[{"id":"first","content":"No match"}],"has_more":true}`
+			} else {
+				assert.Equal(t, url.Values{"after": {"first"}}, r.URL.Query())
+				response = `{"data":[{"id":"second","content":null,"content_parts":[{"type":"text","text":"Private Parcel Καφές"}]}],"has_more":true}`
+			}
+		default:
+			t.Errorf("unexpected request %v", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, response)
+	}))
+	defer server.Close()
+	file := filepath.Join(t.TempDir(), "matched.jsonl")
+	got := runReadableCommand(t, server, "--project", "test-project", "--header", "X-Fixture: local",
+		"chat", "completions", "export", "-o", file, "--model", "model-demo", "--metadata", `{"run":"a & b"}`,
+		"--limit", "1", "--order", "desc", "--after", "start", "--from", "2024-01-01", "--to", "2024-01-02",
+		"--output-contains", "ZÜRICH", "--tool", "ship", "--tool-call-contains", "bern", "--input-contains", "parcel ΚΑΦΈΣ")
+	require.Equal(t, mainDispatchResult{0, "", "Saved " + file + "\nStored completions: 1\nAll pages fetched.\n"}, got)
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, matchingStoredCompletion+"\n", string(data))
+	require.EqualValues(t, 4, requests.Load())
 }
 
 func TestStoredCompletionLocalFilters(t *testing.T) {
@@ -90,13 +86,17 @@ func TestStoredCompletionLocalFilters(t *testing.T) {
 		{"exclusive", []string{"--to", "2024-01-02"}, matchingStoredCompletion},
 		{"earliest date", []string{"--to", "0001-01-01"}, ""},
 		{"presence", []string{"--has-tool-calls"}, matchingStoredCompletion},
-		{"absence", []string{"--has-tool-calls=false"}, noCalls},
+		{"absence", []string{"--no-tool-calls"}, noCalls},
+		{"explicit absence", []string{"--has-tool-calls=false"}, noCalls},
+		{"explicit presence", []string{"--no-tool-calls=false"}, matchingStoredCompletion},
+		{"absence with text", []string{"--no-tool-calls", "--output-contains", "thanks"}, noCalls},
+		{"presence with name", []string{"--has-tool-calls", "--tool", "ship"}, matchingStoredCompletion},
 		{"name is exact", []string{"--tool", "Ship"}, ""},
-		{"argument", []string{"--tool-call", "BERN"}, matchingStoredCompletion},
-		{"call ID", []string{"--tool-call", "call_1"}, matchingStoredCompletion},
+		{"argument", []string{"--tool-call-contains", "BERN"}, matchingStoredCompletion},
+		{"call ID", []string{"--tool-call-contains", "call_1"}, matchingStoredCompletion},
 		{"refusal", []string{"--output-contains", "thanks"}, noCalls},
 		{"no metadata match", []string{"--output-contains", "a & b"}, ""},
-		{"skip input", []string{"--output-contains", "not present", "--search", "text"}, ""},
+		{"skip input", []string{"--output-contains", "not present", "--input-contains", "text"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := runReadableCommand(t, server, append([]string{"chat:completions", "export", "-o", "-", "--quiet"}, tc.flags...)...)
@@ -144,7 +144,7 @@ func TestStoredCompletionInputFailure(t *testing.T) {
 			defer server.Close()
 			dir := t.TempDir()
 			for _, dest := range []string{filepath.Join(dir, "filtered.jsonl"), "-"} {
-				got := runReadableCommand(t, server, "chat", "completions", "export", "-o", dest, "--search", "private")
+				got := runReadableCommand(t, server, "chat", "completions", "export", "-o", dest, "--input-contains", "private")
 				require.Equal(t, 1, got.code)
 				require.NotContains(t, got.stderr, "private")
 				require.NotContains(t, got.stderr, "All pages fetched.")

@@ -82,7 +82,7 @@ func configureStoredCompletions(root *cli.Command) {
 		Description: "Only completions created with store=true are available. The API filters by model and metadata. " +
 			"The CLI checks dates, text and tool calls locally on every page. Text searches ignore case. All filters must match. " +
 			"Each line preserves the returned choices, metadata and other fields. Input messages stay separate. A failed export can leave partial stdout.",
-		CompactNote:       "Only store=true completions appear. Use --order desc for newest first. Filter all pages by date, text or tool. --search reads input messages separately.",
+		CompactNote:       "Only store=true completions appear. Use --order desc for newest first. Filter all pages by date, text or tool. --input-contains reads input messages separately.",
 		InheritedFlagHelp: map[string]string{"format": formatHelp, "transform": formatHelp, "raw-output": formatHelp},
 		Examples: []clihelp.Example{
 			{Description: "Save all matching pages to a new file", Command: "chat completions export --model model-demo --output completions.jsonl"},

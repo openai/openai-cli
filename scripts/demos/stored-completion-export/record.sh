@@ -16,7 +16,7 @@ steps=(before after retry)
 before_file=completions.jsonl
 after_file=completions.jsonl
 if [ "$mode" = --filters ]; then
-  steps=(before after)
+  steps=(before after without)
   demo_window_size=65x14
   before_file=all.jsonl
   after_file=matches.jsonl
@@ -36,22 +36,26 @@ shasum -a 256 "$demo_before" "$demo_after" "$demo_source"/{server.py,record.sh,s
 mkdir "$demo_output/before-files" "$demo_output/after-files"
 for scene in "${steps[@]}"; do
   build=after
+  files=after-files
   file=$after_file
   status=0
   case "$scene" in
-    before) build=before; file=$before_file; label='Redirect the list to a file';;
+    before) build=before; files=before-files; file=$before_file; label='Redirect the list to a file';;
     after) label='Save all matching completions';;
     retry) status=1; label='Try the same filename again';;
+    without) files=without-files; mkdir "$demo_output/$files"; file=replies.jsonl; label='Save replies without tool calls';;
   esac
   if [ "$mode" = --filters ]; then
-    if [ "$scene" = before ]; then label='Export every record for this model'
-    else label='Find the order on page two'; fi
+    case "$scene" in
+      before) label='Export every record for this model';;
+      after) label='Find the order on page two';;
+    esac
   fi
   home="$demo_runtime/$scene-home"
   mkdir "$home"
   demo_capture_scene "$scene" "$status" "$demo_runtime/$build" "$demo_api_url/$scene/v1" "$label" \
     "HOME=$home" "XDG_CONFIG_HOME=$home/config" OPENAI_CLI_NO_UPDATE_CHECK=1 NO_COLOR=1 \
-    "DEMO_FILES=$demo_output/$build-files" "DEMO_STEP=$scene" "DEMO_MODE=$mode" "DEMO_FILE=$file"
+    "DEMO_FILES=$demo_output/$files" "DEMO_STEP=$scene" "DEMO_MODE=$mode" "DEMO_FILE=$file"
   if [ "$scene" = after ] && [ "$mode" != --filters ]; then
     cmp "$demo_output/before-files/completions.jsonl" "$demo_output/after-files/completions.jsonl"
   fi
@@ -60,7 +64,11 @@ demo_stop_api
 shasum -a 256 -c "$demo_output/sources.sha256" > "$demo_output/validation.txt"
 cmp "$demo_output/expected.jsonl" "$demo_output/before-files/$before_file"
 expected=expected.jsonl
-if [ "$mode" = --filters ]; then expected=matching.jsonl; fi
+if [ "$mode" = --filters ]; then
+  expected=matching.jsonl
+  cmp "$demo_output/without.jsonl" "$demo_output/without-files/replies.jsonl"
+  test "$(ls -A "$demo_output/without-files")" = replies.jsonl
+fi
 cmp "$demo_output/$expected" "$demo_output/after-files/$after_file"
 test "$(ls -A "$demo_output/before-files")" = "$before_file"
 test "$(ls -A "$demo_output/after-files")" = "$after_file"
@@ -78,6 +86,7 @@ if sys.argv[2] == "--filters":
     expected = {
         "before": ["Saved all.jsonl", "Stored completions: 3", "All pages fetched."],
         "after": ["Saved matches.jsonl", "Stored completions: 1", "All pages fetched."],
+        "without": ["Saved replies.jsonl", "Stored completions: 2", "All pages fetched."],
     }
 for scene, result in expected.items():
     lines = (Path(sys.argv[1]) / f"{scene}.txt").read_text().splitlines()

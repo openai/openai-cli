@@ -47,21 +47,23 @@ openai chat completions export --from 2026-01-01 --to 2026-02-01 \
   --output-contains shipped -o orders.jsonl
 
 # Search stored prompts for a tracking question
-openai chat completions export --search tracking -o -
+openai chat completions export --input-contains tracking -o -
 
 # Find calls to lookup_order that mention a specific order
-openai chat completions export --tool lookup_order --tool-call A123 -o calls.jsonl
+openai chat completions export --tool lookup_order --tool-call-contains A123 -o calls.jsonl
 
 # Exclude responses that made a tool call
-openai chat completions export --has-tool-calls=false -o replies.jsonl
+openai chat completions export --no-tool-calls -o replies.jsonl
 ```
 
 - `--from` includes the start date. `--to` excludes the end date. Both use UTC and accept YYYY-MM-DD.
+- `--input-contains` searches text in stored input messages.
 - `--output-contains` searches response text, refusals and audio transcripts across all choices.
 - `--tool` matches an exact, case-sensitive tool name in a returned call. Unused tool definitions are unavailable.
-- `--tool-call` searches the call ID, name, function arguments and custom input. Combine it with `--tool` to match the same call.
-- `--has-tool-calls` requires at least one call. Omit this flag to include records with or without calls.
-- `--input-contains` and its alias `--search` search text in stored input messages.
+- `--tool-call-contains` searches the call ID, name, function arguments and custom input. Combine it with `--tool` to match the same call.
+- `--has-tool-calls` requires at least one call. `--no-tool-calls` excludes completions with calls.
+  Use one of these flags or omit both to include either type of completion.
+  Scripts can also use `--has-tool-calls=false` for no calls or `--no-tool-calls=false` to require calls.
 
 Text searches use case-insensitive literal substrings. Every supplied filter must match the completion.
 The CLI saves the entire matching record and counts it once. It never adds input messages to JSONL.
