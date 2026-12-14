@@ -19,6 +19,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/inventory"
 	"github.com/openai/openai-cli/internal/commands/manpages"
 	"github.com/openai/openai-cli/internal/commands/projectconfig"
+	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/openai/openai-cli/internal/commands/tokenize"
 	"github.com/openai/openai-cli/internal/commands/usage"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
@@ -116,6 +117,11 @@ func ConfigureCommand(root *cli.Command) {
 	registerAudioCommands(root)
 	filecommands.Configure(root)
 	configureVectorStoreWorkspace(root)
+	schema.Register(root, schema.Options{
+		DefaultRequestOptions: GetDefaultRequestOptions,
+		Notice:                writeSchemaNotice,
+		ShowReceipt:           showSchemaReceipt,
+	})
 	tokenize.Register(root)
 	localcommands.RegisterArchiveInstall(root)
 	localcommands.RegisterUpdates(root, writeOutputReceipt)

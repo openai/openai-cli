@@ -9,8 +9,10 @@ import (
 	"os"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
+	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -81,7 +83,9 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 		if errors.As(err, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		}
-		if showErr := ShowCommandError(app, err, os.Stderr); showErr != nil {
+		if schemaSelected(app) {
+			showSchemaFailure(app, err)
+		} else if showErr := ShowCommandError(app, err, os.Stderr); showErr != nil {
 			_ = ShowCommandErrorFallback(err, showErr, os.Stderr)
 		}
 		return exitCode
@@ -114,7 +118,10 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 		// An option missing its value can swallow a following --dry-run.
 		// Never let that turn a preview into a live request.
 		if hasDryRunOption(args) {
-			leaf, _, _ := parsedOutputCommand(command)
+			leaf, label, _ := parsedOutputCommand(command)
+			if label == "schema generate" {
+				return ctx, &localcommands.LocalError{Message: "schema generate does not support --dry-run. Check for a missing flag value. No request was sent."}
+			}
 			if leaf != nil && leaf.Metadata[requestPreviewMetadata] == true && !leaf.Bool("dry-run") {
 				return ctx, invalidDryRunOption()
 			}
@@ -147,5 +154,6 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		}
 	}()
+	ctx = schema.WithHelpOrVersionIntent(ctx, args)
 	return app.Run(admin.WithRemovalPreviewIntent(ctx, args), args)
 }

@@ -15,7 +15,7 @@ func IsLocalUtilityCommand(command *cli.Command) bool {
 	}
 	root := command.Root()
 	selected := root.Command(root.Args().First())
-	if selected != nil && selected.Name == "auth" {
+	if selected != nil && (selected.Name == "auth" || selected.Name == "schema") {
 		if leaf := selected.Command(selected.Args().First()); leaf != nil {
 			selected = leaf
 		}
