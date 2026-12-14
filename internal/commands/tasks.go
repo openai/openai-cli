@@ -14,7 +14,7 @@ func ConfigureTasks(root *cli.Command) {
 		shortcut                     bool
 	}{
 		{"audio", "transcriptions", "transcribe", "Convert audio to text.", true},
-		{"audio", "translations", "translate", "Translate audio to English text.", true},
+		{"audio", "translations", "translate", "Translate a saved recording.", true},
 		{"audio", "speech", "speak", "Generate speech from text.", true},
 		{"files", "", "upload", "Upload an API file.", false},
 	} {

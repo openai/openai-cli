@@ -15,7 +15,7 @@ func TestTranslationSetupEventFailures(t *testing.T) {
 		configuring bool
 		want        string
 	}{
-		{"target language", `"type":"invalid_request_error","param":"session.audio.output.language"`, true, "Choose another language"},
+		{"target language", `"type":"invalid_request_error","param":"session.audio.output.language"`, true, "Choose another language and try again"},
 		{"transcription", `"param":"audio.input.transcription.model","code":"model_not_found"`, true, "transcription model"},
 		{"noise reduction", `"param":"session.audio.input.noise_reduction.type"`, true, "noise reduction"},
 		{"unavailable model", `"code":"model_not_found"`, false, "model is unavailable"},

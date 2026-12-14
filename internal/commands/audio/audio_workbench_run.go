@@ -177,8 +177,11 @@ func (p *audioWorkbenchInline) Init() tea.Cmd {
 	p.appleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("KITTY_WINDOW_ID") == ""
 	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste
 	if p.appleTerminal {
-		// Start on an owned blank row. Terminal.app can print the final p of DECRQM.
-		query += "\r\n"
+		// Translation starts directly on the shell's fresh row. The wrap
+		// probe below still reserves its own second row without using DECRQM.
+		if _, translation := p.model.(*terminalTranslationModel); !translation {
+			query += "\r\n"
+		}
 		p.hardLines = true
 		if width, height := p.model.audioGeometry(); width >= 3 && height >= 2 {
 			p.wrapProbeSize = tea.WindowSizeMsg{Width: width, Height: height}
@@ -192,7 +195,8 @@ func (p *audioWorkbenchInline) Init() tea.Cmd {
 		query += ansi.RequestBackgroundColor
 	}
 	p.painter.Control(query)
-	return tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg { return audioWorkbenchWrapTimeout{} })
+	wrapTimeout := tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg { return audioWorkbenchWrapTimeout{} })
+	return tea.Batch(wrapTimeout, p.model.Init())
 }
 
 func (p *audioWorkbenchInline) Update(message tea.Msg) (tea.Model, tea.Cmd) {
