@@ -79,6 +79,7 @@ func flagOptionsWithStdin(
 		LiteralRequestFile:  decisions,
 		DebugCapture:        captureOptions,
 		PreflightMultipart:  func(body map[string]any) error { return audio.PreflightVoiceBody(cmd, body) },
+		ValidateFileInputs:  files.ValidateUploadPath,
 		ValidateCredentials: func() error { return admin.CheckCredentials(cmd) },
 		PrepareResolvedInputs: func(contents requestflag.RequestContents) error {
 			if decisions && cmd.IsSet("request-file") {

@@ -36,6 +36,8 @@ type PreparationHooks struct {
 	// VariantFields selects validation and binary-path declarations for a resolved request union.
 	VariantFields       func(*cli.Command, map[string]any) []cli.Flag
 	ValidateCredentials func() error
+	// ValidateFileInputs checks wrapped paths after stdin policy and before file expansion.
+	ValidateFileInputs func(*cli.Command, map[string]any) error
 	// SelectBodyType resolves file unions after stdin policy has checked file
 	// paths, but before opening them.
 	SelectBodyType func(*cli.Command, map[string]any) (BodyContentType, error)
@@ -195,6 +197,11 @@ func FlagOptions(
 	// for automatic expansion. In untrusted-stdin mode, reject piped values.
 	if err := WrapFileInputValues(fields, &requestContents, stdinSecurity); err != nil {
 		return nil, err
+	}
+	if body, ok := requestContents.Body.(map[string]any); ok && bodyType == MultipartFormEncoded && hooks.ValidateFileInputs != nil {
+		if err := hooks.ValidateFileInputs(cmd, body); err != nil {
+			return nil, err
+		}
 	}
 	resolvedStdin, err := StdinConsumers(requestContents, ignoreStdin)
 	if err != nil {

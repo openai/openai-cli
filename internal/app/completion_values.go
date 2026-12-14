@@ -162,28 +162,31 @@ func configureCompletionValues(root *cli.Command) {
 		// Export uses this same query flag.
 		bind(completions.Command("list"), "order", []string{string(openai.ChatCompletionListParamsOrderAsc), string(openai.ChatCompletionListParamsOrderDesc)})
 	}
+	// CreateUploadRequest has fewer purposes than FilePurpose. Keep the
+	// retired fine-tuning values out of both menus and list filters.
+	sortPurposes := func(a, b autocomplete.ShellCompletion) int { return strings.Compare(a.Name, b.Name) }
+	purposes := []autocomplete.ShellCompletion{
+		{Name: string(openai.FilePurposeAssistants), Usage: "Assistants API input"},
+		{Name: string(openai.FilePurposeBatch), Usage: "Batch API input"},
+		{Name: string(openai.FilePurposeVision), Usage: "Image inputs"},
+	}
+	if uploads := root.Command("uploads"); uploads != nil {
+		bindChoices(uploads.Command("create"), "purpose", purposes)
+	}
 	if files := root.Command("files"); files != nil {
 		bind(files.Command("list"), "order", []string{string(openai.FileListParamsOrderAsc), string(openai.FileListParamsOrderDesc)})
-		// The upload contract uses FilePurpose, not FileObjectPurpose. Output
-		// purposes belong only in list filters, never upload suggestions.
-		// https://developers.openai.com/api/reference/resources/files/methods/create
-		purposes := []autocomplete.ShellCompletion{
-			{Name: string(openai.FilePurposeAssistants), Usage: "Assistants API input"},
-			{Name: string(openai.FilePurposeBatch), Usage: "Batch API input"},
-			{Name: string(openai.FilePurposeEvals), Usage: "Evaluation datasets"},
-			{Name: string(openai.FilePurposeFineTune), Usage: "Fine-tuning data"},
-			{Name: string(openai.FilePurposeUserData), Usage: "General-purpose file"},
-			{Name: string(openai.FilePurposeVision), Usage: "Vision fine-tuning images"},
-		}
+		purposes = append(purposes,
+			autocomplete.ShellCompletion{Name: string(openai.FilePurposeEvals), Usage: "Evaluation datasets"},
+			autocomplete.ShellCompletion{Name: string(openai.FilePurposeUserData), Usage: "General-purpose file"},
+		)
+		slices.SortFunc(purposes, sortPurposes)
 		bindChoices(files.Command("create"), "purpose", purposes)
 		bindChoices(files.Command("upload"), "purpose", purposes)
-		// A list filter can also select files that the service produced.
 		purposes = append(purposes,
 			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeAssistantsOutput), Usage: "Assistants API output"},
 			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeBatchOutput), Usage: "Batch API output"},
-			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeFineTuneResults), Usage: "Fine-tuning results"},
 		)
-		slices.SortFunc(purposes, func(a, b autocomplete.ShellCompletion) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(purposes, sortPurposes)
 		bindChoices(files.Command("list"), "purpose", purposes)
 	}
 	if root.Metadata == nil {

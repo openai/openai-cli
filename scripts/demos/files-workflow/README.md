@@ -77,8 +77,9 @@ Use `DEMO_EVIDENCE_ROLE=combined-integration` for an integration binary containi
 Do not describe that recording as evidence from the public PR candidate.
 Set `DEMO_SOURCE_MANIFEST` when the recording needs an explicit source manifest.
 
-The discovery replay uses Bash, 110 columns, 54 rows, and Menlo at 18 pixels.
-It captures the complete Files group help with its three examples and workflow order.
+The discovery replay uses Bash, 110 columns, 38 rows, and Menlo at 18 pixels.
+It captures the Files help with three examples in workflow order.
+The recorder checks that the download example starts with a Batch input.
 The recorder produces separate Before and After screenshots and a comparison GIF.
 Inspect all three assets for clipping and readable command examples.
 The original workflow GIF remains a separate artifact.

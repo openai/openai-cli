@@ -33,7 +33,10 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		opts = append(opts, requestconfig.CredentialWriteOptions(cmd)...)
 	} else if admin.IsOrgProjectCreate(cmd) {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(cmd, false)...)
-	} else if cmd.Name == "create" && commands.ResourceName(cmd) == "admin:organization:projects" {
+	} else if (cmd.Name == "create" && commands.ResourceName(cmd) == "admin:organization:projects") ||
+		(cmd.Name == "complete" && commands.ResourceName(cmd) == "uploads") {
+		// A failed response can still finalize the upload. Replaying completion
+		// can replace the first failure with an "already completed" error.
 		opts = append(opts, requestconfig.SingleAttemptOptions(cmd)...)
 	}
 	return append(opts, agentsRequestOptions(cmd)...)
