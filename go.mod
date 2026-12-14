@@ -18,7 +18,7 @@ require (
 	github.com/markusmobius/go-py3langid v0.4.0
 	github.com/muesli/cancelreader v0.2.2
 	github.com/muesli/reflow v0.3.0
-	github.com/openai/openai-go/v4 v4.5.0
+	github.com/openai/openai-go/v4 v4.7.0
 	github.com/pkoukk/tiktoken-go v0.1.8
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.20.7

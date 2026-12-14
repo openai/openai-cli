@@ -1,21 +1,24 @@
 # Project inventory and redacted export
 
-`openai inventory --project-id proj_example` summarizes selected project metadata.
-`openai inventory export --project-id proj_example` writes the same report with
-projected records as JSON by default. Neither command changes remote resources.
-They issue only the explicitly reviewed GET operations below.
-Use [project configuration](project-configuration.md) to manage specific resources from a separate source file.
+Before archiving a project, check how many files it holds and how many people belong to it.
+Use `openai inventory` for counts and settings. Use `openai inventory export` for individual records as JSON or YAML.
+Both commands only read data.
 
 ```sh
-openai inventory --project-id proj_example --only files,vector-stores
-openai inventory export --project-id proj_example
+openai inventory --project-id proj_example --only files,vector-stores,users
+openai inventory export --project-id proj_example --only vector-store-files
 ```
 
-The text summary groups successful checks under Storage, Access and Settings.
-It shows the project status when available. It counts selected checks, including required vector store discovery.
+The first command counts files, vector stores and project members. Vector stores organize files for search.
+The second command shows which file IDs belong to each store. A file can belong to multiple stores.
+
+The terminal groups results under Storage, Access and Settings. It shows the project status when available.
+It puts counts first and flags incomplete checks above the results.
+Redirected text keeps the completion count, including any required vector store discovery.
 A zero count means a complete read found no visible records.
 An incomplete read shows `Unknown` or the number of records found so far.
 The export example retains your resource selection. Reuse your connection and profile options when running it.
+Use [project configuration](project-configuration.md) to manage resources from a separate source file.
 
 The summary can reveal sensitive policy settings, including the monthly spend limit and its enforcement status.
 JSON keeps the original amount in cents and includes detailed coverage.

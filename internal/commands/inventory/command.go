@@ -32,15 +32,20 @@ func Register(root *cli.Command, policy Options) {
 
 func newCommand(name string, policy Options, export bool) *cli.Command {
 	formats := []string{"text", "json", "yaml"}
-	example := clihelp.Example{Description: "Inspect one project's supported metadata.", Command: "inventory --project-id proj_example"}
+	usage := "Compare project storage, access and limits without making changes."
+	examples := []clihelp.Example{
+		{Description: "Count files and vector stores in one project.", Command: "inventory --project-id proj_example --only files,vector-stores"},
+		{Description: "Count active and archived projects.", Command: "inventory --all-projects --only project"},
+	}
 	if export {
 		formats = formats[1:]
-		example = clihelp.Example{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --only files"}
+		usage = "Export resource IDs, selected details and any incomplete results as JSON or YAML."
+		examples = []clihelp.Example{{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --only files"}}
 	}
 	return &cli.Command{
-		Name: name, Usage: "Read selected project resource metadata with conservative redaction.", HideHelpCommand: true,
+		Name: name, Usage: usage, HideHelpCommand: true,
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "project-id", Usage: "Inspect one project. Use a literal ID that matches any configured project context", OnlyOnce: true},
+			&cli.StringFlag{Name: "project-id", Usage: "Inspect one project. Its ID must match any configured project.", OnlyOnce: true},
 			&cli.StringSliceFlag{Name: "projects", Usage: "Inspect these project IDs in order. Separate IDs with commas or repeat the flag."},
 			&cli.BoolFlag{Name: "all-projects", Usage: "Discover all visible projects, including archived projects, with an Admin API key."},
 			&onlyFlag{&cli.StringSliceFlag{Name: "only", Usage: "Limit inventory to specific resources. Use commas (e.g. --only files,vector-stores) or repeat the flag."}},
@@ -48,15 +53,15 @@ func newCommand(name string, policy Options, export bool) *cli.Command {
 		Metadata: map[string]any{
 			"completion-root-flag-values": map[string][]string{"format": formats},
 			"help-content": clihelp.Content{
-				Description: "Read-only metadata inventory. Default resources: " + strings.Join(rootSelectors(), ", ") + ". " +
-					"Files and vector stores use an API key. Management resources use an Admin API key. " +
-					"Use --only vector-store-files to discover stores and read file metadata (up to 1,000 additional requests). " +
-					"Reads pages within fixed safety limits; permissions and visibility remain server-controlled. " +
-					"Choose --project-id, --projects, or --all-projects. Clear any configured project for multi-project reads. " +
-					"Export defaults to JSON. Use --format yaml for YAML. Incomplete reports exit nonzero. " +
-					"No resource contents, raw fields, key values, or effective/inherited access graph are exported. " +
-					"No stdin, transformations, debug capture, or Authorization or method/route override headers. This is not a backup or transactional snapshot.",
-				Examples: []clihelp.Example{example},
+				Description: "Choose --project-id, --projects or --all-projects. Clear the configured project before comparing projects.\n\n" +
+					"Files and vector stores use a project API key. Other checks use an Admin API key. The default report needs both.",
+				Examples: examples,
+				Notes: "Default resources: " + strings.Join(rootSelectors(), ", ") + ".\n\n" +
+					"Use --only vector-store-files to count file attachments (up to 1,000 extra requests). The export includes store IDs. " +
+					"Permissions and page limits can leave results incomplete. Incomplete reports exit nonzero.\n\n" +
+					"Export defaults to JSON. Use --format yaml for YAML. Reports omit contents, raw fields, key values and inherited access. " +
+					"Resources can change during a read. You cannot restore a project from an export.\n\n" +
+					"Inventory does not support stdin, transformations, debug capture or headers that override authorization, method or route.",
 			}},
 		Action: func(ctx context.Context, cmd *cli.Command) error { return run(ctx, cmd, policy, export) },
 	}
