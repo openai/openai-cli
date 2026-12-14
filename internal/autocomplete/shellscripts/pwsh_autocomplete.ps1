@@ -210,8 +210,14 @@ Register-ArgumentCompleter -Native -CommandName __APPNAME__ -ScriptBlock {
       }
     }
     11 {
-      # No reasonable suggestions
-      [System.Management.Automation.CompletionResult]::new(' ', ' ', 'ParameterValue', ' ')
+      # A blank result deletes a typed word. Keep its original quotes and escapes
+      # without offering filenames or copying the argument into the menu.
+      # At the start of the next argument PowerShell replaces zero characters.
+      $keep = if ($currentElement -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                  $currentElement.Extent.StartOffset -lt $cursorPosition) {
+        $currentElement.Extent.Text
+      } else { ' ' }
+      [System.Management.Automation.CompletionResult]::new($keep, ' ', 'ParameterValue', ' ')
     }
     0 {
       foreach ($record in $output) {
