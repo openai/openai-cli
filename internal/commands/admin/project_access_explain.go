@@ -83,13 +83,13 @@ func runProjectAccessExplain(ctx context.Context, cmd *cli.Command, policy Optio
 		report.Scopes = append(report.Scopes, readAccessScope(ctx, cmd, "organization", func(after param.Opt[string], capture option.RequestOption) (*pagination.NextCursorPage[openai.AdminOrganizationGroupRoleListResponse], error) {
 			return org.Groups.Roles.List(ctx, group, openai.AdminOrganizationGroupRoleListParams{After: after, Limit: limit}, capture)
 		}), readAccessScope(ctx, cmd, "project", func(after param.Opt[string], capture option.RequestOption) (*pagination.NextCursorPage[openai.AdminOrganizationProjectGroupRoleListResponse], error) {
-			return org.Projects.Groups.Roles.List(ctx, projectID, group, openai.AdminOrganizationProjectGroupRoleListParams{After: after, Limit: limit}, capture)
+			return listProjectGroupRoles(ctx, org.Projects, projectID, group, after, capture)
 		}))
 	} else {
 		report.Scopes = append(report.Scopes, readAccessScope(ctx, cmd, "organization", func(after param.Opt[string], capture option.RequestOption) (*pagination.NextCursorPage[openai.AdminOrganizationUserRoleListResponse], error) {
 			return org.Users.Roles.List(ctx, user, openai.AdminOrganizationUserRoleListParams{After: after, Limit: limit}, capture)
 		}), readAccessScope(ctx, cmd, "project", func(after param.Opt[string], capture option.RequestOption) (*pagination.NextCursorPage[openai.AdminOrganizationProjectUserRoleListResponse], error) {
-			return org.Projects.Users.Roles.List(ctx, projectID, user, openai.AdminOrganizationProjectUserRoleListParams{After: after, Limit: limit}, capture)
+			return listProjectUserRoles(ctx, org.Projects, projectID, user, after, capture)
 		}))
 	}
 	if ctx.Err() != nil {
@@ -218,4 +218,12 @@ func (report accessReport) text() string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+func listProjectUserRoles(ctx context.Context, projects openai.AdminOrganizationProjectService, projectID, userID string, after param.Opt[string], opts ...option.RequestOption) (*pagination.NextCursorPage[openai.AdminOrganizationProjectUserRoleListResponse], error) {
+	return projects.Users.Roles.List(ctx, projectID, userID, openai.AdminOrganizationProjectUserRoleListParams{After: after, Limit: openai.Int(100)}, opts...)
+}
+
+func listProjectGroupRoles(ctx context.Context, projects openai.AdminOrganizationProjectService, projectID, groupID string, after param.Opt[string], opts ...option.RequestOption) (*pagination.NextCursorPage[openai.AdminOrganizationProjectGroupRoleListResponse], error) {
+	return projects.Groups.Roles.List(ctx, projectID, groupID, openai.AdminOrganizationProjectGroupRoleListParams{After: after, Limit: openai.Int(100)}, opts...)
 }

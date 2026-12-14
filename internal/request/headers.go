@@ -60,3 +60,39 @@ func HeaderOptions(headers http.Header) []option.RequestOption {
 	}
 	return opts
 }
+
+// IsGatewayCredentialHeader recognizes common alternatives to Authorization
+// when a request must use a separate credential.
+func IsGatewayCredentialHeader(name string) bool {
+	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {
+	case "api-key", "x-api-key", "x-auth-token", "x-authorization", "x-token", "x-access-token", "proxy-authorization":
+		return true
+	}
+	return false
+}
+
+// IsRouteOverrideHeader identifies method and path overrides on read-only requests.
+func IsRouteOverrideHeader(name string) bool {
+	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {
+	case "x-http-method-override", "x-http-method", "x-method-override", "x-original-url", "x-rewrite-url":
+		return true
+	}
+	return false
+}
+
+// AppendPrivateHeaderValues conservatively protects user-supplied header values
+// from being reflected in projected identifiers. Project context is explicit.
+func AppendPrivateHeaderValues(secrets, headers []string, inherited string) []string {
+	lines := append([]string(nil), headers...)
+	lines = append(lines, strings.Split(inherited, "\n")...)
+	for _, line := range lines {
+		name, value, ok := strings.Cut(line, ":")
+		if !ok || strings.EqualFold(strings.TrimSpace(name), "OpenAI-Project") {
+			continue
+		}
+		if value = strings.TrimSpace(value); value != "" {
+			secrets = append(secrets, value)
+		}
+	}
+	return secrets
+}
