@@ -140,6 +140,7 @@ func TestMainSchemaConsumedOfflineSwitches(t *testing.T) {
 		slices.Insert(slices.Clone(args), 2, "--organization", "-dry-run=false"),
 		append(slices.Clone(args), "--transform", " --dry-run "),
 		slices.Insert(slices.Clone(args), 1, "--organization", "--version"),
+		slices.Insert(slices.Clone(args), 1, "--project", "--version=false"),
 		append(slices.Clone(args), "--project", "-v"),
 	} {
 		got := runMainDispatchWithEnv(t, "bash", schemaTestEnv(server), argv...)
@@ -156,7 +157,10 @@ func TestMainSchemaConsumedOfflineSwitches(t *testing.T) {
 
 func TestMainSchemaExplicitValuesDoNotRequestHelp(t *testing.T) {
 	server, requests := globalFlagsServer(t, schemaTestResponse(schemaTestDocument))
-	for _, value := range []string{"--help=false", "--transform=--help", "--transform-error= -h ", "--transform-error=--dry-run", "--project=--version"} {
+	for _, value := range []string{
+		"--help=false", "--transform=--help", "--transform-error= -h ",
+		"--transform-error=--dry-run", "--project=--version", "--project=--version=false",
+	} {
 		path := filepath.Join(t.TempDir(), "result.json")
 		args := append(schemaTestArgs(path), value)
 		got := runMainDispatchWithEnv(t, "bash", schemaTestEnv(server), args...)

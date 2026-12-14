@@ -39,8 +39,12 @@ func WithHelpOrVersionIntent(ctx context.Context, argv []string) context.Context
 		rawName, value, assigned := strings.Cut(arg, "=")
 		name := strings.TrimSpace(rawName)
 		switch name {
-		case "-h", "--h", "-help", "--help", "-v", "--v", "-version", "--version":
-			// Only an exact disabled switch is unambiguous. Parse the
+		case "-v", "--v", "-version", "--version":
+			// The root parser shows the version whenever the flag is set,
+			// including --version=false.
+			return context.WithValue(ctx, helpOrVersionIntent{}, true)
+		case "-h", "--h", "-help", "--help":
+			// Only an exact disabled help switch is unambiguous. Parse the
 			// original value so a trailing CR cannot turn into valid false.
 			if enabled, err := strconv.ParseBool(value); !assigned || rawName != name || err != nil || enabled {
 				return context.WithValue(ctx, helpOrVersionIntent{}, true)
