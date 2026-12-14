@@ -22,7 +22,7 @@ import (
 
 type family struct {
 	name, path, object, id              string
-	admin, single                       bool
+	admin, single, presenceOnly         bool
 	projectPath, nextCursor, pageCursor bool
 	bools                               []string
 	numbers                             []string
@@ -120,6 +120,12 @@ func (c *collector) readWithin(ctx context.Context, timeout time.Duration, f fam
 	if err == nil && status == http.StatusOK {
 		if response.Body == nil {
 			return page, status, errInvalid
+		}
+		if f.presenceOnly {
+			ids := response.Header.Values("OpenAI-Project")
+			if len(ids) > 1 || len(ids) == 1 && ids[0] != owner {
+				return page, status, errInvalid
+			}
 		}
 		body := &pageReader{ctx: ctx, source: response.Body}
 		page.items, page.more, page.cursor, err = decodePage(body, f, owner, c.secrets, maxTotalItems-c.usedItems)
@@ -368,6 +374,9 @@ func losslessCursor(raw json.RawMessage, decoded string) bool {
 }
 
 func decodePage(body io.Reader, f family, project string, secrets []string, remaining int) ([]map[string]any, bool, string, error) {
+	if f.presenceOnly {
+		remaining = min(1, remaining)
+	}
 	envelope, items, err := decodeEnvelope(body, f, project, secrets, remaining)
 	if err != nil {
 		return nil, false, "", err
@@ -462,6 +471,9 @@ func decodePage(body io.Reader, f family, project string, secrets []string, rema
 		}
 		return []map[string]any{item}, false, "", nil
 	}
+	if f.presenceOnly && !validStorageEnvelope(envelope, items, project) {
+		return nil, false, "", errInvalid
+	}
 	expectedObject := "list"
 	if f.pageCursor {
 		expectedObject = "page"
@@ -521,6 +533,9 @@ func projectRecord(source map[string]json.RawMessage, f family, project string, 
 	id, ok := stringField(source[f.id])
 	object, _ := stringField(source["object"])
 	if !ok || !safeToken(id, secrets) || object != f.object {
+		return nil, errInvalid
+	}
+	if f.presenceOnly && !storageProjectMatches(source, project) {
 		return nil, errInvalid
 	}
 	if f.single && id != project || f.name == "projects" && !validProject(id, secrets) {
