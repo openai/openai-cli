@@ -169,7 +169,7 @@ func execute(ctx context.Context, cmd *cli.Command, defaults policy) error {
 		return err
 	}
 	defer storage.close()
-	if st.Pending != nil && (!localPath(st.Pending.Key) || secret([]byte(st.Pending.Key), secrets) || st.Pending.ID != "" && !a.validID(st.Pending.ID) || st.Pending.Version != "" && !a.validID(st.Pending.Version)) {
+	if st.Pending != nil && (!localPath(st.Pending.Key) || secret([]byte(st.Pending.Key), secrets) || st.Pending.ID != "" && !a.validID(st.Pending.ID) || st.Pending.Version != "" && !a.validVersion(st.Pending.Version)) {
 		return errState
 	}
 	if cmd.Name == "plan" {
@@ -227,7 +227,11 @@ func preview(p plan, style listview.Style) string {
 		title = style.Warning("Plan blocked")
 	}
 	fmt.Fprintf(&b, "%s  %s\n", title, p.Target.Workspace)
-	fmt.Fprintf(&b, "  %s  %s  %s\n", p.Target.Endpoint, p.Target.Organization, p.Target.Project)
+	fmt.Fprintf(&b, "  %s  %s", p.Target.Endpoint, p.Target.Organization)
+	if p.Target.Project != "" {
+		b.WriteString("  " + p.Target.Project)
+	}
+	b.WriteByte('\n')
 	if len(p.Operations) == 0 {
 		b.WriteString("\nNo managed resources.\n")
 	}
@@ -249,8 +253,14 @@ func preview(p plan, style listview.Style) string {
 		if op.Role != "" {
 			b.WriteString("  role " + op.Role)
 		}
-		if op.ProjectRef != "" {
-			b.WriteString("  project " + op.ProjectRef)
+		if op.Kind == "project-user" {
+			project := op.Project
+			if project == "" {
+				project = op.ProjectRef
+			}
+			if project != "" {
+				b.WriteString("  project " + project)
+			}
 		}
 		b.WriteByte('\n')
 		if op.Origin != "" {

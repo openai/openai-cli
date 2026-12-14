@@ -232,7 +232,7 @@ func (x *run) mutate(ctx context.Context, op operation, r *resource, body object
 	pending := x.state.Pending
 	if op.Kind == "skill" && op.Action == "update" {
 		version, _ := result["version"].(string)
-		if result["object"] != "skill.version" || result["skill_id"] != id || !x.api.validID(version) || version == op.Version {
+		if result["object"] != "skill.version" || result["skill_id"] != id || !x.api.validVersion(version) || version == op.Version {
 			return errResponse
 		}
 		pending.Version = version
@@ -256,7 +256,7 @@ func (x *run) mutate(ctx context.Context, op operation, r *resource, body object
 	pending.ID = gotID
 	if op.Kind == "skill" {
 		v, _ := result["default_version"].(string)
-		if !x.api.validID(v) {
+		if !x.api.validVersion(v) || result["latest_version"] != v {
 			return errResponse
 		}
 		pending.Version = v
@@ -288,7 +288,7 @@ func (x *run) finish(ctx context.Context, op operation, r *resource, fields obje
 		if op.Kind == "skill" {
 			var ok bool
 			recovery, version, ok = strings.Cut(recovery, "@")
-			if !ok || !x.api.validID(version) || version == op.Version {
+			if !ok || !x.api.validVersion(version) || version == op.Version {
 				return errUnknown
 			}
 		}
@@ -302,6 +302,9 @@ func (x *run) finish(ctx context.Context, op operation, r *resource, fields obje
 		return err
 	}
 	if op.Kind == "skill" {
+		if !x.api.validVersion(version) {
+			return errVerify
+		}
 		if !p.Accepted {
 			content, err := x.api.send(ctx, &x.api.project, http.MethodGet, "skills/"+p.ID+"/versions/"+version+"/content", nil)
 			if err != nil {

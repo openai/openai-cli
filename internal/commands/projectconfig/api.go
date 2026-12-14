@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -232,6 +233,13 @@ func routeFor(kind, project, id string) (string, error) {
 	return route, nil
 }
 
+// A reference must stay pinned when the service publishes a later version.
+var pinnedVersion = regexp.MustCompile(`^[1-9][0-9]*$`)
+
+func (a *api) validVersion(v string) bool {
+	return pinnedVersion.MatchString(v) && !secret([]byte(v), a.secrets)
+}
+
 func (a *api) validID(id string) bool { return token.MatchString(id) && !secret([]byte(id), a.secrets) }
 
 func (a *api) get(ctx context.Context, kind, project, id string) (object, error) {
@@ -261,7 +269,7 @@ func (a *api) get(ctx context.Context, kind, project, id string) (object, error)
 	if kind == "skill" {
 		for _, field := range []string{"default_version", "latest_version"} {
 			v, _ := got[field].(string)
-			if !a.validID(v) {
+			if !a.validVersion(v) {
 				return nil, errors.New("unresolved_version")
 			}
 		}

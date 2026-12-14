@@ -46,6 +46,12 @@ resources:
 	if _, err := resolve(tmpl, st, nil); err == nil {
 		t.Fatal("unresolved version accepted")
 	}
+	for _, version := range []string{"latest", "default", "0", "-1", "+2", "1.1", "v7", "01"} {
+		st.Resources["skills/one"] = record{Kind: "skill", ID: "skill_123", Version: version}
+		if _, err := resolve(tmpl, st, nil); err == nil {
+			t.Errorf("unresolved skill version %q accepted", version)
+		}
+	}
 	st.Resources["skills/one"] = record{Kind: "skill", ID: "skill_123", Version: "7"}
 	got, err := resolve(tmpl, st, nil)
 	if err != nil || digest(got) != digest(object{"skills": []any{object{"type": "skill_reference", "skill_id": "skill_123", "version": "7"}}}) {

@@ -128,7 +128,12 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 		var err error
 		switch {
 		case format == "text":
-			_, err = w.WriteString(textSummary(r, clihelp.DisplayInvocation(root), root.Writer))
+			if written > 0 {
+				_, err = w.WriteString("\n")
+			}
+			if err == nil {
+				_, err = w.WriteString(textSummary(r, clihelp.DisplayInvocation(root), root.Writer))
+			}
 		case targets.multi() && format == "yaml":
 			err = encodeReport(w, format, []report{r})
 		default:

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -87,6 +88,7 @@ func TestProjectConfigAmbiguousSkillUpload(t *testing.T) {
 			}
 			cli.apply(1, p, true)
 			cli.apply(1, p, true, "--resolve", "skill_demo")
+			cli.apply(1, p, true, "--resolve", "skill_demo@latest")
 			id := fmt.Sprintf("skill_demo@%d", expected)
 			cli.apply(1, p, true, "--resolve", id)
 			mu.Lock()
@@ -108,5 +110,33 @@ func TestProjectConfigAmbiguousSkillUpload(t *testing.T) {
 				t.Error("automatically repeated an ambiguous upload")
 			}
 		})
+	}
+}
+
+func TestProjectConfigNeverUsesLatestAsPinnedVersion(t *testing.T) {
+	var writes atomic.Int32
+	cli := newConfigCLI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			writes.Add(1)
+		}
+		if r.URL.Path != "/skills" {
+			t.Error("unresolved version reached another route")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"object":"skill","id":"skill_demo","latest_version":"latest","default_version":"latest"}`)
+	})
+	dir := filepath.Join(filepath.Dir(cli.file), "skill")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: example\ndescription: demo\n---\nTest.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cli.source("resources:\n  skill: {kind: skill, ownership: create, directory: skill}\n  env: {kind: environment-template, ownership: create, fields: {skills: [skill]}}\n")
+	p := cli.plan(0)
+	cli.apply(1, p, false)
+	cli.apply(1, p, true, "--resolve", "skill_demo@latest")
+	if writes.Load() != 1 || cli.plan(1).Operations[0].Reason != "resume_previous_plan" {
+		t.Fatal("unverified skill accepted or retried")
 	}
 }

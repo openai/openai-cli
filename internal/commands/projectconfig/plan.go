@@ -72,7 +72,7 @@ func buildPlan(ctx context.Context, m *manifest, a *api, st state, opts options)
 	for key, v := range st.Resources {
 		_, ok := kinds[v.Kind]
 		if !ok || !localPath(key) || !a.validID(v.ID) ||
-			v.Project != "" && !a.validID(v.Project) || v.Version != "" && !a.validID(v.Version) ||
+			v.Project != "" && !a.validID(v.Project) || v.Version != "" && !a.validVersion(v.Version) ||
 			v.Ownership != "adopt" && v.Ownership != "create" || secret([]byte(key+v.Origin), a.secrets) {
 			return p, errState
 		}
@@ -164,7 +164,7 @@ func buildPlan(ctx context.Context, m *manifest, a *api, st state, opts options)
 		if r.Kind == "skill" {
 			if tracked {
 				op.Version = old.Version
-				if old.Version == "" {
+				if !a.validVersion(old.Version) {
 					add(op.block("unresolved_version"))
 					continue
 				}
@@ -271,7 +271,7 @@ func resolve(r *resource, st state, pending map[string]bool) (object, error) {
 				continue
 			}
 			dep, ok := st.Resources[key]
-			if !ok || dep.Kind != "skill" || dep.Version == "" || dep.ID == "" {
+			if !ok || dep.Kind != "skill" || !pinnedVersion.MatchString(dep.Version) || !token.MatchString(dep.ID) {
 				return nil, badReference
 			}
 			values = append(values, object{"type": "skill_reference", "skill_id": dep.ID, "version": dep.Version})
