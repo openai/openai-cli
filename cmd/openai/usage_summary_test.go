@@ -351,6 +351,7 @@ func TestMainUsageSummaryRejectsIncompleteHTTPPages(t *testing.T) {
 				require.Equal(t, 1, got.code)
 				require.Empty(t, got.stdout)
 				require.Contains(t, got.stderr, "HTTP "+strconv.Itoa(status))
+				require.Contains(t, got.stderr, "Retry the same command")
 			})
 		}
 	}
