@@ -69,6 +69,10 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	}
 	var response any
 	switch {
+	case r.Method == http.MethodPost && (r.URL.Path == "/v1/organization/certificates" ||
+		r.URL.Path == "/v1/organization/projects/proj_demo/certificates/activate"):
+		serveCertificateMutation(w, r)
+		return
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/files":
 		response = map[string]any{"object": "list", "data": files, "has_more": false, "first_id": "file_batch", "last_id": "file_reference"}
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/files/file_batch":
@@ -94,6 +98,25 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		response = map[string]any{"error": map[string]any{"message": "No synthetic fixture for this route.", "type": "invalid_request_error", "code": "fixture_not_found"}}
 	}
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+func serveCertificateMutation(w http.ResponseWriter, r *http.Request) {
+	want := map[string]any{"certificate": "synthetic", "name": "Demo"}
+	response := map[string]any{"object": "organization.certificate", "id": "cert_demo", "name": "Demo", "active": false}
+	if strings.HasSuffix(r.URL.Path, "/activate") {
+		want = map[string]any{"certificate_ids": []any{"cert_demo"}}
+		response = map[string]any{"object": "organization.project.certificate.activation", "data": []any{}}
+	}
+	var request map[string]any
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+	if r.Header.Get("Authorization") != "Bearer synthetic-admin-key" || err != nil ||
+		json.Unmarshal(body, &request) != nil || !reflect.DeepEqual(request, want) {
+		http.Error(w, "unexpected synthetic certificate request", http.StatusBadRequest)
+		return
+	}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // Only the known synthetic request is accepted or logged. The same one-pixel

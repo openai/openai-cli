@@ -94,6 +94,9 @@ func flagOptionsWithStdin(
 		},
 		ResolvedJSONOptions: func(parameters map[string]any, headers http.Header, body []byte) []option.RequestOption {
 			batches.ObserveCreateInput(cmd, body)
+			if request := certificateRequestFrom(ctx); request != nil {
+				return request.options(cmd, body)
+			}
 			return agentsResolvedRequestOptions(cmd, parameters, headers, body)
 		},
 		Encoding: requestconfig.EncodingHooks{
