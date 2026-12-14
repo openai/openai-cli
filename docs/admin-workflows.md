@@ -40,7 +40,7 @@ If a group name has one of these forms, use the group's actual ID.
 An invitation grants the organization reader role and the requested project role after acceptance.
 The grant command verifies the requested project role. The `member` and `owner` shortcuts select predefined project roles.
 A leaf command's `--project` selects the target. A global `--project` before `org` sets the request header.
-The audit reports enabled project keys whose owners lost access. It reports incomplete checks separately.
+The audit reports project keys whose owners lack access. It reports incomplete checks separately.
 
 ## Platform tasks and CLI coverage
 
@@ -63,6 +63,7 @@ Use `openai org --help` to browse common workflows.
 | Preview stale project keys | `openai org keys cleanup --project-id proj_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/projects/{project}/api_keys` | Missing last-use data stays unknown. Applying requires one key ID and confirmation. |
 | Preview stale organization Admin keys | `openai admin admin-api-keys cleanup --organization org_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/admin_api_keys` | Applying requires the same organization, one key ID, a fresh last-use check, and confirmation. |
 | Check project health | `openai org audit --project-id proj_example --health --format json` | Project key, user, group, service-account, and spend-alert reads | Reports visible assignments, project spend alerts, and checks the API could not complete. |
+| Find projects without visible access assignments or keys | `openai org audit --empty-projects` | Project health checks and key inventory | Reviews assignments and keys. Excludes storage and usage. |
 | Compare spending | `openai org costs report --since 30d --compare previous --group-by line-item` | Two time windows from `GET /v1/organization/costs` | Reports exact totals and changes for each line item and currency. Use `--export csv` for spreadsheets. |
 
 Access reports show role assignments. They cannot guarantee that a specific request will succeed.

@@ -100,6 +100,15 @@ func TestMainOrganizationAuditEmptyAndInvalidPages(t *testing.T) {
 		{name: "malformed record", response: `{"data":[{"id":"sk-synthetic-secret"}],"has_more":false}`, reason: "invalid_record"},
 		{name: "missing continuation", response: `{"data":[],"has_more":true}`, reason: "pagination_stalled"},
 		{name: "missing completion marker", response: `{"data":[]}`, reason: "invalid_page"},
+		{name: "partial content", response: `{"data":[],"has_more":false}`, status: 206, reason: "request_failed"},
+		{name: "redirect body", response: `{"data":[],"has_more":false}`, status: 302, reason: "request_failed"},
+		{name: "error envelope", response: `{"object":"error","data":[],"has_more":false}`, reason: "invalid_page"},
+		{name: "nonboolean marker", response: `{"data":[],"has_more":0}`, reason: "invalid_page"},
+		{name: "short body", response: `{"data":[],"has_more":false}`, reason: "request_failed"},
+		{name: "ambiguous list", response: `{"data":[],"d\u0061ta":[{"id":"proj_a"}],"has_more":false}`, reason: "invalid_page"},
+		{name: "trailing response", response: `{"data":[],"has_more":false}{}`, reason: "invalid_page"},
+		{name: "malformed suffix", response: `{"data":[],"has_more":false} sk-synthetic-secret`, reason: "invalid_page"},
+		{name: "error with data", response: `{"error":{"message":"sk-synthetic-secret"},"data":[],"has_more":false}`, reason: "invalid_page"},
 		{name: "authentication rejected", response: `{"error":{"message":"sk-synthetic-secret"}}`, status: 401, reason: "authentication_rejected"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,6 +118,9 @@ func TestMainOrganizationAuditEmptyAndInvalidPages(t *testing.T) {
 				assert.Equal(t, http.MethodGet, r.Method)
 				assert.Equal(t, "/organization/projects", r.URL.Path)
 				w.Header().Set("Content-Type", "application/json")
+				if tc.name == "short body" {
+					w.Header().Set("Content-Length", "29")
+				}
 				if tc.status != 0 {
 					w.WriteHeader(tc.status)
 				}
@@ -230,6 +242,7 @@ func TestMainOrganizationAuditHelpAndInvalidOutputAreOffline(t *testing.T) {
 	fullHelp := runMainDispatchWithEnv(t, "bash", env, "openai", "help", "--all", "admin", "audit")
 	assert.Equal(t, 0, fullHelp.code)
 	assert.Contains(t, fullHelp.stdout, "admin audit --format json")
+	assert.Contains(t, fullHelp.stdout, "admin audit --empty-projects --organization-alerts")
 	assert.Empty(t, fullHelp.stderr)
 	invalid := runMainDispatchWithEnv(t, "bash", env, "openai", "admin", "audit", "--format", "jsonl")
 	assert.Equal(t, 1, invalid.code)
@@ -259,6 +272,7 @@ func TestMainOrganizationAuditRequiresInactiveOwnerEvidence(t *testing.T) {
 			if r.URL.Query().Get("after") == "" {
 				_, _ = io.WriteString(w, `{"has_more":true,"last_id":"opaque-cursor","data":[
 					{"id":"key-active","owner_project_access":"active"},
+					{"id":"key-wrong-object","object":"organization.user","owner_project_access":"inactive"},
 					{"id":"key-conflict","owner_project_access":"inactive"},
 					{"id":"key-missing"},
 					{"id":"key-null","owner_project_access":null},

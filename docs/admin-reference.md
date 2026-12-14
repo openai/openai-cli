@@ -41,6 +41,7 @@ The CLI uses public API paths. Replace each placeholder with the corresponding r
 | Replace a service account key | `openai admin projects service-accounts api-keys create` | `POST /v1/organization/projects/{project_id}/service_accounts/{service_account_id}/api_keys` | Protect the response. Test the replacement before retiring the old key. |
 | Create an Admin key | `openai admin admin-api-keys create` | `POST /v1/organization/admin_api_keys` | Choose a private destination explicitly. |
 | Audit owner access | `openai org audit` | `GET /v1/organization/projects/{project_id}/api_keys` | The inactive-owner filter depends on backend support. It cannot prove key validity. |
+| Check for projects without visible assignments or keys | `openai org audit` | `GET /v1/organization/projects/{project_id}/api_keys` | Add [`--empty-projects`](organization-audit.md#find-projects-without-visible-assignments-or-keys) to include health checks and key inventory. Storage remains unchecked. |
 | Check organization alerts | `openai org audit` | `GET /v1/organization/spend_alerts` | Add `--organization-alerts`. Project alerts use a separate endpoint. |
 | Review audit events | `openai admin audit-logs list` | `GET /v1/organization/audit_logs` | Organization event history differs from a configuration audit. |
 | Compare costs | `openai org costs report` | `GET /v1/organization/costs` | Group by project or line item. Keep currencies separate. |

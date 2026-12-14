@@ -122,6 +122,82 @@ func TestMainOrganizationAuditAdditionalOwners(t *testing.T) {
 	}
 }
 
+func TestMainOrganizationAuditSharesOwnerEvidence(t *testing.T) {
+	const empty = `{"data":[],"has_more":false}`
+	const group = `{"data":[{"group_id":"group_a","project_id":"proj_a","object":"project.group"}],"has_more":false}`
+	const missingRole = `{"data":[{"id":"user_a","object":"organization.project.user"}],"has_more":false}`
+	for _, tc := range []struct {
+		name, users, groups, access, gap string
+	}{
+		{"all empty", empty, empty, "missing", ""},
+		{"role missing", missingRole, empty, "present", "project_user_roles"},
+		{"users denied", "denied", empty, "unknown", "project_user_roles"},
+		{"groups denied", empty, "denied", "unknown", "project_groups"},
+		{"group confirms access despite denied users", "denied", group, "present", "project_user_roles"},
+		{"conflicting member type", empty, group, "present", "project_group_members"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var userReads, groupReads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "GET", r.Method)
+				w.Header().Set("Content-Type", "application/json")
+				result := empty
+				switch r.URL.Path {
+				case "/organization/projects/proj_a/users":
+					userReads.Add(1)
+					assert.Equal(t, "100", r.URL.Query().Get("limit"))
+					result = tc.users
+				case "/organization/projects/proj_a/groups":
+					groupReads.Add(1)
+					assert.Equal(t, "100", r.URL.Query().Get("limit"))
+					result = tc.groups
+				case "/projects/proj_a/groups/group_a/roles":
+					result = `{"data":[{"id":"role-api-project-owner","resource_type":"api.project","predefined_role":true}],"has_more":false}`
+				case "/organization/groups/group_a/users":
+					result = `{"data":[{"id":"user_member"}],"has_more":false}`
+					if tc.gap == "project_group_members" {
+						result = `{"data":[{"id":"user_member"},{"id":"wrong_member","object":"organization.project"}],"has_more":false}`
+					}
+				case "/organization/projects/proj_a/service_accounts":
+					assert.NotEqual(t, "present", tc.access)
+				case "/organization/projects/proj_a/api_keys", "/organization/projects/proj_a/spend_alerts", "/organization/groups", "/organization/users":
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+				if result == "denied" {
+					w.WriteHeader(http.StatusForbidden)
+					result = `{"error":{"message":"private-marker"}}`
+				}
+				_, _ = io.WriteString(w, result)
+			}))
+			defer server.Close()
+			got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), "openai", "org", "audit", "--project-id", "proj_a", "--allowed-owner", "user_allowed", "--include-inherited", "--format", "json")
+			require.Equal(t, int32(1), userReads.Load())
+			require.Equal(t, int32(1), groupReads.Load())
+			assert.NotContains(t, got.stdout+got.stderr, "private-marker")
+			assert.NotContains(t, got.stdout+got.stderr, "wrong_member")
+			var report struct {
+				Health     []struct{ Check, Status string }
+				Unknown    []struct{ Stage string }
+				Additional json.RawMessage `json:"additional_owner_assignments"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(got.stdout), &report))
+			assert.Contains(t, report.Health, struct{ Check, Status string }{"project_access_assignments", tc.access})
+			if tc.groups == group {
+				assert.JSONEq(t, `[{"scope":"project","project_id":"proj_a","group_id":"group_a","user_id":"user_member"}]`, string(report.Additional))
+			}
+			if tc.gap == "" {
+				require.Zero(t, got.code, got.stderr)
+				require.Empty(t, report.Unknown)
+			} else {
+				require.Equal(t, 1, got.code, got.stderr)
+				require.Len(t, report.Unknown, 1)
+				assert.Equal(t, tc.gap, report.Unknown[0].Stage)
+			}
+		})
+	}
+}
+
 func TestMainOrganizationAuditOrgAlerts(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, status string

@@ -314,7 +314,7 @@ func (plan *keyCleanupPlan) listProjectKeys(ctx context.Context, keys openai.Adm
 		}
 		return keys.List(ctx, plan.ProjectID, params, opts...)
 	}, func(key openai.ProjectAPIKey) (string, bool) {
-		if !key.JSON.ID.Valid() || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
+		if !auditString(key.JSON.ID) || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
 			return key.ID, false
 		}
 		reviews[key.ID] = reviewKeyUsage(key.ID, key.JSON.CreatedAt.Raw(), key.JSON.LastUsedAt.Raw(), cutoff, now)
@@ -371,7 +371,11 @@ func writeKeyPlan(out io.Writer, format string, plan keyCleanupPlan) error {
 	if format == "json" {
 		return json.NewEncoder(out).Encode(plan)
 	}
-	if _, err := fmt.Fprintf(out, "Key review · %s\nLast use before %s UTC\n\n", plan.scope(), plan.UnusedBefore); err != nil {
+	return writeKeyReview(out, plan, plan.scope(), false)
+}
+
+func writeKeyReview(out io.Writer, plan keyCleanupPlan, scope string, audit bool) error {
+	if _, err := fmt.Fprintf(out, "Key review · %s\nLast use before %s UTC\n\n", scope, plan.UnusedBefore); err != nil {
 		return err
 	}
 	for _, key := range plan.Reviewed {
@@ -384,6 +388,10 @@ func writeKeyPlan(out io.Writer, format string, plan keyCleanupPlan) error {
 		}
 	}
 	if plan.Gap != nil {
+		if audit {
+			_, err := fmt.Fprintf(out, "Recent keys in pages read: %d (incomplete)\n", plan.Recent)
+			return err
+		}
 		if _, err := fmt.Fprintln(out, auditGapMessage(*plan.Gap)); err != nil {
 			return err
 		}

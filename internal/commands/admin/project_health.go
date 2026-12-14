@@ -9,11 +9,14 @@ import (
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/packages/pagination"
+	"github.com/openai/openai-go/v4/packages/param"
 )
 
 type auditHealthOptions struct {
 	enabled       bool
-	cutoff        time.Time
+	inherited     bool
+	emptyProjects bool
+	cutoff        *time.Time
 	allowedOwners map[string]bool
 }
 
@@ -28,65 +31,17 @@ type projectHealthCheck struct {
 	Status    string `json:"status"`
 }
 
-func auditProjectHealth(ctx context.Context, report *organizationAudit, projects openai.AdminOrganizationProjectService, id string, opts []option.RequestOption) {
-	// One visible user, group, or service account establishes a project assignment.
-	// Absence requires a complete, empty result from all three endpoints.
-	probes := []struct {
-		stage string
-		read  func() (bool, *organizationAuditGap)
-	}{
-		{"project_users", func() (bool, *organizationAuditGap) {
-			page, err := projects.Users.List(ctx, id, openai.AdminOrganizationProjectUserListParams{Limit: openai.Int(1)}, opts...)
-			return cursorPresence(page, err, func(u openai.ProjectUser) bool {
-				return u.JSON.ID.Valid() && auditResourceID(u.ID) && u.JSON.Object.Valid() && u.Object == "organization.project.user"
-			})
-		}},
-		{"project_service_accounts", func() (bool, *organizationAuditGap) {
-			page, err := projects.ServiceAccounts.List(ctx, id, openai.AdminOrganizationProjectServiceAccountListParams{Limit: openai.Int(1)}, opts...)
-			return cursorPresence(page, err, func(a openai.ProjectServiceAccount) bool {
-				return a.JSON.ID.Valid() && auditResourceID(a.ID) && a.JSON.Object.Valid() && a.Object == "organization.project.service_account"
-			})
-		}},
-		{"project_groups", func() (bool, *organizationAuditGap) {
-			page, err := projects.Groups.List(ctx, id, openai.AdminOrganizationProjectGroupListParams{Limit: openai.Int(1)}, opts...)
-			if err != nil {
-				return false, auditRequestFailure(err)
-			}
-			if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
-				return false, &organizationAuditGap{Reason: "invalid_page"}
-			}
-			return listPresence(page.Data, page.HasMore, func(g openai.ProjectGroup) bool {
-				return g.JSON.GroupID.Valid() && auditResourceID(g.GroupID) && g.JSON.ProjectID.Valid() && g.ProjectID == id && g.JSON.Object.Valid() && g.Object == "project.group"
-			})
-		}},
-	}
-	status := "missing"
-	var gaps []organizationAuditGap
-	for _, probe := range probes {
-		if ctx.Err() != nil {
-			return
-		}
-		present, gap := probe.read()
-		if present {
-			status, gaps = "present", nil
-			break
-		}
-		if gap != nil {
-			status = "unknown"
-			gap.Stage, gap.ProjectID = probe.stage, id
-			gaps = append(gaps, *gap)
-		}
-	}
-	report.Unknown = append(report.Unknown, gaps...)
-	*report.Health = append(*report.Health, projectHealthCheck{id, "project_access_assignments", status})
+func auditProjectHealth(ctx context.Context, report *organizationAudit, projects openai.AdminOrganizationProjectService, id string, opts []option.RequestOption, health auditHealthOptions, validID func(string) bool) string {
+	access := auditProjectAccess(ctx, report, projects, id, opts, health, validID)
+	*report.Health = append(*report.Health, projectHealthCheck{id, "project_access_assignments", access})
 	if ctx.Err() != nil {
-		return
+		return access
 	}
 	page, err := projects.SpendAlerts.List(ctx, id, openai.AdminOrganizationProjectSpendAlertListParams{Limit: openai.Int(1)}, opts...)
 	present, gap := cursorPresence(page, err, func(a openai.ProjectSpendAlert) bool {
-		return a.JSON.ID.Valid() && auditResourceID(a.ID) && a.JSON.Object.Valid() && a.Object == "project.spend_alert"
+		return auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "project.spend_alert"
 	})
-	status = "missing"
+	status := "missing"
 	if gap != nil {
 		gap.Stage, gap.ProjectID = "project_spend_alerts", id
 		report.Unknown = append(report.Unknown, *gap)
@@ -95,13 +50,81 @@ func auditProjectHealth(ctx context.Context, report *organizationAudit, projects
 		status = "present"
 	}
 	*report.Health = append(*report.Health, projectHealthCheck{id, "project_spend_alerts", status})
+	return access
+}
+
+// One assignment establishes presence. Owner comparisons need complete lists
+// even when the first assignment already established presence.
+func auditProjectAccess(ctx context.Context, report *organizationAudit, projects openai.AdminOrganizationProjectService, id string, opts []option.RequestOption, health auditHealthOptions, validID func(string) bool) string {
+	var users bool
+	var userGap, groupGap *organizationAuditGap
+	if len(health.allowedOwners) > 0 {
+		users, userGap = auditProjectOwners(ctx, report, projects, id, health.allowedOwners, validID, opts)
+		report.addAccessGap(userGap, "project_user_roles", id, "")
+	} else {
+		page, err := projects.Users.List(ctx, id, openai.AdminOrganizationProjectUserListParams{Limit: openai.Int(1)}, opts...)
+		users, userGap = cursorPresence(page, err, func(u openai.ProjectUser) bool {
+			return validProjectUser(u, validID)
+		})
+	}
+
+	validGroup := func(g openai.ProjectGroup) bool {
+		return auditString(g.JSON.GroupID) && validID(g.GroupID) && auditString(g.JSON.ProjectID) && g.ProjectID == id && g.JSON.Object.Valid() && g.Object == "project.group"
+	}
+	if health.inherited && ctx.Err() == nil {
+		report.projectGroups[id], groupGap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.ProjectGroup], error) {
+			return projects.Groups.List(ctx, id, openai.AdminOrganizationProjectGroupListParams{After: after, Limit: openai.Int(100)}, opts...)
+		}, func(g openai.ProjectGroup) (string, bool) { return g.GroupID, validGroup(g) })
+		report.addAccessGap(groupGap, "project_groups", id, "")
+	}
+	if users || len(report.projectGroups[id]) > 0 {
+		return "present"
+	}
+	if ctx.Err() != nil {
+		return "unknown"
+	}
+
+	page, err := projects.ServiceAccounts.List(ctx, id, openai.AdminOrganizationProjectServiceAccountListParams{Limit: openai.Int(1)}, opts...)
+	accounts, accountGap := cursorPresence(page, err, func(a openai.ProjectServiceAccount) bool {
+		return auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "organization.project.service_account"
+	})
+	if accounts {
+		return "present"
+	}
+	if !health.inherited && ctx.Err() == nil {
+		groups, err := projects.Groups.List(ctx, id, openai.AdminOrganizationProjectGroupListParams{Limit: openai.Int(1)}, opts...)
+		if err != nil {
+			groupGap = auditRequestFailure(err)
+		} else if !validAuditNextPage(groups) {
+			groupGap = &organizationAuditGap{Reason: "invalid_page"}
+		} else {
+			var present bool
+			present, groupGap = listPresence(groups.Data, groups.HasMore, validGroup)
+			if present {
+				return "present"
+			}
+		}
+	}
+
+	// Only unresolved presence probes add gaps. We recorded owner gaps above.
+	if userGap == nil && accountGap == nil && groupGap == nil && ctx.Err() == nil {
+		return "missing"
+	}
+	if len(health.allowedOwners) == 0 {
+		report.addAccessGap(userGap, "project_users", id, "")
+	}
+	report.addAccessGap(accountGap, "project_service_accounts", id, "")
+	if !health.inherited {
+		report.addAccessGap(groupGap, "project_groups", id, "")
+	}
+	return "unknown"
 }
 
 func cursorPresence[T any](page *pagination.ConversationCursorPage[T], err error, valid func(T) bool) (bool, *organizationAuditGap) {
 	if err != nil {
 		return false, auditRequestFailure(err)
 	}
-	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
+	if page == nil || !page.JSON.Data.Valid() || !validAuditList(page.JSON.HasMore, page.JSON.ExtraFields) {
 		return false, &organizationAuditGap{Reason: "invalid_page"}
 	}
 	return listPresence(page.Data, page.HasMore, valid)
@@ -119,8 +142,13 @@ func listPresence[T any](records []T, hasMore bool, valid func(T) bool) (bool, *
 	return false, nil
 }
 
-func auditProjectOwners(ctx context.Context, report *organizationAudit, projects openai.AdminOrganizationProjectService, projectID string, allowed map[string]bool, validID func(string) bool, opts []option.RequestOption) {
+func validProjectUser(u openai.ProjectUser, validID func(string) bool) bool {
+	return auditString(u.JSON.ID) && validID(u.ID) && u.JSON.Object.Valid() && u.Object == "organization.project.user"
+}
+
+func auditProjectOwners(ctx context.Context, report *organizationAudit, projects openai.AdminOrganizationProjectService, projectID string, allowed map[string]bool, validID func(string) bool, opts []option.RequestOption) (bool, *organizationAuditGap) {
 	owners := make(map[string]bool)
+	present := false
 	ids, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectUser], error) {
 		params := openai.AdminOrganizationProjectUserListParams{Limit: openai.Int(100)}
 		if after != "" {
@@ -128,31 +156,38 @@ func auditProjectOwners(ctx context.Context, report *organizationAudit, projects
 		}
 		return projects.Users.List(ctx, projectID, params, opts...)
 	}, func(user openai.ProjectUser) (string, bool) {
+		if !validProjectUser(user, validID) {
+			return user.ID, false
+		}
+		present = true
 		owners[user.ID] = user.Role == "owner"
-		return user.ID, user.JSON.ID.Valid() && user.JSON.Object.Valid() && user.Object == "organization.project.user" && user.JSON.Role.Valid() && (user.Role == "member" || user.Role == "owner")
+		return user.ID, user.JSON.Role.Valid() && (user.Role == "member" || user.Role == "owner")
 	})
 	for _, id := range ids {
 		if owners[id] && !allowed[id] {
 			*report.UnexpectedOwners = append(*report.UnexpectedOwners, projectOwnerFinding{projectID, id})
 		}
 	}
-	if gap != nil {
-		gap.Stage, gap.ProjectID = "project_user_roles", projectID
-		report.Unknown = append(report.Unknown, *gap)
-	}
+	return present, gap
 }
 
 func writeProjectHealth(out io.Writer, report organizationAudit) error {
 	if _, err := fmt.Fprintln(out, "\nProject configuration"); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(out, "Organization selection: %s\n", report.OrganizationContext); err != nil {
-		return err
-	}
 	for _, check := range *report.Health {
 		label := "Project access assignments"
-		if check.Check == "project_spend_alerts" {
+		switch check.Check {
+		case "project_spend_alerts":
 			label = "Project spend alerts"
+		case "project_access_or_keys":
+			label = "Access assignments or API keys"
+			if check.Status == "missing" {
+				if _, err := fmt.Fprintf(out, "Project %s · No visible access assignments or API keys.\n  Check storage separately with a project API key.\n", check.ProjectID); err != nil {
+					return err
+				}
+				continue
+			}
 		}
 		if _, err := fmt.Fprintf(out, "Project %s · %s: %s\n", check.ProjectID, label, check.Status); err != nil {
 			return err
@@ -160,13 +195,14 @@ func writeProjectHealth(out io.Writer, report organizationAudit) error {
 	}
 	if report.KeyUsage != nil {
 		for _, plan := range *report.KeyUsage {
-			if err := writeKeyPlan(out, "text", plan); err != nil {
+			// The audit reports organization selection once and lists gaps separately.
+			if err := writeKeyReview(out, plan, "project "+plan.ProjectID, true); err != nil {
 				return err
 			}
 		}
 	}
 	if report.UnexpectedOwners != nil {
-		if _, err := fmt.Fprintf(out, "Project owners outside your list: %d\n", len(*report.UnexpectedOwners)); err != nil {
+		if _, err := fmt.Fprintf(out, "Project owners outside your list in pages read: %d\n", len(*report.UnexpectedOwners)); err != nil {
 			return err
 		}
 		for _, owner := range *report.UnexpectedOwners {

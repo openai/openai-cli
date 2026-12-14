@@ -116,7 +116,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		return localError("Inventory request headers are invalid.")
 	}
 	for name := range headers {
-		if inventoryOverrideHeader(name) {
+		if request.IsRouteOverrideHeader(name) {
 			return localError("Inventory does not support method or route override headers.")
 		}
 	}
@@ -125,7 +125,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	}
 	for line := range strings.SplitSeq(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n") {
 		name, _, ok := strings.Cut(line, ":")
-		if ok && inventoryOverrideHeader(name) {
+		if ok && request.IsRouteOverrideHeader(name) {
 			return localError("Inventory does not support method or route override headers.")
 		}
 		if ok && strings.EqualFold(strings.TrimSpace(name), "Authorization") {
@@ -146,7 +146,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 			// Enforce scope against the final request, after all flag/environment headers.
 			for name := range req.Header {
-				if inventoryOverrideHeader(name) {
+				if request.IsRouteOverrideHeader(name) {
 					return nil, errInvalid
 				}
 			}
@@ -245,14 +245,6 @@ func inventoryHeaderValues(secrets, headers []string, inherited string) []string
 		}
 	}
 	return secrets
-}
-
-func inventoryOverrideHeader(name string) bool {
-	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {
-	case "x-http-method-override", "x-http-method", "x-method-override", "x-original-url", "x-rewrite-url":
-		return true
-	}
-	return false
 }
 
 // inventoryHeadersWithinBudget bounds the custom values used in identifier checks.

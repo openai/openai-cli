@@ -12,12 +12,13 @@ import (
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/openai/openai-go/v4/packages/param"
+	"github.com/openai/openai-go/v4/packages/respjson"
 )
 
 func (report *organizationAudit) checkOrganizationAlerts(ctx context.Context, org openai.AdminOrganizationService, validID func(string) bool, opts []option.RequestOption) {
 	page, err := org.SpendAlerts.List(ctx, openai.AdminOrganizationSpendAlertListParams{Limit: openai.Int(1)}, opts...)
 	present, gap := cursorPresence(page, err, func(a openai.OrganizationSpendAlert) bool {
-		return a.JSON.ID.Valid() && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "organization.spend_alert"
+		return auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "organization.spend_alert"
 	})
 	switch {
 	case gap != nil:
@@ -57,9 +58,9 @@ func (report *organizationAudit) checkAdditionalOwners(ctx context.Context, org 
 		return org.Users.List(ctx, params, opts...)
 	}, func(u openai.OrganizationUser) (string, bool) {
 		owners[u.ID] = u.Role == "owner"
-		return u.ID, u.JSON.ID.Valid() && u.JSON.Object.Valid() && u.Object == "organization.user" && u.JSON.Role.Valid() && (u.Role == "owner" || u.Role == "reader")
+		return u.ID, auditString(u.JSON.ID) && u.JSON.Object.Valid() && u.Object == "organization.user" && u.JSON.Role.Valid() && (u.Role == "owner" || u.Role == "reader")
 	})
-	report.addOwnerGap(gap, "organization_users", "", "")
+	report.addAccessGap(gap, "organization_users", "", "")
 	for _, user := range users {
 		if owners[user] && !allowed[user] {
 			*report.AdditionalOwners = append(*report.AdditionalOwners, ownerAssignment{Scope: "organization", UserID: user})
@@ -79,7 +80,7 @@ func (report *organizationAudit) checkAdditionalOwners(ctx context.Context, org 
 				return
 			}
 			owner, gap := auditGroupOwner(ctx, org, organizationID, projectID, group, validID, opts)
-			report.addOwnerGap(gap, scope+"_group_roles", projectID, group)
+			report.addAccessGap(gap, scope+"_group_roles", projectID, group)
 			if !owner {
 				continue
 			}
@@ -87,10 +88,12 @@ func (report *organizationAudit) checkAdditionalOwners(ctx context.Context, org 
 			if !read {
 				entry.ids, entry.gap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.OrganizationGroupUser], error) {
 					return org.Groups.Users.List(ctx, group, openai.AdminOrganizationGroupUserListParams{After: after, Limit: limit}, opts...)
-				}, func(u openai.OrganizationGroupUser) (string, bool) { return u.ID, u.JSON.ID.Valid() })
+				}, func(u openai.OrganizationGroupUser) (string, bool) {
+					return u.ID, auditString(u.JSON.ID) && auditGroupObject(u.JSON.ExtraFields, "user", "organization.user")
+				})
 				members[group] = entry
 			}
-			report.addOwnerGap(entry.gap, scope+"_group_members", projectID, group)
+			report.addAccessGap(entry.gap, scope+"_group_members", projectID, group)
 			for _, id := range entry.ids {
 				if !allowed[id] {
 					*report.AdditionalOwners = append(*report.AdditionalOwners, ownerAssignment{Scope: scope, ProjectID: projectID, GroupID: group, UserID: id})
@@ -101,32 +104,29 @@ func (report *organizationAudit) checkAdditionalOwners(ctx context.Context, org 
 	orgGroups, gap := collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.Group], error) {
 		return org.Groups.List(ctx, openai.AdminOrganizationGroupListParams{After: after, Limit: limit}, opts...)
 	}, func(g openai.Group) (string, bool) {
-		// The group list can omit object. Never trust an explicit conflicting type.
-		if field, present := g.JSON.ExtraFields["object"]; present {
-			var kind string
-			if json.Unmarshal([]byte(field.Raw()), &kind) != nil || kind != "group" {
-				return g.ID, false
-			}
-		}
-		return g.ID, g.JSON.ID.Valid()
+		return g.ID, auditString(g.JSON.ID) && auditGroupObject(g.JSON.ExtraFields, "group")
 	})
-	report.addOwnerGap(gap, "organization_groups", "", "")
+	report.addAccessGap(gap, "organization_groups", "", "")
 	checkGroups("", orgGroups)
 	for _, projectID := range projectIDs {
 		if ctx.Err() != nil {
 			return
 		}
-		groups, gap := collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.ProjectGroup], error) {
-			return org.Projects.Groups.List(ctx, projectID, openai.AdminOrganizationProjectGroupListParams{After: after, Limit: limit}, opts...)
-		}, func(g openai.ProjectGroup) (string, bool) {
-			return g.GroupID, g.JSON.GroupID.Valid() && g.JSON.Object.Valid() && g.Object == "project.group" && g.JSON.ProjectID.Valid() && g.ProjectID == projectID
-		})
-		report.addOwnerGap(gap, "project_groups", projectID, "")
-		checkGroups(projectID, groups)
+		checkGroups(projectID, report.projectGroups[projectID])
 	}
 }
 
-func (report *organizationAudit) addOwnerGap(gap *organizationAuditGap, stage, projectID, groupID string) {
+// Group and member lists can omit object. Reject an explicit conflicting type.
+func auditGroupObject(fields map[string]respjson.Field, allowed ...string) bool {
+	field, present := fields["object"]
+	if !present {
+		return true
+	}
+	var kind string
+	return json.Unmarshal([]byte(field.Raw()), &kind) == nil && slices.Contains(allowed, kind)
+}
+
+func (report *organizationAudit) addAccessGap(gap *organizationAuditGap, stage, projectID, groupID string) {
 	if gap != nil {
 		copy := *gap
 		copy.Stage, copy.ProjectID, copy.GroupID = stage, projectID, groupID
@@ -170,7 +170,7 @@ func auditGroupOwner(ctx context.Context, org openai.AdminOrganizationService, o
 		roles, gap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.AdminOrganizationGroupRoleListResponse], error) {
 			return org.Groups.Roles.List(ctx, groupID, openai.AdminOrganizationGroupRoleListParams{After: after, Limit: limit}, opts...)
 		}, func(r openai.AdminOrganizationGroupRoleListResponse) (string, bool) {
-			if !r.JSON.ID.Valid() || !r.JSON.ResourceType.Valid() || !r.JSON.PredefinedRole.Valid() {
+			if !auditString(r.JSON.ID) || !r.JSON.ResourceType.Valid() || !auditBool(r.JSON.PredefinedRole) {
 				return r.ID, false
 			}
 			return check(r.ID, r.ResourceType, r.PredefinedRole)
@@ -179,7 +179,7 @@ func auditGroupOwner(ctx context.Context, org openai.AdminOrganizationService, o
 		roles, gap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.AdminOrganizationProjectGroupRoleListResponse], error) {
 			return org.Projects.Groups.Roles.List(ctx, projectID, groupID, openai.AdminOrganizationProjectGroupRoleListParams{After: after, Limit: limit}, opts...)
 		}, func(r openai.AdminOrganizationProjectGroupRoleListResponse) (string, bool) {
-			if !r.JSON.ID.Valid() || !r.JSON.ResourceType.Valid() || !r.JSON.PredefinedRole.Valid() {
+			if !auditString(r.JSON.ID) || !r.JSON.ResourceType.Valid() || !auditBool(r.JSON.PredefinedRole) {
 				return r.ID, false
 			}
 			return check(r.ID, r.ResourceType, r.PredefinedRole)
@@ -189,6 +189,16 @@ func auditGroupOwner(ctx context.Context, org openai.AdminOrganizationService, o
 		gap.Reason = "organization_required"
 	}
 	return slices.Contains(roles, base) || slices.Contains(roles, prefix+id), gap
+}
+
+func validAuditNextPage[T any](page *pagination.NextCursorPage[T]) bool {
+	if page == nil || !page.JSON.Data.Valid() || !validAuditList(page.JSON.HasMore, page.JSON.ExtraFields) {
+		return false
+	}
+	if page.HasMore {
+		return auditString(page.JSON.Next) && page.Next != ""
+	}
+	return page.JSON.Next.Raw() == respjson.Omitted || page.JSON.Next.Raw() == respjson.Null
 }
 
 func collectNextAuditIDs[T any](ctx context.Context, validID func(string) bool, fetch func(param.Opt[string]) (*pagination.NextCursorPage[T], error), check func(T) (string, bool)) ([]string, *organizationAuditGap) {
@@ -202,7 +212,7 @@ func collectNextAuditIDs[T any](ctx context.Context, validID func(string) bool, 
 			return auditPage[T]{gap: auditRequestFailure(err)}
 		}
 		next, err := orgNextPage(page)
-		if err != nil {
+		if err != nil || !validAuditNextPage(page) {
 			return auditPage[T]{gap: &organizationAuditGap{Reason: "invalid_page"}}
 		}
 		return auditPage[T]{records: next.rows, more: next.next != "", next: next.next}
@@ -218,7 +228,7 @@ func (report organizationAudit) writeAdditionalChecks(out io.Writer) error {
 	if report.AdditionalOwners == nil {
 		return nil
 	}
-	if _, err := fmt.Fprintf(out, "\nOrganization and group owner assignments outside your list: %d\n", len(*report.AdditionalOwners)); err != nil {
+	if _, err := fmt.Fprintf(out, "\nOrganization and group owner assignments outside your list in pages read: %d\n", len(*report.AdditionalOwners)); err != nil {
 		return err
 	}
 	for _, grant := range *report.AdditionalOwners {

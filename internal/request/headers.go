@@ -60,3 +60,12 @@ func HeaderOptions(headers http.Header) []option.RequestOption {
 	}
 	return opts
 }
+
+// IsRouteOverrideHeader identifies method and path overrides on read-only requests.
+func IsRouteOverrideHeader(name string) bool {
+	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {
+	case "x-http-method-override", "x-http-method", "x-method-override", "x-original-url", "x-rewrite-url":
+		return true
+	}
+	return false
+}
