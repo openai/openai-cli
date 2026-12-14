@@ -18,6 +18,18 @@ source <(openai @completion zsh --suggestions --suggestions-only)
 Command chains such as `openai; pwd` print help and continue immediately.
 Explicit help, pipes, redirects, and shells without this integration also use ordinary output.
 
+## Find a command offline
+
+Use `openai auth status` to check the selected organization and project.
+Use `openai explore "files permissions"` to find [Files access requirements](files.md).
+
+Append `--help` to a partial command to see which required flags you still need.
+For example, `openai batches download batch-example --help` shows `--output=PATH`.
+Help checks the command line without reading request files or piped data. The API can require additional inputs.
+Commands with custom input instructions keep them.
+
+Inspect one flag with `openai responses create -h --model` or list every flag with `openai help --all responses create`.
+
 ## Environment variables
 
 | Environment variable | Required | Default value |

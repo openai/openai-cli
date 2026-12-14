@@ -30,8 +30,8 @@ func keyRotationCommand() *cli.Command {
 		Metadata: map[string]any{
 			"completion-root-flag-values": map[string][]string{"format": {"auto", "text", "json"}},
 			"help-content": clihelp.Content{
-				Description: "Print a rotation checklist without contacting the API. Verify the replacement in your workload before retiring the old key.",
-				Examples:    []clihelp.Example{{Description: "Plan a replacement for an existing service account.", Command: "org keys rotation-plan --owner service-account --project-id proj_example --service-account-id user_example"}},
+				Notes:    "Print a rotation checklist without contacting the API. Verify the replacement in your workload before retiring the old key.",
+				Examples: []clihelp.Example{{Description: "Plan a replacement for an existing service account.", Command: "org keys rotation-plan --owner service-account --project-id proj_example --service-account-id user_example"}},
 			},
 		},
 		Action: runKeyRotationPlan,

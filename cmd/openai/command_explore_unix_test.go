@@ -30,6 +30,8 @@ func TestMainExploreStandaloneSelection(t *testing.T) {
 	for _, tc := range []struct{ name, query, key, want string }{
 		{"list", "skills list", "enter", "openai skills list [FLAGS]"},
 		{"required input", "files delete", "enter", "Required request inputs: --file-id"},
+		{"file permissions", "files permissions", "enter", "Uploads require Files Write."},
+		{"upload example", "files JSONL", "enter", "openai files upload [PATH"},
 		{"cancel", "skills list", "escape", "Command selection canceled."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
