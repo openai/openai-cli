@@ -11,15 +11,23 @@ import (
 
 func TestSchemaSkipsFirstRunSetup(t *testing.T) {
 	root := audioFirstRunTestRoot()
+	root.Version = "1.0"
 	schema.Register(root, schema.Options{})
 	for _, args := range [][]string{
 		{"openai", "schema", "generate"},
 		{"openai", "--format", "json", "schema", "check"},
+		{"openai", "--version=false", "schema", "check"},
+		{"openai", "-v=false", "schema", "generate"},
 		{"openai", "help", "schema", "check"},
 	} {
 		require.True(t, skipFirstRunSetup(root, args), "%q", args)
 	}
 	require.False(t, skipFirstRunSetup(root, []string{"openai", "--project", "schema", "models", "list"}))
+	root.HideVersion = true
+	require.False(t, skipFirstRunSetup(root, []string{"openai", "--version=false", "schema", "check"}))
+	root.HideVersion = false
+	root.Flags = append(root.Flags, &cli.StringFlag{Name: "version"})
+	require.False(t, skipFirstRunSetup(root, []string{"openai", "-v=false", "schema", "check"}))
 }
 
 func TestDoctorSkipsFirstRunSetup(t *testing.T) {

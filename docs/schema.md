@@ -44,7 +44,8 @@ The command sends your literal description and schema instructions with `store=f
 It ignores piped input and treats `@file` as text. Shell history and process listings can expose command arguments.
 Keep secrets out of descriptions. The helper suppresses HTTP debug dumps.
 Start your description with text before any list markers. The CLI rejects descriptions that start with a dash.
-If a flag consumes a help switch, generation stops. Use `openai schema generate --help` to inspect the command.
+Generation stops if a flag consumes a help, version or dry-run switch.
+Use `openai schema generate --help` to inspect the command. Generation does not support `--dry-run`.
 
 Use a project API key or a nonempty Authorization header for a trusted endpoint.
 The CLI does not use the admin key as a fallback. A literal `--header` overrides inherited headers.

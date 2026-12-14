@@ -128,6 +128,15 @@ func firstRunFlag(lineage []*cli.Command, name string) cli.Flag {
 			return flag
 		}
 	}
+	// The parser adds the version flag only at the root, and only if all
+	// its names are free. Account for it before first-run setup can write.
+	root := lineage[0]
+	if len(lineage) == 1 && root.Version != "" && !root.HideVersion && cli.VersionFlag != nil {
+		names := cli.VersionFlag.Names()
+		if slices.Contains(names, name) && !firstRunFlagShadowed(local, names) {
+			return cli.VersionFlag
+		}
+	}
 	for index := len(lineage) - 2; index >= 0; index-- {
 		for _, flag := range firstRunDeclaredFlags(lineage[index]) {
 			persistent, ok := flag.(cli.LocalFlag)
@@ -138,23 +147,25 @@ func firstRunFlag(lineage []*cli.Command, name string) cli.Flag {
 			if !slices.Contains(names, name) {
 				continue
 			}
-			// The parser suppresses an ancestor flag as a whole when any of its
-			// aliases belongs to the current command, not only the queried alias.
-			shadowed := false
-			for _, current := range local {
-				if current == nil {
-					continue
-				}
-				for _, alias := range current.Names() {
-					if slices.Contains(names, alias) {
-						shadowed = true
-					}
-				}
-			}
-			if !shadowed {
+			if !firstRunFlagShadowed(local, names) {
 				return flag
 			}
 		}
 	}
 	return nil
+}
+
+// A collision on any alias suppresses the entire flag.
+func firstRunFlagShadowed(local []cli.Flag, names []string) bool {
+	for _, current := range local {
+		if current == nil {
+			continue
+		}
+		for _, alias := range current.Names() {
+			if slices.Contains(names, alias) {
+				return true
+			}
+		}
+	}
+	return false
 }

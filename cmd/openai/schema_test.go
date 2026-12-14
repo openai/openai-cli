@@ -130,9 +130,33 @@ func TestMainSchemaAmbiguousValuesStayOffline(t *testing.T) {
 	require.Empty(t, entries)
 }
 
+func TestMainSchemaConsumedOfflineSwitches(t *testing.T) {
+	server, requests := localUtilitiesRequestTrap(t)
+	dir := t.TempDir()
+	args := schemaTestArgs(filepath.Join(dir, "invoice.json"))
+	for _, argv := range [][]string{
+		append(slices.Clone(args), "--transform-error", "--dry-run"),
+		slices.Insert(slices.Clone(args), 1, "--project", "--dry-run"),
+		slices.Insert(slices.Clone(args), 2, "--organization", "-dry-run=false"),
+		append(slices.Clone(args), "--transform", " --dry-run "),
+		slices.Insert(slices.Clone(args), 1, "--organization", "--version"),
+		append(slices.Clone(args), "--project", "-v"),
+	} {
+		got := runMainDispatchWithEnv(t, "bash", schemaTestEnv(server), argv...)
+		require.Zero(t, requests.Load(), "%q", argv)
+		require.NotZero(t, got.code)
+		require.Empty(t, got.stdout)
+		require.NotContains(t, got.stderr, "synthetic-private")
+		require.NotContains(t, got.stderr, "Sending one paid")
+	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+}
+
 func TestMainSchemaExplicitValuesDoNotRequestHelp(t *testing.T) {
 	server, requests := globalFlagsServer(t, schemaTestResponse(schemaTestDocument))
-	for _, value := range []string{"--help=false", "--transform=--help", "--transform-error= -h "} {
+	for _, value := range []string{"--help=false", "--transform=--help", "--transform-error= -h ", "--transform-error=--dry-run", "--project=--version"} {
 		path := filepath.Join(t.TempDir(), "result.json")
 		args := append(schemaTestArgs(path), value)
 		got := runMainDispatchWithEnv(t, "bash", schemaTestEnv(server), args...)
