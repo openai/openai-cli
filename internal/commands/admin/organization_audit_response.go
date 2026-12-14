@@ -11,6 +11,7 @@ import (
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/openai/openai-go/v4/packages/respjson"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/transform"
@@ -28,6 +29,21 @@ func validAuditList(more respjson.Field, fields map[string]respjson.Field) bool 
 	raw := fields["object"].Raw()
 	var kind string
 	return raw == respjson.Omitted || json.Unmarshal([]byte(raw), &kind) == nil && kind == "list"
+}
+
+func validAuditCursorPage[T any](page *pagination.ConversationCursorPage[T]) bool {
+	if page == nil || !page.JSON.Data.Valid() || !validAuditList(page.JSON.HasMore, page.JSON.ExtraFields) {
+		return false
+	}
+	// A completed empty list cannot contain a record ID or continuation.
+	if len(page.Data) == 0 && !page.HasMore {
+		for _, field := range []respjson.Field{page.JSON.LastID, page.JSON.ExtraFields["first_id"], page.JSON.ExtraFields["next"]} {
+			if raw := field.Raw(); raw != respjson.Omitted && raw != respjson.Null {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // The SDK can coerce numbers to booleans and strings during decoding.

@@ -61,6 +61,16 @@ func HeaderOptions(headers http.Header) []option.RequestOption {
 	return opts
 }
 
+// IsGatewayCredentialHeader recognizes common alternatives to Authorization
+// when a request must use a separate credential.
+func IsGatewayCredentialHeader(name string) bool {
+	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {
+	case "api-key", "x-api-key", "x-auth-token", "x-authorization", "x-token", "x-access-token", "proxy-authorization":
+		return true
+	}
+	return false
+}
+
 // IsRouteOverrideHeader identifies method and path overrides on read-only requests.
 func IsRouteOverrideHeader(name string) bool {
 	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), "_", "-")) {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/commands/inventory"
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v4"
@@ -33,7 +34,8 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "project-id", Usage: "Check only this exact project ID", OnlyOnce: true},
 			&cli.BoolFlag{Name: "health", Usage: "Also check project access assignments and project spend alerts"},
-			&cli.BoolFlag{Name: "empty-projects", Usage: "Include health checks and find projects with no visible access assignments or API keys. Excludes storage."},
+			&cli.BoolFlag{Name: "empty-projects", Usage: "Include health checks and look for API keys, files and vector stores. Storage needs a matching project API key."},
+			&cli.StringSliceFlag{Name: "review-permission", Usage: "Include health checks and flag an exact permission on project user and group roles. Repeat for more permissions."},
 			&cli.StringFlag{Name: "unused-before", Usage: "Also review keys last used before YYYY-MM-DD (UTC)", OnlyOnce: true},
 			&cli.StringSliceFlag{Name: "allowed-owner", Usage: "Flag project owners outside this list of exact user IDs. Repeat to allow more owners."},
 			&cli.BoolFlag{Name: "include-inherited", Usage: "With --allowed-owner, also check organization owners and members of owner groups"},
@@ -55,7 +57,8 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 					{Description: "Review project key findings.", Command: "admin audit"},
 					{Description: "Read findings and coverage as JSON.", Command: "admin audit --format json"},
 					{Description: "Check project access assignments and spend alerts.", Command: "admin audit --health"},
-					{Description: "Find projects without visible assignments or keys and compare spend alerts.", Command: "admin audit --empty-projects --organization-alerts"},
+					{Description: "Check visible resources and compare spend alerts.", Command: "admin audit --empty-projects --organization-alerts"},
+					{Description: "Review a project permission, including custom roles.", Command: "admin audit --project-id proj_example --review-permission api.organization.projects.api_keys.write"},
 					{Description: "Check one project.", Command: "admin audit --project-id proj_example"},
 					{Description: "Compare project and organization alerts.", Command: "admin audit --health --organization-alerts"},
 					{Description: "Check owner assignments, including group grants.", Command: "admin audit --project-id proj_example --allowed-owner user_example --include-inherited"},
@@ -75,6 +78,16 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 				return &localcommands.LocalError{Message: "Admin audit supports --format text or json without --transform or --raw-output."}
 			}
 			secrets := request.ConfiguredCredentials(root, os.LookupEnv)
+			// A gateway can reflect a custom token as a syntactically valid role ID.
+			if command.IsSet("review-permission") || command.Bool("empty-projects") {
+				lines := append([]string(nil), root.StringSlice("header")...)
+				for _, line := range append(lines, strings.Split(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n")...) {
+					name, value, _ := strings.Cut(line, ":")
+					if request.IsGatewayCredentialHeader(name) {
+						secrets = append(secrets, strings.Fields(value)...)
+					}
+				}
+			}
 			validID := func(id string) bool {
 				return auditResourceID(id) && !containsConfiguredAdminCredential(id, secrets) && !containsAdminCredential(command, id)
 			}
@@ -82,8 +95,26 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 			if command.IsSet("project-id") && !validID(target) {
 				return &localcommands.LocalError{Message: "--project-id requires a nonempty, literal project ID."}
 			}
-			health := auditHealthOptions{emptyProjects: command.Bool("empty-projects"), inherited: command.Bool("include-inherited")}
-			health.enabled = command.Bool("health") || health.emptyProjects
+			health := auditHealthOptions{enabled: command.Bool("health"), inherited: command.Bool("include-inherited")}
+			if command.Bool("empty-projects") {
+				health.enabled = true
+				health.storage = func(ctx context.Context, projectID string) []inventory.StorageCheck {
+					return inventory.CheckStorage(ctx, command, inventory.Options{DefaultRequestOptions: defaultRequestOptions}, projectID)
+				}
+			}
+			if command.IsSet("review-permission") {
+				health.permissions = make(map[string]bool)
+				for _, permission := range command.StringSlice("review-permission") {
+					if !validID(permission) {
+						return &localcommands.LocalError{Message: "--review-permission requires an exact permission ID."}
+					}
+					health.permissions[permission] = true
+				}
+				if len(health.permissions) == 0 {
+					return &localcommands.LocalError{Message: "--review-permission requires an exact permission ID."}
+				}
+				health.enabled = true
+			}
 			if command.IsSet("unused-before") {
 				cutoff, err := keyUseCutoff(command.String("unused-before"), time.Now())
 				if err != nil {
@@ -147,7 +178,7 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 				report.checkOrganizationAlerts(ctx, client.Admin.Organization, validID, options)
 			}
 			if health.inherited && ctx.Err() == nil {
-				report.checkAdditionalOwners(ctx, client.Admin.Organization, organizationID, projectIDs, health.allowedOwners, validID, options)
+				report.checkAdditionalOwners(ctx, client.Admin.Organization, organizationID, projectIDs, health, validID, options)
 			}
 			if format == "text" || health.enabled || alerts {
 				report.OrganizationContext = organizationContext
@@ -181,6 +212,8 @@ type organizationAudit struct {
 	Health                *[]projectHealthCheck  `json:"health,omitempty"`
 	OrganizationAlerts    string                 `json:"organization_spend_alerts,omitempty"`
 	AdditionalOwners      *[]ownerAssignment     `json:"additional_owner_assignments,omitempty"`
+	Resources             *[]projectResources    `json:"project_resources,omitempty"`
+	PermissionFindings    *[]permissionFinding   `json:"permission_findings,omitempty"`
 	projectGroups         map[string][]string
 	authorizationOverride bool
 }
@@ -194,6 +227,7 @@ type organizationAuditGap struct {
 	Stage      string `json:"stage"`
 	ProjectID  string `json:"project_id,omitempty"`
 	GroupID    string `json:"group_id,omitempty"`
+	UserID     string `json:"user_id,omitempty"`
 	Reason     string `json:"reason"`
 	HTTPStatus int    `json:"http_status,omitempty"`
 }
@@ -208,6 +242,12 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 	}
 	if health.inherited {
 		report.projectGroups = make(map[string][]string)
+	}
+	if health.storage != nil {
+		report.Resources = &[]projectResources{}
+	}
+	if len(health.permissions) > 0 {
+		report.PermissionFindings = &[]permissionFinding{}
 	}
 	if health.cutoff != nil {
 		report.KeyUsage = &[]keyCleanupPlan{}
@@ -276,25 +316,25 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 			gap.Stage, gap.ProjectID = "project_api_keys", projectID
 			report.Unknown = append(report.Unknown, *gap)
 		}
-		if health.emptyProjects && ctx.Err() == nil {
-			status := access
+		if health.storage != nil && ctx.Err() == nil {
+			keyStatus := "missing"
 			switch {
-			case access == "present" || len(keys) > 0 || plan != nil && (plan.Recent > 0 || len(plan.Reviewed) > 0):
-				status = "present"
+			case len(keys) > 0 || plan != nil && (plan.Recent > 0 || len(plan.Reviewed) > 0):
+				keyStatus = "present"
 			case gap != nil || plan != nil && plan.Gap != nil:
-				status = "unknown"
+				keyStatus = "unknown"
 			case plan == nil:
-				status = report.checkProjectKeyPresence(ctx, projects.APIKeys, projectID, access, validID, opts)
+				keyStatus = report.checkProjectKeyPresence(ctx, projects.APIKeys, projectID, validID, opts)
 			}
-			*report.Health = append(*report.Health, projectHealthCheck{projectID, "project_access_or_keys", status})
+			report.recordResources(projectID, access, keyStatus, health.storage(ctx, projectID))
 		}
 	}
 	return report, projectIDs
 }
 
 // An empty inactive-owner list cannot rule out keys owned by active users.
-// Only probe when the audit has no other key inventory or confirmed assignment.
-func (report *organizationAudit) checkProjectKeyPresence(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, id, access string, validID func(string) bool, opts []option.RequestOption) string {
+// Assignments alone say nothing about project resources.
+func (report *organizationAudit) checkProjectKeyPresence(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, id string, validID func(string) bool, opts []option.RequestOption) string {
 	page, err := keys.List(ctx, id, openai.AdminOrganizationProjectAPIKeyListParams{
 		OwnerProjectAccess: openai.AdminOrganizationProjectAPIKeyListParamsOwnerProjectAccessAny,
 		Limit:              openai.Int(1),
@@ -310,7 +350,7 @@ func (report *organizationAudit) checkProjectKeyPresence(ctx context.Context, ke
 	if present {
 		return "present"
 	}
-	return access
+	return "missing"
 }
 
 func auditProjectRecord(project openai.Project) (string, bool) {
@@ -334,7 +374,7 @@ func collectAuditIDs[T any](ctx context.Context, validID func(string) bool, fetc
 		if err != nil {
 			return auditPage[T]{gap: auditRequestFailure(err)}
 		}
-		if page == nil || !page.JSON.Data.Valid() || !validAuditList(page.JSON.HasMore, page.JSON.ExtraFields) {
+		if !validAuditCursorPage(page) {
 			return auditPage[T]{gap: &organizationAuditGap{Reason: "invalid_page"}}
 		}
 		cursor := ""
@@ -490,6 +530,9 @@ func writeOrganizationAudit(ctx context.Context, root *cli.Command, format strin
 			} else if gap.Stage != "projects" {
 				scope = strings.ReplaceAll(gap.Stage, "_", " ")
 			}
+			if gap.UserID != "" {
+				scope += " · user " + gap.UserID
+			}
 			if gap.GroupID != "" {
 				scope += " · group " + gap.GroupID
 			}
@@ -505,12 +548,27 @@ func writeOrganizationAudit(ctx context.Context, root *cli.Command, format strin
 }
 
 func auditGapMessage(gap organizationAuditGap) string {
+	if gap.Stage == "project_files" || gap.Stage == "project_vector_stores" {
+		switch gap.Reason {
+		case "project_credential_required":
+			return "Set OPENAI_API_KEY to a separate project API key to check storage."
+		case "project_context_conflict":
+			return "Match the project settings to this project before checking storage."
+		case "unsupported_context":
+			return "Check the project ID, remove credential header overrides and disable debug capture."
+		case "authentication_rejected", "access_denied":
+			return fmt.Sprintf("HTTP %d. Check the project API key and its storage read permissions.", gap.HTTPStatus)
+		}
+	}
 	switch gap.Reason {
 	case "authentication_rejected":
 		return "HTTP 401. Check the Admin API key and selected organization."
 	case "access_denied":
 		return "HTTP 403. Check Admin API read permissions."
 	case "not_found":
+		if gap.UserID != "" {
+			return "HTTP 404. Confirm the user exists and is visible."
+		}
 		if strings.HasSuffix(gap.Stage, "_spend_alerts") {
 			return "HTTP 404. Check the selected scope and spend alert availability."
 		}

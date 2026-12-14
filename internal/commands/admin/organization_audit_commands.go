@@ -30,6 +30,22 @@ func (report organizationAudit) writeNextCommands(ctx context.Context, root *cli
 		}
 		commands = append(commands, route)
 	}
+	explain := func(project, kind, principal string) {
+		key := "org access explain " + kind
+		if !seen[key] {
+			seen[key] = true
+			commands = append(commands, "org access explain --project="+project+" --"+kind+"-id="+principal)
+		}
+	}
+	selection, _ := request.ConfiguredProjectContext(root)
+	storage := func(project string) {
+		matches := selection.Project.Value == "" || selection.Project.Value == project
+		if matches && !report.authorizationOverride && strings.HasPrefix(project, "proj_") && !strings.Contains(project, "~") {
+			add("inventory --only files,vector-stores", project, "")
+		} else {
+			add("admin projects retrieve", project, "")
+		}
+	}
 	const keys = "admin projects api-keys list --owner-project-access=any"
 	const users = "admin projects users list"
 	const alerts = "admin projects spend-alerts list"
@@ -43,6 +59,16 @@ func (report organizationAudit) writeNextCommands(ctx context.Context, root *cli
 			add("admin projects list", "", "")
 		case "project_api_keys", "project_key_inventory":
 			add(keys, gap.ProjectID, "")
+		case "project_user_permissions":
+			explain(gap.ProjectID, "user", gap.UserID)
+		case "project_group_permissions":
+			explain(gap.ProjectID, "group", gap.GroupID)
+		case "project_files", "project_vector_stores":
+			if gap.Reason == "unsupported_context" || gap.Reason == "project_context_conflict" {
+				add("admin projects retrieve", gap.ProjectID, "")
+			} else {
+				storage(gap.ProjectID)
+			}
 		case "project_users", "project_user_roles":
 			add(users, gap.ProjectID, "")
 		case "project_groups":
@@ -88,8 +114,19 @@ func (report organizationAudit) writeNextCommands(ctx context.Context, root *cli
 			}
 		}
 	}
+	if report.PermissionFindings != nil {
+		for _, grant := range *report.PermissionFindings {
+			explain(grant.ProjectID, grant.PrincipalType, grant.PrincipalID)
+		}
+	}
+	if report.Resources != nil {
+		for _, resource := range *report.Resources {
+			if resource.Status == "missing" || resource.Files == "present" || resource.VectorStores == "present" {
+				storage(resource.ProjectID)
+			}
+		}
+	}
 	if report.Health != nil {
-		selection, _ := request.ConfiguredProjectContext(root)
 		for _, check := range *report.Health {
 			if check.Status != "missing" {
 				continue
@@ -99,14 +136,6 @@ func (report organizationAudit) writeNextCommands(ctx context.Context, root *cli
 				add(users, check.ProjectID, "")
 			case "project_spend_alerts":
 				add(alerts, check.ProjectID, "")
-			case "project_access_or_keys":
-				// Inventory requires a matching project and separate credentials.
-				matches := selection.Project.Value == "" || selection.Project.Value == check.ProjectID
-				if matches && !report.authorizationOverride && strings.HasPrefix(check.ProjectID, "proj_") && !strings.Contains(check.ProjectID, "~") {
-					add("inventory --only files,vector-stores", check.ProjectID, "")
-				} else {
-					add("admin projects retrieve", check.ProjectID, "")
-				}
 			}
 		}
 	}

@@ -70,10 +70,8 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	if cmd.Args().Present() {
 		return localError("Inventory takes no positional arguments.")
 	}
-	for _, name := range []string{"debug", "debug-body", "debug-sse", "debug-event-timing", "debug-max-bytes", "debug-max-events", "transform", "raw-output", "request-file"} {
-		if root.IsSet(name) || cmd.IsSet(name) {
-			return localError("Inventory does not support debug capture, request files, transforms, or raw output.")
-		}
+	if unsupportedInventoryInput(cmd) {
+		return localError("Inventory does not support debug capture, request files, transforms, or raw output.")
 	}
 	format := root.String("format")
 	if format == "" || format == "auto" {
@@ -111,65 +109,13 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 			targetScope.OrganizationContext = "configured"
 		}
 	}
-	headers, err := request.Headers(cmd)
+	headers, err := inventoryHeaders(cmd)
 	if err != nil {
-		return localError("Inventory request headers are invalid.")
+		return err
 	}
-	for name := range headers {
-		if request.IsRouteOverrideHeader(name) {
-			return localError("Inventory does not support method or route override headers.")
-		}
-	}
-	if _, ok := headers["Authorization"]; ok {
-		return localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
-	}
-	for line := range strings.SplitSeq(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n") {
-		name, _, ok := strings.Cut(line, ":")
-		if ok && request.IsRouteOverrideHeader(name) {
-			return localError("Inventory does not support method or route override headers.")
-		}
-		if ok && strings.EqualFold(strings.TrimSpace(name), "Authorization") {
-			return localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
-		}
-	}
-	// Only literal headers are accepted; no generic request input/file expansion.
-	prepared := request.HeaderOptions(headers)
-	base := policy.DefaultRequestOptions(cmd)
-	base = append(base, option.WithMaxRetries(0), option.WithHTTPClient(request.DiagnosticClient(root)))
-	api := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAdminAPIKey(""))...)
-	admin := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAPIKey(""))...)
+	read := inventoryPageReader(cmd, policy, target, headers, "")
 	ctx, finishCollection, cleanup := inventoryInterruptContext(parent)
 	defer cleanup()
-	read := func(ctx context.Context, f family, path string, query url.Values) (*http.Response, error) {
-		var response *http.Response
-		opts := append([]option.RequestOption{}, prepared...)
-		opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-			// Enforce scope against the final request, after all flag/environment headers.
-			for name := range req.Header {
-				if request.IsRouteOverrideHeader(name) {
-					return nil, errInvalid
-				}
-			}
-			if req.Method != http.MethodGet || (req.Header.Get("OpenAI-Project") != "" && req.Header.Get("OpenAI-Project") != target) {
-				return nil, errInvalid
-			}
-			req.Header.Set("OpenAI-Project", target)
-			req.URL.RawQuery = query.Encode()
-			response, err := next(req)
-			// The SDK otherwise buffers error bodies. Only the status is relevant here.
-			if response != nil && response.StatusCode != http.StatusOK && response.Body != nil {
-				_ = response.Body.Close()
-				response.Body = http.NoBody
-			}
-			return response, err
-		}))
-		client := api
-		if f.admin {
-			client = admin
-		}
-		err := client.Get(ctx, path, nil, &response, opts...)
-		return response, err
-	}
 	result := collectInventory(ctx, targetScope, selected, secrets, read)
 	finishCollection()
 	// Cancellation still gets a best-effort partial report. No cancelled context is
@@ -193,6 +139,85 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		return localError("Inventory incomplete. Inspect per-family status; retained items are only the validated pages. Check credentials, permissions, and connectivity before retrying.")
 	}
 	return nil
+}
+
+func unsupportedInventoryInput(cmd *cli.Command) bool {
+	root := cmd.Root()
+	for _, name := range []string{"debug", "debug-body", "debug-sse", "debug-event-timing", "debug-max-bytes", "debug-max-events", "transform", "raw-output", "request-file"} {
+		if root.IsSet(name) || cmd.IsSet(name) {
+			return true
+		}
+	}
+	return false
+}
+
+func inventoryHeaders(cmd *cli.Command) (http.Header, error) {
+	headers, err := request.Headers(cmd)
+	if err != nil {
+		return nil, localError("Inventory request headers are invalid.")
+	}
+	for name := range headers {
+		if request.IsRouteOverrideHeader(name) {
+			return nil, localError("Inventory does not support method or route override headers.")
+		}
+	}
+	if _, ok := headers["Authorization"]; ok {
+		return nil, localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
+	}
+	for line := range strings.SplitSeq(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n") {
+		name, _, ok := strings.Cut(line, ":")
+		if ok && request.IsRouteOverrideHeader(name) {
+			return nil, localError("Inventory does not support method or route override headers.")
+		}
+		if ok && strings.EqualFold(strings.TrimSpace(name), "Authorization") {
+			return nil, localError("Inventory requires separate API/admin credentials; Authorization header overrides are unsupported.")
+		}
+	}
+	return headers, nil
+}
+
+// A storage-only caller pins the final Authorization header to a separate
+// project key. Full inventory also supports admin reads and custom gateways.
+func inventoryPageReader(cmd *cli.Command, policy Options, target string, headers http.Header, projectKey string) readPage {
+	// Only literal headers are accepted; no generic request input/file expansion.
+	prepared := request.HeaderOptions(headers)
+	base := policy.DefaultRequestOptions(cmd)
+	base = append(base, option.WithMaxRetries(0), option.WithHTTPClient(request.DiagnosticClient(cmd.Root())))
+	api := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAdminAPIKey(""))...)
+	admin := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAPIKey(""))...)
+	return func(ctx context.Context, f family, path string, query url.Values) (*http.Response, error) {
+		var response *http.Response
+		opts := append([]option.RequestOption{}, prepared...)
+		opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+			// Enforce scope against the final request, after all flag/environment headers.
+			for name := range req.Header {
+				if request.IsRouteOverrideHeader(name) {
+					return nil, errInvalid
+				}
+			}
+			if req.Method != http.MethodGet || (req.Header.Get("OpenAI-Project") != "" && req.Header.Get("OpenAI-Project") != target) {
+				return nil, errInvalid
+			}
+			if projectKey != "" && (f.admin || len(req.Header.Values("Authorization")) != 1 || req.Header.Get("Authorization") != "Bearer "+projectKey) {
+				return nil, errInvalid
+			}
+			req.Header.Set("OpenAI-Project", target)
+			req.URL.RawQuery = query.Encode()
+			response, err := next(req)
+			// The SDK otherwise buffers error bodies. Only the status is relevant here.
+			if response != nil && response.StatusCode != http.StatusOK && response.Body != nil {
+				_ = response.Body.Close()
+				response.Body = http.NoBody
+			}
+			return response, err
+		}))
+		client := api
+		if f.admin {
+			client = admin
+		}
+		err := client.Get(ctx, path, nil, &response, opts...)
+		return response, err
+	}
 }
 
 // inventoryInterruptContext limits the SIGINT handler to collection.

@@ -32,11 +32,13 @@ An audit with no findings means the API returned no matching keys in the pages r
 ## Review a project
 
 This example combines all checks. Replace the example IDs and choose a cutoff date for your review.
+Supply an Admin API key through `OPENAI_ADMIN_KEY` and a separate project API key through `OPENAI_API_KEY` for storage.
 
 ```sh
 openai org audit --organization org_example --project-id proj_example \
   --empty-projects --organization-alerts --unused-before 2025-01-01 \
-  --allowed-owner user_example --include-inherited
+  --allowed-owner user_example --include-inherited \
+  --review-permission api.organization.projects.api_keys.write
 ```
 
 Text output shows coverage and tells you how the request selected the organization.
@@ -71,33 +73,74 @@ The `health` array records `present`, `missing`, or `unknown` for each check.
 One visible user, group, or service account confirms a project access assignment.
 A missing assignment means all three lists returned empty for the calling Admin key.
 The spend alert check covers alerts directly attached to the project.
-The default health checks exclude organization alerts and files.
+By itself, `--health` skips organization alerts, storage and role permission checks.
 Permission failures and incomplete responses leave unresolved checks unknown and return exit status 1.
 The JSON field `organization_context` records the selection for health checks and organization alert checks.
 
-### Find projects without visible assignments or keys
+### Find projects without visible resources
 
 ```sh
-openai org audit --empty-projects --format json
+openai org audit --project-id proj_example --empty-projects --format json
 ```
 
-`--empty-projects` enables health checks and adds `project_access_or_keys` to each project's `health` results.
+`--empty-projects` enables health checks and looks for project API keys, files and vector stores.
+The CLI checks resources independently of membership. A project can have an owner and no visible resources.
 
-| Status | Evidence |
-| --- | --- |
-| `present` | The API returned a user, group, service account or project API key. |
-| `missing` | The API returned complete, empty assignment and key lists. Review this project. |
-| `unknown` | A read failed or returned incomplete data and the CLI could not confirm any assignment or key. |
+Use `--project-id` to select the project that matches your project API key and configured project settings.
+Without `--project-id`, the CLI checks each visible project. One project's key may lack access to other projects.
+Supply a separate project API key through `OPENAI_API_KEY`. The CLI never uses the Admin API key for storage.
+Remove any Authorization header override before checking storage.
 
-An empty inactive-owner list alone cannot establish that a project has no keys.
-The CLI reuses the `--unused-before` inventory or checks for one key with `owner_project_access=any` when necessary.
+The CLI requests one list entry each for files and vector stores per project.
+It never downloads file contents and omits storage metadata from the report.
+For keys, the CLI reuses the `--unused-before` inventory or requests one key with `owner_project_access=any` when necessary.
 Both reads use the API's default key status filter.
-The check excludes storage, usage and historical activity. A missing result cannot establish that a project is safe to archive.
-Use a project API key for a separate [file and vector store inventory](resource-inventory.md).
-Inventory requires matching project settings and separate credentials. Remove any Authorization header override before running inventory.
+
+In JSON, each `project_resources` entry includes `project_id`, `api_keys`, `files`, `vector_stores` and an overall `status`.
+
+| Overall status | Evidence |
+| --- | --- |
+| `present` | The CLI confirmed at least one API key, file or vector store. |
+| `missing` | All three lists returned complete, empty results. |
+| `unknown` | The CLI found no resources and could not complete at least one check. |
+
+Missing credentials, conflicting project settings or denied storage access leave affected storage checks `unknown`.
+Inspect `project_files` and `project_vector_stores` in `unknown`. The CLI returns 1 for incomplete reads even when another resource confirms presence.
+The separate `project_access_or_keys` check in `health` covers visible assignments and keys only.
+These checks cannot establish past usage or whether you can safely archive a project.
+
+For counts, run the [file and vector store inventory](resource-inventory.md).
 
 ```sh
 openai inventory --project-id proj_example --only files,vector-stores
+```
+
+### Review project permissions
+
+Use `--review-permission` to find visible project users and groups whose roles grant a specific permission.
+The CLI checks predefined and custom project roles. It matches permission IDs exactly, including case.
+Repeat the flag to review more permissions.
+
+```sh
+openai org audit --project-id proj_example \
+  --review-permission api.organization.projects.api_keys.write \
+  --review-permission api.organization.projects.api_keys.read --format json
+```
+
+This option enables health checks. The CLI lists project users and groups, then reads project roles for each one.
+These requests can span multiple pages. Use `--project-id` to limit the review to one project.
+The review does not expand group membership, inspect organization roles or calculate effective access.
+
+Each `permission_findings` entry includes `project_id`, `principal_type`, `principal_id`, `role_id` and the matching `permission`.
+An empty array means the CLI found no matches in the pages it read.
+Check `unknown` for incomplete lists, including `project_user_permissions` and `project_group_permissions`.
+The CLI keeps confirmed matches and returns exit status 1 for incomplete checks.
+
+Inspect a match with the corresponding user or group ID.
+
+```sh
+openai org access explain --project proj_example --user-id user_example
+openai org access explain --project proj_example --group-id group_example
 ```
 
 ### Check spend alerts
