@@ -125,12 +125,13 @@ func TestReadableAPIRequestIDValidationAndBounds(t *testing.T) {
 }
 
 func TestReadableAPIRequestIDNilAndMissingMetadata(t *testing.T) {
-	require.Empty(t, clioutput.APIRequestID(nil))
+	root := requestIDErrorCommand(t)
+	require.Empty(t, clioutput.APIRequestID(root, nil))
 	for _, apierr := range []*openai.Error{
 		{}, {Request: &http.Request{}}, {Response: &http.Response{}},
 		{Response: &http.Response{Header: http.Header{"Unrelated-Id": {"synthetic-private"}}}},
 	} {
-		require.Empty(t, clioutput.APIRequestID(apierr))
+		require.Empty(t, clioutput.APIRequestID(root, apierr))
 	}
 	var out bytes.Buffer
 	require.NoError(t, ShowCommandError(requestIDErrorCommand(t), nil, &out))
@@ -138,9 +139,9 @@ func TestReadableAPIRequestIDNilAndMissingMetadata(t *testing.T) {
 	// Only the API error's actual Request governs reflection, not Response.Request.
 	apierr := requestIDError(t, http.StatusBadRequest, "req_returned")
 	apierr.Response.Request = &http.Request{Header: http.Header{"X-Request-Id": {"different-request"}}}
-	require.Equal(t, "req_returned", clioutput.APIRequestID(apierr))
+	require.Equal(t, "req_returned", clioutput.APIRequestID(root, apierr))
 	apierr.Request = &http.Request{}
-	require.Equal(t, "req_returned", clioutput.APIRequestID(apierr))
+	require.Equal(t, "req_returned", clioutput.APIRequestID(root, apierr))
 }
 
 func TestReadableAPIRequestIDSuppressesCallerHeaderReflection(t *testing.T) {

@@ -150,5 +150,9 @@ Use `--verbose --format-error text` for command-level completion details instead
 
 Capture changes only diagnostic copies. It preserves retries, cancellation, streamed output, and response-body ownership.
 Header redaction and complete query omission remain in effect for all debug modes.
+Diagnostics omit media type parameters and hide paths that contain recognized credentials.
+For values shorter than eight bytes, path checks require complete segments, including any surrounding slashes in the value.
+This keeps unrelated paths visible when short values occur inside a longer name.
+Diagnostics and readable errors suppress malformed request IDs and IDs that repeat known credentials.
 Review diagnostic output before sharing it, especially custom request headers and paths.
 The CLI does not create a capture file or introduce a server-side tracing workflow.

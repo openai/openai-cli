@@ -12,13 +12,7 @@ import (
 // Use the same short-token rule for decoded credentials from request settings.
 // A short test key can occur inside an unrelated ID, path or email address.
 func containsConfiguredAdminCredential(value string, credentials []string) bool {
-	for _, raw := range credentials {
-		token := strings.TrimSpace(raw)
-		if token != "" && (value == token || (len(token) >= 8 && strings.Contains(value, token))) {
-			return true
-		}
-	}
-	return request.ContainsCredential(value, nil)
+	return request.ReflectsCredential(value, credentials)
 }
 
 // Reject credentials accidentally pasted into a prompt or reflected as IDs by a

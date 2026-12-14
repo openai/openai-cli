@@ -171,7 +171,7 @@ func audioFailureFeedback(command *cli.Command, operation string, failure error)
 }
 
 func audioAPIErrorFeedback(command *cli.Command, apierr *openai.Error) audioFeedback {
-	feedback := audioFeedback{Summary: "The API could not complete the request.", Action: "The cause is unavailable. Check settings and API status before generating again.", RequestID: clioutput.APIRequestID(apierr)}
+	feedback := audioFeedback{Summary: "The API could not complete the request.", Action: "The cause is unavailable. Check settings and API status before generating again.", RequestID: clioutput.APIRequestID(command, apierr)}
 	switch apierr.StatusCode {
 	case http.StatusUnauthorized:
 		feedback.Summary = "The API could not verify your access."

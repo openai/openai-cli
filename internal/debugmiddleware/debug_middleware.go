@@ -32,10 +32,12 @@ var sensitiveHeaders = []string{
 }
 
 type RequestLogger struct {
-	logger           interface{ Printf(string, ...any) } // field for testability; usually log.Default()
-	sensitiveHeaders []string                            // field for testability; usually sensitiveHeaders
-	attempts         atomic.Uint64
-	capture          CaptureOptions
+	// ContainsCredential checks configured inputs, including overridden keys.
+	ContainsCredential func(string) bool
+	logger             interface{ Printf(string, ...any) } // field for testability; usually log.Default()
+	sensitiveHeaders   []string                            // field for testability; usually sensitiveHeaders
+	attempts           atomic.Uint64
+	capture            CaptureOptions
 }
 
 // NewRequestLogger redacts known credential headers and any additional header names.
@@ -100,7 +102,7 @@ func (m *RequestLogger) Middleware() Middleware {
 		m.logger.Printf("HTTP attempt %d: response headers received after %d ms (%d %s)",
 			attempt, elapsed.Round(time.Millisecond).Milliseconds(), resp.StatusCode, http.StatusText(resp.StatusCode))
 
-		if respBytes, err := httputil.DumpResponse(m.redactResponse(resp), false); err == nil {
+		if respBytes, err := httputil.DumpResponse(m.redactResponse(resp, req), false); err == nil {
 			m.logger.Printf("Response Content:\n%s\n", respBytes)
 		}
 		// The upgraded protocol owns this connection, including its write and
@@ -143,45 +145,26 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 		// Omit the whole query, including sensitive keys and malformed values.
 		redacted.URL.RawQuery = ""
 		redacted.URL.ForceQuery = false
+		inputs := collectHeaderInputs(m.sensitiveHeaders, req, nil)
+		// DumpRequest writes the escaped path, which can itself contain a literal credential.
+		path, escaped := redacted.URL.Path, redacted.URL.EscapedPath()
+		if m.reflectsCredential(path, inputs.private) || escaped != path && m.reflectsCredential(escaped, inputs.private) {
+			redacted.URL.Path = "/REDACTED"
+			redacted.URL.RawPath = ""
+		}
 	}
 	return redacted, nil
 }
 
-// redactResponse clones the response and redacts sensitive headers for logging.
-func (m *RequestLogger) redactResponse(resp *http.Response) *http.Response {
-	redacted := *resp
-	// DumpResponse derives the standard reason from StatusCode when Status is empty.
-	redacted.Status = ""
-	redacted.Header = m.redactResponseHeaders(resp.Header)
-	redacted.Trailer = m.redactResponseHeaders(resp.Trailer)
-
-	return &redacted
-}
-
-func (m *RequestLogger) redactResponseHeaders(headers http.Header) http.Header {
-	redactedHeaders := m.redactHeaders(headers)
-
-	// Keep only operational response metadata. Unknown headers and trailers may
-	// contain credentials even when their names were not supplied in the request.
-	for header, values := range redactedHeaders {
-		switch strings.ToLower(header) {
-		case "content-type", "content-length", "date", "retry-after", "x-request-id":
-			// redactHeaders has already applied explicitly sensitive names.
-			continue
-		}
-		for i := range values {
-			values[i] = redactedPlaceholder
-		}
-	}
-
-	return redactedHeaders
+func isSensitiveHeader(names []string, header string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(header, name) })
 }
 
 func (m *RequestLogger) redactHeaders(headers http.Header) http.Header {
 	redactedHeaders := headers.Clone()
 
 	for header, values := range redactedHeaders {
-		if slices.ContainsFunc(m.sensitiveHeaders, func(name string) bool { return strings.EqualFold(header, name) }) {
+		if isSensitiveHeader(m.sensitiveHeaders, header) {
 			for i := range values {
 				values[i] = redactedPlaceholder
 			}

@@ -1,9 +1,12 @@
 package output
 
 import (
+	"os"
 	"regexp"
 	"strings"
 
+	"github.com/openai/openai-cli/internal/debugmiddleware"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v4"
 	"github.com/tidwall/gjson"
@@ -11,31 +14,24 @@ import (
 )
 
 // APIRequestID accepts only bounded, single-line returned identifiers and rejects caller reflection.
-func APIRequestID(apierr *openai.Error) string {
-	if apierr == nil {
+func APIRequestID(command *cli.Command, apierr *openai.Error) string {
+	if apierr == nil || apierr.Response == nil {
 		return ""
 	}
-	// A caller-supplied header can be reflected by the server. Inspect keys only.
-	if apierr.Request != nil {
-		for name := range apierr.Request.Header {
-			if strings.EqualFold(name, "X-Request-ID") {
-				return ""
-			}
-		}
-	}
-	if apierr.Response == nil {
+	id := debugmiddleware.SafeRequestID(apierr.Response.Header.Get("X-Request-ID"), apierr.Request, apierr.Response.Request)
+	if id == "" {
 		return ""
 	}
-	requestID := apierr.Response.Header.Get("X-Request-ID")
-	if len(requestID) == 0 || len(requestID) > 256 {
+	var credentials []string
+	if command != nil {
+		root := command.Root()
+		_, headerValues := request.SensitiveHeaderInputs(root, os.LookupEnv)
+		credentials = append(request.ConfiguredCredentials(root, os.LookupEnv), headerValues...)
+	}
+	if request.ReflectsCredential(id, credentials) {
 		return ""
 	}
-	for _, c := range requestID {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
-			return ""
-		}
-	}
-	return requestID
+	return id
 }
 
 var readableParameterPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:(?:\.[A-Za-z0-9_]+)|(?:\[[0-9]+\]))*$`)
