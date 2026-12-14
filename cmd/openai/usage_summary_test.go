@@ -171,6 +171,7 @@ func TestMainUsageSummaryCurrencyCredentials(t *testing.T) {
 					require.Equal(t, 1, got.code)
 					require.Empty(t, got.stdout)
 					require.Contains(t, got.stderr, "invalid currency")
+					require.Contains(t, got.stderr, "OPENAI_BASE_URL")
 					if len(tc.currency) > 1 {
 						require.NotContains(t, got.stderr, tc.currency)
 					}

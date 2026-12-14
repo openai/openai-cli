@@ -187,7 +187,8 @@ func (s *summary) collect(ctx context.Context, command *cli.Command, client open
 		zero := "0"
 		s.Completions = completionSummary{Status: "no_records", Requests: &zero, InputTokens: &zero, OutputTokens: &zero}
 	case len(rows) != 1 || valueOr(rows[0].GroupID, "") != s.ProjectID:
-		return &commands.LocalError{Message: "Usage records do not match the selected project. No summary was written."}
+		return &commands.LocalError{Message: "Usage records do not match the selected project. The CLI wrote no summary. " +
+			"Check the selected project and --project-id before retrying."}
 	default:
 		m := rows[0].Metrics
 		s.Completions = completionSummary{Status: "complete", Requests: m["num_model_requests"], InputTokens: m["input_tokens"], OutputTokens: m["output_tokens"]}
@@ -215,10 +216,12 @@ func (s *summary) collect(ctx context.Context, command *cli.Command, client open
 			return err
 		}
 		if valueOr(row.Label, "") != s.ProjectID {
-			return &commands.LocalError{Message: "Cost records do not match the selected project. No summary was written."}
+			return &commands.LocalError{Message: "Cost records do not match the selected project. The CLI wrote no summary. " +
+				"Check the selected project and --project-id before retrying."}
 		}
 		if request.ContainsReflectedCredential(row.Currency, secrets) {
-			return &commands.LocalError{Message: "The Costs API returned an invalid currency. No summary was written."}
+			return &commands.LocalError{Message: "The Costs API returned an invalid currency. The CLI wrote no summary. " +
+				"Check any --base-url or OPENAI_BASE_URL override before retrying."}
 		}
 		s.Costs.Rows = append(s.Costs.Rows, currencyTotal{Currency: row.Currency, Amount: row.Amount})
 	}
