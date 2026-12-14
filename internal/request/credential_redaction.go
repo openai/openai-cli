@@ -1,12 +1,11 @@
 package request
 
 import (
-	"encoding/base64"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 
+	"github.com/openai/openai-cli/internal/debugmiddleware"
 	"github.com/urfave/cli/v3"
 )
 
@@ -53,42 +52,37 @@ func appendURLCredentials(secrets []string, raw string) []string {
 	return secrets
 }
 
-// Also protect the individual credentials in composite headers, including overridden lines.
 func appendHeaderCredentials(secrets []string, line string) []string {
 	name, value, ok := strings.Cut(line, ":")
 	if !ok {
 		return secrets
 	}
-	value = strings.TrimSpace(value)
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "authorization", "proxy-authorization":
-		secrets = append(secrets, value)
-		if i := strings.IndexAny(value, " \t"); i >= 0 {
-			token := strings.TrimSpace(value[i:])
-			secrets = append(secrets, token)
-			if strings.EqualFold(value[:i], "Basic") {
-				if decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(token, "=")); err == nil {
-					if user, password, ok := strings.Cut(string(decoded), ":"); ok {
-						secrets = append(secrets, user, password)
-					}
-				}
-			}
+	return debugmiddleware.AppendHeaderCredentials(secrets, name, value)
+}
+
+// SensitiveHeaderInputs includes every custom header before overrides. Only
+// diagnostics and request IDs treat arbitrary header values as private.
+func SensitiveHeaderInputs(root *cli.Command, lookup func(string) (string, bool)) (names, values []string) {
+	add := func(line string) {
+		if name, value, ok := strings.Cut(line, ":"); ok {
+			names = append(names, strings.TrimSpace(name))
+			values = append(values, strings.Trim(value, " \t"))
 		}
-	case "cookie":
-		secrets = append(secrets, value)
-		req := http.Request{Header: http.Header{"Cookie": {value}}}
-		for _, cookie := range req.Cookies() {
-			secrets = append(secrets, cookie.Value)
-		}
-	case "set-cookie":
-		secrets = append(secrets, value)
-		if cookie, err := http.ParseSetCookie(value); err == nil {
-			secrets = append(secrets, cookie.Value)
-		}
-	case "api-key", "x-api-key":
-		secrets = append(secrets, value)
 	}
-	return secrets
+	for _, line := range root.StringSlice("header") {
+		add(line)
+	}
+	custom, _ := lookup("OPENAI_CUSTOM_HEADERS")
+	for line := range strings.SplitSeq(custom, "\n") {
+		add(line)
+	}
+	return names, values
+}
+
+// ReflectsCredential protects identifiers without hiding unrelated values
+// that happen to contain a short credential.
+func ReflectsCredential(value string, credentials []string) bool {
+	return debugmiddleware.ReflectsValue(value, credentials) || ContainsCredential(value, nil)
 }
 
 // Recognize long OpenAI key forms even when a user pasted one into a setting
@@ -97,22 +91,10 @@ func appendHeaderCredentials(secrets []string, line string) []string {
 var openAIKeyPattern = regexp.MustCompile(`(?:^|[^A-Za-z0-9])sk-(?:(?:proj|admin|svcacct)-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{32,})`)
 
 func ContainsCredential(value string, secrets []string) bool {
-	return containsCredential(value, secrets, 1)
-}
-
-// ContainsReflectedCredential checks values returned by an API. Short test
-// keys can occur inside ordinary IDs, paths, or currency codes. For these
-// keys, reject only an exact match.
-func ContainsReflectedCredential(value string, secrets []string) bool {
-	return containsCredential(value, secrets, 8)
-}
-
-func containsCredential(value string, secrets []string, minSubstring int) bool {
 	for _, secret := range secrets {
 		// HTTP trims surrounding whitespace. Protect the usable value even when
 		// a copied key includes a trailing space or tab in its configured source.
-		token := strings.TrimSpace(secret)
-		if token != "" && (value == token || len(token) >= minSubstring && strings.Contains(value, token)) {
+		if token := strings.TrimSpace(secret); token != "" && strings.Contains(value, token) {
 			return true
 		}
 	}

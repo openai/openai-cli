@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,8 @@ func runRequestIDError(t *testing.T, requestID string, reflectRequestID bool, fl
 	got := runMainDispatchWithEnv(t, "bash", []string{
 		"OPENAI_BASE_URL=" + server.URL,
 		"OPENAI_API_KEY=synthetic-private-request-id-key",
+		"OPENAI_ADMIN_KEY=synthetic-private-admin",
+		"OPENAI_WEBHOOK_SECRET=synthetic-private-webhook",
 	}, args...)
 	if got.code != 1 || got.stdout != "" || requests.Load() != 1 {
 		t.Fatalf("request-ID presentation changed status, data, or requests: %+v; requests=%d", got, requests.Load())
@@ -60,6 +63,22 @@ func TestMainDispatchOutputAPIErrorRequestID(t *testing.T) {
 		{"missing", "", nil, false, false},
 		{"invalid", "https://synthetic.invalid/?token=synthetic-private-header", nil, false, false},
 		{"oversized", strings.Repeat("a", 257), nil, false, false},
+		{"API key reflection", "synthetic-private-request-id-key", nil, false, false},
+		{"overridden key", "synthetic-private-request-id-key", []string{"--api-key", "other-test-key"}, false, false},
+		{"admin key", "req_synthetic-private-admin", nil, false, false},
+		{"webhook secret", "synthetic-private-webhook", nil, false, false},
+		{"recognized key", "sk-proj-" + strings.Repeat("x", 34), nil, false, false},
+		{"short key exact match", "test", []string{"--api-key", "test"}, false, false},
+		{"short key in ordinary ID", "req_abc1-test", []string{"--api-key", "test"}, true, false},
+		{"cookie flag in ordinary ID", "req_abc1-test", []string{"--header", "Cookie: enabled=1"}, true, false},
+		{"username in ordinary ID", "req_abc1-test", []string{"--header",
+			"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("a:synthetic-long-password"))}, true, false},
+		{"other header reflection", "synthetic-private-reflected", []string{"--header", "X-Private: synthetic-private-reflected"}, false, false},
+		{"overridden header", "synthetic-private-reflected", []string{"--header", "X-Private: synthetic-private-reflected",
+			"--header", "X-Private: replacement"}, false, false},
+		{"quoted cookie reflection", "synthetic-private-cookie", []string{"--header", `Cookie: sid="synthetic-private-cookie"`}, false, false},
+		{"decoded password reflection", "synthetic-private-password", []string{"--header",
+			"Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("test:synthetic-private-password"))}, false, false},
 		{"custom header reflection", "synthetic-private-reflected", []string{"--header", "X-Request-ID: synthetic-private-reflected"}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,6 +98,21 @@ func TestMainDispatchOutputAPIErrorRequestID(t *testing.T) {
 			if strings.Contains(got.stderr, "The API may have received the request.") ||
 				!strings.Contains(got.stderr, "Try fetching the data again in a moment.") {
 				t.Fatalf("request-ID display lost recovery guidance: %q", got.stderr)
+			}
+		})
+	}
+}
+
+func TestMainDispatchOutputRequestIDMatchesDebugPolicy(t *testing.T) {
+	for _, id := range []string{"req_abc1-test", "synthetic-private-request-id-key", "synthetic-private-admin", "test"} {
+		t.Run(id, func(t *testing.T) {
+			got := runRequestIDError(t, id, false, "--debug", "--api-key", "test", "--header", "Cookie: enabled=1")
+			if id == "req_abc1-test" {
+				if !strings.Contains(got.stderr, "X-Request-Id: "+id) || !strings.Contains(got.stderr, "Request ID: "+id) {
+					t.Error("ordinary request ID missing from diagnostics or readable error")
+				}
+			} else if !strings.Contains(got.stderr, "X-Request-Id: <REDACTED>") || strings.Contains(got.stderr, "Request ID:") {
+				t.Error("diagnostics and readable errors must both suppress a reflected credential")
 			}
 		})
 	}

@@ -219,7 +219,7 @@ func (s *summary) collect(ctx context.Context, command *cli.Command, client open
 			return &commands.LocalError{Message: "Cost records do not match the selected project. The CLI wrote no summary. " +
 				"Check the selected project and --project-id before retrying."}
 		}
-		if request.ContainsReflectedCredential(row.Currency, secrets) {
+		if request.ReflectsCredential(row.Currency, secrets) {
 			return &commands.LocalError{Message: "The Costs API returned an invalid currency. The CLI wrote no summary. " +
 				"Check any --base-url or OPENAI_BASE_URL override before retrying."}
 		}

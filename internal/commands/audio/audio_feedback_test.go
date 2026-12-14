@@ -89,6 +89,7 @@ func TestAudioFeedbackUsesSafeParameterLabels(t *testing.T) {
 }
 
 func TestAudioFeedbackRequestIDStaysSeparateFromGuidance(t *testing.T) {
+	t.Setenv("OPENAI_WEBHOOK_SECRET", "synthetic-private-webhook")
 	command := audioGenerateTestCommand()
 	command.Metadata = map[string]any{"help-invocation": "'/tmp/CLI trial/openai'"}
 	apierr := requestIDError(t, 401, "req_synthetic")
@@ -98,7 +99,7 @@ func TestAudioFeedbackRequestIDStaysSeparateFromGuidance(t *testing.T) {
 	require.NotContains(t, feedback.Summary+feedback.Action, "/tmp/CLI trial")
 	require.Equal(t, 401, feedback.StatusCode)
 	require.Equal(t, "req_synthetic", feedback.RequestID)
-	for _, id := range []string{"req_bad\rforged", "https://synthetic.invalid/?key=private", strings.Repeat("a", 257), ""} {
+	for _, id := range []string{"req_bad\rforged", "https://synthetic.invalid/?key=private", strings.Repeat("a", 257), "synthetic-private-webhook", ""} {
 		apierr.Response.Header.Set("X-Request-ID", id)
 		require.Empty(t, audioFailureFeedback(command, "generate", apierr).RequestID)
 	}
