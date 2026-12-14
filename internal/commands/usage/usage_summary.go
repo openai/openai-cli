@@ -123,7 +123,7 @@ func handleSummary(parent context.Context, command *cli.Command, policies Option
 	}
 	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
 	err = withReportInterrupts(parent, func(ctx context.Context) error {
-		return result.collect(ctx, command, client, options)
+		return result.collect(ctx, command, client, options, secrets)
 	})
 	if err != nil {
 		return err
@@ -163,7 +163,7 @@ func (s summary) publish(ctx context.Context, dest io.Writer, format string) err
 	return ctx.Err()
 }
 
-func (s *summary) collect(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption) error {
+func (s *summary) collect(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption, secrets []string) error {
 	// Organization endpoints need query filters in addition to the request headers.
 	// Ask for project IDs when filtering so a mismatched result cannot enter a total.
 	var projects []string
@@ -216,6 +216,9 @@ func (s *summary) collect(ctx context.Context, command *cli.Command, client open
 		}
 		if valueOr(row.Label, "") != s.ProjectID {
 			return &commands.LocalError{Message: "Cost records do not match the selected project. No summary was written."}
+		}
+		if request.ContainsReflectedCredential(row.Currency, secrets) {
+			return &commands.LocalError{Message: "The Costs API returned an invalid currency. No summary was written."}
 		}
 		s.Costs.Rows = append(s.Costs.Rows, currencyTotal{Currency: row.Currency, Amount: row.Amount})
 	}

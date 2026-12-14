@@ -97,10 +97,22 @@ func appendHeaderCredentials(secrets []string, line string) []string {
 var openAIKeyPattern = regexp.MustCompile(`(?:^|[^A-Za-z0-9])sk-(?:(?:proj|admin|svcacct)-[A-Za-z0-9_-]{32,}|[A-Za-z0-9]{32,})`)
 
 func ContainsCredential(value string, secrets []string) bool {
+	return containsCredential(value, secrets, 1)
+}
+
+// ContainsReflectedCredential checks values returned by an API. Short test
+// keys can occur inside ordinary IDs, paths, or currency codes. For these
+// keys, reject only an exact match.
+func ContainsReflectedCredential(value string, secrets []string) bool {
+	return containsCredential(value, secrets, 8)
+}
+
+func containsCredential(value string, secrets []string, minSubstring int) bool {
 	for _, secret := range secrets {
 		// HTTP trims surrounding whitespace. Protect the usable value even when
 		// a copied key includes a trailing space or tab in its configured source.
-		if token := strings.TrimSpace(secret); token != "" && strings.Contains(value, token) {
+		token := strings.TrimSpace(secret)
+		if token != "" && (value == token || len(token) >= minSubstring && strings.Contains(value, token)) {
 			return true
 		}
 	}

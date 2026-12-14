@@ -135,6 +135,54 @@ func TestMainUsageSummaryMissingMeasureDoesNotBecomeZero(t *testing.T) {
 	require.JSONEq(t, `{"status":"partial","requests":"2","input_tokens":"11","output_tokens":null}`, gjson.Get(got.stdout, "completions").Raw)
 }
 
+func TestMainUsageSummaryCurrencyCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name, currency string
+		allowed        bool
+	}{
+		{"admin", "synthetic-usage-report-admin", false},
+		{"embedded project key", "prefix-synthetic-usage-report-project-suffix", false},
+		{"key pattern", "sk-admin-" + strings.Repeat("z", 36), false},
+		{"short credential", "s", false},
+		{"ordinary currency containing short credential", "usd", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.URL.Path == summaryUsagePath:
+					_, _ = io.WriteString(w, usageReportPage("", "", false))
+				case r.URL.Query().Get("page") == "":
+					_, _ = io.WriteString(w, costReportPage(`{"object":"organization.costs.result","amount":{"currency":"eur","value":1}}`, "more", true))
+				default:
+					_, _ = io.WriteString(w, costReportPage(`{"object":"organization.costs.result","amount":{"currency":"`+tc.currency+`","value":2}}`, "", false))
+				}
+			})
+			env := append(usageReportEnv(server), "OPENAI_WEBHOOK_SECRET=s")
+			for _, format := range []string{"text", "json"} {
+				t.Run(format, func(t *testing.T) {
+					got := runMainDispatchWithEnv(t, "bash", env, "openai", "usage", "summary", "--from", costReportFrom, "--to", costReportTo, "--format", format, "--format-error", format)
+					if tc.allowed {
+						require.Zero(t, got.code, got.stderr)
+						require.Contains(t, got.stdout, "usd")
+						require.Contains(t, got.stdout, "eur")
+						require.Empty(t, got.stderr)
+						return
+					}
+					require.Equal(t, 1, got.code)
+					require.Empty(t, got.stdout)
+					require.Contains(t, got.stderr, "invalid currency")
+					if len(tc.currency) > 1 {
+						require.NotContains(t, got.stderr, tc.currency)
+					}
+					if format == "json" {
+						require.True(t, gjson.Valid(got.stderr))
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestMainUsageSummaryMissingAndUnavailable(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string
