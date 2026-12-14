@@ -313,3 +313,43 @@ func TestMainAudioHelpRecommendsCurrentModels(t *testing.T) {
 		}
 	}
 }
+
+func TestMainSpeakRealtimeInvalidSpeed(t *testing.T) {
+	for _, speed := range []string{"0.1", "1.51", "5"} {
+		got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-speech-key"},
+			"openai", "--base-url", "http://127.0.0.1:1/v1", "audio", "speak",
+			"--model", realtimeSpeechModel, "--input", "Test", "--voice", "coral", "--speed", speed, "--output", "-")
+		if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "0.25 to 1.5") {
+			t.Errorf("speed %s returned incorrect Realtime guidance: %+v", speed, got)
+		}
+	}
+}
+
+func TestMainSpeakRealtimeFileMatchesStdout(t *testing.T) {
+	for _, format := range []string{"wav", "pcm"} {
+		t.Run(format, func(t *testing.T) {
+			generate := func(out string) string {
+				t.Helper()
+				server := serveRealtimeSpeech(t, "Bearer synthetic-speech-key", func(ctx context.Context, conn *websocket.Conn) {
+					writeSpeechEvent(t, ctx, conn, `{"type":"response.output_audio.delta","response_id":"resp_synthetic","delta":"QoBTAA=="}`)
+					writeSpeechEvent(t, ctx, conn, `{"type":"response.output_audio.done","response_id":"resp_synthetic"}`)
+					writeSpeechEvent(t, ctx, conn, `{"type":"response.done","response":{"id":"resp_synthetic","status":"completed"}}`)
+				})
+				got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-speech-key"}, speechTestArgs(server, out, format)...)
+				if got.code != 0 || out == "-" && got.stderr != "" || out != "-" && got.stdout != "" {
+					t.Fatalf("unexpected speech output: %+v", got)
+				}
+				return got.stdout
+			}
+			path := filepath.Join(t.TempDir(), "speech."+format)
+			generate(path)
+			saved, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stdout := generate("-"); len(saved) == 0 || string(saved) != stdout {
+				t.Fatalf("saved %x, stdout %x", saved, stdout)
+			}
+		})
+	}
+}

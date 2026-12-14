@@ -93,7 +93,7 @@ func audioFailureFeedback(command *cli.Command, operation string, failure error)
 		case audioEmptyTextFailure:
 			return audioFeedback{Summary: "Text is empty.", Action: "Enter text before generating speech."}
 		case audioInvalidSettingsFailure:
-			return audioFeedback{Summary: "Format or speed is invalid.", Action: "Choose a listed format and speed from 0.25 to 4."}
+			return audioFeedback{Summary: "Format or speed is invalid.", Action: "Review Format and Speed in Settings."}
 		case audioInstructionsFailure:
 			return audioFeedback{Summary: "Model cannot use Instructions.", Action: "Clear Instructions or choose Realtime."}
 		case audioVoiceFailure:

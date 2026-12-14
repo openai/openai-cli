@@ -2,6 +2,7 @@ package audio
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"mime"
 	"net/http"
@@ -188,21 +189,17 @@ func validateAudioFields(s audiohistory.Settings) (int, error) {
 	if strings.TrimSpace(s.Input) == "" {
 		return audioFieldText, classifiedAudioFailure(audioEmptyTextFailure, "Enter text before generating speech.", nil)
 	}
-	formatOK := slices.Contains(audioFormats, s.Format)
-	if !formatOK || math.IsNaN(s.Speed) || math.IsInf(s.Speed, 0) || s.Speed < .25 || s.Speed > 4 {
-		field := 2
-		if formatOK {
-			field = 3
+	if !slices.Contains(audioModelFormats(s.Model), s.Format) {
+		if s.Model == realtimeSpeechModel {
+			return 2, classifiedAudioFailure(audioInvalidSettingsFailure, "Choose WAV or PCM for Realtime speech.", nil)
 		}
-		return field, classifiedAudioFailure(audioInvalidSettingsFailure, "Choose a supported format and speed from 0.25 to 4.", nil)
+		return 2, classifiedAudioFailure(audioInvalidSettingsFailure, "Choose a supported audio format.", nil)
+	}
+	maxSpeed := maxAudioSpeed(s.Model)
+	if math.IsNaN(s.Speed) || math.IsInf(s.Speed, 0) || s.Speed < .25 || s.Speed > maxSpeed {
+		return 3, classifiedAudioFailure(audioInvalidSettingsFailure, fmt.Sprintf("Choose a speed from 0.25 to %g.", maxSpeed), nil)
 	}
 	if s.Model == realtimeSpeechModel {
-		if !slices.Contains(audioModelFormats(s.Model), s.Format) {
-			return 2, audioFailure("Choose WAV or PCM for Realtime speech.", nil)
-		}
-		if s.Speed > 1.5 {
-			return 3, audioFailure("Choose a speed from 0.25 to 1.5 for Realtime speech.", nil)
-		}
 		if !audioSupportsVoice(s.Model, s.Voice) {
 			return 1, audioFailure("Choose a supported Realtime voice.", nil)
 		}
