@@ -1,8 +1,9 @@
 package projectconfig
 
 import (
-	"golang.org/x/sys/windows"
 	"os"
+
+	"golang.org/x/sys/windows"
 )
 
 const readFlags = 0

@@ -59,12 +59,21 @@ func (o operation) deletes() bool { return o.Action == "prune" || o.Action == "a
 func buildPlan(ctx context.Context, m *manifest, a *api, st state, opts options) (plan, error) {
 	p := plan{Version: 1, Target: a.target, Inputs: m.fingerprint, Base: digest(st), Options: opts, Status: "ready", Operations: []operation{}}
 	if st.Pending != nil {
-		return p, errors.New("An earlier write has an unknown outcome. Resume its approved plan first.")
+		p.Status = "blocked"
+		kind := st.Resources[st.Pending.Key].Kind
+		if r := m.Resources[st.Pending.Key]; r != nil {
+			kind = r.Kind
+		}
+		p.Operations = append(p.Operations, operation{Action: "blocked", Kind: kind, Key: st.Pending.Key, Reason: "resume_previous_plan"})
+		return p, nil
 	}
 	owners := map[string]string{}
 	history := map[string]*resource{}
 	for key, v := range st.Resources {
-		if _, ok := kinds[v.Kind]; !ok || !localPath(key) || !a.validID(v.ID) || v.Ownership != "adopt" && v.Ownership != "create" || secret([]byte(key+v.Origin+v.Project+v.Version), a.secrets) {
+		_, ok := kinds[v.Kind]
+		if !ok || !localPath(key) || !a.validID(v.ID) ||
+			v.Project != "" && !a.validID(v.Project) || v.Version != "" && !a.validID(v.Version) ||
+			v.Ownership != "adopt" && v.Ownership != "create" || secret([]byte(key+v.Origin), a.secrets) {
 			return p, errState
 		}
 		history[key] = &resource{Kind: v.Kind, Depends: v.Depends}
@@ -107,6 +116,10 @@ func buildPlan(ctx context.Context, m *manifest, a *api, st state, opts options)
 				continue
 			}
 			op.ID = old.ID
+			if r.Bundle != "" && r.origin == old.Origin && r.digest != old.Local {
+				add(op.block("bundle_content_mismatch"))
+				continue
+			}
 			if r.Kind == "skill" && r.origin != old.Origin && !opts.Upgrade {
 				add(op.block("upgrade_required"))
 				continue
@@ -168,11 +181,19 @@ func buildPlan(ctx context.Context, m *manifest, a *api, st state, opts options)
 				add(op.block("unresolved_reference"))
 				continue
 			}
-			op = diff(op, old, current, desired)
+			view, err := managedView(current, desired, old)
+			if err != nil {
+				add(op.block("unsupported_retrieval"))
+				continue
+			}
+			op = diff(op, old, view, desired)
 		}
 		add(op)
 	}
 	for _, key := range previous {
+		if err := ctx.Err(); err != nil {
+			return p, err
+		}
 		if m.Resources[key] != nil {
 			continue
 		}
@@ -302,4 +323,51 @@ func diff(op operation, old record, current, fields object) operation {
 		}
 	}
 	return op
+}
+
+// Metadata updates replace the entire object. Compare only keys we manage,
+// then merge the rest from the freshly verified response before a write.
+func managedView(current, fields object, old record) (object, error) {
+	_, managing := fields["metadata"]
+	if current == nil || (!managing && !slices.Contains(old.Fields, "metadata")) {
+		return current, nil
+	}
+	remote, ok := current["metadata"].(object)
+	if !ok {
+		return nil, errResponse
+	}
+	local, _ := fields["metadata"].(object)
+	owned := object{}
+	for key, v := range remote {
+		if _, ok := v.(string); !ok {
+			return nil, errResponse
+		}
+		if _, ok := local[key]; ok || slices.Contains(old.Metadata, key) {
+			owned[key] = v
+		}
+	}
+	unowned := len(remote) - len(owned)
+	if unowned+len(local) > 16 {
+		return nil, badFields
+	}
+	view := maps.Clone(current)
+	view["metadata"] = owned
+	return view, nil
+}
+
+func preserveMetadata(current, body object, old record) error {
+	local, ok := body["metadata"].(object)
+	if !ok {
+		return nil
+	}
+	if _, err := managedView(current, body, old); err != nil {
+		return err
+	}
+	merged := maps.Clone(current["metadata"].(object))
+	for _, k := range old.Metadata {
+		delete(merged, k)
+	}
+	maps.Copy(merged, local)
+	body["metadata"] = merged
+	return nil
 }

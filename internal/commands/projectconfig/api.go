@@ -29,6 +29,7 @@ type api struct {
 
 var errTarget = errors.New("Match the configured organization, project and API endpoint to the reviewed target.")
 var errResponse = errors.New("invalid_response")
+var errArchived = errors.New("archived_project")
 
 func newAPI(cmd *cli.Command, m *manifest, defaults policy, secrets []string) (*api, error) {
 	root := cmd.Root()
@@ -158,6 +159,15 @@ func (a *api) call(ctx context.Context, kind, method, route string, body object,
 		}
 		opts = append(opts, option.WithRequestBody("application/json", data))
 	}
+	response, err := a.send(ctx, client, method, route, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Close()
+	return readObject(response)
+}
+
+func (a *api) send(ctx context.Context, client *openai.Client, method, route string, opts []option.RequestOption) (io.ReadCloser, error) {
 	var response *http.Response
 	failure := &apiError{reason: "request_failed"}
 	opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
@@ -177,10 +187,10 @@ func (a *api) call(ctx context.Context, kind, method, route string, body object,
 		return resp, err
 	}))
 	err := client.Execute(ctx, method, route, nil, &response, opts...)
-	if response != nil && response.Body != nil {
-		defer response.Body.Close()
-	}
 	if err != nil || response == nil || response.Body == nil || failure.status != 200 && failure.status != 201 {
+		if response != nil && response.Body != nil {
+			_ = response.Body.Close()
+		}
 		switch failure.status {
 		case 401, 403:
 			failure.reason = "permission_denied"
@@ -198,12 +208,15 @@ func (a *api) call(ctx context.Context, kind, method, route string, body object,
 		}
 		return nil, failure
 	}
-	return readObject(response.Body)
+	return response.Body, nil
 }
 
 func routeFor(kind, project, id string) (string, error) {
 	c, ok := kinds[kind]
 	if !ok || id != "" && !token.MatchString(id) {
+		return "", errState
+	}
+	if kind == "agent" && (id == "environments" || id == "sessions") {
 		return "", errState
 	}
 	route := c.collection
@@ -236,8 +249,14 @@ func (a *api) get(ctx context.Context, kind, project, id string) (object, error)
 	if got["object"] != kinds[kind].object || got["id"] != id {
 		return nil, errResponse
 	}
-	if kind == "project" && got["status"] != "active" {
-		return nil, errors.New("inactive_project")
+	if kind == "project" {
+		switch got["status"] {
+		case "active":
+		case "archived":
+			return nil, errArchived
+		default:
+			return nil, errResponse
+		}
 	}
 	if kind == "skill" {
 		for _, field := range []string{"default_version", "latest_version"} {

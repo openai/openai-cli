@@ -40,6 +40,11 @@ func (r *resource) validate(project string) error {
 	if (r.Ownership == "adopt") != (r.ID != "") || r.ID != "" && !token.MatchString(r.ID) {
 		return errors.New("Supply an existing ID only for explicit adoption.")
 	}
+	if r.ID != "" {
+		if _, err := routeFor(r.Kind, project, r.ID); err != nil && r.Kind != "project-user" {
+			return badFields
+		}
+	}
 	if r.Kind != "project-user" && (r.ProjectRef != "" || r.UserID != "") {
 		return badFields
 	}

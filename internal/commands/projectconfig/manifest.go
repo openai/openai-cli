@@ -88,7 +88,16 @@ func checkNode(n *yaml.Node, secrets []string) error {
 				return badSource
 			}
 			seen[k.Value] = true
+			if v.Tag == "!!null" && !slices.Contains([]string{"name", "instructions", "metadata", "skills"}, k.Value) {
+				return badSource
+			}
 			if v.Tag == "!!int" && k.Value != "version" {
+				return badSource
+			}
+		}
+	case yaml.SequenceNode:
+		for _, child := range n.Content {
+			if child.Tag != "!!str" {
 				return badSource
 			}
 		}
@@ -148,7 +157,7 @@ func loadManifest(file string, secrets []string) (*manifest, error) {
 	defer root.Close()
 	s := sources{root, secrets, map[string]string{}}
 	name := filepath.Base(abs)
-	data, err := s.read(name)
+	data, err := s.selected(name)
 	if err != nil {
 		return nil, err
 	}
@@ -156,8 +165,8 @@ func loadManifest(file string, secrets []string) (*manifest, error) {
 	if err := decodeSource(data, path.Ext(name), m, secrets); err != nil {
 		return nil, err
 	}
-	if m.Version != 1 || !workspaceName.MatchString(m.Workspace) || !token.MatchString(m.Organization) || !strings.HasPrefix(m.Organization, "org") ||
-		m.Project != "" && (!token.MatchString(m.Project) || !strings.HasPrefix(m.Project, "proj_")) || m.Resources == nil && len(m.Include) == 0 {
+	if m.Version != 1 || !workspaceName.MatchString(m.Workspace) || !token.MatchString(m.Organization) || (!strings.HasPrefix(m.Organization, "org") || len(m.Organization) <= 3) ||
+		m.Project != "" && (!token.MatchString(m.Project) || !strings.HasPrefix(m.Project, "proj_") || len(m.Project) <= 5) || m.Resources == nil && len(m.Include) == 0 {
 		return nil, errors.New("Set version 1, a workspace, organization and resources or include. Use a literal project ID for project resources.")
 	}
 	if m.Resources == nil {
@@ -201,7 +210,12 @@ func loadManifest(file string, secrets []string) (*manifest, error) {
 				return nil, fmt.Errorf("Resource %s. %w", key, err)
 			}
 		}
-		r.digest = digest([]any{r, r.content})
+		if r.Kind == "skill" {
+			r.digest = digest(r.content)
+		} else {
+			r.origin = r.Source
+			r.digest = digest(r)
+		}
 	}
 	m.order, err = ordered(m.Resources)
 	if err != nil {

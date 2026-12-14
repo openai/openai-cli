@@ -3,14 +3,11 @@ package inventory
 import (
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
-	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
 )
 
@@ -24,16 +21,36 @@ var familyLabels = map[string]string{
 }
 
 func textSummary(r report, invocation string, dst io.Writer) string {
-	var style listview.Style
+	style := listview.ReportStyle(dst)
 	compact := false
 	if fd, ok := dst.(interface{ Fd() uintptr }); ok && term.IsTerminal(fd.Fd()) {
-		if output.UseColors(true) && os.Getenv("TERM") != "dumb" && os.Getenv("CLICOLOR") != "0" {
-			style = listview.NewHeadingStyle(colorprofile.Env(os.Environ()), os.Getenv("COLORFGBG"))
-		}
 		width, _, _ := term.GetSize(fd.Fd())
 		compact = width > 0 && width < 62
 	}
 	return renderSummary(r, invocation, style, compact)
+}
+
+func discoverySummary(d discovery, dst io.Writer) string {
+	style := listview.ReportStyle(dst)
+	switch d.Status {
+	case "explicit":
+		return fmt.Sprintf("%s  %d selected\n\n", style.Label("Projects"), d.Count)
+	case "complete":
+		return fmt.Sprintf("%s  %d visible, including archived projects\n\n", style.Label("Projects"), d.Count)
+	}
+	reason := strings.ReplaceAll(d.Status, "_", " ")
+	if d.HTTPStatus != 0 {
+		reason += fmt.Sprintf(", HTTP %d", d.HTTPStatus)
+	}
+	value := "Unknown"
+	if d.Count > 0 {
+		value = fmt.Sprintf("%d found so far", d.Count)
+	}
+	line := style.Warning("Projects  " + value + " (" + reason + ")")
+	if d.Status == "permission_denied" {
+		line += "\n  Check Admin API key permissions."
+	}
+	return line + "\n\n"
 }
 
 func renderSummary(r report, invocation string, style listview.Style, compact bool) string {

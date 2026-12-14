@@ -49,7 +49,20 @@ func (s sources) stat(name string) (os.FileInfo, error) {
 }
 
 func (s sources) read(name string) ([]byte, error) {
-	info, err := s.stat(name)
+	return s.readFile(name, s.stat)
+}
+
+// An explicit CLI filename can contain spaces. Paths supplied by a manifest
+// still pass the stricter component checks above.
+func (s sources) selected(name string) ([]byte, error) {
+	if filepath.Base(name) != name || !filepath.IsLocal(name) || secret([]byte(name), s.secrets) {
+		return nil, errPath
+	}
+	return s.readFile(name, s.root.Lstat)
+}
+
+func (s sources) readFile(name string, stat func(string) (os.FileInfo, error)) ([]byte, error) {
+	info, err := stat(name)
 	if err != nil || !info.Mode().IsRegular() || !singleLink(info) {
 		return nil, errPath
 	}
@@ -66,8 +79,8 @@ func (s sources) read(name string) ([]byte, error) {
 	if err != nil {
 		return nil, errPath
 	}
-	after, err := s.stat(name)
-	if err != nil || !os.SameFile(info, after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
+	after, err := stat(name)
+	if err != nil || !os.SameFile(info, after) || !singleLink(after) || info.Size() != after.Size() || !info.ModTime().Equal(after.ModTime()) {
 		return nil, errPath
 	}
 	if secret(data, s.secrets) {
@@ -217,4 +230,37 @@ func skillUpload(files map[string][]byte, version bool) ([]byte, string, error) 
 		return nil, "", err
 	}
 	return body.Bytes(), form.FormDataContentType(), nil
+}
+
+// Resolve an ambiguous skill upload only after checking the exact archived
+// bytes. Compare in memory. An entry cannot expand beyond the reviewed file.
+func sameSkill(body io.Reader, want map[string][]byte) bool {
+	data, err := io.ReadAll(body)
+	if err != nil {
+		return false
+	}
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, file := range z.File {
+		if file.FileInfo().IsDir() {
+			continue
+		}
+		expected, ok := want[file.Name]
+		if !ok || seen[file.Name] || !file.Mode().IsRegular() || file.UncompressedSize64 != uint64(len(expected)) {
+			return false
+		}
+		r, err := file.Open()
+		if err != nil {
+			return false
+		}
+		got, err := io.ReadAll(io.LimitReader(r, int64(len(expected))+1))
+		if r.Close() != nil || err != nil || !bytes.Equal(got, expected) {
+			return false
+		}
+		seen[file.Name] = true
+	}
+	return len(seen) == len(want)
 }

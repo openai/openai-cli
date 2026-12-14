@@ -29,6 +29,7 @@ type record struct {
 	Local     string   `json:"local_sha256"`
 	Remote    string   `json:"remote_sha256"`
 	Fields    []string `json:"fields"`
+	Metadata  []string `json:"metadata_keys,omitempty"`
 	Depends   []string `json:"depends_on,omitempty"`
 }
 
@@ -218,6 +219,10 @@ func (s *store) save(st *state) error {
 func (s *store) close() {
 	if s.lock != nil {
 		_ = s.lock.Close()
+		s.lock = nil
 	}
-	_ = s.root.Close()
+	if s.root != nil {
+		_ = s.root.Close()
+		s.root = nil
+	}
 }

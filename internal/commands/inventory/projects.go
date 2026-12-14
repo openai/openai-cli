@@ -107,7 +107,7 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 				_, err = w.WriteString("projects:\n")
 			}
 		default:
-			_, err = fmt.Fprintf(w, "Projects: %d (%s)\n", d.Count, d.Status)
+			_, err = w.WriteString(discoverySummary(d, root.Writer))
 		}
 		if err != nil {
 			return false, writeError

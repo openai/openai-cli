@@ -4,6 +4,7 @@
 `openai inventory export --project-id proj_example` writes the same report with
 projected records as JSON by default. Neither command changes remote resources.
 They issue only the explicitly reviewed GET operations below.
+Use [project configuration](project-configuration.md) to manage specific resources from a separate source file.
 
 ```sh
 openai inventory --project-id proj_example --only files,vector-stores

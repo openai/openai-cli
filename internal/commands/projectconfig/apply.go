@@ -71,8 +71,11 @@ func (x *run) apply(ctx context.Context, confirm string, resume bool, recovery s
 		}
 		st.Pending = nil
 		st.Next++
-		if err := x.save(st); err != nil {
-			return err
+		// A later pending marker also commits earlier read-only steps.
+		if st.Next == len(p.Operations) || op.Action != "unchanged" && op.Action != "retain" {
+			if err := x.save(st); err != nil {
+				return err
+			}
 		}
 		recovery = ""
 	}
@@ -137,7 +140,7 @@ func (x *run) step(ctx context.Context, op operation, recovery string) error {
 			// The operator independently verified a lost request never committed.
 			st.Pending = nil
 		} else {
-			return x.finish(ctx, op, r, fields, body, recovery)
+			return x.finish(ctx, op, r, fields, recovery)
 		}
 	}
 	if op.Before != "" {
@@ -149,7 +152,10 @@ func (x *run) step(ctx context.Context, op operation, recovery string) error {
 			return errStale
 		}
 		if op.Action == "unchanged" {
-			return x.remember(op, r, current, fields, nil, op.ID, op.Version, false)
+			return x.remember(op, r, current, fields, op.ID, op.Version, false)
+		}
+		if err := preserveMetadata(current, body, st.Resources[op.Key]); err != nil {
+			return err
 		}
 	} else if op.Kind == "project-user" {
 		if err := absentUser(ctx, x.api, op.Project, op.ID); err != nil {
@@ -177,7 +183,7 @@ func (x *run) step(ctx context.Context, op operation, recovery string) error {
 	if err := x.save(st); err != nil {
 		return errors.Join(errUnknown, err)
 	}
-	return x.finish(ctx, op, r, fields, body, "")
+	return x.finish(ctx, op, r, fields, "")
 }
 
 func rejected(status int) bool {
@@ -211,6 +217,9 @@ func (x *run) mutate(ctx context.Context, op operation, r *resource, body object
 		if id != "" {
 			route += "/versions"
 		}
+	case op.Kind == "vault" && id == "" && body["name"] == nil:
+		// The create schema permits an omitted name. Only updates accept null.
+		delete(body, "name")
 	case op.Kind == "project-user" && id == "":
 		body["user_id"] = op.ID
 	}
@@ -257,7 +266,7 @@ func (x *run) mutate(ctx context.Context, op operation, r *resource, body object
 
 // A lost response is never a reason to replay a POST. Explicit recovery must
 // identify a matching resource. Unproven creations cannot later be pruned.
-func (x *run) finish(ctx context.Context, op operation, r *resource, fields, body object, recovery string) error {
+func (x *run) finish(ctx context.Context, op operation, r *resource, fields object, recovery string) error {
 	p := x.state.Pending
 	if op.deletes() {
 		if !p.Accepted {
@@ -267,14 +276,22 @@ func (x *run) finish(ctx context.Context, op operation, r *resource, fields, bod
 			_, err := x.api.get(ctx, op.Kind, op.Project, op.ID)
 			var failure *apiError
 			missing := errors.As(err, &failure) && failure.status == 404
-			if !missing && !(op.Action == "archive" && err != nil && err.Error() == "inactive_project") {
+			if op.Action == "archive" && !errors.Is(err, errArchived) || op.Action == "prune" && !missing {
 				return errUnknown
 			}
 		}
 		delete(x.state.Resources, op.Key)
 		return nil
 	}
+	version := p.Version
 	if !p.Accepted {
+		if op.Kind == "skill" {
+			var ok bool
+			recovery, version, ok = strings.Cut(recovery, "@")
+			if !ok || !x.api.validID(version) || version == op.Version {
+				return errUnknown
+			}
+		}
 		if !x.api.validID(recovery) || p.ID != "" && recovery != p.ID {
 			return errUnknown
 		}
@@ -284,36 +301,52 @@ func (x *run) finish(ctx context.Context, op operation, r *resource, fields, bod
 	if err != nil {
 		return err
 	}
-	version := p.Version
 	if op.Kind == "skill" {
 		if !p.Accepted {
-			return errUnknown
+			content, err := x.api.send(ctx, &x.api.project, http.MethodGet, "skills/"+p.ID+"/versions/"+version+"/content", nil)
+			if err != nil {
+				return err
+			}
+			defer content.Close()
+			if !sameSkill(content, r.content) {
+				return errVerify
+			}
 		}
 		if current["default_version"] != version || current["latest_version"] != version {
 			return errVerify
 		}
 	}
-	return x.remember(op, r, current, fields, body, p.ID, version, !p.Accepted && op.Action == "create")
+	return x.remember(op, r, current, fields, p.ID, version, !p.Accepted && op.Action == "create")
 }
 
-func (x *run) remember(op operation, r *resource, current, fields, body object, id, version string, protected bool) error {
+func (x *run) remember(op operation, r *resource, current, fields object, id, version string, protected bool) error {
 	for key, other := range x.state.Resources {
 		if key != op.Key && other.Kind == op.Kind && other.ID == id && other.Project == op.Project {
 			return errState
 		}
 	}
+	view, err := managedView(current, fields, x.state.Resources[op.Key])
+	if err != nil {
+		return err
+	}
 	for key, v := range fields {
-		got, ok := current[key]
+		got, ok := view[key]
 		if !ok || digest(got) != digest(v) {
 			return errVerify
 		}
 	}
 	for _, key := range op.Clear {
-		got, ok := current[key]
-		if !ok || digest(got) != digest(body[key]) {
+		got, ok := view[key]
+		if !ok || digest(got) != digest(kinds[op.Kind].fields[key]) {
 			return errVerify
 		}
 	}
-	x.state.Resources[op.Key] = record{Kind: op.Kind, ID: id, Project: op.Project, Ownership: op.Ownership, Origin: r.origin, Version: version, Local: r.digest, Remote: digest(current), Fields: slices.Sorted(maps.Keys(r.Fields)), Depends: op.Depends, Protected: protected || x.state.Resources[op.Key].Protected}
+	metadata, _ := r.Fields["metadata"].(object)
+	x.state.Resources[op.Key] = record{
+		Kind: op.Kind, ID: id, Project: op.Project, Ownership: op.Ownership, Origin: r.origin, Version: version,
+		Local: r.digest, Remote: digest(current), Fields: slices.Sorted(maps.Keys(r.Fields)),
+		Metadata: slices.Sorted(maps.Keys(metadata)), Depends: op.Depends,
+		Protected: protected || x.state.Resources[op.Key].Protected,
+	}
 	return nil
 }

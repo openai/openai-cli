@@ -1,10 +1,14 @@
 package listview
 
 import (
+	"io"
+	"os"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/term"
+	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/terminal"
 )
 
@@ -45,6 +49,15 @@ func NewHeadingStyle(profile colorprofile.Profile, hint string) Style {
 		style.accent = NewStyle(profile, true).accent
 	}
 	return style
+}
+
+// ReportStyle applies the help palette only at the final terminal sink.
+func ReportStyle(dst io.Writer) Style {
+	fd, ok := dst.(interface{ Fd() uintptr })
+	if !ok || !term.IsTerminal(fd.Fd()) || !output.UseColors(true) || os.Getenv("TERM") == "dumb" || os.Getenv("CLICOLOR") == "0" {
+		return Style{}
+	}
+	return NewHeadingStyle(colorprofile.Env(os.Environ()), os.Getenv("COLORFGBG"))
 }
 
 // Table colors only the header of a nonempty table, preserving every data row.

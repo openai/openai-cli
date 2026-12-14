@@ -31,8 +31,10 @@ func Register(root *cli.Command, policy Options) {
 }
 
 func newCommand(name string, policy Options, export bool) *cli.Command {
+	formats := []string{"text", "json", "yaml"}
 	example := clihelp.Example{Description: "Inspect one project's supported metadata.", Command: "inventory --project-id proj_example"}
 	if export {
+		formats = formats[1:]
 		example = clihelp.Example{Description: "Export only file metadata as JSON.", Command: "inventory export --project-id proj_example --only files"}
 	}
 	return &cli.Command{
@@ -43,17 +45,19 @@ func newCommand(name string, policy Options, export bool) *cli.Command {
 			&cli.BoolFlag{Name: "all-projects", Usage: "Discover all visible projects, including archived projects, with an Admin API key."},
 			&onlyFlag{&cli.StringSliceFlag{Name: "only", Usage: "Limit inventory to specific resources. Use commas (e.g. --only files,vector-stores) or repeat the flag."}},
 		},
-		Metadata: map[string]any{"help-content": clihelp.Content{
-			Description: "Read-only metadata inventory. Default resources: " + strings.Join(rootSelectors(), ", ") + ". " +
-				"Files and vector stores use an API key. Management resources use an Admin API key. " +
-				"Use --only vector-store-files to discover stores and read file metadata (up to 1,000 additional requests). " +
-				"Reads pages within fixed safety limits; permissions and visibility remain server-controlled. " +
-				"Choose --project-id, --projects, or --all-projects. Clear any configured project for multi-project reads. " +
-				"Export defaults to JSON. Use --format yaml for YAML. Incomplete reports exit nonzero. " +
-				"No resource contents, raw fields, key values, or effective/inherited access graph are exported. " +
-				"No stdin, transformations, debug capture, or Authorization or method/route override headers. This is not a backup or transactional snapshot.",
-			Examples: []clihelp.Example{example},
-		}},
+		Metadata: map[string]any{
+			"completion-root-flag-values": map[string][]string{"format": formats},
+			"help-content": clihelp.Content{
+				Description: "Read-only metadata inventory. Default resources: " + strings.Join(rootSelectors(), ", ") + ". " +
+					"Files and vector stores use an API key. Management resources use an Admin API key. " +
+					"Use --only vector-store-files to discover stores and read file metadata (up to 1,000 additional requests). " +
+					"Reads pages within fixed safety limits; permissions and visibility remain server-controlled. " +
+					"Choose --project-id, --projects, or --all-projects. Clear any configured project for multi-project reads. " +
+					"Export defaults to JSON. Use --format yaml for YAML. Incomplete reports exit nonzero. " +
+					"No resource contents, raw fields, key values, or effective/inherited access graph are exported. " +
+					"No stdin, transformations, debug capture, or Authorization or method/route override headers. This is not a backup or transactional snapshot.",
+				Examples: []clihelp.Example{example},
+			}},
 		Action: func(ctx context.Context, cmd *cli.Command) error { return run(ctx, cmd, policy, export) },
 	}
 }
