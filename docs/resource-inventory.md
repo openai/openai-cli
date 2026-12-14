@@ -54,10 +54,11 @@ Place `--only` after `export` for JSON exports. With shell completion enabled, p
 The CLI rejects empty and unknown names before sending requests. It checks each resource once in registry order.
 CLI names use hyphens. JSON uses underscores, so `vector-stores` appears as `vector_stores` in the report.
 
-List calls request up to 100 items per page. Safety limits are 1,000 pages per
-family, 4 MiB per response, 64 MiB of accounted response bodies and 100,000 projected items
-across the report. If a limit prevents a read, this marks affected families
-`limit_reached`, retains previously validated pages, and exits nonzero.
+List calls request up to 100 items per page.
+Inventory reads up to 1,000 pages per resource and retains up to 100,000 records across the report.
+If a limit prevents a read, inventory marks affected resources `limit_reached`, keeps validated pages and exits nonzero.
+For a larger file list, `openai --format jsonl files list --max-items -1` streams the original file records.
+These records can include filenames and other fields that inventory omits. Check the exit code before using a total.
 The `model_permissions` singleton accepts at most 100,000 model IDs; an
 over-limit policy is not retained.
 
@@ -65,7 +66,7 @@ To include vector-store file metadata, explicitly select `--only vector-store-fi
 This reads vector stores as a labeled dependency if not separately selected, then
 reads files for each discovered store. It can make many requests: at most 1,000
 child request attempts, including failures, in addition to parent discovery. The
-shared response-byte and item budgets also apply. A report includes `parent_discovery`,
+shared record limit also applies. A report includes `parent_discovery`,
 per-store `parents`, and `unattempted_parents`; incomplete discovery never makes
 unknown stores empty. Failed, denied, timed-out or disappeared stores are incomplete;
 earlier validated pages remain. IDs, usage and status may be sensitive. File contents,
@@ -85,7 +86,7 @@ Its `vector_store_id` must match the requested store.
 
 Example: `openai inventory export --project-id proj_example --only vector-store-files`
 
-The 64 MiB budget counts returned bodies that fit it. A rejected or timed-out response can consume additional bytes; each response body is bounded independently.
+Inventory projects one list record at a time. It commits a page only after validating the complete response.
 Each page request receives a 60-second context deadline, including its body.
 A transport that does not honor cancellation can outlast it. A root-family
 page timeout marks that family `timed_out`; a vector-store-file timeout marks
@@ -213,7 +214,7 @@ Inventory encodes each cursor as one query value on the original route.
 Groups and roles accept opaque cursors up to 4,096 bytes, excluding controls and detected credentials.
 Inventory rejects unpaired surrogate escapes in group cursors before requesting another page.
 Valid surrogate pairs, literal backslashes and genuine U+FFFD characters retain their decoded values.
-For compatibility, groups also accept longer ID-shaped cursors within the existing page budgets.
+For compatibility, groups also accept longer ID-shaped cursors within the existing request limits.
 These longer cursors can contain ASCII letters, digits, underscores, hyphens, periods, or colons.
 Other lists use the final record ID and check a supplied `last_id` on continuing pages.
 Inventory never follows a server continuation URL.

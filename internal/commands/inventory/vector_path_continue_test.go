@@ -9,10 +9,10 @@ import (
 func TestVectorFileDotParentsContinue(t *testing.T) {
 	parent := familyResult{Complete: true, Status: "complete", Pages: 1, Items: []map[string]any{{"id": "."}, {"id": ".."}, {"id": "vs.name"}}}
 	var calls []string
-	c := collector{read: func(_ context.Context, _ family, path string, _ url.Values) ([]byte, int, error) {
+	c := collector{read: fixtureResponse(func(_ context.Context, _ family, path string, _ url.Values) ([]byte, int, error) {
 		calls = append(calls, path)
 		return []byte(`{"object":"list","data":[],"has_more":false}`), 200, nil
-	}}
+	})}
 	r := c.vectorFiles(t.Context(), parent)
 	if len(calls) != 1 || calls[0] != "vector_stores/vs.name/files" {
 		t.Fatalf("unexpected child reads: %v", calls)

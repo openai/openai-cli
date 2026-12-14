@@ -28,16 +28,12 @@ func TestSDKStalledBodyDeadline(t *testing.T) {
 	}))
 	defer server.Close()
 	client := openai.NewClient(option.WithBaseURL(server.URL+"/"), option.WithAPIKey("synthetic-key"), option.WithHTTPClient(server.Client()), option.WithMaxRetries(0))
-	body, _, err := readWithin(context.Background(), time.Second, family{}, "files", nil, func(ctx context.Context, _ family, path string, _ url.Values) ([]byte, int, error) {
-		var body []byte
+	c := collector{read: func(ctx context.Context, _ family, path string, _ url.Values) (*http.Response, error) {
 		var response *http.Response
-		err := client.Get(ctx, path, nil, &body, option.WithResponseInto(&response))
-		status := 0
-		if response != nil {
-			status = response.StatusCode
-		}
-		return body, status, err
-	})
+		err := client.Get(ctx, path, nil, &response)
+		return response, err
+	}}
+	page, _, err := c.readWithin(t.Context(), time.Second, testFamily("files"), "proj_example", "files", nil)
 	select {
 	case path := <-started:
 		if path != "/files" {
@@ -46,7 +42,7 @@ func TestSDKStalledBodyDeadline(t *testing.T) {
 	default:
 		t.Fatal("fixture was not reached")
 	}
-	if !errors.Is(err, context.DeadlineExceeded) || len(body) != 0 {
-		t.Fatalf("expected deadline and no partial body: err=%v body=%q", err, body)
+	if !errors.Is(err, context.DeadlineExceeded) || len(page.items) != 0 {
+		t.Fatalf("expected deadline and no partial body: err=%v page=%v", err, page)
 	}
 }

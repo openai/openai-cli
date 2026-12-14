@@ -1,6 +1,9 @@
 package inventory
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDuplicateKeysRejected(t *testing.T) {
 	cases := []struct{ name, body string }{
@@ -17,7 +20,7 @@ func TestDuplicateKeysRejected(t *testing.T) {
 	}
 }
 
-func TestUniqueObjectKeys(t *testing.T) {
+func TestInventoryEnvelopeSyntax(t *testing.T) {
 	cases := []struct {
 		name, data string
 		want       bool
@@ -31,7 +34,8 @@ func TestUniqueObjectKeys(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := uniqueObjectKeys([]byte(tc.data)); got != tc.want {
+			_, _, err := decodeEnvelope(strings.NewReader(tc.data), testFamily("project"), "proj_example", nil, maxTotalItems)
+			if got := err == nil; got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})

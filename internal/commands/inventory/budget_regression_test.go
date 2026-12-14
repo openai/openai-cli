@@ -29,34 +29,14 @@ func TestInventoryStopsAtPageBudget(t *testing.T) {
 	}
 }
 
-func TestInventoryRejectsOversizedPage(t *testing.T) {
-	calls := 0
-	r := collect(context.Background(), scope{ProjectID: "proj_example"}, []string{"files"}, nil, func(_ context.Context, _ family, _ string, _ url.Values) ([]byte, int, error) {
-		calls++
-		if calls == 1 {
-			return []byte(`{"object":"list","data":[{"object":"file","id":"file_a"}],"has_more":true,"last_id":"file_a"}`), 200, nil
-		}
-		body := `{"object":"list","data":[{"object":"file","id":"file_b","ignored":"` + strings.Repeat("x", 4*1024*1024) + `"}],"has_more":false,"last_id":"file_b"}`
-		return []byte(body), 200, nil
-	})
-	var files familyResult
-	for _, f := range r.Families {
-		if f.Name == "files" {
-			files = f
-		}
-	}
-	if calls != 2 || r.Complete || files.Complete || files.Status != "limit_reached" || files.Pages != 1 || len(files.Items) != 1 {
-		t.Fatalf("expected prior page and size limit: calls=%d complete=%v family=%s pages=%d items=%d", calls, r.Complete, files.Status, files.Pages, len(files.Items))
-	}
-}
-
 func TestReadWithinDeadline(t *testing.T) {
-	body, _, err := readWithin(context.Background(), 20*time.Millisecond, family{}, "", nil, func(ctx context.Context, _ family, _ string, _ url.Values) ([]byte, int, error) {
+	c := collector{read: fixtureResponse(func(ctx context.Context, _ family, _ string, _ url.Values) ([]byte, int, error) {
 		<-ctx.Done()
 		return []byte("private"), 0, ctx.Err()
-	})
-	if !errors.Is(err, context.DeadlineExceeded) || len(body) != 0 {
-		t.Fatalf("expected a bounded deadline without a body: err=%v body=%q", err, body)
+	})}
+	page, _, err := c.readWithin(t.Context(), 20*time.Millisecond, family{}, "", "", nil)
+	if !errors.Is(err, context.DeadlineExceeded) || len(page.items) != 0 {
+		t.Fatalf("expected a bounded deadline without a body: err=%v page=%v", err, page)
 	}
 }
 
@@ -98,8 +78,8 @@ func TestInventoryCompletesOnLastAllowedPage(t *testing.T) {
 	}
 }
 
-func TestInventoryTotalByteBudgetAcrossFamilies(t *testing.T) {
-	padding := strings.Repeat("x", maxPageBytes-256)
+func TestInventoryLargeResponsesAcrossFamilies(t *testing.T) {
+	padding := strings.Repeat("x", (4<<20)-256)
 	calls, fileCalls := 0, 0
 	r := collect(context.Background(), scope{ProjectID: "proj_example"}, []string{"files", "vector_stores"}, nil, func(_ context.Context, f family, _ string, _ url.Values) ([]byte, int, error) {
 		calls++
@@ -109,9 +89,6 @@ func TestInventoryTotalByteBudgetAcrossFamilies(t *testing.T) {
 			id, object, more = fmt.Sprintf("file_%d", fileCalls), "file", fileCalls < 16
 		}
 		body := []byte(fmt.Sprintf(`{"object":"list","data":[{"object":%q,"id":%q,"padding":%q}],"has_more":%t,"last_id":%q}`, object, id, padding, more, id))
-		if len(body) > maxPageBytes {
-			t.Fatal("fixture exceeds page limit")
-		}
 		return body, 200, nil
 	})
 	var files, vectors familyResult
@@ -123,8 +100,8 @@ func TestInventoryTotalByteBudgetAcrossFamilies(t *testing.T) {
 			vectors = f
 		}
 	}
-	if r.Complete || calls != 17 || !files.Complete || files.Pages != 16 || len(files.Items) != 16 || vectors.Status != "limit_reached" || vectors.Pages != 0 {
-		t.Fatalf("unexpected aggregate budget result: calls=%d files=%+v vectors=%+v", calls, files, vectors)
+	if !r.Complete || calls != 17 || !files.Complete || files.Pages != 16 || len(files.Items) != 16 || !vectors.Complete || vectors.Pages != 1 || len(vectors.Items) != 1 {
+		t.Fatalf("unexpected large response result: calls=%d files=%+v vectors=%+v", calls, files, vectors)
 	}
 }
 
@@ -139,9 +116,6 @@ func TestInventoryTotalItemBoundaryAcrossFamilies(t *testing.T) {
 	}
 	b.WriteString(`],"has_more":false}`)
 	page := []byte(b.String())
-	if len(page) > maxPageBytes {
-		t.Fatal("fixture exceeds page limit")
-	}
 	calls := 0
 	r := collect(context.Background(), scope{ProjectID: "proj_example"}, []string{"files", "vector_stores"}, nil, func(_ context.Context, _ family, _ string, _ url.Values) ([]byte, int, error) {
 		calls++

@@ -97,6 +97,30 @@ func TestInventoryScriptExport(t *testing.T) {
 	}
 }
 
+func TestInventoryScriptLargePages(t *testing.T) {
+	// Exercise both a large ignored field and a large aggregate without retaining a capture.
+	padding := strings.Repeat("x", 4<<20)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page := calls.Add(1)
+		if page > 17 || r.Method != http.MethodGet || r.URL.Path != "/files" {
+			t.Error("unexpected inventory request")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"object":"list","data":[{"filename":"synthetic-private-%s","object":"file","id":"file_%d"}],"has_more":%t,"last_id":"file_%d"}`, padding, page, page < 17, page)
+	}))
+	defer server.Close()
+	result := runInventoryScript(t, server.URL)
+	assertInventoryScriptRedacted(t, result)
+	if result.code != 0 || calls.Load() != 17 || !json.Valid([]byte(result.stdout)) ||
+		!strings.Contains(result.stdout, `"complete":true`) || !strings.Contains(result.stdout, `"pages":17`) ||
+		!strings.Contains(result.stdout, `"file_17"`) || strings.Count(result.stdout, `"object":"file"`) != 17 {
+		t.Fatalf("incomplete large export: exit=%d calls=%d", result.code, calls.Load())
+	}
+}
+
 func TestInventoryScriptDebugRejectsBeforeRequest(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -50,7 +50,7 @@ func TestVectorFilesIncompleteDiscovery(t *testing.T) {
 func TestVectorFilesSecondPageNotFound(t *testing.T) {
 	parent := familyResult{Complete: true, Status: "complete", Items: []map[string]any{{"id": "vs_a"}}}
 	calls := 0
-	c := collector{read: func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
+	c := collector{read: fixtureResponse(func(ctx context.Context, f family, path string, q url.Values) ([]byte, int, error) {
 		calls++
 		if path != "vector_stores/vs_a/files" {
 			t.Fatalf("unexpected path: %s", path)
@@ -63,7 +63,7 @@ func TestVectorFilesSecondPageNotFound(t *testing.T) {
 		}
 		t.Fatalf("unexpected call %d cursor %q", calls, q.Get("after"))
 		return nil, 0, nil
-	}}
+	})}
 	result := c.vectorFiles(t.Context(), parent)
 	if result.Complete || calls != 2 || result.Parents == nil || len(*result.Parents) != 1 || (*result.Parents)[0].Status != "request_failed" || (*result.Parents)[0].HTTPStatus != 404 || (*result.Parents)[0].Pages != 1 || len(result.Items) != 1 {
 		t.Fatalf("unexpected retained result: %#v calls=%d", result, calls)

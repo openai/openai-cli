@@ -20,10 +20,10 @@ func TestVectorFilesEmptyDiscovery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			parent := familyResult{Complete: tc.parentComplete, Status: tc.parentStatus, Items: []map[string]any{}}
 			calls := 0
-			c := collector{read: func(context.Context, family, string, url.Values) ([]byte, int, error) {
+			c := collector{read: fixtureResponse(func(context.Context, family, string, url.Values) ([]byte, int, error) {
 				calls++
 				return nil, 0, nil
-			}}
+			})}
 			got := c.vectorFiles(context.Background(), parent)
 			if calls != 0 || got.Complete != tc.parentComplete || got.Status != tc.wantStatus {
 				t.Fatalf("unexpected result: %#v calls=%d", got, calls)

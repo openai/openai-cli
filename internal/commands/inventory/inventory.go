@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -49,6 +51,8 @@ var families = []family{
 	{name: "rate_limits", path: "rate_limits", object: "project.rate_limit", id: "id", admin: true, tokens: []string{"model"}, numbers: []string{"max_requests_per_1_minute", "max_tokens_per_1_minute", "max_images_per_1_minute", "max_audio_megabytes_per_1_minute", "max_requests_per_1_day", "batch_1_day_max_input_tokens"}},
 }
 
+var hostedTools = []string{"file_search", "web_search", "image_generation", "mcp", "code_interpreter"}
+
 type scope struct {
 	ProjectID           string `json:"project_id"`
 	ProjectContext      string `json:"project_context"`
@@ -84,28 +88,49 @@ type familyResult struct {
 const (
 	pageReadTimeout   = 60 * time.Second
 	maxPagesPerFamily = 1000
-	maxPageBytes      = 4 * 1024 * 1024
-	maxTotalPageBytes = 64 * 1024 * 1024
 	maxTotalItems     = 100000
 )
 
 var errLimit = errors.New("inventory limit reached")
 
-// readPage returns bytes only to the private projector, never to an output sink.
-// Failure identity is reduced to status/context, never an upstream error string.
-type readPage func(context.Context, family, string, url.Values) ([]byte, int, error)
+type readPage func(context.Context, family, string, url.Values) (*http.Response, error)
 
-func readWithin(ctx context.Context, timeout time.Duration, f family, path string, query url.Values, read readPage) ([]byte, int, error) {
-	pageCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	body, status, err := read(pageCtx, f, path, query)
-	if pageCtx.Err() != nil {
-		return nil, 0, pageCtx.Err()
-	}
-	return body, status, err
+type projectedPage struct {
+	items  []map[string]any
+	more   bool
+	cursor string
 }
 
-func collect(ctx context.Context, target scope, selected []string, secrets []string, read readPage) report {
+// Keep the deadline active until the body has been decoded and closed.
+func (c *collector) readWithin(ctx context.Context, timeout time.Duration, f family, owner, path string, query url.Values) (projectedPage, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	response, err := c.read(ctx, f, path, query)
+	var page projectedPage
+	status := 0
+	if response != nil {
+		status = response.StatusCode
+		if response.Body != nil {
+			defer response.Body.Close()
+		}
+	}
+	if err == nil && status == http.StatusOK {
+		if response.Body == nil {
+			return page, status, errInvalid
+		}
+		body := &pageReader{ctx: ctx, source: response.Body}
+		page.items, page.more, page.cursor, err = decodePage(body, f, owner, c.secrets, maxTotalItems-c.usedItems)
+		if body.err != nil {
+			err = body.err
+		}
+	}
+	if ctx.Err() != nil {
+		return projectedPage{}, 0, ctx.Err()
+	}
+	return page, status, err
+}
+
+func collectInventory(ctx context.Context, target scope, selected []string, secrets []string, read readPage) report {
 	r := report{SchemaVersion: 1, Scope: target, Filters: selected, KeyFilter: "any", Complete: true,
 		Families: []familyResult{}, Omitted: []string{"batches (organization listing scope not verified)", "responses", "conversations", "chat_completions", "assistants_threads", "evals", "fine_tuning", "uploads", "webhooks", "skills", "audio", "models", "vector_store_files", "file_contents", "role_permissions_and_inherited_access", "other_spend_limits", "other_hosted_tools", "organization_resources", "other_unlisted_families"},
 		Redaction: "allowlisted_metadata_only; names, filenames, emails, contents, metadata, key values (including redacted_value), and unknown fields omitted; financial policy and security posture may be retained and are sensitive; identifiers retained"}
@@ -137,15 +162,15 @@ func collect(ctx context.Context, target scope, selected []string, secrets []str
 	return r
 }
 
-// A report shares byte and item limits across all reads, including child pages.
+// A report shares its item limit across all reads, including child pages.
 type collector struct {
-	read                 readPage
-	secrets              []string
-	usedBytes, usedItems int
+	read      readPage
+	secrets   []string
+	usedItems int
 }
 
 func (c *collector) full() bool {
-	return c.usedBytes >= maxTotalPageBytes || c.usedItems >= maxTotalItems
+	return c.usedItems >= maxTotalItems
 }
 
 // Each root resource gets its own request allowance. All stores share one
@@ -196,7 +221,7 @@ func (c *collector) pages(ctx context.Context, f family, owner string, remaining
 			query.Set("owner_project_access", "any")
 		}
 		*remaining--
-		body, status, err := readWithin(ctx, pageReadTimeout, f, path, query, c.read)
+		page, status, err := c.readWithin(ctx, pageReadTimeout, f, owner, path, query)
 		if ctx.Err() != nil {
 			result.Status = "cancelled"
 			break
@@ -205,11 +230,14 @@ func (c *collector) pages(ctx context.Context, f family, owner string, remaining
 			result.Status = "timed_out"
 			break
 		}
-		if errors.Is(err, errLimit) || len(body) > maxPageBytes || len(body) > maxTotalPageBytes-c.usedBytes {
+		if errors.Is(err, errLimit) {
 			result.Status = "limit_reached"
 			break
 		}
-		c.usedBytes += len(body)
+		if status == http.StatusOK && errors.Is(err, errInvalid) {
+			result.Status = "invalid_page"
+			break
+		}
 		if err != nil || status != 200 {
 			result.Status = "request_failed"
 			if status == 401 || status == 403 {
@@ -220,18 +248,7 @@ func (c *collector) pages(ctx context.Context, f family, owner string, remaining
 			}
 			break
 		}
-		items, more, cursor, err := projectPage(body, f, owner, c.secrets)
-		if err != nil {
-			result.Status = "invalid_page"
-			if errors.Is(err, errLimit) {
-				result.Status = "limit_reached"
-			}
-			break
-		}
-		if len(items) > maxTotalItems-c.usedItems {
-			result.Status = "limit_reached"
-			break
-		}
+		items, more, cursor := page.items, page.more, page.cursor
 		if (more && cursors[cursor]) || (f.id == "" && !f.single) {
 			result.Status = "invalid_page"
 			break
@@ -334,10 +351,10 @@ func losslessCursor(raw json.RawMessage, decoded string) bool {
 	return true
 }
 
-func projectPage(body []byte, f family, project string, secrets []string) ([]map[string]any, bool, string, error) {
-	var envelope map[string]json.RawMessage
-	if !uniqueObjectKeys(body) || json.Unmarshal(body, &envelope) != nil || envelope == nil {
-		return nil, false, "", errInvalid
+func decodePage(body io.Reader, f family, project string, secrets []string, remaining int) ([]map[string]any, bool, string, error) {
+	envelope, items, err := decodeEnvelope(body, f, project, secrets, remaining)
+	if err != nil {
+		return nil, false, "", err
 	}
 	if f.name == "spend_limit" {
 		object, ok := stringField(envelope["object"])
@@ -356,12 +373,11 @@ func projectPage(body []byte, f family, project string, secrets []string) ([]map
 		if !ok || interval != "month" {
 			return nil, false, "", errInvalid
 		}
-		raw, exists := envelope["enforcement"]
-		var enforcement map[string]json.RawMessage
-		if !exists || !uniqueObjectKeys(raw) || json.Unmarshal(raw, &enforcement) != nil || enforcement == nil {
+		raw, err := nestedSetting(envelope["enforcement"], "status")
+		if err != nil {
 			return nil, false, "", errInvalid
 		}
-		status, ok := stringField(enforcement["status"])
+		status, ok := stringField(raw)
 		if !ok || (status != "inactive" && status != "enforcing") {
 			return nil, false, "", errInvalid
 		}
@@ -410,13 +426,12 @@ func projectPage(body []byte, f family, project string, secrets []string) ([]map
 	// The singleton has no API ID; expose only five named boolean settings.
 	if f.name == "hosted_tools" {
 		item := map[string]any{}
-		for _, name := range []string{"file_search", "web_search", "image_generation", "mcp", "code_interpreter"} {
-			raw, exists := envelope[name]
-			var tool map[string]json.RawMessage
-			if !exists || !uniqueObjectKeys(raw) || json.Unmarshal(raw, &tool) != nil || tool == nil {
+		for _, name := range hostedTools {
+			raw, err := nestedSetting(envelope[name], "enabled")
+			if err != nil {
 				return nil, false, "", errInvalid
 			}
-			enabled := string(tool["enabled"])
+			enabled := string(raw)
 			if enabled != "true" && enabled != "false" {
 				return nil, false, "", errInvalid
 			}
@@ -424,130 +439,25 @@ func projectPage(body []byte, f family, project string, secrets []string) ([]map
 		}
 		return []map[string]any{item}, false, "", nil
 	}
-	var rawItems []json.RawMessage
-	more := false
 	if f.single {
-		rawItems = []json.RawMessage{body}
-	} else {
-		expectedObject := "list"
-		if f.pageCursor {
-			expectedObject = "page"
+		item, err := projectRecord(envelope, f, project, secrets)
+		if err != nil {
+			return nil, false, "", err
 		}
-		object, _ := stringField(envelope["object"])
-		if object != expectedObject || string(envelope["data"]) == "null" || len(envelope["data"]) == 0 || json.Unmarshal(envelope["data"], &rawItems) != nil ||
-			(string(envelope["has_more"]) != "true" && string(envelope["has_more"]) != "false") {
-			return nil, false, "", errInvalid
-		}
-		more = string(envelope["has_more"]) == "true"
+		return []map[string]any{item}, false, "", nil
 	}
-	items := []map[string]any{}
-	seen := map[string]bool{}
+	expectedObject := "list"
+	if f.pageCursor {
+		expectedObject = "page"
+	}
+	object, _ := stringField(envelope["object"])
+	if object != expectedObject || items == nil || (string(envelope["has_more"]) != "true" && string(envelope["has_more"]) != "false") {
+		return nil, false, "", errInvalid
+	}
+	more := string(envelope["has_more"]) == "true"
 	last := ""
-	for _, raw := range rawItems {
-		var source map[string]json.RawMessage
-		if !uniqueObjectKeys(raw) || json.Unmarshal(raw, &source) != nil || source == nil {
-			return nil, false, "", errInvalid
-		}
-		id, ok := stringField(source[f.id])
-		object, _ := stringField(source["object"])
-		if !ok || !safeToken(id, secrets) || object != f.object || seen[id] {
-			return nil, false, "", errInvalid
-		}
-		if f.single && id != project {
-			return nil, false, "", errInvalid
-		}
-		if f.name == "groups" {
-			value, _ := stringField(source["project_id"])
-			if value != project {
-				return nil, false, "", errInvalid
-			}
-		}
-		if f.name == "vector_store_files" {
-			value, ok := stringField(source["vector_store_id"])
-			if !ok || value != project || !safeToken(value, secrets) {
-				return nil, false, "", errInvalid
-			}
-			for _, key := range []string{"usage_bytes", "created_at", "status"} {
-				if value, ok := source[key]; !ok || string(value) == "null" {
-					return nil, false, "", errInvalid
-				}
-			}
-		}
-		seen[id], last = true, id
-		item := map[string]any{f.id: id, "object": f.object}
-		if f.name == "spend_alerts" {
-			amount, err := strconv.ParseInt(string(source["threshold_amount"]), 10, 64)
-			currency, currencyOK := stringField(source["currency"])
-			interval, intervalOK := stringField(source["interval"])
-			if err != nil || !currencyOK || currency != "USD" || !intervalOK || interval != "month" ||
-				request.ContainsCredential(string(source["threshold_amount"]), secrets) ||
-				request.ContainsCredential(currency, secrets) || request.ContainsCredential(interval, secrets) {
-				return nil, false, "", errInvalid
-			}
-			item["threshold_amount"], item["currency"], item["interval"] = amount, currency, interval
-		}
-
-		for _, key := range f.numbers {
-			value, exists := source[key]
-			if !exists {
-				continue
-			}
-			if string(value) == "null" {
-				// Vector stores allow null expiration and activity times only.
-				if f.name == "vector_stores" && (key == "usage_bytes" || key == "created_at") {
-					return nil, false, "", errInvalid
-				}
-				item[key] = nil
-				continue
-			}
-			n, err := strconv.ParseInt(string(value), 10, 64)
-			if err != nil || n < 0 || request.ContainsCredential(string(value), secrets) {
-				return nil, false, "", errInvalid
-			}
-			item[key] = n
-		}
-		for key, allowed := range f.enums {
-			value, exists := source[key]
-			if !exists {
-				continue
-			}
-			// Project.status is nullable in the checked-in schema.
-			if f.name == "project" && key == "status" && string(value) == "null" {
-				item[key] = nil
-				continue
-			}
-			s, ok := stringField(value)
-			if !ok || !slices.Contains(strings.Fields(allowed), s) || request.ContainsCredential(s, secrets) {
-				return nil, false, "", errInvalid
-			}
-			item[key] = s
-		}
-		for _, key := range f.tokens {
-			value, exists := source[key]
-			if !exists {
-				continue
-			}
-			s, ok := stringField(value)
-			if !ok || !safeToken(s, secrets) {
-				return nil, false, "", errInvalid
-			}
-			item[key] = s
-		}
-		for _, key := range f.bools {
-			value, exists := source[key]
-			if !exists {
-				continue
-			}
-			switch string(value) {
-			case "true":
-				item[key] = true
-			case "false":
-				item[key] = false
-			default:
-				return nil, false, "", errInvalid
-			}
-		}
-		items = append(items, item)
+	if len(items) != 0 {
+		last = items[len(items)-1][f.id].(string)
 	}
 	if f.nextCursor {
 		if more {
@@ -589,4 +499,107 @@ func projectPage(body []byte, f family, project string, secrets []string) ([]map
 		}
 	}
 	return items, more, last, nil
+}
+
+func projectRecord(source map[string]json.RawMessage, f family, project string, secrets []string) (map[string]any, error) {
+	id, ok := stringField(source[f.id])
+	object, _ := stringField(source["object"])
+	if !ok || !safeToken(id, secrets) || object != f.object {
+		return nil, errInvalid
+	}
+	if f.single && id != project {
+		return nil, errInvalid
+	}
+	if f.name == "groups" {
+		value, _ := stringField(source["project_id"])
+		if value != project {
+			return nil, errInvalid
+		}
+	}
+	if f.name == "vector_store_files" {
+		value, ok := stringField(source["vector_store_id"])
+		if !ok || value != project || !safeToken(value, secrets) {
+			return nil, errInvalid
+		}
+		for _, key := range []string{"usage_bytes", "created_at", "status"} {
+			if value, ok := source[key]; !ok || string(value) == "null" {
+				return nil, errInvalid
+			}
+		}
+	}
+
+	item := map[string]any{f.id: id, "object": f.object}
+	if f.name == "spend_alerts" {
+		amount, err := strconv.ParseInt(string(source["threshold_amount"]), 10, 64)
+		currency, currencyOK := stringField(source["currency"])
+		interval, intervalOK := stringField(source["interval"])
+		if err != nil || !currencyOK || currency != "USD" || !intervalOK || interval != "month" ||
+			request.ContainsCredential(string(source["threshold_amount"]), secrets) ||
+			request.ContainsCredential(currency, secrets) || request.ContainsCredential(interval, secrets) {
+			return nil, errInvalid
+		}
+		item["threshold_amount"], item["currency"], item["interval"] = amount, currency, interval
+	}
+
+	for _, key := range f.numbers {
+		value, exists := source[key]
+		if !exists {
+			continue
+		}
+		if string(value) == "null" {
+			// Vector stores allow null expiration and activity times only.
+			if f.name == "vector_stores" && (key == "usage_bytes" || key == "created_at") {
+				return nil, errInvalid
+			}
+			item[key] = nil
+			continue
+		}
+		n, err := strconv.ParseInt(string(value), 10, 64)
+		if err != nil || n < 0 || request.ContainsCredential(string(value), secrets) {
+			return nil, errInvalid
+		}
+		item[key] = n
+	}
+	for key, allowed := range f.enums {
+		value, exists := source[key]
+		if !exists {
+			continue
+		}
+		// Project.status is nullable in the checked-in schema.
+		if f.name == "project" && key == "status" && string(value) == "null" {
+			item[key] = nil
+			continue
+		}
+		s, ok := stringField(value)
+		if !ok || !slices.Contains(strings.Fields(allowed), s) || request.ContainsCredential(s, secrets) {
+			return nil, errInvalid
+		}
+		item[key] = s
+	}
+	for _, key := range f.tokens {
+		value, exists := source[key]
+		if !exists {
+			continue
+		}
+		s, ok := stringField(value)
+		if !ok || !safeToken(s, secrets) {
+			return nil, errInvalid
+		}
+		item[key] = s
+	}
+	for _, key := range f.bools {
+		value, exists := source[key]
+		if !exists {
+			continue
+		}
+		switch string(value) {
+		case "true":
+			item[key] = true
+		case "false":
+			item[key] = false
+		default:
+			return nil, errInvalid
+		}
+	}
+	return item, nil
 }

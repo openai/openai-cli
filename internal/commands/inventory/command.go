@@ -3,7 +3,6 @@ package inventory
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -141,11 +140,10 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 	admin := openai.NewClient(append(append([]option.RequestOption{}, base...), option.WithAPIKey(""))...)
 	ctx, finishCollection, cleanup := inventoryInterruptContext(parent)
 	defer cleanup()
-	read := func(ctx context.Context, f family, path string, query url.Values) ([]byte, int, error) {
+	read := func(ctx context.Context, f family, path string, query url.Values) (*http.Response, error) {
 		var response *http.Response
-		var body []byte
 		opts := append([]option.RequestOption{}, prepared...)
-		opts = append(opts, option.WithResponseInto(&response), option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		opts = append(opts, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 			// Enforce scope against the final request, after all flag/environment headers.
 			for name := range req.Header {
 				if inventoryOverrideHeader(name) {
@@ -158,8 +156,10 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 			req.Header.Set("OpenAI-Project", target)
 			req.URL.RawQuery = query.Encode()
 			response, err := next(req)
-			if response != nil && response.Body != nil {
-				response.Body = http.MaxBytesReader(nil, response.Body, maxPageBytes)
+			// The SDK otherwise buffers error bodies. Only the status is relevant here.
+			if response != nil && response.StatusCode != http.StatusOK && response.Body != nil {
+				_ = response.Body.Close()
+				response.Body = http.NoBody
 			}
 			return response, err
 		}))
@@ -167,18 +167,10 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		if f.admin {
 			client = admin
 		}
-		err := client.Get(ctx, path, nil, &body, opts...)
-		var sizeErr *http.MaxBytesError
-		if errors.As(err, &sizeErr) {
-			err = errLimit
-		}
-		status := 0
-		if response != nil {
-			status = response.StatusCode
-		}
-		return body, status, err
+		err := client.Get(ctx, path, nil, &response, opts...)
+		return response, err
 	}
-	result := collect(ctx, targetScope, selected, secrets, read)
+	result := collectInventory(ctx, targetScope, selected, secrets, read)
 	finishCollection()
 	// Cancellation still gets a best-effort partial report. No cancelled context is
 	// passed to a writer that would suppress that report before its first byte.

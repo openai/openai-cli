@@ -1,15 +1,35 @@
 package inventory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+type fixtureRead func(context.Context, family, string, url.Values) ([]byte, int, error)
+
+func fixtureResponse(read fixtureRead) readPage {
+	return func(ctx context.Context, f family, path string, query url.Values) (*http.Response, error) {
+		body, status, err := read(ctx, f, path, query)
+		return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(body))}, err
+	}
+}
+
+func collect(ctx context.Context, target scope, selected []string, secrets []string, read fixtureRead) report {
+	return collectInventory(ctx, target, selected, secrets, fixtureResponse(read))
+}
+
+func projectPage(body []byte, f family, project string, secrets []string) ([]map[string]any, bool, string, error) {
+	return decodePage(bytes.NewReader(body), f, project, secrets, maxTotalItems)
+}
 
 func testFamily(name string) family {
 	for _, f := range families {

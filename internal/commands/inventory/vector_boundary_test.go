@@ -13,10 +13,10 @@ func TestVectorFilesCancelledBeforeTraversal(t *testing.T) {
 	cancel()
 	parent := familyResult{Complete: true, Status: "complete", Items: []map[string]any{}}
 	calls := 0
-	c := collector{read: func(context.Context, family, string, url.Values) ([]byte, int, error) {
+	c := collector{read: fixtureResponse(func(context.Context, family, string, url.Values) ([]byte, int, error) {
 		calls++
 		return nil, 200, nil
-	}}
+	})}
 	got := c.vectorFiles(ctx, parent)
 	if got.Complete || got.Status != "cancelled" || calls != 0 {
 		t.Fatalf("unexpected canceled result: %#v, calls=%d", got, calls)
@@ -31,10 +31,10 @@ func TestVectorFilesAttemptBudget(t *testing.T) {
 				parent.Items = append(parent.Items, map[string]any{"id": fmt.Sprintf("vs_%d", i)})
 			}
 			calls := 0
-			c := collector{read: func(context.Context, family, string, url.Values) ([]byte, int, error) {
+			c := collector{read: fixtureResponse(func(context.Context, family, string, url.Values) ([]byte, int, error) {
 				calls++
 				return []byte(`{"object":"list","data":[],"has_more":false}`), 200, nil
-			}}
+			})}
 			got := c.vectorFiles(t.Context(), parent)
 			if got.UnattemptedParents == nil || got.Parents == nil {
 				t.Fatalf("missing coverage: %#v", got)
@@ -67,19 +67,19 @@ func TestVectorFilesFailedReadAttemptBudget(t *testing.T) {
 				parent.Items = append(parent.Items, map[string]any{"id": fmt.Sprintf("vs_%d", i)})
 			}
 			calls := 0
-			c := collector{read: func(_ context.Context, _ family, path string, q url.Values) ([]byte, int, error) {
+			c := collector{read: fixtureResponse(func(_ context.Context, _ family, path string, q url.Values) ([]byte, int, error) {
 				if calls >= budget || path != fmt.Sprintf("vector_stores/vs_%d/files", calls) || q.Encode() != "limit=100" {
 					t.Fatalf("unexpected child request at attempt %d", calls+1)
 				}
 				calls++
 				return nil, 0, io.ErrUnexpectedEOF
-			}}
+			})}
 			got := c.vectorFiles(t.Context(), parent)
 			if calls != budget || got.Complete || got.Status != tc.status || got.Parents == nil || len(*got.Parents) != budget ||
 				got.UnattemptedParents == nil || *got.UnattemptedParents != tc.unattempted {
 				t.Fatalf("incorrect failed-read coverage after %d attempts, status %s", calls, got.Status)
 			}
-			if got.Pages != 0 || len(got.Items) != 0 || c.usedBytes != 0 || c.usedItems != 0 {
+			if got.Pages != 0 || len(got.Items) != 0 || c.usedItems != 0 {
 				t.Fatal("failed reads without a response contributed data")
 			}
 			for i, result := range *got.Parents {
@@ -97,7 +97,7 @@ func TestVectorFilesCancelDuringTraversal(t *testing.T) {
 	defer cancel()
 	parent := familyResult{Complete: true, Status: "complete", Items: []map[string]any{{"id": "vs_a"}, {"id": "vs_b"}}}
 	calls := 0
-	c := collector{read: func(_ context.Context, _ family, path string, q url.Values) ([]byte, int, error) {
+	c := collector{read: fixtureResponse(func(_ context.Context, _ family, path string, q url.Values) ([]byte, int, error) {
 		calls++
 		if path != "vector_stores/vs_a/files" {
 			t.Fatalf("unexpected path %s", path)
@@ -111,7 +111,7 @@ func TestVectorFilesCancelDuringTraversal(t *testing.T) {
 		}
 		t.Fatalf("unexpected call %d cursor %q", calls, q.Get("after"))
 		return nil, 0, nil
-	}}
+	})}
 	got := c.vectorFiles(ctx, parent)
 	if got.Complete || got.Status != "cancelled" || calls != 2 || got.UnattemptedParents == nil || *got.UnattemptedParents != 1 || got.Parents == nil || len(*got.Parents) != 1 {
 		t.Fatalf("unexpected cancellation coverage: %#v calls=%d", got, calls)
