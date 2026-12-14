@@ -384,9 +384,9 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 	case http.StatusConflict:
 		message = "The resource changed or is not ready.\nCheck its current status."
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		message = "The request timed out.\n" + apiRetryGuidance(apierr)
+		message = "The request timed out.\n" + apiRetryGuidance(commandErrorContext(root, failure), apierr)
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
-		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(apierr)
+		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(commandErrorContext(root, failure), apierr)
 	case http.StatusMethodNotAllowed, http.StatusNotImplemented:
 		message = "This API endpoint does not support this operation.\nCheck the API address and the operations it supports." +
 			apiRecoveryStep(root, surface, output, "Endpoint settings", "--help --base-url")
@@ -454,7 +454,10 @@ func readableVideosListNotFound(apierr *openai.Error) string {
 	return "Could not list videos at the configured endpoint."
 }
 
-func apiRetryGuidance(apierr *openai.Error) string {
+func apiRetryGuidance(command *cli.Command, apierr *openai.Error) string {
+	if command != nil && command.Name == "complete" && localcommands.ResourceName(command) == "uploads" {
+		return "The upload may already be complete.\nUse files list in the same project to check the name and size before uploading again."
+	}
 	request := apierr.Request
 	if request == nil && apierr.Response != nil {
 		request = apierr.Response.Request

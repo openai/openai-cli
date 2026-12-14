@@ -163,6 +163,11 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	case errors.As(failure, &scalarFailure):
 		return scalarFailure.Error()
 	case errors.As(failure, &navigationFailure):
+		if human && command != nil && command.Name == "list" && localcommands.ResourceName(command) == "files" && command.IsSet("limit") {
+			if limit, _ := command.Value("limit").(int64); limit > 0 && limit < 10_000 {
+				return navigationFailure.Error() + "\nTry a larger --limit per page. Use --max-items to cap the total."
+			}
+		}
 		return navigationFailure.Error()
 	case errors.As(failure, &streamFailure):
 		return streamFailure.Message + "\nOutput may be incomplete."
