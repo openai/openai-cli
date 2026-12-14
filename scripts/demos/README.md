@@ -337,3 +337,8 @@ The recorder checks saved filenames, full printed paths, original image bytes
 and explicit JSON bypass. It retains source files, saved PNGs, request hashes,
 transcripts and the alternative `image-edit-saving.tape` VHS recipe.
 Inspect all five screenshots and `comparison.gif` before sharing.
+
+### Stored Chat Completions
+
+The [export comparison](stored-completion-export/README.md) records the same two pages with `list` and `export`.
+It also checks that repeating the export preserves the existing file.
