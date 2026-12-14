@@ -30,17 +30,21 @@ class Fixture(BaseHTTPRequestHandler):
     def handle_settings(self):
         if (self.path != "/v1/organization/projects/proj_demo/service_tier_settings"
                 or self.headers.get("Authorization") != "Bearer synthetic-admin-key"):
-            return self.send_error(403)
+            self.send_error(403)
+            return
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 <= size <= 1024:
-                return self.send_error(400)
+                self.send_error(400)
+                return
             body = json.loads(self.rfile.read(size)) if size else None
         except ValueError:
-            return self.send_error(400)
+            self.send_error(400)
+            return
         expected = [("POST", change), ("GET", None)]
         if len(received) >= len(expected) or (self.command, body) != expected[len(received)]:
-            return self.send_error(400)
+            self.send_error(400)
+            return
         if body:
             settings.update(body)
         received.append(self.command)
