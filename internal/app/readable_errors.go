@@ -342,6 +342,14 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 		resource := localcommands.ResourceName(command)
 		if resource == "videos" && command.Name == "list" {
 			message = readableVideosListNotFound(apierr)
+		} else if resource == "admin:organization:projects:service-tier-settings" && (command.Name == "retrieve" || command.Name == "update") {
+			message = "The API could not retrieve the project's service tier settings."
+			if command.Name == "update" {
+				message = "The API did not confirm the project service tier update. Check the settings before retrying."
+			}
+			message += "\nCheck --project-id with the same Admin key, organization and API address." +
+				apiRecoveryStep(root, surface, output, "Project lookup", "help admin projects retrieve") +
+				"\nIf the project is accessible, check whether this API supports project service tier settings."
 		} else if command.Name == "retrieve" && (resource == "responses" || resource == "beta:responses") {
 			path := strings.TrimPrefix(command.FullName(), command.Root().Name+" ")
 			help := apiRecoveryInstruction(command, output, "help --all "+path, "To see the lookup options, run ", "For lookup options, ")

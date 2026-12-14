@@ -145,7 +145,7 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 	},
 	"admin organization projects": {
 		{"Access", "users groups roles service-accounts api-keys"},
-		{"Limits and permissions", "rate-limits model-permissions hosted-tool-permissions"},
+		{"Limits and permissions", "rate-limits model-permissions hosted-tool-permissions service-tier-settings"},
 		{"Spending", "spend-limit spend-alerts"},
 		{"Security and data", "certificates data-retention text-watermarking"},
 	},
