@@ -1,0 +1,169 @@
+package inventory
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/itchyny/json2yaml"
+	"github.com/openai/openai-cli/internal/clihelp"
+	"github.com/openai/openai-cli/internal/output"
+	"github.com/urfave/cli/v3"
+)
+
+type projectSelection struct {
+	mode string
+	ids  []string
+}
+
+func (s projectSelection) multi() bool { return s.mode != "explicit_project_id" }
+
+func validProject(id string, secrets []string) bool {
+	return strings.HasPrefix(id, "proj_") && len(id) > len("proj_") && safeToken(id, secrets)
+}
+
+func selectProjects(cmd *cli.Command, secrets []string) (projectSelection, error) {
+	var s projectSelection
+	switch {
+	case cmd.IsSet("project-id") && !cmd.IsSet("projects") && !cmd.Bool("all-projects"):
+		s = projectSelection{"explicit_project_id", []string{cmd.String("project-id")}}
+	case cmd.IsSet("projects") && !cmd.IsSet("project-id") && !cmd.Bool("all-projects"):
+		s = projectSelection{"explicit_projects", cmd.StringSlice("projects")}
+	case cmd.Bool("all-projects") && !cmd.IsSet("project-id") && !cmd.IsSet("projects"):
+		return projectSelection{mode: "all_visible_projects"}, nil
+	}
+	if len(s.ids) == 0 {
+		return s, localError("Inventory requires exactly one of --project-id, --projects or --all-projects.")
+	}
+	seen := map[string]bool{}
+	for _, id := range s.ids {
+		if seen[id] || !validProject(id, secrets) {
+			return s, localError("Inventory requires distinct, literal proj_ project IDs.")
+		}
+		seen[id] = true
+	}
+	return s, nil
+}
+
+type discovery struct {
+	Mode       string `json:"mode"`
+	Status     string `json:"status"`
+	Pages      int    `json:"pages"`
+	HTTPStatus int    `json:"http_status,omitempty"`
+	Count      int    `json:"count"`
+}
+
+func (s *projectSelection) discover(ctx context.Context, secrets []string, read readPage) discovery {
+	if s.mode != "all_visible_projects" {
+		return discovery{Mode: s.mode, Status: "explicit", Count: len(s.ids)}
+	}
+	c := collector{read: read, secrets: secrets}
+	remaining := maxPagesPerFamily
+	f := family{name: "projects", object: "organization.project", id: "id", admin: true}
+	result := c.pages(ctx, f, "", &remaining)
+	for _, item := range result.Items {
+		s.ids = append(s.ids, item["id"].(string))
+	}
+	return discovery{s.mode, result.Status, result.Pages, result.HTTPStatus, len(s.ids)}
+}
+
+// YAML uses the JSON projection, including its field names and omission rules.
+func encodeReport(w io.Writer, format string, value any) error {
+	if format == "json" {
+		return json.NewEncoder(w).Encode(value)
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return json2yaml.Convert(w, bytes.NewReader(data))
+}
+
+// Stream one report at a time. A large first project cannot consume the
+// next project's record allowance. Keep interrupt handling off blocked sinks.
+func writeReports(parent context.Context, root *cli.Command, targets projectSelection, target scope, selected, secrets []string, reader func(string) readPage, format string) (bool, error) {
+	w := output.Writer{Context: context.WithoutCancel(parent), Sink: root.Writer}
+	writeError := localError("Could not write inventory. Check the output file or pipe; output may be incomplete.")
+	cancelled := localError("Inventory canceled. Output may be incomplete; check the exit status before using it.")
+	complete, stopped := true, false
+	if targets.multi() {
+		ctx, finish, cleanup := inventoryInterruptContext(parent)
+		d := targets.discover(ctx, secrets, reader(""))
+		finish()
+		stopped = ctx.Err() != nil
+		cleanup()
+		complete = d.Status == "complete" || d.Status == "explicit"
+		var err error
+		switch format {
+		case "json":
+			data, _ := json.Marshal(d) // Only strings and integers.
+			_, err = fmt.Fprintf(w, `{"schema_version":1,"discovery":%s,"projects":[`, data)
+		case "yaml":
+			err = encodeReport(w, format, map[string]any{"schema_version": 1, "discovery": d})
+			if err == nil {
+				_, err = w.WriteString("projects:\n")
+			}
+		default:
+			_, err = fmt.Fprintf(w, "Projects: %d (%s)\n", d.Count, d.Status)
+		}
+		if err != nil {
+			return false, writeError
+		}
+	}
+	written := 0
+	for _, id := range targets.ids {
+		if (stopped || parent.Err() != nil) && targets.multi() {
+			break
+		}
+		target.ProjectID = id
+		ctx, finish, cleanup := inventoryInterruptContext(parent)
+		r := collectInventory(ctx, target, selected, secrets, reader(id))
+		finish()
+		stopped = stopped || ctx.Err() != nil
+		cleanup()
+		complete = complete && r.Complete
+		var err error
+		switch {
+		case format == "text":
+			_, err = w.WriteString(textSummary(r, clihelp.DisplayInvocation(root), root.Writer))
+		case targets.multi() && format == "yaml":
+			err = encodeReport(w, format, []report{r})
+		default:
+			if written > 0 {
+				_, err = w.WriteString(",")
+			}
+			if err == nil {
+				err = encodeReport(w, format, r)
+			}
+		}
+		if err != nil {
+			return false, writeError
+		}
+		written++
+	}
+	complete = complete && !stopped && parent.Err() == nil && written == len(targets.ids)
+	if targets.multi() {
+		var err error
+		switch format {
+		case "json":
+			_, err = fmt.Fprintf(w, "],\"complete\":%t}\n", complete)
+		case "yaml":
+			if written == 0 {
+				_, err = w.WriteString("  []\n")
+			}
+			if err == nil {
+				_, err = fmt.Fprintf(w, "complete: %t\n", complete)
+			}
+		}
+		if err != nil {
+			return false, writeError
+		}
+	}
+	if stopped || parent.Err() != nil {
+		return false, cancelled
+	}
+	return complete, nil
+}

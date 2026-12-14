@@ -186,6 +186,8 @@ func (c *collector) pages(ctx context.Context, f family, owner string, remaining
 			return result
 		}
 		path = "vector_stores/" + url.PathEscape(owner) + "/files"
+	case f.name == "projects":
+		path = "organization/projects"
 	case f.projectPath:
 		path = "projects/" + url.PathEscape(owner) + "/" + f.path
 	case f.admin:
@@ -216,6 +218,9 @@ func (c *collector) pages(ctx context.Context, f family, owner string, remaining
 			} else {
 				query.Set("after", after)
 			}
+		}
+		if f.name == "projects" {
+			query.Set("include_archived", "true")
 		}
 		if f.name == "api_keys" {
 			query.Set("owner_project_access", "any")
@@ -507,7 +512,7 @@ func projectRecord(source map[string]json.RawMessage, f family, project string, 
 	if !ok || !safeToken(id, secrets) || object != f.object {
 		return nil, errInvalid
 	}
-	if f.single && id != project {
+	if f.single && id != project || f.name == "projects" && !validProject(id, secrets) {
 		return nil, errInvalid
 	}
 	if f.name == "groups" {
