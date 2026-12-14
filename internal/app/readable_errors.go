@@ -105,7 +105,8 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		return nil
 	}
 	format := errorOutputFormat(root)
-	if format == "explore" && batchcommands.InterruptedError(failure) {
+	if format == "explore" && (batchcommands.InterruptedError(failure) ||
+		schemaSelected(root) && (errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded))) {
 		format = "json"
 	}
 	// A rejected format can still be present in the parsed flag state. Present
