@@ -18,6 +18,7 @@ import (
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/commands/inventory"
 	"github.com/openai/openai-cli/internal/commands/manpages"
+	"github.com/openai/openai-cli/internal/commands/projectconfig"
 	"github.com/openai/openai-cli/internal/commands/tokenize"
 	"github.com/openai/openai-cli/internal/commands/usage"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
@@ -109,6 +110,7 @@ func ConfigureCommand(root *cli.Command) {
 	admin.RegisterOrganizationAudit(root, GetDefaultRequestOptions, prepareAdminRead)
 	inventory.Register(root, inventory.Options{DefaultRequestOptions: GetDefaultRequestOptions})
 	admin.RegisterOrgCommands(root, adminPolicy)
+	projectconfig.Register(root, GetDefaultRequestOptions)
 	registerAudioCommands(root)
 	filecommands.Configure(root)
 	configureVectorStoreWorkspace(root)

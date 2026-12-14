@@ -24,7 +24,7 @@ func fixtureResponse(read fixtureRead) readPage {
 }
 
 func collect(ctx context.Context, target scope, selected []string, secrets []string, read fixtureRead) report {
-	return collectInventory(ctx, target, selected, secrets, fixtureResponse(read))
+	return collectInventory(ctx, target, selected, secrets, fixtureResponse(read), nil)
 }
 
 func projectPage(body []byte, f family, project string, secrets []string) ([]map[string]any, bool, string, error) {

@@ -3,14 +3,11 @@ package inventory
 import (
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
-	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
 )
 
@@ -23,17 +20,47 @@ var familyLabels = map[string]string{
 	"health_alert_rules": "Health alert rules", "rate_limits": "Rate limits",
 }
 
-func textSummary(r report, invocation string, dst io.Writer) string {
-	var style listview.Style
-	compact := false
+func summaryWidth(dst io.Writer) int {
 	if fd, ok := dst.(interface{ Fd() uintptr }); ok && term.IsTerminal(fd.Fd()) {
-		if output.UseColors(true) && os.Getenv("TERM") != "dumb" && os.Getenv("CLICOLOR") != "0" {
-			style = listview.NewHeadingStyle(colorprofile.Env(os.Environ()), os.Getenv("COLORFGBG"))
+		if width, _, err := term.GetSize(fd.Fd()); err == nil && width > 0 {
+			return width
 		}
-		width, _, _ := term.GetSize(fd.Fd())
-		compact = width > 0 && width < 62
 	}
-	return renderSummary(r, invocation, style, compact)
+	return 80
+}
+
+func discoverySummary(d discovery, style listview.Style) string {
+	switch d.Status {
+	case "explicit":
+		return fmt.Sprintf("%s  %d selected\n\n", style.Label("Projects"), d.Count)
+	case "complete":
+		return fmt.Sprintf("%s  %d visible, including archived projects\n\n", style.Label("Projects"), d.Count)
+	}
+	reason := strings.ReplaceAll(d.Status, "_", " ")
+	if d.HTTPStatus != 0 {
+		reason += fmt.Sprintf(", HTTP %d", d.HTTPStatus)
+	}
+	value := "Unknown"
+	if d.Count > 0 {
+		value = fmt.Sprintf("%d found so far", d.Count)
+	}
+	line := style.Warning("Projects  " + value + " (" + reason + ")")
+	if d.Status == "permission_denied" {
+		line += "\n  Check Admin API key permissions."
+	}
+	return line + "\n\n"
+}
+
+func projectStatus(f familyResult) string {
+	if f.Complete {
+		switch f.Items[0]["status"] {
+		case "active":
+			return "Active"
+		case "archived":
+			return "Archived"
+		}
+	}
+	return "Unknown"
 }
 
 func renderSummary(r report, invocation string, style listview.Style, compact bool) string {
@@ -52,14 +79,11 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 	}
 	b.WriteString(style.Label(r.Scope.ProjectID))
 	if project, ok := complete["project"]; ok {
-		switch project.Items[0]["status"] {
-		case "active":
-			b.WriteString("  ·  Active")
-		case "archived":
-			b.WriteString("  ·  Archived")
-		default:
-			b.WriteString("  ·  Status unknown")
+		status := projectStatus(project)
+		if status == "Unknown" {
+			status = "Status unknown"
 		}
+		b.WriteString("  ·  " + status)
 	}
 	total := len(complete) + len(failed)
 	checks := "checks"
@@ -72,7 +96,7 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 		b.WriteString("  ·  ")
 	}
 	fmt.Fprintf(&b, "%d of %d %s complete\n", len(complete), total, checks)
-	writeIncomplete(&b, failed, style, compact)
+	writeIncomplete(&b, failed, style, compact, false)
 
 	section := func(title string, names ...string) {
 		var rows []string
@@ -112,10 +136,18 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 	section("Access", "users", "service_accounts", "groups", "roles", "certificates", "api_keys")
 	section("Settings", "hosted_tools", "model_permissions", "data_retention", "spend_limit", "spend_alerts", "health_alert_rules", "rate_limits")
 
-	fmt.Fprintf(&b, "\n%s\n  %s inventory export --project-id %s", style.Note("For records and coverage, run"), invocation, r.Scope.ProjectID)
-	if len(r.Filters) != len(families) || slices.Contains(r.Filters, vectorFilesFamily.name) {
-		names := make([]string, len(r.Filters))
-		for i, name := range r.Filters {
+	if r.Scope.ProjectContext == "explicit_project_id" {
+		b.WriteString(exportHint(invocation, "--project-id "+r.Scope.ProjectID, r.Filters, style))
+	}
+	return b.String()
+}
+
+func exportHint(invocation, selection string, filters []string, style listview.Style) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n%s\n  %s inventory export %s", style.Note("For records and coverage, run"), invocation, selection)
+	if len(filters) != len(families) || slices.Contains(filters, vectorFilesFamily.name) {
+		names := make([]string, len(filters))
+		for i, name := range filters {
 			names[i] = selector(name)
 		}
 		b.WriteString(" --only " + strings.Join(names, ","))
@@ -124,7 +156,7 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 	return b.String()
 }
 
-func writeIncomplete(b *strings.Builder, failed []familyResult, style listview.Style, compact bool) {
+func writeIncomplete(b *strings.Builder, failed []familyResult, style listview.Style, compact, table bool) {
 	var api, admin bool
 	for _, f := range failed {
 		reason := strings.ReplaceAll(f.Status, "_", " ")
@@ -136,10 +168,18 @@ func writeIncomplete(b *strings.Builder, failed []familyResult, style listview.S
 			value = itemCount(len(f.Items)) + " found so far"
 		}
 		line := fmt.Sprintf("%s   %s (%s)", familyLabels[f.Name], value, reason)
-		if compact {
+		if table {
+			line = "  " + familyLabels[f.Name] + "   " + reason
+			if len(f.Items) > 0 {
+				line += " (" + value + ")"
+			}
+		} else if compact {
 			line = fmt.Sprintf("%s   %s\n  %s", familyLabels[f.Name], value, reason)
 		}
-		fmt.Fprintf(b, "\n%s\n", style.Warning(line))
+		if !table {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintln(b, style.Warning(line))
 		if f.Status == "permission_denied" {
 			if f.Name == "files" || f.Name == "vector_stores" {
 				api = true
@@ -171,7 +211,7 @@ func writeIncomplete(b *strings.Builder, failed []familyResult, style listview.S
 			key = "Admin API key"
 		}
 		indent := "  "
-		if compact {
+		if compact || table {
 			fmt.Fprintf(b, "  Check %s permissions.\n", key)
 			return
 		}
