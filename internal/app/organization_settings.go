@@ -89,17 +89,19 @@ func validProjectServiceTiers(settings gjson.Result, projectID string, update *o
 	if !settings.IsObject() {
 		return false
 	}
-	var hasDefault, hasEnabled, hasObject, hasProject bool
+	var defaultTier string
+	var enabled gjson.Result
+	var hasObject, hasProject bool
 	valid := true
 	settings.ForEach(func(key, value gjson.Result) bool {
 		switch key.Str {
 		case "default":
-			valid = !hasDefault && strings.TrimSpace(value.Str) != "" &&
+			valid = defaultTier == "" && strings.TrimSpace(value.Str) != "" &&
 				(update == nil || update.Default == "" || value.Str == string(update.Default))
-			hasDefault = true
+			defaultTier = value.Str
 		case "enabled_tiers":
-			valid = !hasEnabled && enabledProjectTiersMatch(value, update)
-			hasEnabled = true
+			valid = !enabled.Exists()
+			enabled = value
 		case "project_id":
 			valid = !hasProject && value.Str == projectID
 			hasProject = true
@@ -111,12 +113,17 @@ func validProjectServiceTiers(settings gjson.Result, projectID string, update *o
 		}
 		return valid
 	})
-	return valid && hasDefault && hasEnabled
+	if !valid || defaultTier == "" {
+		return false
+	}
+	// An update can omit either field. Its response must still enable Fast
+	// when Fast is the default. Reads must show the actual project settings.
+	return enabledProjectTiersMatch(enabled, update, update != nil && defaultTier == "fast")
 }
 
 // Compare explicitly requested tiers as a set. A nil list omits the change,
 // an empty list clears it, and "all" also enables future tiers.
-func enabledProjectTiersMatch(value gjson.Result, update *openai.AdminOrganizationProjectServiceTierSettingUpdateParams) bool {
+func enabledProjectTiersMatch(value gjson.Result, update *openai.AdminOrganizationProjectServiceTierSettingUpdateParams, requireFast bool) bool {
 	var list []openai.ProjectOptionalServiceTier
 	if update != nil {
 		if update.EnabledTiers.OfAll != "" {
@@ -135,7 +142,9 @@ func enabledProjectTiersMatch(value gjson.Result, update *openai.AdminOrganizati
 		requested[string(tier)] = false
 	}
 	valid := true
+	hasFast := false
 	value.ForEach(func(_, tier gjson.Result) bool {
+		hasFast = hasFast || tier.Str == "fast"
 		if list == nil {
 			valid = strings.TrimSpace(tier.Str) != ""
 		} else {
@@ -149,7 +158,7 @@ func enabledProjectTiersMatch(value gjson.Result, update *openai.AdminOrganizati
 			return false
 		}
 	}
-	return valid
+	return valid && (!requireFast || hasFast)
 }
 
 func showAdminSettings(ctx context.Context, command *cli.Command, settings gjson.Result) error {

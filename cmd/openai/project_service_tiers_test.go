@@ -119,11 +119,15 @@ func TestProjectServiceTierResponseContract(t *testing.T) {
 		body, want   string
 	}{
 		{"future tier", "retrieve", 200, `{"default":"future","enabled_tiers":["future"],"extra":true}`, ""},
+		{"inspect conflicting settings", "retrieve", 200, `{"default":"fast","enabled_tiers":[]}`, ""},
 		{"all tiers", "update", 200, `{"default":"standard","enabled_tiers":"all"}`, ""},
 		{"no optional tiers", "update", 200, settings, ""},
 		{"reordered tiers", "update --enabled-tiers flex,fast", 200, `{"default":"standard","enabled_tiers":["fast","flex"],"project_id":"proj_example","extra":true}`, ""},
 		{"different project", "retrieve", 200, `{"default":"standard","enabled_tiers":[],"project_id":"proj_other"}`, "conflicts"},
 		{"different default", "update", 200, `{"default":"scale","enabled_tiers":[]}`, "conflicts"},
+		{"fast stays disabled", "update --default fast", 200, `{"default":"fast","enabled_tiers":[]}`, "conflicts"},
+		{"fast stays default", "update --enabled-tiers []", 200, `{"enabled_tiers":[],"default":"fast"}`, "conflicts"},
+		{"all permits fast", "update --default fast", 200, `{"default":"fast","enabled_tiers":"all"}`, ""},
 		{"missing tier", "update --enabled-tiers flex,fast", 200, `{"default":"standard","enabled_tiers":["fast"]}`, "conflicts"},
 		{"additional tier", "update --enabled-tiers []", 200, `{"default":"standard","enabled_tiers":["fast"]}`, "conflicts"},
 		{"all differs from list", "update --enabled-tiers all", 200, `{"default":"standard","enabled_tiers":["fast","flex","ultrafast"]}`, "conflicts"},
@@ -157,7 +161,7 @@ func TestProjectServiceTierResponseContract(t *testing.T) {
 			}))
 			defer server.Close()
 			args := strings.Fields("openai projects service-tier-settings " + tc.action + " --project-id proj_example --format json")
-			if tc.action != "retrieve" {
+			if tc.action == "update" {
 				args = append(args, "--default", "standard")
 			}
 			got := runMainDispatchWithEnv(t, "bash", []string{
