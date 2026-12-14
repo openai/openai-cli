@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
@@ -41,6 +42,11 @@ func flagValueLabel(flag cli.Flag) string {
 	}
 	if input, ok := flag.(interface{ IsFileInput() bool }); ok && input.IsFileInput() {
 		return "PATH"
+	}
+	// Request objects accept JSON or YAML. CLI string maps use key=value.
+	switch flag.(type) {
+	case *requestflag.Flag[map[string]any], *requestflag.InnerFlag[map[string]any]:
+		return "JSON"
 	}
 	fileFlag := flag
 	if wrapped, ok := flag.(interface{ CLIStringFlag() *cli.StringFlag }); ok {

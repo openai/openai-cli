@@ -16,18 +16,18 @@ func skipFirstRunSetup(root *cli.Command, args []string) bool {
 		return false
 	}
 	auth, audio, profile := root.Command("auth"), root.Command("audio"), root.Command("profile")
-	doctor := root.Command("doctor")
+	doctor, schema := root.Command("doctor"), root.Command("schema")
 	// Help normalization resolves legacy switches and operands after "--".
 	// Use its selected command for local help and keep the ordinary audio policy.
 	if selected, ok := root.Metadata["help-selected-command"].(*cli.Command); ok {
-		for _, group := range []*cli.Command{auth, profile, doctor} {
+		for _, group := range []*cli.Command{auth, profile, doctor, schema} {
 			if group != nil && selected != nil && (selected == group || group.Command(selected.Name) == selected) {
 				return true
 			}
 		}
-		auth, profile, doctor = nil, nil, nil
+		auth, profile, doctor, schema = nil, nil, nil, nil
 	}
-	if auth == nil && audio == nil && profile == nil && doctor == nil {
+	if auth == nil && audio == nil && profile == nil && doctor == nil && schema == nil {
 		return false
 	}
 	current := root
@@ -83,7 +83,7 @@ func skipFirstRunSetup(root *cli.Command, args []string) bool {
 			return false
 		}
 		// Skip setup even when a boolean flag has an invalid value.
-		if current == root && (child == auth || child == profile || child == doctor) {
+		if current == root && (child == auth || child == profile || child == doctor || child == schema) {
 			return true
 		}
 		if invalidBool || (current == root && child != audio) {
@@ -128,6 +128,15 @@ func firstRunFlag(lineage []*cli.Command, name string) cli.Flag {
 			return flag
 		}
 	}
+	// The parser adds the version flag only at the root, and only if all
+	// its names are free. Account for it before first-run setup can write.
+	root := lineage[0]
+	if len(lineage) == 1 && root.Version != "" && !root.HideVersion && cli.VersionFlag != nil {
+		names := cli.VersionFlag.Names()
+		if slices.Contains(names, name) && !firstRunFlagShadowed(local, names) {
+			return cli.VersionFlag
+		}
+	}
 	for index := len(lineage) - 2; index >= 0; index-- {
 		for _, flag := range firstRunDeclaredFlags(lineage[index]) {
 			persistent, ok := flag.(cli.LocalFlag)
@@ -138,23 +147,25 @@ func firstRunFlag(lineage []*cli.Command, name string) cli.Flag {
 			if !slices.Contains(names, name) {
 				continue
 			}
-			// The parser suppresses an ancestor flag as a whole when any of its
-			// aliases belongs to the current command, not only the queried alias.
-			shadowed := false
-			for _, current := range local {
-				if current == nil {
-					continue
-				}
-				for _, alias := range current.Names() {
-					if slices.Contains(names, alias) {
-						shadowed = true
-					}
-				}
-			}
-			if !shadowed {
+			if !firstRunFlagShadowed(local, names) {
 				return flag
 			}
 		}
 	}
 	return nil
+}
+
+// A collision on any alias suppresses the entire flag.
+func firstRunFlagShadowed(local []cli.Flag, names []string) bool {
+	for _, current := range local {
+		if current == nil {
+			continue
+		}
+		for _, alias := range current.Names() {
+			if slices.Contains(names, alias) {
+				return true
+			}
+		}
+	}
+	return false
 }

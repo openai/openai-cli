@@ -34,6 +34,8 @@ func TestMainExploreStandaloneSelection(t *testing.T) {
 		{"preview", "invite a teammate", "enter", "Invite a teammate · Offline preview"},
 		{"list", "skills list", "enter", "openai skills list [FLAGS]"},
 		{"required input", "files delete", "enter", "Required request inputs: --file-id"},
+		{"file permissions", "files permissions", "enter", "Uploads require Files Write."},
+		{"upload example", "files JSONL", "enter", "openai files upload [PATH"},
 		{"cancel", "skills list", "escape", "Command selection canceled."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

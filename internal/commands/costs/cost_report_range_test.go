@@ -20,7 +20,7 @@ func TestCostReportRangeBoundaries(t *testing.T) {
 		{"1970-01-02", "1970-01-03", "UTC", "1970-01-02T00:00:00Z", 24},
 	} {
 		t.Run(tc.from+tc.zone, func(t *testing.T) {
-			period, err := parseCostReportRange(tc.from, tc.to, tc.zone)
+			period, err := ParseReportRange(tc.from, tc.to, tc.zone)
 			require.NoError(t, err)
 			require.Equal(t, tc.start, time.Unix(period.StartTime, 0).UTC().Format(time.RFC3339))
 			require.Equal(t, tc.hours*3600, period.EndTime-period.StartTime)
@@ -46,7 +46,7 @@ func TestCostReportRangeRejectsInvalidBoundaries(t *testing.T) {
 		{"2026-11-01", "2026-11-02", "America/Havana"},
 	} {
 		t.Run(tc.from+tc.to+tc.zone, func(t *testing.T) {
-			_, err := parseCostReportRange(tc.from, tc.to, tc.zone)
+			_, err := ParseReportRange(tc.from, tc.to, tc.zone)
 			require.Error(t, err)
 		})
 	}

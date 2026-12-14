@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
@@ -81,17 +82,29 @@ func unmarshalJSONNumbers(ctx context.Context, data []byte, v any) error {
 	if !utf8.Valid(data) {
 		return errors.New("invalid UTF-8 in JSON input")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if err := checkJSONKeys(ctx, decoder); err != nil {
+	if err := ValidateSingleJSON(ctx, bytes.NewReader(data)); err != nil {
 		return err
 	}
-	decoder = json.NewDecoder(bytes.NewReader(data))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return decoder.Decode(v)
+}
+
+// ValidateSingleJSON requires one JSON value with unique object keys.
+// Decoder errors may include private input and must not reach diagnostics.
+func ValidateSingleJSON(ctx context.Context, input io.Reader) error {
+	decoder := json.NewDecoder(input)
+	decoder.UseNumber()
+	if err := checkJSONKeys(ctx, decoder); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return errors.New("unexpected data after JSON value")
+	}
+	return ctx.Err()
 }
 
 func checkJSONKeys(ctx context.Context, decoder *json.Decoder) error {

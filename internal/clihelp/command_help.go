@@ -59,9 +59,22 @@ func configureCommandHelp(command *cli.Command, invocation, path string) {
 func commandContent(command *cli.Command, path string) (Content, bool) {
 	content, supplied := command.Metadata["help-content"].(Content)
 	if !supplied {
-		content = Content{Description: command.Description, Examples: examples[path]}
+		content = Content{Description: command.Description, Examples: examples[strings.ReplaceAll(path, ":", " ")]}
 	}
 	return content, supplied
+}
+
+// Render action prerequisites separately from the searchable description.
+// Common permission terms can otherwise hide unrelated search results.
+func writePermissionNote(out *strings.Builder, command *cli.Command, width int) {
+	note, _ := command.Metadata["help-permission-note"].(string)
+	if note == "" && command.Metadata[request.AdminCredentialsRequiredMetadata] == true {
+		note = "Set OPENAI_ADMIN_KEY for OpenAI requests."
+	}
+	if note != "" {
+		out.WriteByte('\n')
+		out.WriteString(wrapPlainDescription(terminalProse(note), "  ", width))
+	}
 }
 
 func commandHelpAtWidth(command *cli.Command, invocation, path string, width int) string {
@@ -151,6 +164,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		out.WriteByte('\n')
 		out.WriteString(wrapDescription(note, "  ", width))
 	}
+	writePermissionNote(&out, command, width)
 	if request.RequestFileFlag(command) != nil {
 		out.WriteByte('\n')
 		out.WriteString(wrapDescription("Read JSON or YAML from a pipe with --request-file -.", "  ", width))
@@ -176,6 +190,11 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			content.Examples = append(content.Examples, Example{"Admin commands for keys and limits:", "admin"})
 		}
 		if !startup {
+			if auth := command.Command("auth"); auth != nil && !auth.Hidden {
+				if status := auth.Command("status"); status != nil && !status.Hidden {
+					content.Examples = append(content.Examples, Example{"Check the selected organization and project:", "auth status"})
+				}
+			}
 			content.Examples = append(content.Examples, Example{"List available models:", "models list"})
 			if help := command.Command("help"); help != nil && help.Command("piping") != nil {
 				content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
@@ -306,6 +325,20 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 	style := commandHelpStyle(command)
 	out.WriteString(commandIntroduction(command, invocation, path, summary, width))
 
+	// Custom input notes can describe conditional requirements and forms.
+	var inputNote string
+	if content.InputNote == "" {
+		if remaining := remainingInputs(command); len(remaining) != 0 {
+			names, keys, flagNote := inputLabels(command, remaining)
+			out.WriteByte('\n')
+			out.WriteString(wrapPlainDescription("Still needed: "+names, "  ", width))
+			out.WriteString(wrapDescription(keys, "  ", width))
+			out.WriteString(wrapDescription(flagNote, "  ", width))
+		} else {
+			inputNote = synopsisInputNote(command)
+		}
+	}
+
 	native, exampleRun := commandHelpInvocations(command, invocation)
 	var example string
 	exampleTitle := "EXAMPLE"
@@ -321,11 +354,9 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		out.WriteString("\n" + style.render(style.section, exampleTitle) + "\n")
 		fmt.Fprintf(&out, "  $ %s\n", recordHelpExample(command, example, content.BashExamples))
 	}
-	if content.InputNote == "" {
-		if note := synopsisInputNote(command); note != "" {
-			out.WriteByte('\n')
-			out.WriteString(wrapDescription(note, "  ", width))
-		}
+	if inputNote != "" {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription(inputNote, "  ", width))
 	}
 	// Handwritten guidance can describe saving, interactive inputs or other
 	// operational constraints that users need before running the example.
@@ -346,6 +377,11 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 				out.WriteString(wrapPlainDescription(text, "  ", width))
 			}
 		}
+	}
+	writePermissionNote(&out, command, width)
+	if request.RequestFileFlag(command) != nil && declaredFlag(command, "dry-run") != nil {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
 	}
 	referenceTitle := "FULL REFERENCE"
 	rows, complete := commonFlagRows(command, example, width)
@@ -560,6 +596,14 @@ var examples = map[string][]Example{
 	"images inline":     {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline on":  {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline off": {{"Turn automatic image previews off:", "images inline off"}},
+
+	"embeddings create":          {{"Embed two texts:", `embeddings create --model text-embedding-3-small --input-structured "[hi, bye]"`}},
+	"moderations create":         {{"Check two texts:", `moderations create --input-structured "[hi, bye]"`}},
+	"conversations create":       {{"Start with a user message:", `conversations create --item "{role: user, content: Hi}"`}},
+	"conversations items create": {{"Add a user message:", `conversations items create conv_1 --item "{role: user, content: Hi}"`}},
+	"uploads complete":           {{"Supply part IDs in file order:", "uploads complete upload_abc123 --part-id part_a --part-id part_b"}},
+	"vector-stores files create": {{"Attach an uploaded file:", "vector-stores files create vs_abc123 --file-id file-abc123"}},
+	"vector-stores search":       {{"Search for two terms:", `vector-stores search vs_abc123 --query-structured "[fees, taxes]"`}},
 }
 
 func isRequired(flag cli.Flag) bool {

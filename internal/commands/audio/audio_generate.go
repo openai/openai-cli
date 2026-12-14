@@ -2,6 +2,7 @@ package audio
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"mime"
 	"net/http"
@@ -20,16 +21,36 @@ import (
 
 const realtimeSpeechModel = modeldefaults.Speech
 
-var audioModels = []string{realtimeSpeechModel, "gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-03-20", "gpt-4o-mini-tts-2025-12-15", "tts-1", "tts-1-1106", "tts-1-hd", "tts-1-hd-1106"}
+var audioModels = []string{realtimeSpeechModel}
 var audioVoices = []string{"alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"}
 var audioFormats = []string{"mp3", "opus", "aac", "flac", "wav", "pcm"}
 
-func SpeechFormats() []string { return slices.Clone(audioFormats) }
+func SpeechFormats() []string { return audioModelFormats(realtimeSpeechModel) }
 
 const audioAuditionText = "Hello. This is a preview of this voice."
 
 func audioDefaultSettings() audiohistory.Settings {
 	return audiohistory.Settings{Model: realtimeSpeechModel, Voice: "coral", Format: "wav", Speed: 1}
+}
+
+// Only migrate the editable draft. Playback and export use the retained entry.
+func audioDraftSettings(saved audiohistory.Settings) audiohistory.Settings {
+	switch saved.Model {
+	case "gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-03-20", "gpt-4o-mini-tts-2025-12-15",
+		"tts-1", "tts-1-1106", "tts-1-hd", "tts-1-hd-1106":
+		defaults := audioDefaultSettings()
+		saved.Model = defaults.Model
+		if !audioSupportsVoice(saved.Model, saved.Voice) {
+			saved.Voice = defaults.Voice
+		}
+		if !slices.Contains(audioModelFormats(saved.Model), saved.Format) {
+			saved.Format = defaults.Format
+		}
+		if saved.Speed < .25 || saved.Speed > maxAudioSpeed(saved.Model) {
+			saved.Speed = defaults.Speed
+		}
+	}
+	return saved
 }
 
 func audioSupportsVoice(model, voice string) bool {
@@ -168,31 +189,27 @@ func validateAudioFields(s audiohistory.Settings) (int, error) {
 	if strings.TrimSpace(s.Input) == "" {
 		return audioFieldText, classifiedAudioFailure(audioEmptyTextFailure, "Enter text before generating speech.", nil)
 	}
-	formatOK := slices.Contains(audioFormats, s.Format)
-	if !formatOK || math.IsNaN(s.Speed) || math.IsInf(s.Speed, 0) || s.Speed < .25 || s.Speed > 4 {
-		field := 2
-		if formatOK {
-			field = 3
+	if !slices.Contains(audioModelFormats(s.Model), s.Format) {
+		if s.Model == realtimeSpeechModel {
+			return 2, classifiedAudioFailure(audioInvalidSettingsFailure, "Choose WAV or PCM for Realtime speech.", nil)
 		}
-		return field, classifiedAudioFailure(audioInvalidSettingsFailure, "Choose a supported format and speed from 0.25 to 4.", nil)
+		return 2, classifiedAudioFailure(audioInvalidSettingsFailure, "Choose a supported audio format.", nil)
+	}
+	maxSpeed := maxAudioSpeed(s.Model)
+	if math.IsNaN(s.Speed) || math.IsInf(s.Speed, 0) || s.Speed < .25 || s.Speed > maxSpeed {
+		return 3, classifiedAudioFailure(audioInvalidSettingsFailure, fmt.Sprintf("Choose a speed from 0.25 to %g.", maxSpeed), nil)
 	}
 	if s.Model == realtimeSpeechModel {
-		if !slices.Contains(audioModelFormats(s.Model), s.Format) {
-			return 2, audioFailure("Choose WAV or PCM for Realtime speech.", nil)
-		}
-		if s.Speed > 1.5 {
-			return 3, audioFailure("Choose a speed from 0.25 to 1.5 for Realtime speech.", nil)
-		}
 		if !audioSupportsVoice(s.Model, s.Voice) {
 			return 1, audioFailure("Choose a supported Realtime voice.", nil)
 		}
 	}
 	if strings.HasPrefix(s.Model, "tts-1") {
 		if s.Instructions != "" {
-			return 0, classifiedAudioFailure(audioInstructionsFailure, "This model does not support instructions. Clear instructions or choose gpt-4o-mini-tts.", nil)
+			return 0, classifiedAudioFailure(audioInstructionsFailure, "This model does not support instructions. Clear instructions or choose Realtime.", nil)
 		}
 		if !audioSupportsVoice(s.Model, s.Voice) {
-			return 1, classifiedAudioFailure(audioVoiceFailure, "This voice needs gpt-4o-mini-tts. Choose another voice or model.", nil)
+			return 1, classifiedAudioFailure(audioVoiceFailure, "Choose a supported voice or switch to Realtime.", nil)
 		}
 	}
 	return 0, nil

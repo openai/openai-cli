@@ -22,6 +22,7 @@ import (
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/commands/models"
+	"github.com/openai/openai-cli/internal/commands/vectorstores"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
@@ -80,6 +81,7 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	var navigationFailure *listview.PaginationError
 	var modelsListFailure *models.ListError
 	var batchFailure *batchcommands.WorkflowError
+	var duplicateFailure *vectorstores.DuplicateError
 	var limitsFailure *limitsWorkflowFailure
 	var finiteListFailure *clioutput.FiniteJSONListError
 	var webhookFailure *webhooks.WorkflowError
@@ -100,6 +102,8 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return requestconfig.ErrInvalidPipedInputBudget.Error() + "."
 	case errors.Is(failure, requestconfig.ErrPipedInputTooLarge):
 		return "The piped request exceeds its byte limit. Reduce the input or set OPENAI_MAX_PIPED_INPUT_BYTES to a larger value."
+	case errors.As(failure, &duplicateFailure):
+		return duplicateFailure.Error()
 	case errors.As(failure, &limitsFailure):
 		return limitsFailure.Error()
 	case errors.As(failure, &structuredInputFailure):
@@ -159,6 +163,11 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 	case errors.As(failure, &scalarFailure):
 		return scalarFailure.Error()
 	case errors.As(failure, &navigationFailure):
+		if human && command != nil && command.Name == "list" && localcommands.ResourceName(command) == "files" && command.IsSet("limit") {
+			if limit, _ := command.Value("limit").(int64); limit > 0 && limit < 10_000 {
+				return navigationFailure.Error() + "\nTry a larger --limit per page. Use --max-items to cap the total."
+			}
+		}
 		return navigationFailure.Error()
 	case errors.As(failure, &streamFailure):
 		return streamFailure.Message + "\nOutput may be incomplete."

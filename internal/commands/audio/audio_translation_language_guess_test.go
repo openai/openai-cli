@@ -19,7 +19,8 @@ func TestTranslationLanguageGuess(t *testing.T) {
 		{"J’ai oublié mon passeport à l’hôtel. No te preocupes, todavía tenemos tiempo.", "Spanish"},
 		{"Hello, how are you doing today? 今天我们一起去火车站吧。", "Chinese"},
 		{"123 456 7890", ""},
-		{"Bonjour", ""},
+		{"Bonjour", "French"},
+		{"train", ""},
 		{"abcde qwerty zxqv zzzzzz", ""},
 		{"Alchen sale alasnowe verbose nouns", ""},
 	} {
@@ -38,6 +39,7 @@ func TestTranslationLanguageGuessFollowsLatestCaptionAndSession(t *testing.T) {
 	m.state.Original = "El tren sale a las nueve."
 	_, cmd := m.Update(terminalTranslationUpdateReady{session: m.done})
 	require.NotNil(t, cmd)
+	require.Contains(t, m.View().Content, "Original  Detecting language…\n")
 	_, pending := m.Update(terminalTranslationUpdateReady{session: m.done})
 	require.Nil(t, pending)
 
@@ -46,7 +48,7 @@ func TestTranslationLanguageGuessFollowsLatestCaptionAndSession(t *testing.T) {
 	require.NotNil(t, cmd)
 	require.Empty(t, m.languageGuess)
 	m.Update(cmd())
-	require.Contains(t, m.View().Content, "Original · Likely Portuguese")
+	require.Contains(t, m.View().Content, "Original  Likely Portuguese\n")
 	_, cmd = m.Update(terminalTranslationUpdateReady{session: m.done})
 	require.Nil(t, cmd)
 
@@ -59,15 +61,45 @@ func TestTranslationLanguageGuessFollowsLatestCaptionAndSession(t *testing.T) {
 	m.Update(cmd())
 	require.Empty(t, m.languageGuess)
 
-	m.state.Original = "Bonjour"
+	m.state.Original = "train"
 	_, cmd = m.Update(terminalTranslationUpdateReady{session: m.done})
 	require.NotNil(t, cmd)
 	m.Update(cmd())
-	require.Contains(t, m.View().Content, "Original · Language unsure")
+	require.Contains(t, m.View().Content, "Original  Language unsure\n")
 
 	m.state.Original = "The next train leaves in ten minutes."
 	_, cmd = m.Update(terminalTranslationUpdateReady{session: m.done})
 	require.NotNil(t, cmd)
 	cancel()
 	require.Nil(t, cmd())
+}
+
+func TestTranslationLanguageGuessSwitchWithinStreamingCaption(t *testing.T) {
+	m := &terminalTranslationModel{ctx: t.Context(), width: 80, height: 24, started: true, finished: true, done: make(chan struct{})}
+	m.state.Original = "Hola"
+	_, greeting := m.Update(terminalTranslationUpdateReady{session: m.done})
+	require.NotNil(t, greeting)
+	m.Update(greeting())
+	require.Contains(t, m.View().Content, "Original  Likely Spanish")
+
+	m.state.Original = "Hola 你"
+	_, first := m.Update(terminalTranslationUpdateReady{session: m.done})
+	require.NotNil(t, first)
+	m.state.Original += "有没有"
+	_, second := m.Update(first())
+	require.NotNil(t, second)
+	m.Update(second())
+	require.Contains(t, m.View().Content, "Original  Likely Spanish + Chinese")
+
+	// A final ASR correction removes the language that disappeared.
+	m.state.Original = "今天我们一起去火车站吧"
+	_, correction := m.Update(terminalTranslationUpdateReady{session: m.done})
+	require.NotNil(t, correction)
+	m.Update(correction())
+	require.Equal(t, "Chinese", m.languageGuess)
+	m.state.Original += " Hola"
+	_, switchBack := m.Update(terminalTranslationUpdateReady{session: m.done})
+	require.NotNil(t, switchBack)
+	m.Update(switchBack())
+	require.Contains(t, m.View().Content, "Original  Likely Chinese + Spanish")
 }

@@ -24,6 +24,9 @@ func ResolveDates(cmd *cli.Command, defaultSince string) (string, string, error)
 	if from == "" && to == "" && since == "" && period == "" {
 		since = defaultSince
 	}
+	if since == "last-month" && cmd.Value("period") != nil {
+		return "", "", errors.New("use --period last-month instead of --since last-month")
+	}
 	return resolveDates(from, to, since, period, time.Now())
 }
 
@@ -42,7 +45,7 @@ func resolveDates(from, to, since, period string, now time.Time) (string, string
 	}
 	if since == "" {
 		if from == "" || to == "" {
-			return "", "", errors.New("supply both --from and --to, or use --since 30d or --period last-month")
+			return "", "", errors.New("supply both --from and --to, or use --since 30d")
 		}
 		return from, to, nil
 	}
@@ -52,7 +55,7 @@ func resolveDates(from, to, since, period string, now time.Time) (string, string
 	number, ok := strings.CutSuffix(since, "d")
 	days, err := strconv.ParseInt(number, 10, 64)
 	if !ok || err != nil || days <= 0 || strings.HasPrefix(number, "+") {
-		return "", "", errors.New("use --since with a positive day count such as 30d, or use --period last-month")
+		return "", "", errors.New("use --since with a positive day count such as 30d")
 	}
 	end := now.UTC().Truncate(24 * time.Hour)
 	const secondsPerDay = 24 * 60 * 60

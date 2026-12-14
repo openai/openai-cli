@@ -308,7 +308,7 @@ func (m *audioWorkbench) View() tea.View {
 		}
 		return m.seekView()
 	case "speed":
-		lines := []string{m.strong().Render("  Speed"), "  " + m.editorView(m.speedInput), "  " + m.muted().Render("0.25–4.00×")}
+		lines := []string{m.strong().Render("  Speed"), "  " + m.editorView(m.speedInput), "  " + m.muted().Render(fmt.Sprintf("0.25–%.2f×", maxAudioSpeed(m.settings.Model)))}
 		lines = append(lines, m.feedbackLines()...)
 		footer := m.formShortcutRows([2]string{"Enter", "apply"}, [2]string{"Esc", "back"})
 		return m.panelView(lines, nil, footer, audioEditorCursor(m.speedInput, 2, 1))

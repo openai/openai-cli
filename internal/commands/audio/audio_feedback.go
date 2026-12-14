@@ -93,11 +93,11 @@ func audioFailureFeedback(command *cli.Command, operation string, failure error)
 		case audioEmptyTextFailure:
 			return audioFeedback{Summary: "Text is empty.", Action: "Enter text before generating speech."}
 		case audioInvalidSettingsFailure:
-			return audioFeedback{Summary: "Format or speed is invalid.", Action: "Choose a listed format and speed from 0.25 to 4."}
+			return audioFeedback{Summary: "Format or speed is invalid.", Action: "Review Format and Speed in Settings."}
 		case audioInstructionsFailure:
-			return audioFeedback{Summary: "Model cannot use Instructions.", Action: "Clear Instructions or choose gpt-4o-mini-tts."}
+			return audioFeedback{Summary: "Model cannot use Instructions.", Action: "Clear Instructions or choose Realtime."}
 		case audioVoiceFailure:
-			return audioFeedback{Summary: "Voice cannot use this Model.", Action: "Choose another Voice or gpt-4o-mini-tts."}
+			return audioFeedback{Summary: "Voice cannot use this Model.", Action: "Choose another Voice or switch to Realtime."}
 		case audioIncompleteFileFailure:
 			return audioFeedback{Summary: "No complete audio file returned.", Action: "Check API usage before generating again."}
 		}
@@ -171,7 +171,7 @@ func audioFailureFeedback(command *cli.Command, operation string, failure error)
 }
 
 func audioAPIErrorFeedback(command *cli.Command, apierr *openai.Error) audioFeedback {
-	feedback := audioFeedback{Summary: "The API could not complete the request.", Action: "The cause is unavailable. Check settings and API status before generating again.", RequestID: clioutput.APIRequestID(apierr)}
+	feedback := audioFeedback{Summary: "The API could not complete the request.", Action: "The cause is unavailable. Check settings and API status before generating again.", RequestID: clioutput.APIRequestID(command, apierr)}
 	switch apierr.StatusCode {
 	case http.StatusUnauthorized:
 		feedback.Summary = "The API could not verify your access."

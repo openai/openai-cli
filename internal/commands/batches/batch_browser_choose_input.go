@@ -296,12 +296,12 @@ func fetchBatchBrowserUploadedPage(ctx context.Context, client openai.Client, op
 		if ctx.Err() != nil {
 			return false
 		}
-		id := item.Get("id")
-		if !item.IsObject() || id.Type != gjson.String || id.Str == "" {
+		id := batchResponseID(item)
+		if id == "" {
 			invalid = true
 			return false
 		}
-		last = id.Str
+		last = id
 		if item.Get("purpose").Str == "batch" {
 			page.items = append(page.items, item)
 		}

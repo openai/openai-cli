@@ -89,20 +89,15 @@ func configureCompletionValues(root *cli.Command) {
 	bindCreate("embeddings", "model", openai.EmbeddingModelTextEmbedding3Large, openai.EmbeddingModelTextEmbedding3Small)
 	bindCreate("moderations", "model", openai.ModerationModelOmniModerationLatest)
 	bindCreate("audio:transcriptions", "model", openai.AudioModelGPTTranscribe)
-	bindCreate("audio:speech", "model", modeldefaults.Speech, openai.SpeechModelGPT4oMiniTTS)
+	bindCreate("audio:translations", "model", modeldefaults.Translation)
+	bindCreate("audio:speech", "model", modeldefaults.Speech)
 	bindCreate("embeddings", "encoding-format",
 		string(openai.EmbeddingNewParamsEncodingFormatFloat), string(openai.EmbeddingNewParamsEncodingFormatBase64))
 	bindCreate("audio:speech", "response-format", audio.SpeechFormats()...)
-	bindCreate("audio:speech", "stream-format",
-		string(openai.AudioSpeechNewParamsStreamFormatSSE), string(openai.AudioSpeechNewParamsStreamFormatAudio))
-	bindCreate("audio:transcriptions", "response-format",
-		string(openai.AudioResponseFormatJSON), string(openai.AudioResponseFormatText),
-		string(openai.AudioResponseFormatSRT), string(openai.AudioResponseFormatVerboseJSON),
-		string(openai.AudioResponseFormatVTT), string(openai.AudioResponseFormatDiarizedJSON))
+	bindCreate("audio:speech", "stream-format", string(openai.AudioSpeechNewParamsStreamFormatAudio))
+	bindCreate("audio:transcriptions", "response-format", string(openai.AudioResponseFormatJSON))
 	bindCreate("audio:translations", "response-format",
-		string(openai.AudioTranslationNewParamsResponseFormatJSON), string(openai.AudioTranslationNewParamsResponseFormatText),
-		string(openai.AudioTranslationNewParamsResponseFormatSRT), string(openai.AudioTranslationNewParamsResponseFormatVerboseJSON),
-		string(openai.AudioTranslationNewParamsResponseFormatVTT))
+		string(openai.AudioTranslationNewParamsResponseFormatJSON), string(openai.AudioTranslationNewParamsResponseFormatText))
 	// Local command format contracts are narrower than API output formats.
 	formats := func(command *cli.Command, choices ...string) {
 		if command == nil {
@@ -165,28 +160,35 @@ func configureCompletionValues(root *cli.Command) {
 			formats(inline.Command("off"), "auto", "text")
 		}
 	}
+	if completions := root.Command("chat:completions"); completions != nil {
+		// Export uses this same query flag.
+		bind(completions.Command("list"), "order", []string{string(openai.ChatCompletionListParamsOrderAsc), string(openai.ChatCompletionListParamsOrderDesc)})
+	}
+	// CreateUploadRequest has fewer purposes than FilePurpose. Keep the
+	// retired fine-tuning values out of both menus and list filters.
+	sortPurposes := func(a, b autocomplete.ShellCompletion) int { return strings.Compare(a.Name, b.Name) }
+	purposes := []autocomplete.ShellCompletion{
+		{Name: string(openai.FilePurposeAssistants), Usage: "Assistants API input"},
+		{Name: string(openai.FilePurposeBatch), Usage: "Batch API input"},
+		{Name: string(openai.FilePurposeVision), Usage: "Image inputs"},
+	}
+	if uploads := root.Command("uploads"); uploads != nil {
+		bindChoices(uploads.Command("create"), "purpose", purposes)
+	}
 	if files := root.Command("files"); files != nil {
 		bind(files.Command("list"), "order", []string{string(openai.FileListParamsOrderAsc), string(openai.FileListParamsOrderDesc)})
-		// The upload contract uses FilePurpose, not FileObjectPurpose. Output
-		// purposes belong only in list filters, never upload suggestions.
-		// https://developers.openai.com/api/reference/resources/files/methods/create
-		purposes := []autocomplete.ShellCompletion{
-			{Name: string(openai.FilePurposeAssistants), Usage: "Assistants API input"},
-			{Name: string(openai.FilePurposeBatch), Usage: "Batch API input"},
-			{Name: string(openai.FilePurposeEvals), Usage: "Evaluation datasets"},
-			{Name: string(openai.FilePurposeFineTune), Usage: "Fine-tuning data"},
-			{Name: string(openai.FilePurposeUserData), Usage: "General-purpose file"},
-			{Name: string(openai.FilePurposeVision), Usage: "Vision fine-tuning images"},
-		}
+		purposes = append(purposes,
+			autocomplete.ShellCompletion{Name: string(openai.FilePurposeEvals), Usage: "Evaluation datasets"},
+			autocomplete.ShellCompletion{Name: string(openai.FilePurposeUserData), Usage: "General-purpose file"},
+		)
+		slices.SortFunc(purposes, sortPurposes)
 		bindChoices(files.Command("create"), "purpose", purposes)
 		bindChoices(files.Command("upload"), "purpose", purposes)
-		// A list filter can also select files that the service produced.
 		purposes = append(purposes,
 			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeAssistantsOutput), Usage: "Assistants API output"},
 			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeBatchOutput), Usage: "Batch API output"},
-			autocomplete.ShellCompletion{Name: string(openai.FileObjectPurposeFineTuneResults), Usage: "Fine-tuning results"},
 		)
-		slices.SortFunc(purposes, func(a, b autocomplete.ShellCompletion) int { return strings.Compare(a.Name, b.Name) })
+		slices.SortFunc(purposes, sortPurposes)
 		bindChoices(files.Command("list"), "purpose", purposes)
 	}
 	if root.Metadata == nil {

@@ -14,7 +14,7 @@ func TestMainShortcutHelpPreservesPurpose(t *testing.T) {
 		name, purpose string
 	}{
 		{"transcribe", "Convert audio to text"},
-		{"translate", "Translate audio to English text"},
+		{"translate", "Translate a saved recording"},
 		{"speak", "Generate speech from text"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

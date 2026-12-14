@@ -18,6 +18,12 @@ var (
 	errCaptureFileDecode  = errors.New("could not decode the selected file; check its audio format")
 )
 
+// IsCaptureFilePath reports whether the file name selects a supported local audio format.
+func IsCaptureFilePath(path string) bool {
+	_, err := captureFileDemuxer(path)
+	return err == nil
+}
+
 // Force a known demuxer, so a renamed playlist cannot select a different input.
 func captureFileDemuxer(path string) (string, error) {
 	if strings.Contains(path, "://") || (runtime.GOOS == "windows" && strings.HasPrefix(filepath.FromSlash(path), `\\`)) {

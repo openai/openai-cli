@@ -1,11 +1,13 @@
 # Upload, inspect, and download files
 
 Use a project with access to Batch input downloads.
-Your project API key needs Files Write to upload and Files Read to inspect and download.
+For restricted keys, check both the API key and your project role.
+Uploads require Files Write. Listing, inspecting, and downloading files require Files Read.
+Batch Read includes Files Read. Batch Write includes Files Read and Files Write.
 Run the commands in the same project from an empty working directory in Bash or Zsh.
 See [Files permissions](https://developers.openai.com/api/docs/guides/rbac).
 
-Save this line as `batch requests.jsonl`.
+Save this line as `sample file.jsonl`.
 
 ```jsonl
 {"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-4.1-mini","input":"Return the word blue."}}
@@ -16,13 +18,13 @@ These commands use only the Files API.
 The `cmp` commands check that both downloads match the original bytes.
 
 ```sh
-file_id=$(openai files upload "batch requests.jsonl" --purpose batch --transform id --raw-output) &&
+file_id=$(openai files upload "sample file.jsonl" --purpose batch --transform id --raw-output) &&
   if [[ "$file_id" == file-?* && "$file_id" != *[^a-zA-Z0-9_-]* ]]; then
     openai files get "$file_id" &&
       openai files download "$file_id" --output "downloaded copy.jsonl" &&
       openai files download "$file_id" > "redirected copy.jsonl" &&
-      cmp "batch requests.jsonl" "downloaded copy.jsonl" &&
-      cmp "batch requests.jsonl" "redirected copy.jsonl"
+      cmp "sample file.jsonl" "downloaded copy.jsonl" &&
+      cmp "sample file.jsonl" "redirected copy.jsonl"
   else
     printf '%s\n' 'Upload returned no usable file ID. Check recent files before retrying.' >&2
     false
@@ -58,9 +60,17 @@ Use `openai files list --browse=false` to print the table directly to the termin
 
 Use `--limit` to set the number of files requested per API page.
 Use `--max-items` to cap the total number of files listed across pages.
+For scripts, `--format json` returns one array of those files and `--format jsonl` prints one file per line.
+An empty list produces `[]` in JSON and no lines in JSONL.
+
+A page can return no files and still report more results.
+During automatic pagination, the CLI stops with an error when the API omits a required cursor.
+Use `--format raw` to inspect a single API page, including `has_more`.
+For a small result set, try a larger page and keep the total small with `--max-items`.
 
 ```sh
 openai files list --limit 10 --max-items 25
+openai files list --purpose batch --limit 30 --max-items 1 --format json
 ```
 
 ## Find commands and complete paths
@@ -121,6 +131,56 @@ Provide an explicit purpose through `--purpose` or supported JSON/YAML input. Th
 The upload examples in this section use `user_data`. Select the purpose required by your API workflow.
 The API applies purpose, file type, and size requirements.
 See the [Files upload reference](https://developers.openai.com/api/reference/resources/files/methods/create) for current requirements.
+
+## Upload a file in parts
+
+Use `uploads create` when you already have separate parts of one file.
+Supply the final filename, MIME type, purpose, and total byte count.
+Keep the upload ID and each part ID until you finish.
+The [Uploads API](https://developers.openai.com/api/reference/resources/uploads/methods/create) gives you one hour to complete the upload.
+
+This Bash or Zsh example uses two existing files, `first.jsonl` and `second.jsonl`.
+Their concatenation must form a valid Batch input file.
+End the first file with a newline. These commands do not start a Batch job.
+
+```sh
+bytes=$(wc -c < first.jsonl) &&
+  more=$(wc -c < second.jsonl) &&
+  upload=$(openai uploads create --filename requests.jsonl --purpose batch \
+    --mime-type text/jsonl --bytes "$((bytes + more))" --transform id --raw-output) &&
+  test -n "$upload" &&
+  first=$(openai uploads parts create "$upload" --data first.jsonl --transform id --raw-output) &&
+  test -n "$first" &&
+  second=$(openai uploads parts create "$upload" --data - --transform id --raw-output < second.jsonl) &&
+  test -n "$second" &&
+  openai uploads complete "$upload" --part-id "$first" --part-id "$second" --format json
+```
+
+Each `--data` takes one path or `-` for stdin.
+An empty path fails locally. A zero-byte file still supplies a file.
+The order of the repeated `--part-id` flags determines the order of the bytes.
+Use the returned `file.id` for `files get` and `files download`.
+
+To verify the assembled Batch file, replace `file-example` with that ID.
+Choose an unused output path. A successful `cmp` exits with status 0 and prints nothing.
+
+```sh
+openai files download file-example --output assembled.jsonl &&
+  (set -o pipefail
+   cat first.jsonl second.jsonl | cmp - assembled.jsonl)
+```
+
+The optional `--md5` flag sends a checksum to the API.
+The CLI no longer retries `uploads complete` automatically. It preserves the first error, including any checksum failure.
+If completion returns a server error, the upload may already be complete.
+Check recent files in the same project for the expected filename and size before starting another upload.
+A matching name and size alone cannot verify the contents. A server error does not establish a checksum mismatch.
+
+If you stop between parts, keep the confirmed IDs and send only the remaining parts before expiration.
+The CLI does not discover missing part IDs or automatically resume an interrupted transfer.
+To discard a pending upload, run `openai uploads cancel "$upload"` with its ID.
+See [part limits](https://developers.openai.com/api/reference/resources/uploads/subresources/parts/methods/create)
+and [completion requirements](https://developers.openai.com/api/reference/resources/uploads/methods/complete).
 
 ## Upload receipt and metadata
 

@@ -54,7 +54,8 @@ The CLI also provides these command-specific suggestions:
 - Local Codex, tokenizer, image preview, and image preference commands suggest their supported `--format` values.
 - `tokenizer count` and `tokenizer inspect` suggest the embedded encodings for `--encoding`.
 - `@completion --profile` completes the path to a shell startup file. Quote `'@completion'` in PowerShell.
-- `files upload --purpose` and `files create --purpose` suggest supported upload purposes.
+- `files upload --purpose` and `files create --purpose` suggest `assistants`, `batch`, `evals`, `user_data`, and `vision`.
+- `uploads create --purpose` suggests `assistants`, `batch`, and `vision` for [multipart uploads](https://developers.openai.com/api/reference/resources/uploads/methods/create).
 - `files list --purpose` also suggests known output purposes, such as `batch_output`.
 - `files list --order` suggests `asc` and `desc` for creation time.
 - `audio speech create` suggests audio formats for `--response-format` and `sse` or `audio` for `--stream-format`.
@@ -65,8 +66,7 @@ The CLI also provides these command-specific suggestions:
 - `--model` suggests model IDs for Responses and Chat Completions creation,
   embeddings, moderation, image generation and editing, speech, and transcription.
 
-Upload purposes are `assistants`, `batch`, `evals`, `fine-tune`, `user_data`, and `vision`.
-The [Files upload contract](https://developers.openai.com/api/reference/resources/files/methods/create) defines these values.
+The CLI excludes [retired fine-tuning purposes](fine-tuning.md) from upload and list suggestions.
 The [Files list contract](https://developers.openai.com/api/reference/resources/files/methods/list) accepts a free-form purpose filter.
 Suggestions do not restrict request values or choose a default purpose.
 
