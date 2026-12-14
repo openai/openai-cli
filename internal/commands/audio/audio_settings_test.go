@@ -488,6 +488,8 @@ func TestAudioOpenMigratesOnlyDraft(t *testing.T) {
 	want := saved
 	want.Model = realtimeSpeechModel
 	require.Equal(t, want, audioDraftSettings(saved))
+	saved.Speed = 0
+	require.Equal(t, 1.0, audioDraftSettings(saved).Speed)
 	saved.Model = "other-provider"
 	require.Equal(t, saved, audioDraftSettings(saved))
 }

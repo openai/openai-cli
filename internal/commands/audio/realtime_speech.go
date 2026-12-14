@@ -3,7 +3,6 @@ package audio
 import (
 	"bytes"
 	"context"
-
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/openai/openai-cli/internal/audiohistory"
 	clioutput "github.com/openai/openai-cli/internal/output"
@@ -30,8 +30,16 @@ func IsSpeechRequest(command *cli.Command) bool {
 // SpeechModelOptions runs after one complete request parse, including piped JSON and @files.
 // For Realtime only, substitute the completed audio for the Speech endpoint HTTP exchange.
 // The existing writer still owns managed files, stdout, receipts and workbench capture.
-func SpeechModelOptions(body []byte, options []option.RequestOption, defaults func() []option.RequestOption) ([]option.RequestOption, error) {
-	if gjson.GetBytes(body, "model").Str != realtimeSpeechModel {
+func SpeechModelOptions(body []byte, modelFromFile bool, options []option.RequestOption, defaults func() []option.RequestOption) ([]option.RequestOption, error) {
+	model := gjson.GetBytes(body, "model").Str
+	if modelFromFile {
+		// Ignore one line ending for routing only. Preserve literal IDs and
+		// the original request body for other providers.
+		if line, ok := strings.CutSuffix(model, "\n"); ok {
+			model = strings.TrimSuffix(line, "\r")
+		}
+	}
+	if model != realtimeSpeechModel {
 		return options, nil
 	}
 	settings := audioDefaultSettings()

@@ -46,7 +46,7 @@ func audioDraftSettings(saved audiohistory.Settings) audiohistory.Settings {
 		if !slices.Contains(audioModelFormats(saved.Model), saved.Format) {
 			saved.Format = defaults.Format
 		}
-		if saved.Speed > maxAudioSpeed(saved.Model) {
+		if saved.Speed < .25 || saved.Speed > maxAudioSpeed(saved.Model) {
 			saved.Speed = defaults.Speed
 		}
 	}

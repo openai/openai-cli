@@ -147,8 +147,15 @@ func flagOptionsWithStdin(
 		}
 	}
 	var speechBody []byte
+	var speechModelFile bool
 	speechRequest := bodyType == ApplicationJSON && audio.IsSpeechRequest(cmd)
 	if speechRequest {
+		// Check the winning value after stdin policy, before shared file expansion.
+		hooks.SelectBodyType = func(_ *cli.Command, body map[string]any) (BodyContentType, error) {
+			model, _ := body["model"].(string)
+			speechModelFile = strings.HasPrefix(model, "@")
+			return bodyType, nil
+		}
 		hooks.Encoding.ObserveJSON = append([]func([]byte){func(body []byte) { speechBody = body }}, observeJSON...)
 	}
 	ignoreStdin = ignoreStdin || localcommands.IsAsk(cmd)
@@ -163,7 +170,7 @@ func flagOptionsWithStdin(
 		}, options), nil
 	}
 	if speechRequest {
-		return audio.SpeechModelOptions(speechBody, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
+		return audio.SpeechModelOptions(speechBody, speechModelFile, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
 	}
 	if bodyType == EmptyBody && cmd.Metadata[listPagerMetadata] == true {
 		// Scope the automatic size to requests that use the owning command's flags.

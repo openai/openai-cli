@@ -35,7 +35,8 @@ Navigation preserves draft text and playback. Navigation never generates speech.
 
 When you reopen a Speech API recording, the form prepares a Realtime draft.
 The draft keeps your text, instructions, and compatible settings.
-It replaces unsupported voices with Coral, unsupported formats with WAV, and speeds above 1.5 with 1.
+It replaces unsupported voices with Coral and unsupported formats with WAV.
+It resets missing speeds and speeds outside 0.25 to 1.5 to 1.
 Review those settings before generating new speech.
 Playback, inspection, and export still use the original recording and metadata.
 
