@@ -48,7 +48,10 @@ type UsageAccumulator struct {
 }
 
 func NewUsageAccumulator(object, dimension string, metrics []UsageMetric, start, end int64) *UsageAccumulator {
-	fields := []string{"object", dimension}
+	fields := []string{"object"}
+	if dimension != "" {
+		fields = append(fields, dimension)
+	}
 	for _, metric := range metrics {
 		fields = append(fields, metricField(metric))
 	}

@@ -152,6 +152,11 @@ Inspect the exact project and key ID before deleting a disposable key. See [spen
 
 ## Report the last 30 complete UTC days
 
+Run `openai usage summary` for completion requests, token counts, and reported costs across all activity.
+The [summary](usage-reports.md#review-usage-and-costs-together) filters both sources by the selected project.
+
+Use the individual reports for a breakdown by project.
+
 ```sh
 openai admin usage report --since 30d --group-by project
 openai costs report --since 30d --group-by project

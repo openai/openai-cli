@@ -15,12 +15,17 @@ import (
 type CostGrouping string
 
 const (
+	// CostByCurrency combines all projects without mixing currencies.
+	CostByCurrency CostGrouping = "currency"
 	CostByProject  CostGrouping = "project"
 	CostByLineItem CostGrouping = "line-item"
 )
 
 // APIField returns the wire name shared by the Costs request and report rows.
 func (group CostGrouping) APIField() string {
+	if group == CostByCurrency {
+		return ""
+	}
 	if group == CostByLineItem {
 		return "line_item"
 	}
@@ -46,6 +51,9 @@ func (row CostRow) MarshalJSON() ([]byte, error) {
 		Change           string `json:"change,omitempty"`
 	}
 	values := amounts{row.Currency, row.Amount, row.ComparisonAmount, row.Change}
+	if row.grouping == CostByCurrency {
+		return json.Marshal(values)
+	}
 	if row.grouping == CostByLineItem {
 		return json.Marshal(struct {
 			LineItem *string `json:"line_item"`
@@ -185,6 +193,9 @@ func costResult(ctx context.Context, raw []byte, grouping CostGrouping) (costKey
 		return key, costDecimal{}, err
 	}
 	key.currency = money.Currency
+	if grouping == CostByCurrency {
+		return key, amount, nil
+	}
 	label := result.ProjectID
 	if grouping == CostByLineItem {
 		label = result.LineItem
