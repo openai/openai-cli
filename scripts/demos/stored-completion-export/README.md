@@ -22,3 +22,19 @@ The recorder checks the JSONL bytes, the receipt, the retry error, and the absen
 It keeps the casts, transcripts, requests, and checksums with the media.
 Review `comparison.gif`, `before.png`, `after.png`, and `retry.png` for clipped text and missing characters.
 Keep the recordings outside Git.
+
+## Compare local filters
+
+Use an earlier build with `export` and a build with local filters.
+Pass `--filters` after a fresh output directory.
+
+```sh
+bash scripts/demos/stored-completion-export/record.sh \
+  /path/to/before/openai /path/to/after/openai \
+  BEFORE_COMMIT AFTER_COMMIT /path/outside/repository/filtered-completions --filters
+```
+
+Both builds export from the same two pages. The first saves three records to `all.jsonl`.
+The second checks dates, tool calls and response text before reading input messages.
+Only the third record needs input lookup. Its second message page contains the search term.
+The recorder verifies the six requests and checks that `matches.jsonl` contains only that complete record.

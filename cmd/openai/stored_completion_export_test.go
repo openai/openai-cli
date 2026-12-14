@@ -136,7 +136,11 @@ func TestStoredCompletionInvalidFiltersAndModes(t *testing.T) {
 	}))
 	defer server.Close()
 	for _, flags := range [][]string{
-		{"--query", "x"}, {"--start-date", "2026-01-01"}, {"--tool", "x"},
+		{"--query", "x"}, {"--start-date", "2026-01-01"}, {"--tool", ""},
+		{"--from", ""}, {"--to", "2023-02-29"}, {"--from", "2024-01-01", "--to", "2024-01-01"},
+		{"--from", "2024-01-02", "--to", "2024-01-01"}, {"--input-contains", " "}, {"--output-contains", ""},
+		{"--search", ""}, {"--tool-call", ""}, {"--tool", "demo", "--has-tool-calls=false"},
+		{"--search", "one", "--input-contains", "two"}, {"--has-tool-calls=false", "--tool-call", "foo"},
 		{"--max-items", "1"}, {"--transform", "id"}, {"--raw-output"}, {"--format", "raw"},
 		{"--metadata", `{"run":[]}`}, {"--metadata", `{"run":null}`},
 		{"--metadata", `{"team":"a"}`, "--metadata", `{"run":"b"}`},
@@ -289,6 +293,9 @@ func TestStoredCompletionHelp(t *testing.T) {
 		for _, flag := range []string{"--output=PATH", "--model", "--metadata=JSON", "--order", "--limit", "--after", "store=true"} {
 			require.Contains(t, got.stdout, flag)
 		}
+		for _, flag := range []string{"--from", "--to", "--input-contains", "--search", "--output-contains", "--tool=", "--tool-call=", "--has-tool-calls=false"} {
+			require.Contains(t, got.stdout, flag)
+		}
 		require.NotContains(t, got.stdout, "--max-items")
 	}
 }
@@ -338,7 +345,7 @@ func TestStoredCompletionInterruption(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows requires native pipe and signal checks")
 	}
-	for _, mode := range []string{"interrupt file", "closed stdout"} {
+	for _, mode := range []string{"interrupt file", "interrupt input lookup", "closed stdout"} {
 		t.Run(mode, func(t *testing.T) {
 			ready, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			var calls atomic.Int32
@@ -348,6 +355,9 @@ func TestStoredCompletionInterruption(t *testing.T) {
 				case 1:
 					_, _ = io.WriteString(w, completionFirstPage)
 				case 2:
+					if mode == "interrupt input lookup" {
+						assert.Equal(t, "/chat/completions/chatcmpl_one/messages", r.URL.Path)
+					}
 					close(ready)
 					select {
 					case <-r.Context().Done():
@@ -366,7 +376,11 @@ func TestStoredCompletionInterruption(t *testing.T) {
 			if mode == "closed stdout" {
 				path, want = "-", 1
 			}
-			child, stdout, stderr, ctx := startStreamingTextCommand(t, server, "chat", "completions", "export", "-o", path)
+			args := []string{"chat", "completions", "export", "-o", path}
+			if mode == "interrupt input lookup" {
+				args = append(args, "--search", "text")
+			}
+			child, stdout, stderr, ctx := startStreamingTextCommand(t, server, args...)
 			if path == "-" {
 				readStreamingTextPrefix(t, ctx, stdout, completionFirstRow+"\n")
 				require.NoError(t, stdout.Close())

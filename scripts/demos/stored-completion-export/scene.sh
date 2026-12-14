@@ -12,6 +12,7 @@ else
   printf '\033[1;30;102m AFTER  \033[0m'
   operation=export
 fi
+if [ "$DEMO_MODE" = --filters ]; then operation=export; fi
 printf '  \033[1m%-40s\033[0m\033[38;2;164;187;212mSynthetic API\033[0m\n\n' "$DEMO_SCENE_LABEL"
 command=(openai chat completions "$operation" --model model-demo)
 options=(--limit 2)
@@ -20,10 +21,20 @@ if [ "$operation" = list ]; then
   options+=(--format jsonl --max-items -1)
   redirect=' > completions.jsonl'
 else
-  options+=(--output completions.jsonl)
+  options+=(--output "$DEMO_FILE")
 fi
 printf '\033[92m$\033[0m %s \\' "${command[*]}"
 sleep 0.35
+if [ "$DEMO_MODE" = --filters ] && [ "$DEMO_STEP" = after ]; then
+  dates=(--from 2026-01-01 --to 2026-02-01)
+  calls=(--tool lookup_order --tool-call A123)
+  text=(--output-contains shipped --search tracking)
+  for line in "${dates[*]}" "${calls[*]}" "${text[*]}"; do
+    printf '\n    %s \\' "$line"
+    sleep 0.4
+  done
+  command+=("${dates[@]}" "${calls[@]}" "${text[@]}")
+fi
 printf '\n    %s%s' "${options[*]}" "$redirect"
 sleep 0.55
 printf '\n'
@@ -34,7 +45,7 @@ if [ "$operation" = list ]; then
 else
   "${command[@]}" "${options[@]}" || status=$?
 fi
-if [ "$DEMO_STEP" != after ]; then
+if [ "$DEMO_STEP" != after ] && [ "$DEMO_MODE" != --filters ]; then
   sleep 0.4
   printf '\033[92m$\033[0m wc -l completions.jsonl'
   sleep 0.25

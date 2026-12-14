@@ -26,7 +26,7 @@ openai chat completions export --metadata '{"run":"demo"}' --order desc --limit 
 openai chat completions export --after chatcmpl_example --output - --quiet
 ```
 
-- `--model` and `--metadata` select records on the server. Omit both to export all available records.
+- `--model` and `--metadata` select records on the server. Omit both to scan all stored completions.
 - Supply one `--metadata` object with string values. An empty object or `null` applies no metadata filter.
 - `--order` sets timestamp order. The default is `asc`. Use `desc` for newest first.
 - `--after` starts after a completion ID in the selected order.
@@ -34,8 +34,41 @@ openai chat completions export --after chatcmpl_example --output - --quiet
 
 You can pipe a single JSON or YAML object with these query fields. Explicit flags take precedence.
 Set the destination separately with `--output` or `-o`.
-Export does not support full-text, date, or tool filters.
 Concurrent changes to stored records can affect paginated results.
+
+## Filter locally across pages
+
+The CLI checks every page, even when the first page contains no matches.
+Use local filters as command flags. The CLI keeps the search terms out of API requests.
+
+```sh
+# Find shipped orders in January, including January 31
+openai chat completions export --from 2026-01-01 --to 2026-02-01 \
+  --output-contains shipped -o orders.jsonl
+
+# Search stored prompts for a tracking question
+openai chat completions export --search tracking -o -
+
+# Find calls to lookup_order that mention a specific order
+openai chat completions export --tool lookup_order --tool-call A123 -o calls.jsonl
+
+# Exclude responses that made a tool call
+openai chat completions export --has-tool-calls=false -o replies.jsonl
+```
+
+- `--from` includes the start date. `--to` excludes the end date. Both use UTC and accept YYYY-MM-DD.
+- `--output-contains` searches response text, refusals and audio transcripts across all choices.
+- `--tool` matches an exact, case-sensitive tool name in a returned call. Unused tool definitions are unavailable.
+- `--tool-call` searches the call ID, name, function arguments and custom input. Combine it with `--tool` to match the same call.
+- `--has-tool-calls` requires at least one call. Omit this flag to include records with or without calls.
+- `--input-contains` and its alias `--search` search text in stored input messages.
+
+Text searches use case-insensitive literal substrings. Every supplied filter must match the completion.
+The CLI saves the entire matching record and counts it once. It never adds input messages to JSONL.
+
+Input search makes extra [message requests](https://developers.openai.com/api/reference/resources/chat/subresources/completions/subresources/messages/methods/list) for each completion that passes the other filters.
+It stops at the first matching message or the last message page.
+Large searches can take longer and consume more rate limits. A failed lookup fails the export.
 
 ## Choose the destination
 
@@ -60,7 +93,7 @@ openai chat completions list --format jsonl --max-items -1
 openai chat completions list --max-items 10 --format jsonl --transform id --raw-output
 ```
 
-Export does not fetch input messages. Use the [messages API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/subresources/messages/methods/list) separately for one stored completion.
+To read the input messages for one stored completion, list them separately.
 
 ```sh
 openai chat completions messages list --completion-id chatcmpl_example --format jsonl --max-items -1

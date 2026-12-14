@@ -24,8 +24,9 @@ import (
 // original envelope so JSONL consumers can distinguish that from zero matches.
 type storedCompletionRecords struct {
 	ctx               context.Context
-	client            openai.Client
+	client            *openai.Client
 	options           []option.RequestOption
+	completionID      string // Set only for the input messages of one completion.
 	items             []gjson.Result
 	current           output.JSON
 	after             string
@@ -42,16 +43,29 @@ func newStoredCompletionRecords(ctx context.Context, cmd *cli.Command) (*storedC
 	if err != nil {
 		return nil, err
 	}
+	client := openai.NewClient(GetDefaultRequestOptions(cmd)...)
 	return &storedCompletionRecords{
-		ctx: ctx, client: openai.NewClient(GetDefaultRequestOptions(cmd)...), options: options,
+		ctx: ctx, client: &client, options: options,
 		seen: make(map[[sha256.Size]byte]bool),
 	}, nil
+}
+
+// Input messages have their own cursors. Never forward the completion list's
+// filters or its starting cursor to the messages endpoint.
+func (r *storedCompletionRecords) inputMessages(id string, options []option.RequestOption) *storedCompletionRecords {
+	return &storedCompletionRecords{
+		ctx: r.ctx, client: r.client, options: options, completionID: id,
+		interruptRequests: r.interruptRequests, seen: make(map[[sha256.Size]byte]bool),
+	}
 }
 
 func (r *storedCompletionRecords) Current() output.JSON { return r.current }
 func (r *storedCompletionRecords) Err() error           { return r.err }
 
 func (r *storedCompletionRecords) Next() bool {
+	if r.err == nil {
+		r.err = r.ctx.Err()
+	}
 	if r.err != nil {
 		return false
 	}
@@ -77,7 +91,7 @@ func (r *storedCompletionRecords) readPage() error {
 	options := append(r.options[:len(r.options):len(r.options)], option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 	if r.after != "" {
 		options = append(options, option.WithQuery("after", r.after))
-	} else {
+	} else if r.completionID == "" {
 		// Observe the resolved @file or @- value before any redirect can
 		// rewrite the query. SDK retries of the same request remain valid.
 		options = append(options, option.WithMiddleware(func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
@@ -88,6 +102,10 @@ func (r *storedCompletionRecords) readPage() error {
 		}))
 	}
 	request := func(ctx context.Context) error {
+		if r.completionID != "" {
+			_, err := r.client.Chat.Completions.Messages.List(ctx, r.completionID, openai.ChatCompletionMessageListParams{}, options...)
+			return err
+		}
 		_, err := r.client.Chat.Completions.List(ctx, openai.ChatCompletionListParams{}, options...)
 		return err
 	}

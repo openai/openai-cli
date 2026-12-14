@@ -52,10 +52,10 @@ func configureStoredCompletions(root *cli.Command) {
 	export := &cli.Command{
 		Name: "export", Usage: "Export all matching stored Chat Completions to JSONL.",
 		Action: exportStoredCompletions, HideHelpCommand: true, Suggest: true,
-		Flags: []cli.Flag{&cli.StringFlag{
-			Name: "output", Aliases: []string{"o"}, Required: true, OnlyOnce: true, TakesFile: true,
-			Usage: "New JSONL file or - for stdout. Existing files are never overwritten.",
-		}},
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Required: true, OnlyOnce: true, TakesFile: true,
+				Usage: "New JSONL file or - for stdout. Existing files are never overwritten."},
+		},
 		Metadata: map[string]any{
 			"completion-root-flag-values": map[string][]string{"format": {"auto", "jsonl"}},
 		},
@@ -74,15 +74,20 @@ func configureStoredCompletions(root *cli.Command) {
 			export.Flags = append(export.Flags, flag)
 		}
 	}
+	export.Flags = append(export.Flags, storedCompletionFilterFlags()...)
 	request.SetPipedInputValidator(export, validateStoredCompletionFilters)
 	const formatHelp = "Export accepts --format auto or jsonl. Use chat completions list for other formats or field extraction."
 	setCompleteHelpContent(export, clihelp.Content{
 		Summary: "Export all matching stored Chat Completions as JSONL.",
-		Description: "Only completions created with store=true are available. Each line preserves the returned choices, metadata and other fields. " +
-			"Use chat completions messages list for input messages. A failed export can leave partial stdout.",
-		CompactNote:       "Only completions created with store=true appear. Use --order desc for newest first. Input messages stay separate.",
+		Description: "Only completions created with store=true are available. The API filters by model and metadata. " +
+			"The CLI checks dates, text and tool calls locally on every page. Text searches ignore case. All filters must match. " +
+			"Each line preserves the returned choices, metadata and other fields. Input messages stay separate. A failed export can leave partial stdout.",
+		CompactNote:       "Only store=true completions appear. Use --order desc for newest first. Filter all pages by date, text or tool. --search reads input messages separately.",
 		InheritedFlagHelp: map[string]string{"format": formatHelp, "transform": formatHelp, "raw-output": formatHelp},
-		Examples:          []clihelp.Example{{Description: "Save all matching pages to a new file", Command: "chat completions export --model model-demo --output completions.jsonl"}},
+		Examples: []clihelp.Example{
+			{Description: "Save all matching pages to a new file", Command: "chat completions export --model model-demo --output completions.jsonl"},
+			{Description: "Find responses containing a phrase across all pages", Command: "chat completions export --output-contains 'order shipped' --output -"},
+		},
 	})
 	setBriefFlagDescriptions(export, map[string]string{
 		"output":   "New JSONL file or - for stdout. Never overwrites a file.",
@@ -121,6 +126,10 @@ func exportStoredCompletions(ctx context.Context, cmd *cli.Command) error {
 	if cmd.Count("metadata") > 1 {
 		return &commands.LocalError{Message: "Combine all metadata filters in a single --metadata object."}
 	}
+	filters, err := storedCompletionFiltersFromFlags(cmd)
+	if err != nil {
+		return err
+	}
 	records, err := newStoredCompletionRecords(ctx, cmd)
 	if err != nil {
 		return err
@@ -136,7 +145,7 @@ func exportStoredCompletions(ctx context.Context, cmd *cli.Command) error {
 	var count int64
 	write := func(out io.Writer) error {
 		var writeErr error
-		count, writeErr = writeStoredCompletions(records, out)
+		count, writeErr = writeStoredCompletions(records, filters, out)
 		return writeErr
 	}
 	// A closed debug or receipt pipe must not bypass file cleanup. Unlike
@@ -167,11 +176,18 @@ func exportStoredCompletions(ctx context.Context, cmd *cli.Command) error {
 	return ReportSaveReceipt(cmd, os.Stderr, receipt, ctx.Err())
 }
 
-func writeStoredCompletions(records *storedCompletionRecords, out io.Writer) (int64, error) {
+func writeStoredCompletions(records *storedCompletionRecords, filters storedCompletionFilters, out io.Writer) (int64, error) {
 	var count int64
 	terminal := isTerminal(out)
 	for records.Next() {
 		item := records.Current().Result
+		match, err := filters.matches(records, item)
+		if err != nil {
+			return count, err
+		}
+		if !match {
+			continue
+		}
 		if terminal {
 			item.Raw = jsonview.EscapeTerminalJSON(item.Raw)
 		}

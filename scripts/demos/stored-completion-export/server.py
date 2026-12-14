@@ -27,6 +27,26 @@ def encode(value):
     return json.dumps(value, separators=(",", ":")).encode()
 
 
+def demo_pages(filters):
+    if filters:
+        for row, timestamp in zip(records, [1767225599, 1767225600, 1767312000]):
+            row["created"] = timestamp
+        records[2]["choices"][0]["message"].update(
+            content="Order shipped",
+            tool_calls=[{"id": "call_demo", "type": "function",
+                         "function": {"name": "lookup_order", "arguments": '{"order":"A123"}'}}],
+        )
+    query = {"limit": ["2"], "model": ["model-demo"]}
+    for scene in ("before", "after"):
+        path = f"/{scene}/v1/chat/completions"
+        yield path, query, records[:2], True
+        yield path, {**query, "after": [records[1]["id"]]}, records[2:], False
+    if filters:
+        path = "/after/v1/chat/completions/chatcmpl_demo_3/messages"
+        yield path, {}, [{"id": "m1", "role": "system", "content": "Check the order."}], True
+        yield path, {"after": ["m1"]}, [{"id": "m2", "role": "user", "content": "Where is my tracking link?"}], False
+
+
 def stop(*_):
     global stopping
     stopping = True
@@ -41,18 +61,16 @@ class Completions(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
-        page = len(requests) % 2
-        scene = "before" if len(requests) < 2 else "after"
-        query = {"limit": ["2"], "model": ["model-demo"]}
-        if page:
-            query["after"] = [records[1]["id"]]
-        if (len(requests) >= 4 or url.path != f"/{scene}/v1/chat/completions"
+        if len(requests) >= len(pages):
+            self.send_error(400, "Unexpected extra request")
+            return
+        path, query, data, more = pages[len(requests)]
+        if (url.path != path
                 or parse_qs(url.query, keep_blank_values=True) != query
                 or self.headers.get("Authorization") != "Bearer synthetic-demo-key"):
             self.send_error(400, "Unexpected demo request")
             return
-        data = records[2:] if page else records[:2]
-        body = encode({"object": "list", "data": data, "has_more": not page, "last_id": data[-1]["id"]})
+        body = encode({"object": "list", "data": data, "has_more": more, "last_id": data[-1]["id"]})
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -67,7 +85,9 @@ class Completions(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    address, output = map(Path, sys.argv[1:])
+    address, output = map(Path, sys.argv[1:3])
+    filters = sys.argv[3:] == ["--filters"]
+    pages = list(demo_pages(filters))
     requests, failures = [], []
     stopping = False
     signal.signal(signal.SIGTERM, stop)
@@ -78,6 +98,8 @@ if __name__ == "__main__":
         while not stopping:
             server.handle_request()
     (output / "requests.json").write_text(json.dumps(requests, indent=2) + "\n")
-    if failures or len(requests) != 4:
-        raise SystemExit("Expected exactly two pages per build and no request on retry.")
+    if failures or len(requests) != len(pages):
+        raise SystemExit("The requests did not match the expected pages.")
     (output / "expected.jsonl").write_bytes(b"".join(encode(row) + b"\n" for row in records))
+    if filters:
+        (output / "matching.jsonl").write_bytes(encode(records[2]) + b"\n")

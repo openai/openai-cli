@@ -63,7 +63,7 @@ func TestStoredCompletionWriteFailureCountsCompleteLines(t *testing.T) {
 				ctx: t.Context(), done: true,
 				items: gjson.Parse(`[{"id":"x"},{"id":"y"}]`).Array(),
 			}
-			count, err := writeStoredCompletions(records, tc.write)
+			count, err := writeStoredCompletions(records, storedCompletionFilters{}, tc.write)
 			require.ErrorIs(t, err, tc.wantErr)
 			require.Equal(t, tc.wantCount, count)
 			require.Len(t, records.items, 1)
