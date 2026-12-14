@@ -165,6 +165,35 @@ func TestMainCertificateActivationInput(t *testing.T) {
 	}
 }
 
+func TestMainCertificateActivationBoundsOptionalIDs(t *testing.T) {
+	const response = `{"data":[]}`
+	longProject := "proj_" + strings.Repeat("z", 1024)
+	for _, tc := range []struct {
+		name, project, ids, target string
+	}{
+		{"large ID", "proj_demo", `"cert_` + strings.Repeat("q", 1<<20) + `"`, "project proj_demo"},
+		{"many IDs", "proj_demo", strings.Repeat(`"cert_a",`, 1000) + `"cert_b"`, "project proj_demo"},
+		{"large project", longProject, `"cert_a"`, "the selected project (cert_a)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"certificate_ids":[` + tc.ids + `]}`
+			path := "projects/" + tc.project + "/certificates/activate"
+			args := []string{"admin", "projects", "certificates", "activate", "--project-id", tc.project}
+			got := runCertificateMutation(t, path, body, 200, response, body, args...)
+			require.Equal(t, 0, got.code)
+			require.Empty(t, got.stderr)
+			require.Less(t, len(got.stdout), 512)
+			require.Contains(t, got.stdout, "Activation request for "+tc.target+".")
+
+			got = runCertificateMutation(t, path, body, 204, "", body, args...)
+			require.Equal(t, 1, got.code)
+			require.Empty(t, got.stdout)
+			require.Less(t, len(got.stderr), 512)
+			require.Contains(t, got.stderr, "Activation request for "+tc.target+".")
+		})
+	}
+}
+
 func TestMainCertificateRedirectIsNotUploadConfirmation(t *testing.T) {
 	for _, status := range []int{http.StatusSeeOther, http.StatusTemporaryRedirect} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

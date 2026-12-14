@@ -68,12 +68,16 @@ func configureCertificateResults(root *cli.Command) {
 	}
 }
 
+// Limit only the input inspected for optional receipt labels. Always send the
+// full request and preserve all returned records, even for large ID lists.
+const maxActivationLabelInput = 512
+
 func (state *certificateRequest) options(cmd *cli.Command, body []byte) []option.RequestOption {
 	if cmd.Name == "activate" {
 		state.target = "the organization"
 		if commands.ResourceName(cmd) == "admin:organization:projects:certificates" {
 			state.target = "the selected project"
-			if project := cmd.String("project-id"); certificateProjectID.MatchString(project) {
+			if project := cmd.String("project-id"); len(project) <= maxActivationLabelInput && certificateProjectID.MatchString(project) {
 				state.target = "project " + project
 			}
 		}
@@ -99,6 +103,9 @@ var (
 )
 
 func requestedCertificates(body []byte) string {
+	if len(body) > maxActivationLabelInput {
+		return ""
+	}
 	values := gjson.GetBytes(body, "certificate_ids")
 	if !values.IsArray() {
 		return ""
