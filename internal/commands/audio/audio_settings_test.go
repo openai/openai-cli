@@ -317,17 +317,17 @@ func TestAudioInlineChoiceLettersAndUnavailableVoice(t *testing.T) {
 	handled, command := m.updateInlineSetting(tea.KeyPressMsg{Code: 'p', Text: "p"})
 	require.False(t, handled, "P must remain available for explicit audition")
 	require.Nil(t, command)
-	m.settings.Voice = "cedar"
 	m.setting = 0
 	audioInlineType(m, "t")
-	require.Equal(t, "tts-1", m.settings.Model)
-	require.Equal(t, "cedar", m.settings.Voice, "model selection must preserve the voice draft")
+	require.Equal(t, realtimeSpeechModel, m.settings.Model)
+	require.Equal(t, "sage", m.settings.Voice)
+	m.settings.Voice = "fable"
 	m.setting = 1
 	m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	require.Equal(t, "alloy", m.settings.Voice, "unsupported current voice must enter the supported choices")
 	m.setting = 2
-	audioInlineType(m, "m")
-	require.Equal(t, "mp3", m.settings.Format)
+	audioInlineType(m, "p")
+	require.Equal(t, "pcm", m.settings.Format)
 	require.False(t, m.busy)
 	require.Empty(t, m.modal)
 }
@@ -416,7 +416,7 @@ func TestAudioInlineSpeedRecoveryPreservesDraftAndRestoresFocus(t *testing.T) {
 	}
 }
 
-func TestAudioSettingsPickerShowsAppliedValueWhileBrowsing(t *testing.T) {
+func TestAudioModelPickerOffersOnlyRealtime(t *testing.T) {
 	for _, size := range [][2]int{{133, 39}, {60, 24}, {40, 12}} {
 		for _, color := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%dx%d/color=%t", size[0], size[1], color), func(t *testing.T) {
@@ -427,12 +427,10 @@ func TestAudioSettingsPickerShowsAppliedValueWhileBrowsing(t *testing.T) {
 				content := m.View().Content
 				plain := ansi.Strip(content)
 				require.Contains(t, plain, "Current  gpt-realtime-2.1-mini")
-				require.Contains(t, plain, "› gpt-4o-mini-tts")
-				require.Contains(t, strings.Join(strings.Fields(plain), " "), "Supports voice instructions")
-				require.Contains(t, plain, "Retirement  Jan 6, 2027")
-				if color {
-					require.Contains(t, content, m.warningStyle().Render("Retirement  Jan 6, 2027"))
-				} else {
+				require.Equal(t, []string{realtimeSpeechModel}, m.choices)
+				require.Contains(t, plain, "› "+realtimeSpeechModel)
+				require.Contains(t, strings.Join(strings.Fields(plain), " "), "Realtime speech, WAV or PCM")
+				if !color {
 					require.Equal(t, plain, content)
 				}
 				rows := strings.Split(plain, "\n")
@@ -440,13 +438,6 @@ func TestAudioSettingsPickerShowsAppliedValueWhileBrowsing(t *testing.T) {
 				for _, row := range rows {
 					require.LessOrEqual(t, ansi.StringWidth(row), size[0]-1)
 				}
-				for i := 0; i < 4; i++ {
-					audioReviewKey(m, tea.KeyDown)
-				}
-				plain = ansi.Strip(m.View().Content)
-				require.Contains(t, plain, "› tts-1-1106")
-				require.Contains(t, plain, "Unlisted legacy ID")
-				require.NotContains(t, plain, "Retirement")
 				audioReviewKey(m, tea.KeyEscape)
 				require.Equal(t, realtimeSpeechModel, m.settings.Model)
 				require.Empty(t, m.modal)
@@ -470,57 +461,35 @@ func TestAudioFormatPickerShowsEncodingAndPreservesAPIValue(t *testing.T) {
 	}
 }
 
-func TestAudioModelPickerShowsOffscreenChoices(t *testing.T) {
-	for _, size := range [][2]int{{40, 12}, {60, 12}, {133, 39}} {
-		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			m := audioInlineSettingsModel(t, size[0], size[1], 0)
-			audioReviewKey(m, tea.KeyEnter)
-			view := ansi.Strip(m.View().Content)
-			require.Contains(t, view, "› "+realtimeSpeechModel)
-			require.NotContains(t, view, "↑ Realtime")
-			if size[1] == 12 {
-				require.Contains(t, view, "↓ more")
-			} else {
-				require.NotContains(t, view, "↓ more")
-			}
-
-			for range audioModels[1 : len(audioModels)-1] {
-				audioReviewKey(m, tea.KeyDown)
-			}
-			view = ansi.Strip(m.View().Content)
-			require.Contains(t, view, "› tts-1-hd")
-			if size[1] == 12 {
-				require.Contains(t, view, "↑ Realtime")
-				require.Contains(t, view, "↓ more")
-			}
-			require.Contains(t, view, "Retirement  Jan 6, 2027")
-			audioReviewKey(m, tea.KeyDown)
-			audioReviewKey(m, tea.KeyEnter)
-			audioReviewKey(m, tea.KeyEnter)
-			legacy := audioModels[len(audioModels)-1]
-			view = ansi.Strip(m.View().Content)
-			require.Contains(t, view, "Current  "+legacy)
-			require.Contains(t, view, "› "+legacy)
-			require.NotContains(t, view, "↓ more")
-			if size[1] == 12 {
-				require.Contains(t, view, "↑ Realtime")
-				require.NotContains(t, view, realtimeSpeechModel)
-			} else {
-				require.NotContains(t, view, "↑ Realtime")
-				require.Contains(t, view, realtimeSpeechModel)
-			}
-
-			for range audioModels[1:] {
-				audioReviewKey(m, tea.KeyUp)
-			}
-			view = ansi.Strip(m.View().Content)
-			require.Contains(t, view, "› "+realtimeSpeechModel)
-			require.NotContains(t, view, "↑ Realtime")
-			require.Equal(t, legacy, m.settings.Model)
-			audioReviewKey(m, tea.KeyEnter)
+func TestAudioOpenMigratesOnlyDraft(t *testing.T) {
+	for _, model := range []string{"tts-1", "tts-1-hd", "tts-1-1106", "tts-1-hd-1106",
+		"gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-03-20", "gpt-4o-mini-tts-2025-12-15"} {
+		t.Run(model, func(t *testing.T) {
+			m := audioReviewModel(t)
+			recording := audioReviewResult("original", false)
+			saved := &recording.entry.Settings
+			saved.Model, saved.Voice, saved.Format, saved.Speed = model, "fable", "mp3", 3
+			_, command := m.Update(audioWorkMessage{kind: "open", result: recording})
+			require.Nil(t, command)
+			require.Equal(t, recording, *m.result)
 			require.Equal(t, realtimeSpeechModel, m.settings.Model)
+			require.Equal(t, "coral", m.settings.Voice)
+			require.Equal(t, "wav", m.settings.Format)
+			require.Equal(t, 1.0, m.settings.Speed)
+			require.Equal(t, saved.Input, m.input.Value())
+			require.Equal(t, saved.Instructions, m.instructions.Value())
+			require.Contains(t, m.note, "Realtime")
+			require.Contains(t, m.commandPreview(), realtimeSpeechModel)
+			require.NotContains(t, m.commandPreview(), model)
 		})
 	}
+	saved := audioDefaultSettings()
+	saved.Model, saved.Voice, saved.Format, saved.Speed = "tts-1", "ash", "pcm", 1.25
+	want := saved
+	want.Model = realtimeSpeechModel
+	require.Equal(t, want, audioDraftSettings(saved))
+	saved.Model = "other-provider"
+	require.Equal(t, saved, audioDraftSettings(saved))
 }
 
 func TestRealtimeSpeechFormSettings(t *testing.T) {

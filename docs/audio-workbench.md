@@ -8,11 +8,11 @@ openai audio speak
 
 Type in the editor below **Text to speech**. The caret marks the insertion point as text wraps.
 Instructions and Voice stay on the form. Settings summarizes the model, format, and speed.
-Select Settings and press Enter to edit those three fields inline. Escape collapses Settings and keeps applied values.
+Select Settings and press Enter to review the model or edit format and speed. Escape collapses Settings and keeps applied values.
 Model and format pickers show the applied value under Current. Arrow keys browse choices. Enter applies the highlighted choice.
 Wide terminals show descriptions beside each choice. Smaller terminals show the highlighted choice's description below the list.
 Each new form fills Instructions with the editable example: “Speak warmly and clearly.”
-The example is real text. The form sends it when the selected model supports Instructions.
+The form sends this example unless you edit or clear it.
 Clear form empties both editors. It does not restore the example.
 
 Tab moves through Text, Instructions, Settings, then Audio. Wide terminals include Actions between Settings and Audio.
@@ -27,18 +27,17 @@ Down from the bottom row of the stacked form moves to Audio. It focuses the wave
 When Generate speech, History, and More actions share a row, Left and Right move between them.
 From a setting, Home selects Voice and End moves to the final action.
 Enter opens a choice or starts generation from an editor.
-Enter on Speed accepts a number from 0.25 to 1.5 for Realtime speech, or up to 4 for Speech API models. Left and Right adjust speed by 0.25.
+Enter on Speed accepts a number from 0.25 to 1.5 for Realtime speech. Left and Right adjust speed by 0.25.
 Alt+Enter adds a newline. Ctrl+G generates from any ordinary form section.
 Ctrl+S opens Save for the current recording. Before generation, it shows “Generate speech first.”
 Ctrl+O focuses Audio without starting playback.
 Navigation preserves draft text and playback. Navigation never generates speech.
 
-The form disables Instructions for `tts-1` models and keeps the draft while you change models.
-Navigation skips that disabled editor.
-These models omit Instructions from the request, command text, and retained History entry.
-Returning to a compatible model restores access to the instruction draft.
-Voice choices follow the form's existing model validator.
-Changing models preserves the selected voice. An unavailable voice needs another explicit choice before generation.
+When you reopen a Speech API recording, the form prepares a Realtime draft.
+The draft keeps your text, instructions, and compatible settings.
+It replaces unsupported voices with Coral, unsupported formats with WAV, and speeds above 1.5 with 1.
+Review those settings before generating new speech.
+Playback, inspection, and export still use the original recording and metadata.
 
 Generate speech is the primary action. At 110 columns and 24 rows, Actions shares its row.
 Press Right from Generate speech or the Settings heading to enter Actions. Tab from Settings also enters Actions.
@@ -127,26 +126,24 @@ The CLI sends a text script and delivery instructions through the Realtime API w
 You can choose WAV or raw signed 16-bit, 24 kHz mono PCM.
 OpenAI recommends this model for the speech migration. [Text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
 
-The model picker also includes five documented Speech API model IDs and two legacy Playground IDs.
-The Speech API names `gpt-4o-mini-tts`, its March and December 2025 snapshots, `tts-1`, and `tts-1-hd`.
-OpenAI lists January 6, 2027 as their shutdown date. [Speech API reference](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create)
-The CLI also accepts `tts-1-1106` and `tts-1-hd-1106` for compatibility. The current model catalog does not list those IDs.
-Project access can vary. [TTS-1 catalog](https://developers.openai.com/api/docs/models/tts-1) · [TTS-1 HD catalog](https://developers.openai.com/api/docs/models/tts-1-hd)
-The form rejects unsupported voices for the `tts-1` family before generation.
-It keeps unsupported Instructions in the draft and omits them from requests.
-Direct flags retain their existing API behavior, including custom voices and future model IDs.
+OpenAI plans to retire the previous Speech API models on [January 6, 2027](https://developers.openai.com/api/docs/deprecations).
+Use the Realtime model in scripts. The CLI opens a Realtime session for this model.
+Explicit model IDs still reach their original endpoints. The CLI never substitutes a different model in a direct request.
 
-Explicit flags, piped input, and explicit output modes retain the existing direct command path:
+Use a filename to save the recording. Use `--output -` to write the same audio bytes to stdout.
 
 ```sh
 openai audio speak --model gpt-realtime-2.1-mini --voice coral --input 'Hello.' --instructions 'Speak warmly.' --response-format wav --speed 1 --output hello.wav
 
-# Preserve exact binary stdout for a shell pipeline.
-openai audio speak --model gpt-4o-mini-tts --voice coral --input 'Hello.' --response-format mp3 --output - > hello.mp3
+# Send WAV bytes to stdout.
+openai audio speak --model gpt-realtime-2.1-mini --voice coral --input 'Hello.' --response-format wav --output - > greeting.wav
+
+# Convert the completed recording locally if your player requires MP3.
+ffmpeg -i hello.wav hello.mp3
 ```
 
-Direct commands keep their existing save behavior. They do not enter the form or add private history records.
-Speech SSE, explicit machine formats, and existing transcription and translation flags remain available.
+Direct commands skip the form and private History.
+Realtime speech returns a recording. Scripts that process Speech API server-sent events must change how they consume audio.
 
 Local result commands use IDs from history:
 
@@ -272,7 +269,7 @@ Ctrl+C closes the local page's connection and removes its private launch file.
 
 Use `audio translate` with `gpt-realtime-translate` for a saved recording.
 The CLI requires FFmpeg and a named local file with a supported extension, such as `.wav` or `.mp3`.
-Realtime cannot read audio from stdin.
+For Realtime translation, `--file` requires a path. A piped JSON or YAML request can contain that path.
 
 ```sh
 openai audio translate --file recording.wav --model gpt-realtime-translate
@@ -286,10 +283,33 @@ The default target language is English. Set `--target-language` to choose anothe
 The default response format is JSON. The CLI displays readable text automatically.
 Use `--format json` to keep the `{"text":"..."}` object or `--response-format text` for plain text.
 
-Realtime does not support `--prompt`, `--temperature`, subtitle formats, or timestamp output.
-The legacy `--model whisper-1` route still supports English translation through `/v1/audio/translations`.
-OpenAI plans to retire both `whisper-1` and `/v1/audio/translations` on February 26, 2027.
-See the [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models).
+The CLI streams audio into `/v1/realtime/translations` and waits for the session to close.
+A failed or canceled session exits unsuccessfully without printing partial captions.
+Check the exit status before using the output. Ctrl+C returns 130.
+
+### Translate audio from stdin
+
+For raw WAV input, save the bytes in a private temporary directory first.
+Use the actual recording extension. Changing a filename does not convert audio.
+This Bash or zsh example reads WAV bytes from stdin and removes the temporary file on exit.
+
+```sh
+(
+  set -e
+  stage=$(mktemp -d)
+  trap 'rm -f "$stage/recording.wav"; rmdir "$stage"' EXIT
+  cat > "$stage/recording.wav"
+  openai audio translate --file "$stage/recording.wav" --model gpt-realtime-translate --response-format text
+)
+```
+
+For transcription without translation, `openai audio transcribe --file - --model gpt-transcribe` accepts audio from stdin.
+
+### Preserve timing and subtitles
+
+OpenAI plans to retire Whisper and `/v1/audio/translations` on [February 26, 2027](https://developers.openai.com/api/docs/deprecations).
+Before retirement, keep the source recordings and [export timing data and subtitles](transcript-output.md#preserve-existing-captions).
+Realtime translation accepts neither `--prompt` nor `--temperature`. It returns translated text without timestamps or subtitle files.
 
 ## Speech History
 

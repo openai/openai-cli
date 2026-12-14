@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Synthetic speech fixture. No remote service or real audio is used."""
 
+import base64
 import hashlib
 import http.server
 import json
@@ -13,6 +14,7 @@ import struct
 import sys
 import threading
 
+MODEL = "gpt-realtime-2.1-mini"
 TEXT = "Hello from the audio workbench.\nThis clip is synthetic."
 INSTRUCTIONS = "Read clearly. Keep @literal and \\@literal unchanged."
 DEFAULT_INSTRUCTIONS = "Speak warmly and clearly."
@@ -104,37 +106,43 @@ class SpeechHandler(http.server.BaseHTTPRequestHandler):
         self.request.settimeout(5)
         super().setup()
 
-    def do_POST(self):
+    protocol_version = "HTTP/1.1"
+
+    def read_event(self, expected):
+        # The CLI sends one masked text frame per synthetic event.
+        opcode, size = struct.unpack("BB", self.rfile.read(2))
+        if opcode != 0x81 or not size & 0x80:
+            raise ValueError("expected a masked text frame")
+        size &= 127
+        if size == 126:
+            size, = struct.unpack("!H", self.rfile.read(2))
+        elif size == 127:
+            raise ValueError("oversized demo event")
+        mask = self.rfile.read(4)
+        data = self.rfile.read(size)
+        if len(mask) != 4 or len(data) != size:
+            raise ValueError("truncated demo event")
+        event = json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+        if event["type"] != expected:
+            raise ValueError("unexpected demo event")
+        return event
+
+    def send_event(self, kind, **fields):
+        data = json.dumps({"type": kind, **fields}).encode()
+        size = len(data)
+        header = bytes([0x81, size]) if size < 126 else struct.pack("!BBH", 0x81, 126, size)
+        self.wfile.write(header + data)
+
+    def do_GET(self):
+        self.close_connection = True
         try:
-            if self.path != "/v1/audio/speech":
-                raise ValueError("unexpected path")
-            if self.headers.get("Authorization") != "Bearer synthetic-demo-key":
-                raise ValueError("expected fixture credential")
-            length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 256 * 1024:
-                raise ValueError("unexpected fixture request size")
-            body = json.loads(self.rfile.read(length))
-            if set(body) - {"input", "instructions", "model", "voice", "response_format", "speed", "stream_format"}:
-                raise ValueError("unexpected request fields")
-            if body.get("input") not in (TEXT, AUDITION):
-                raise ValueError("expected synthetic text")
-            if body.get("instructions", "") not in ("", INSTRUCTIONS, DEFAULT_INSTRUCTIONS):
-                raise ValueError("expected synthetic instructions")
-            if body.get("model") not in ("gpt-4o-mini-tts", "gpt-4o-mini-tts-2025-12-15", "tts-1"):
-                raise ValueError("unexpected fixture model")
-            if body.get("model") == "tts-1" and ("instructions" in body or body.get("voice") != "alloy"):
-                raise ValueError("legacy fixture requires Alloy and omitted Instructions")
-            if body.get("voice") not in ("coral", "ash", "ballad", "alloy"):
-                raise ValueError("unexpected fixture voice")
-            if body.get("response_format") not in ("wav", "pcm") or body.get("speed", 1) not in (1, 1.25):
-                raise ValueError("unexpected audio settings")
-            if body.get("stream_format", "audio") != "audio":
-                raise ValueError("expected finite audio")
+            if (self.path != "/v1/realtime?model=" + MODEL or
+                    self.headers.get("Authorization") != "Bearer synthetic-demo-key" or
+                    self.headers.get("Upgrade", "").lower() != "websocket"):
+                raise ValueError("unexpected Realtime request")
             if self.server.claim_auth_failure():
-                self.server.record({"method": "POST", "path": self.path, "body": body,
-                                    "response_status": 401, "request_id": FAILURE_REQUEST_ID,
-                                    "response_bytes": len(AUTH_FAILURE),
-                                    "response_sha256": hashlib.sha256(AUTH_FAILURE).hexdigest()})
+                self.server.record({"method": "GET", "path": self.path, "response_status": 401,
+                                    "request_id": FAILURE_REQUEST_ID})
                 self.send_response(401)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(AUTH_FAILURE)))
@@ -142,35 +150,52 @@ class SpeechHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(AUTH_FAILURE)
                 return
-            payload = WAV if body["response_format"] == "wav" else PCM
-            self.server.record({"method": "POST", "path": self.path, "body": body,
-                                "response_bytes": len(payload), "response_sha256": hashlib.sha256(payload).hexdigest(),
-                                "frames": FRAMES, "sample_rate": RATE, "duration_seconds": 2})
-            self.send_response(200)
-            self.send_header("Content-Type", "audio/wav" if body["response_format"] == "wav" else "application/octet-stream")
-            self.send_header("Content-Length", str(len(payload)))
+            key = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            self.send_response(101)
+            self.send_header("Upgrade", "websocket")
+            self.send_header("Connection", "Upgrade")
+            self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
             self.end_headers()
-            if self.server.partial:
-                self.wfile.write(payload[:2048])
-                self.wfile.flush()
-                self.server.partial_bytes = 2048
-                self.server.partial_ready.set()
-                # Hold the rest until cancellation. Cleanup releases this gate
-                # after failed assertions, so server_close can join the handler.
-                while not self.server.partial_release.is_set():
-                    if select.select([self.connection], [], [], .05)[0]:
-                        if self.connection.recv(1, socket.MSG_PEEK) == b"":
-                            self.server.partial_closed.set()
-                            return
-                        raise ValueError("unexpected data during partial response")
-            else:
-                self.wfile.write(payload)
+            self.send_event("session.created", session={"type": "realtime"})
+            output = self.read_event("session.update")["session"]["audio"]["output"]
+            if (output["format"] != {"type": "audio/pcm", "rate": RATE} or
+                    output["voice"] not in ("coral", "ash", "ballad") or output["speed"] not in (1, 1.25)):
+                raise ValueError("unexpected audio settings")
+            self.send_event("session.updated", session={"type": "realtime"})
+            request = self.read_event("response.create")["response"]
+            text = request["input"][0]["content"][0]["text"]
+            instructions = request["instructions"].partition("\nVoice instructions: ")[2]
+            if text not in (TEXT, AUDITION) or instructions not in ("", INSTRUCTIONS, DEFAULT_INSTRUCTIONS):
+                raise ValueError("expected synthetic text and instructions")
+            body = {"input": text, "instructions": instructions, "model": MODEL,
+                    "voice": output["voice"], "speed": output["speed"]}
+            self.server.record({"method": "GET", "path": self.path, "body": body,
+                                "response_bytes": len(PCM), "response_sha256": hashlib.sha256(PCM).hexdigest(),
+                                "frames": FRAMES, "sample_rate": RATE, "duration_seconds": 2})
+            self.send_event("response.created", response={"id": "demo", "status": "in_progress"})
+            for start in range(0, len(PCM), 2048):
+                chunk = PCM[start:start + 2048]
+                self.send_event("response.output_audio.delta", response_id="demo",
+                                delta=base64.b64encode(chunk).decode())
+                if self.server.partial:
+                    self.server.partial_bytes = len(chunk)
+                    self.server.partial_ready.set()
+                    while not self.server.partial_release.is_set():
+                        if select.select([self.connection], [], [], .05)[0]:
+                            if self.connection.recv(1, socket.MSG_PEEK) in (b"", b"\x88"):
+                                self.server.partial_closed.set()
+                                return
+                            raise ValueError("unexpected data during partial response")
+                    return
+            self.send_event("response.output_audio.done", response_id="demo")
+            self.send_event("response.done", response={"id": "demo", "status": "completed"})
         except (BrokenPipeError, ConnectionResetError):
             if self.server.partial_ready.is_set():
                 self.server.partial_closed.set()
-        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
-            self.server.failures.append("Synthetic speech request validation failed")
-            self.send_error(400, "Synthetic fixture request rejected")
+            else:
+                self.server.failures.append("Client disconnected during speech")
+        except (ValueError, KeyError, IndexError, TypeError, struct.error, OSError):
+            self.server.failures.append("Synthetic Realtime speech request validation failed")
 
 
 def main():

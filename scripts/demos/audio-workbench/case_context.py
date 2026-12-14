@@ -397,21 +397,6 @@ class CaseContext:
         self.terminal = self.new_terminal(str(self.args.binary), ["audio", "speak"], self.env, width=width, height=height)
         self.result["initial_size"] = [width, height]
         self.wait(self.terminal, "Text to speech")
-        if self.name in ("workflow", "compact") or self.failure or self.busy:
-            self.select_speech_fixture_model(self.terminal)
-
-    def select_speech_fixture_model(self, terminal):
-        # These scenarios exercise the finite Speech API and its HTTP fixture.
-        # Start both baseline and candidate sessions with the same explicit model.
-        terminal.send(b"\t\t" + self.picker.DOWN + b"\r")
-        model = self.wait(terminal, "› Model")
-        if "gpt-realtime-" in model:
-            terminal.send(b"\x1b[C")
-            self.wait(terminal, "gpt-4o-mini-tts")
-        else:
-            assert "gpt-4o-mini-tts" in model, "Unexpected model for the Speech API fixture"
-        terminal.send(self.picker.UP + b"\r" + self.picker.HOME + b"\x1b[Z\x1b[Z")
-        self.wait(terminal, "› Text to speech")
 
     def finish_form(self):
         terminal, result, server, case = self.terminal, self.result, self.server, self.name
@@ -626,7 +611,7 @@ class CaseContext:
         artifact.mkdir(mode=0o700, parents=True)
         history.chmod(0o700)
         settings = {"input": self.fixture.TEXT, "instructions": self.fixture.INSTRUCTIONS,
-                    "model": "gpt-4o-mini-tts", "voice": "coral", "format": "wav", "speed": 1}
+                    "model": self.fixture.MODEL, "voice": "coral", "format": "wav", "speed": 1}
         entry = {"id": identity, "created_at": "2026-10-09T00:00:00Z", "settings": settings,
                  "bytes": len(self.fixture.WAV), "sha256": hashlib.sha256(self.fixture.WAV).hexdigest()}
         (artifact / "audio").write_bytes(self.fixture.WAV)

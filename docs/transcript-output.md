@@ -5,12 +5,27 @@ Each segment then groups its text, speaker, timestamps, and details together.
 Readable output applies in terminals and pipes.
 For plain transcripts, use `gpt-transcribe`.
 For translated text, use [Realtime file translation](audio-workbench.md#translate-a-recording-in-a-script).
-Neither workflow supplies Whisper word timestamps.
-The following timestamp examples use legacy models that OpenAI plans to retire on February 26, 2027.
+Neither workflow returns word timings or speaker labels.
 
 ```sh
-openai audio transcribe --file meeting.wav --model gpt-4o-transcribe-diarize --response-format diarized_json --chunking-strategy auto
+openai --format json audio transcribe --file meeting.wav --model gpt-transcribe > meeting.json
+openai --transform text --raw-output audio transcribe --file meeting.wav --model gpt-transcribe --response-format json
+openai audio translate --file meeting.wav --model gpt-realtime-translate --response-format text
 ```
+
+## Preserve existing captions
+
+OpenAI plans to retire Whisper and the previous transcription models on [February 26, 2027](https://developers.openai.com/api/docs/deprecations).
+Before retirement, keep the source recording alongside its captions.
+
+- Save existing timed or speaker-labeled responses with `--format json`.
+- Save SRT or VTT responses with `--format raw` to preserve subtitle bytes and line endings.
+- For new recordings, use a separate alignment or captioning tool if you need timed subtitles.
+- For new speaker labels, use a separate speaker diarization step.
+
+Caption arrival times do not represent word boundaries. Avoid using them as subtitle timestamps.
+
+## Reading responses with segment metadata
 
 The CLI groups the speaker and times under each segment.
 
@@ -48,28 +63,6 @@ The aggregate transcript remains available even when its words also appear in se
 This repetition keeps the complete transcript readable while each segment retains its associated details.
 Segment text preserves its original spaces, tabs, and newlines.
 
-```sh
-openai audio transcribe --file meeting.wav --model whisper-1 --response-format verbose_json --timestamp-granularity segment
-
-# Translation uses the same finite presentation when the API returns segments.
-openai audio translate --file meeting.wav --model whisper-1 --response-format verbose_json
-
-# Explicit data formats retain the complete original response.
-openai --format json audio transcribe --file meeting.wav --model gpt-4o-transcribe-diarize --response-format diarized_json --chunking-strategy auto
-
-# Extraction retains the aggregate transcript.
-openai --transform text --raw-output audio transcribe --file meeting.wav --model gpt-transcribe --response-format json
-
-# Raw output retains subtitle bytes, including CRLF line endings.
-openai --format raw audio transcribe --file meeting.wav --model whisper-1 --response-format srt > captions.srt
-```
-
 JSON, JSONL, YAML, pretty, explore, raw output, and extraction keep their existing behavior.
 Plain text, SRT, VTT, and streaming retain the [existing audio presentation](readable-audio.md).
 These transcript formatting rules do not change model defaults, request inputs, or streaming behavior.
-
-The [speech-to-text guide](https://developers.openai.com/api/docs/guides/speech-to-text#speaker-diarization) documents these API options.
-Diarization requires chunking for inputs longer than 30 seconds. Use `auto` for server chunking.
-The diarization model does not support `timestamp_granularities`.
-See the [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models).
-Synthetic CLI checks verify presentation and request construction. Live model access requires a separate check.

@@ -289,3 +289,27 @@ func TestMainSpeakRealtimeInterrupt(t *testing.T) {
 		t.Errorf("interrupt left a destination: %v", err)
 	}
 }
+
+func TestMainAudioHelpRecommendsCurrentModels(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		model   string
+		hint    string
+	}{
+		{"speak", realtimeSpeechModel, "wav (default) and pcm"},
+		{"transcribe", "gpt-transcribe", "--transform text --raw-output"},
+	} {
+		for _, route := range [][]string{{tc.command}, {"audio", tc.command}} {
+			got := runMainDispatch(t, "bash", append([]string{"openai", "help", "--all"}, route...)...)
+			help := strings.Join(strings.Fields(got.stdout), " ")
+			if got.code != 0 || !strings.Contains(help, tc.model) || !strings.Contains(help, tc.hint) {
+				t.Errorf("%v missing current model or output guidance: %s %s", route, help, got.stderr)
+			}
+			for _, retiring := range []string{"gpt-4o-", "tts-1", "whisper-1"} {
+				if strings.Contains(help, retiring) {
+					t.Errorf("%v still suggests %s", route, retiring)
+				}
+			}
+		}
+	}
+}
