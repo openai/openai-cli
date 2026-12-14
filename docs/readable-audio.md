@@ -41,6 +41,8 @@ Realtime translation provides no timestamps or subtitle files.
 Use `whisper-1` with `verbose_json` for word and segment timestamps.
 Use `gpt-4o-transcribe-diarize` with `diarized_json` for speaker labels and segment timestamps.
 The legacy translation endpoint returns English text.
+If the API reports `api.model.audio.request`, check **Model capabilities > Audio > Request** for the selected project key.
+Ask a project owner to verify your role if access still fails.
 The [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models)
 lists February 26, 2027 as the shutdown date for these models and `/v1/audio/translations`.
 
