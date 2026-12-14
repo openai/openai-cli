@@ -47,7 +47,7 @@ func TestStoredCompletionLocalFiltersAcrossPages(t *testing.T) {
 						response = `{"data":[{"id":"first","content":"No match"}],"has_more":true}`
 					} else {
 						assert.Equal(t, url.Values{"after": {"first"}}, r.URL.Query())
-						response = `{"data":[{"id":"second","content":null,"content_parts":[{"type":"text","text":"Private Parcel 123"}]}],"has_more":true}`
+						response = `{"data":[{"id":"second","content":null,"content_parts":[{"type":"text","text":"Private Parcel Καφές"}]}],"has_more":true}`
 					}
 				default:
 					t.Errorf("unexpected request %v", r.URL)
@@ -61,7 +61,7 @@ func TestStoredCompletionLocalFiltersAcrossPages(t *testing.T) {
 			got := runReadableCommand(t, server, "--project", "test-project", "--header", "X-Fixture: local",
 				"chat", "completions", "export", "-o", file, "--model", "model-demo", "--metadata", `{"run":"a & b"}`,
 				"--limit", "1", "--order", "desc", "--after", "start", "--from", "2024-01-01", "--to", "2024-01-02",
-				"--output-contains", "ZÜRICH", "--tool", "ship", "--tool-call", "bern", flag, "parcel")
+				"--output-contains", "ZÜRICH", "--tool", "ship", "--tool-call", "bern", flag, "parcel ΚΑΦΈΣ")
 			require.Equal(t, mainDispatchResult{0, "", "Saved " + file + "\nStored completions: 1\nAll pages fetched.\n"}, got)
 			data, err := os.ReadFile(file)
 			require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestStoredCompletionLocalFilters(t *testing.T) {
 }
 
 func TestStoredCompletionInputFailure(t *testing.T) {
-	for _, failure := range []string{"missing data", "denied", "repeated cursor"} {
+	for _, failure := range []string{"missing data", "denied", "repeated cursor", "invalid content", "duplicate content"} {
 		t.Run(failure, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -129,6 +129,10 @@ func TestStoredCompletionInputFailure(t *testing.T) {
 							body = `{"error":{"message":"private"}}`
 						case "missing data":
 							body = `{"has_more":false}`
+						case "invalid content":
+							body = `{"data":[{"id":"m2","content":12}],"has_more":false}`
+						case "duplicate content":
+							body = `{"data":[{"id":"m2","content":"private","content":"other"}],"has_more":false}`
 						}
 					}
 				default:

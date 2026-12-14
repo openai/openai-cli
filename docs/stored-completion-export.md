@@ -68,7 +68,8 @@ The CLI saves the entire matching record and counts it once. It never adds input
 
 Input search makes extra [message requests](https://developers.openai.com/api/reference/resources/chat/subresources/completions/subresources/messages/methods/list) for each completion that passes the other filters.
 It stops at the first matching message or the last message page.
-Large searches can take longer and consume more rate limits. A failed lookup fails the export.
+Large searches can take longer and count toward API rate limits. A failed lookup fails the export.
+The CLI also stops when a filter needs a malformed field or a field with duplicate keys.
 
 ## Choose the destination
 

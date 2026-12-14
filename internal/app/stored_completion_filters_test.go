@@ -9,6 +9,7 @@ import (
 )
 
 func TestStoredCompletionChoiceSearch(t *testing.T) {
+	hasCalls := true
 	const calls = `{"tool_calls":[{"id":"a","function":{"name":"lookup","arguments":"first"}},{"id":"b","custom":{"name":"run","input":"second"}}]}`
 	for _, tc := range []struct {
 		name, message string
@@ -16,6 +17,10 @@ func TestStoredCompletionChoiceSearch(t *testing.T) {
 		want          bool
 	}{
 		{"same custom call", calls, storedCompletionFilters{tool: "run", call: "second"}, true},
+		{"custom with null sibling", `{"tool_calls":[{"type":"custom","function":null,"custom":{"name":"run","input":"Second"}}]}`, storedCompletionFilters{tool: "run", call: "second"}, true},
+		{"custom with empty sibling", `{"tool_calls":[{"type":"custom","function":{},"custom":{"name":"run","input":"Second"}}]}`, storedCompletionFilters{tool: "run", call: "second"}, true},
+		{"unicode fold", `{"content":"Καφές"}`, storedCompletionFilters{output: "καφέσ"}, true},
+		{"presence with unknown type", `{"tool_calls":[{"type":"later","id":"call"}]}`, storedCompletionFilters{hasCalls: &hasCalls}, true},
 		{"different calls", calls, storedCompletionFilters{tool: "lookup", call: "second"}, false},
 		{"name substring", calls, storedCompletionFilters{call: "ook"}, true},
 		{"legacy", `{"function_call":{"name":"run","arguments":"Second"}}`, storedCompletionFilters{tool: "run", call: "second"}, true},
@@ -36,6 +41,7 @@ func TestStoredCompletionChoiceSearch(t *testing.T) {
 
 func TestStoredCompletionMalformedFilterInputs(t *testing.T) {
 	start := int64(0)
+	withoutCalls := false
 	for _, tc := range []struct {
 		item   string
 		filter storedCompletionFilters
@@ -44,6 +50,14 @@ func TestStoredCompletionMalformedFilterInputs(t *testing.T) {
 		{`{"created":"123"}`, storedCompletionFilters{to: &start}},
 		{`{"created":1.1}`, storedCompletionFilters{from: &start}},
 		{`{"created":9223372036854775808}`, storedCompletionFilters{from: &start}},
+		{`{"created":10,"creat\u0065d":-1}`, storedCompletionFilters{from: &start}},
+		{`{"choices":[],"choices":[]}`, storedCompletionFilters{output: "x"}},
+		{`{"choices":[{"message":{"content":"x","content":"y"}}]}`, storedCompletionFilters{output: "x"}},
+		{`{"choices":[{"message":{"content":12}}]}`, storedCompletionFilters{output: "x"}},
+		{`{"choices":[{"message":{"content_parts":[{"type":"text","text":42}]}}]}`, storedCompletionFilters{output: "x"}},
+		{`{"choices":[{"message":{"tool_calls":null,"tool_calls":[{}]}}]}`, storedCompletionFilters{hasCalls: &withoutCalls}},
+		{`{"choices":[{"message":{"tool_calls":[{"type":"function","function":"bad"}]}}]}`, storedCompletionFilters{tool: "demo"}},
+		{`{"choices":[{"message":{"tool_calls":[{"function":{"name":"demo","name":"other"}}]}}]}`, storedCompletionFilters{tool: "demo"}},
 		{`{}`, storedCompletionFilters{output: "needle"}},
 		{`{"choices":[{}]}`, storedCompletionFilters{tool: "demo"}},
 		{`{"choices":[{"message":{"tool_calls":{}}}]}`, storedCompletionFilters{tool: "demo"}},

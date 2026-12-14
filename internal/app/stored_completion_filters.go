@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
+	"golang.org/x/text/cases"
 )
 
 func storedCompletionFilterFlags() []cli.Flag {
@@ -43,10 +45,10 @@ func storedCompletionFiltersFromFlags(cmd *cli.Command) (storedCompletionFilters
 			return f, &commands.LocalError{Message: "Supply nonempty text for --" + name + "."}
 		}
 	}
-	f.input = strings.ToLower(cmd.String("input-contains"))
-	f.output = strings.ToLower(cmd.String("output-contains"))
+	f.input = storedTextFold.String(cmd.String("input-contains"))
+	f.output = storedTextFold.String(cmd.String("output-contains"))
 	f.tool = cmd.String("tool")
-	f.call = strings.ToLower(cmd.String("tool-call"))
+	f.call = storedTextFold.String(cmd.String("tool-call"))
 	if cmd.IsSet("has-tool-calls") {
 		want := cmd.Bool("has-tool-calls")
 		if !want && (f.tool != "" || f.call != "") {
@@ -86,7 +88,7 @@ func storedCompletionFiltersFromFlags(cmd *cli.Command) (storedCompletionFilters
 
 func (f *storedCompletionFilters) matches(records *storedCompletionRecords, item gjson.Result) (bool, error) {
 	if f.from != nil || f.to != nil {
-		created := item.Get("created")
+		created := storedFields(item, "created")["created"]
 		seconds, err := strconv.ParseInt(created.Raw, 10, 64)
 		if created.Type != gjson.Number || err != nil {
 			return false, &commands.LocalError{Message: "Cannot apply the date filter. A stored completion has a missing or invalid creation timestamp."}
@@ -96,7 +98,7 @@ func (f *storedCompletionFilters) matches(records *storedCompletionRecords, item
 		}
 	}
 	if f.output != "" || f.tool != "" || f.call != "" || f.hasCalls != nil {
-		ok, err := f.matchesChoices(item.Get("choices"))
+		ok, err := f.matchesChoices(storedFields(item, "choices")["choices"])
 		if err != nil || !ok {
 			return false, err
 		}
@@ -108,17 +110,42 @@ func (f *storedCompletionFilters) matches(records *storedCompletionRecords, item
 	// Fetch input only for candidates that passed every cheaper check.
 	messages := records.inputMessages(item.Get("id").Str, f.messageOptions)
 	for messages.Next() {
-		if messageContains(messages.Current().Result, f.input) {
+		found, err := messageContains(messages.Current().Result, f.input)
+		if err != nil {
+			return false, errStoredInputPage
+		}
+		if found {
 			return true, nil
 		}
 	}
-	if err := messages.Err(); err != nil {
-		if errors.Is(err, errStoredCompletionPage) {
-			return false, &commands.LocalError{Message: "The API returned an invalid page of stored input messages. Check the response source and retry."}
-		}
-		return false, err
+	if errors.Is(messages.Err(), errStoredCompletionPage) {
+		return false, errStoredInputPage
 	}
-	return false, nil
+	return false, messages.Err()
+}
+
+var errStoredInputPage = &commands.LocalError{
+	Message: "The API returned an invalid page of stored input messages. Check the response source and retry.",
+}
+
+// Reject duplicate keys used to select a record. Otherwise a downstream JSON
+// decoder could read a different value. Leave unrelated fields untouched.
+func storedFields(object gjson.Result, names ...string) map[string]gjson.Result {
+	if !object.IsObject() {
+		return nil
+	}
+	fields := make(map[string]gjson.Result, len(names))
+	object.ForEach(func(key, value gjson.Result) bool {
+		if slices.Contains(names, key.Str) {
+			if _, exists := fields[key.Str]; exists {
+				fields = nil
+				return false
+			}
+			fields[key.Str] = value
+		}
+		return true
+	})
+	return fields
 }
 
 func (f *storedCompletionFilters) matchesChoices(choices gjson.Result) (bool, error) {
@@ -126,80 +153,128 @@ func (f *storedCompletionFilters) matchesChoices(choices gjson.Result) (bool, er
 		return false, errStoredCompletionPage
 	}
 	textMatch := f.output == ""
-	callMatch := f.tool == "" && f.call == ""
-	hasCalls := false
+	checkCalls := f.tool != "" || f.call != "" || f.hasCalls != nil
+	foundCall := false
 	for _, choice := range choices.Array() {
-		message := choice.Get("message")
+		message := storedFields(choice, "message")["message"]
 		if !message.IsObject() {
 			return false, errStoredCompletionPage
 		}
+		var err error
 		if !textMatch {
-			textMatch = messageContains(message, f.output)
-		}
-		if callMatch && f.hasCalls == nil {
-			continue
-		}
-		calls := message.Get("tool_calls")
-		if calls.Exists() && calls.Type != gjson.Null && !calls.IsArray() {
-			return false, errStoredCompletionPage
-		}
-		for _, call := range calls.Array() {
-			if !call.IsObject() {
-				return false, errStoredCompletionPage
+			textMatch, err = messageContains(message, f.output)
+			if err != nil {
+				return false, err
 			}
-			hasCalls = true
-			detail := call.Get("function")
-			if !detail.Exists() {
-				detail = call.Get("custom")
-			}
-			callMatch = callMatch || f.matchesCall(call.Get("id"), detail)
 		}
-		if legacy := message.Get("function_call"); legacy.Exists() && legacy.Type != gjson.Null {
-			if !legacy.IsObject() {
-				return false, errStoredCompletionPage
+		if checkCalls && !foundCall {
+			foundCall, err = f.matchesCalls(message)
+			if err != nil {
+				return false, err
 			}
-			hasCalls = true
-			callMatch = callMatch || f.matchesCall(gjson.Result{}, legacy)
 		}
 	}
-	return textMatch && callMatch && (f.hasCalls == nil || hasCalls == *f.hasCalls), nil
+	wantCall := f.hasCalls == nil || *f.hasCalls
+	return textMatch && (!checkCalls || foundCall == wantCall), nil
+}
+
+func (f *storedCompletionFilters) matchesCalls(message gjson.Result) (bool, error) {
+	fields := storedFields(message, "tool_calls", "function_call")
+	calls := fields["tool_calls"]
+	if fields == nil || (calls.Type != gjson.Null && !calls.IsArray()) {
+		return false, errStoredCompletionPage
+	}
+	for _, call := range calls.Array() {
+		// Presence alone does not depend on the tool type or its payload.
+		if f.tool == "" && f.call == "" && call.IsObject() {
+			return true, nil
+		}
+		values := storedFields(call, "id", "type", "function", "custom")
+		if values == nil {
+			return false, errStoredCompletionPage
+		}
+		detail := values["function"]
+		if values["type"].Str == "custom" || (values["type"].Str == "" && detail.Type == gjson.Null) {
+			detail = values["custom"]
+		}
+		if match, err := f.matchesCall(values["id"], detail); err != nil || match {
+			return match, err
+		}
+	}
+	if legacy := fields["function_call"]; legacy.Type != gjson.Null {
+		return f.matchesCall(gjson.Result{}, legacy)
+	}
+	return false, nil
 }
 
 // Both tool predicates must describe the same call.
-func (f *storedCompletionFilters) matchesCall(id, detail gjson.Result) bool {
-	name := detail.Get("name")
+func (f *storedCompletionFilters) matchesCall(id, detail gjson.Result) (bool, error) {
+	values := storedFields(detail, "name", "arguments", "input")
+	name := values["name"]
+	if name.Type != gjson.String || !storedOptionalString(id) || !storedOptionalString(values["arguments"]) || !storedOptionalString(values["input"]) {
+		return false, errStoredCompletionPage
+	}
 	if f.tool != "" && name.Str != f.tool {
-		return false
+		return false, nil
 	}
 	return f.call == "" || textContains(id, f.call) || textContains(name, f.call) ||
-		textContains(detail.Get("arguments"), f.call) || textContains(detail.Get("input"), f.call)
+		textContains(values["arguments"], f.call) || textContains(values["input"], f.call), nil
 }
 
-func messageContains(message gjson.Result, term string) bool {
-	content := message.Get("content")
-	if textContains(content, term) || textContains(message.Get("refusal"), term) || textContains(message.Get("audio.transcript"), term) {
-		return true
+func messageContains(message gjson.Result, term string) (bool, error) {
+	fields := storedFields(message, "content", "refusal", "audio", "content_parts")
+	content, parts := fields["content"], fields["content_parts"]
+	if fields == nil || (!storedOptionalString(content) && !content.IsArray()) ||
+		(parts.Type != gjson.Null && !parts.IsArray()) || !storedOptionalString(fields["refusal"]) {
+		return false, errStoredCompletionPage
 	}
-	for _, parts := range []gjson.Result{content, message.Get("content_parts")} {
-		if !parts.IsArray() {
+	if textContains(content, term) || textContains(fields["refusal"], term) {
+		return true, nil
+	}
+	if audio := fields["audio"]; audio.Type != gjson.Null {
+		info := storedFields(audio, "transcript")
+		if info == nil || !storedOptionalString(info["transcript"]) {
+			return false, errStoredCompletionPage
+		}
+		if textContains(info["transcript"], term) {
+			return true, nil
+		}
+	}
+	for _, array := range []gjson.Result{content, parts} {
+		if !array.IsArray() {
 			continue
 		}
-		for _, part := range parts.Array() {
-			switch part.Get("type").Str {
+		for _, part := range array.Array() {
+			fields := storedFields(part, "type", "text", "refusal")
+			if fields["type"].Type != gjson.String {
+				return false, errStoredCompletionPage
+			}
+			var text gjson.Result
+			switch fields["type"].Str {
 			case "text", "input_text", "output_text":
-				if textContains(part.Get("text"), term) {
-					return true
-				}
+				text = fields["text"]
 			case "refusal":
-				if textContains(part.Get("refusal"), term) {
-					return true
-				}
+				text = fields["refusal"]
+			default:
+				continue
+			}
+			if text.Type != gjson.String {
+				return false, errStoredCompletionPage
+			}
+			if textContains(text, term) {
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
-func textContains(value gjson.Result, lowerTerm string) bool {
-	return value.Type == gjson.String && strings.Contains(strings.ToLower(value.Str), lowerTerm)
+func storedOptionalString(value gjson.Result) bool {
+	return value.Type == gjson.Null || value.Type == gjson.String
+}
+
+var storedTextFold = cases.Fold()
+
+func textContains(value gjson.Result, foldedTerm string) bool {
+	return value.Type == gjson.String && strings.Contains(storedTextFold.String(value.Str), foldedTerm)
 }
