@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
@@ -141,12 +142,15 @@ func (style helpStyle) synopsis(name string, arguments []string, width int) stri
 }
 
 func synopsisFlag(command *cli.Command, flag cli.Flag) string {
+	return commandHelpStyle(command).flag(optionSpelling(flag), commandFlagValueLabel(command, flag))
+}
+
+func optionSpelling(flag cli.Flag) string {
 	name := flag.Names()[0]
-	prefix := "--"
 	if len(name) == 1 {
-		prefix = "-"
+		return "-" + name
 	}
-	return commandHelpStyle(command).flag(prefix+name, commandFlagValueLabel(command, flag))
+	return "--" + name
 }
 
 func positionalHelpFlags(command *cli.Command, flags []cli.Flag) []cli.Flag {
@@ -170,58 +174,86 @@ func PathAlternative(command *cli.Command, name string) string {
 	return alternatives[name]
 }
 
-func synopsisInputNote(command *cli.Command) string {
-	var flagOnly []string
-	var names, keys []string
-	for _, flag := range command.VisibleFlags() {
-		required, ok := flag.(interface{ IsRequiredAsFlagOrStdin() bool })
-		if !ok || !required.IsRequiredAsFlagOrStdin() || len(flag.Names()) == 0 {
-			continue
-		}
-		input, ok := flag.(interface {
-			GetBodyPath() string
-			GetQueryPath() string
-			GetHeaderPath() string
-			GetPathParam() string
-			IsBodyRoot() bool
-		})
-		if !ok {
-			continue
-		}
-		var key string
-		for _, candidate := range []string{input.GetBodyPath(), input.GetPathParam(), input.GetQueryPath(), input.GetHeaderPath()} {
-			if candidate != "" {
-				key = candidate
-				break
-			}
-		}
-		if key == "" && !input.IsBodyRoot() {
-			continue
-		}
-		label := "--" + flag.Names()[0]
-		if alt := PathAlternative(command, flag.Names()[0]); alt != "" {
-			label += " or --" + alt
-			flagOnly = append(flagOnly, "--"+alt)
-		}
-		names = append(names, label)
-		if key != "" && !slices.Contains(keys, key) {
-			keys = append(keys, key)
+type structuredOption interface{ StructuredTarget() cli.Flag }
+
+// A CLI-only option can be required without accepting a piped request field.
+type requiredInput struct {
+	flag        cli.Flag
+	alternative string
+	key         string
+	request     bool
+}
+
+func requiredInputs(flags []cli.Flag) []requiredInput {
+	alternatives := make(map[cli.Flag]string)
+	for _, flag := range flags {
+		if structured, ok := flag.(structuredOption); ok && len(flag.Names()) != 0 {
+			alternatives[structured.StructuredTarget()] = optionSpelling(flag)
 		}
 	}
-	if len(names) == 0 {
+	var inputs []requiredInput
+	for _, flag := range flags {
+		if !isRequired(flag) || len(flag.Names()) == 0 {
+			continue
+		}
+		item := requiredInput{flag: flag, alternative: alternatives[flag]}
+		if input, ok := flag.(requestflag.InRequest); ok {
+			for _, key := range []string{input.GetBodyPath(), input.GetPathParam(), input.GetQueryPath(), input.GetHeaderPath()} {
+				if key != "" {
+					item.key = key
+					break
+				}
+			}
+			item.request = item.key != "" || input.IsBodyRoot()
+		}
+		inputs = append(inputs, item)
+	}
+	return inputs
+}
+
+func inputLabels(command *cli.Command, inputs []requiredInput) (string, string, string) {
+	var names, keys, flagOnly []string
+	for _, input := range inputs {
+		name := optionSpelling(input.flag)
+		if input.alternative != "" {
+			name += " or " + input.alternative
+		} else if alt := PathAlternative(command, input.flag.Names()[0]); alt != "" {
+			name += " or --" + alt
+			flagOnly = append(flagOnly, "--"+alt)
+		} else if !input.request {
+			name = synopsisFlag(command, input.flag)
+		}
+		names = append(names, name)
+		if input.key != "" && !slices.Contains(keys, input.key) {
+			keys = append(keys, input.key)
+		}
+	}
+	var keyNote, flagNote string
+	if len(keys) != 0 {
+		keyNote = "JSON/YAML keys: " + strings.Join(keys, ", ") + "."
+	}
+	if len(flagOnly) != 0 {
+		flagNote = "Pass " + strings.Join(flagOnly, ", ") + " as a flag only."
+	}
+	return strings.Join(names, ", "), keyNote, flagNote
+}
+
+func synopsisInputNote(command *cli.Command) string {
+	inputs := requiredInputs(command.VisibleFlags())
+	inputs = slices.DeleteFunc(inputs, func(input requiredInput) bool { return !input.request })
+	if len(inputs) == 0 {
 		return ""
 	}
-	note := "Required request inputs: " + strings.Join(names, ", ") + "."
-	if len(flagOnly) > 0 {
-		note += " Pass " + strings.Join(flagOnly, ", ") + " as a flag only."
-	} else {
-		note += " Supply them through flags or piped JSON/YAML."
+	names, keys, flagNote := inputLabels(command, inputs)
+	if flagNote == "" {
+		flagNote = "Supply them through flags or piped JSON/YAML."
 	}
+	note := "Required request inputs: " + names + ". " + flagNote
 	if len(positionalHelpFlags(command, command.VisibleFlags())) > 0 {
 		note += " The shown positional arguments can replace their matching flags."
 	}
-	if len(keys) > 0 {
-		note += " JSON/YAML keys: " + strings.Join(keys, ", ") + "."
+	if keys != "" {
+		note += " " + keys
 	}
 	return note
 }

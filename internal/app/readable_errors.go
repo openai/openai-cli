@@ -129,6 +129,7 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		presenter := clihelp.NewSuggestedText(out, root)
 		command := commandErrorContext(root, failure)
 		autoHelp := false
+		localRequired := false
 		interrupted := errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded)
 		apiHelp := isAPI && !interrupted && command != root && apiMissingRequiredInput(apierr)
 		surface := shellError
@@ -179,7 +180,7 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		} else if isStream {
 			message = readableStreamErrorText
 		} else if missing := missingRequiredInputMessage(command, failure); missing != "" && !interrupted {
-			message, autoHelp = missing, true
+			message, autoHelp, localRequired = missing, true, true
 		} else {
 			message = readableLocalErrorMessage(root, failure, presenter)
 		}
@@ -206,6 +207,9 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		if autoHelp {
 			if err := presenter.WriteText(message + "\n\n"); err != nil {
 				return err
+			}
+			if localRequired {
+				return clihelp.WriteRequiredInputHelp(ctx, command, failure, out)
 			}
 			return clihelp.WriteCommandHelp(ctx, command, out)
 		}

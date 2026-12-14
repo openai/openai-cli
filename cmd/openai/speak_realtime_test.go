@@ -115,6 +115,8 @@ func TestMainSpeakRealtime(t *testing.T) {
 		name, format, status, header string
 	}{
 		{"PCM stdout", "pcm", "completed", ""},
+		{"model file", "pcm", "completed", ""},
+		{"model stdin", "pcm", "completed", ""},
 		{"debug trace", "pcm", "completed", ""},
 		{"explicit Authorization override", "pcm", "completed", "Bearer synthetic-override"},
 		{"explicit Authorization removal", "pcm", "completed", "remove"},
@@ -151,6 +153,26 @@ func TestMainSpeakRealtime(t *testing.T) {
 				args = append([]string{"openai", "--debug", "--debug-body"}, args[1:]...)
 			}
 			var input *os.File
+			if tc.name == "model file" || tc.name == "model stdin" {
+				path := filepath.Join(t.TempDir(), "model")
+				ending := "\r\n"
+				if tc.name == "model stdin" {
+					ending = "\n"
+				}
+				if err := os.WriteFile(path, []byte(realtimeSpeechModel+ending), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "model stdin" {
+					var err error
+					input, err = os.Open(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer input.Close()
+					path = "-"
+				}
+				args = append(speechTestCommand(server), "--model", "@"+path, "--input", "\\"+syntheticScript, "--voice", "coral", "--response-format", tc.format, "--output", out)
+			}
 			if tc.name == "WAV file" {
 				// This is the protected piped request printed by the composer.
 				args = append(speechTestCommand(server), "--output", out)
@@ -287,5 +309,98 @@ func TestMainSpeakRealtimeInterrupt(t *testing.T) {
 	}
 	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("interrupt left a destination: %v", err)
+	}
+}
+
+func TestMainAudioHelpRecommendsCurrentModels(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		model   string
+		hint    string
+	}{
+		{"speak", realtimeSpeechModel, "wav (default) and pcm"},
+		{"transcribe", "gpt-transcribe", "--transform text --raw-output"},
+	} {
+		for _, route := range [][]string{{tc.command}, {"audio", tc.command}} {
+			got := runMainDispatch(t, "bash", append([]string{"openai", "help", "--all"}, route...)...)
+			help := strings.Join(strings.Fields(got.stdout), " ")
+			if got.code != 0 || !strings.Contains(help, tc.model) || !strings.Contains(help, tc.hint) {
+				t.Errorf("%v missing current model or output guidance: %s %s", route, help, got.stderr)
+			}
+			for _, retiring := range []string{"gpt-4o-", "tts-1", "whisper-1"} {
+				if strings.Contains(help, retiring) {
+					t.Errorf("%v still suggests %s", route, retiring)
+				}
+			}
+		}
+	}
+}
+
+func TestMainSpeakRealtimeInvalidSpeed(t *testing.T) {
+	for _, speed := range []string{"0.1", "1.51", "5"} {
+		got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-speech-key"},
+			"openai", "--base-url", "http://127.0.0.1:1/v1", "audio", "speak",
+			"--model", realtimeSpeechModel, "--input", "Test", "--voice", "coral", "--speed", speed, "--output", "-")
+		if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "0.25 to 1.5") {
+			t.Errorf("speed %s returned incorrect Realtime guidance: %+v", speed, got)
+		}
+	}
+}
+
+func TestMainSpeakRealtimeFileMatchesStdout(t *testing.T) {
+	for _, format := range []string{"wav", "pcm"} {
+		t.Run(format, func(t *testing.T) {
+			generate := func(out string) string {
+				t.Helper()
+				server := serveRealtimeSpeech(t, "Bearer synthetic-speech-key", func(ctx context.Context, conn *websocket.Conn) {
+					writeSpeechEvent(t, ctx, conn, `{"type":"response.output_audio.delta","response_id":"resp_synthetic","delta":"QoBTAA=="}`)
+					writeSpeechEvent(t, ctx, conn, `{"type":"response.output_audio.done","response_id":"resp_synthetic"}`)
+					writeSpeechEvent(t, ctx, conn, `{"type":"response.done","response":{"id":"resp_synthetic","status":"completed"}}`)
+				})
+				got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-speech-key"}, speechTestArgs(server, out, format)...)
+				if got.code != 0 || out == "-" && got.stderr != "" || out != "-" && got.stdout != "" {
+					t.Fatalf("unexpected speech output: %+v", got)
+				}
+				return got.stdout
+			}
+			path := filepath.Join(t.TempDir(), "speech."+format)
+			generate(path)
+			saved, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stdout := generate("-"); len(saved) == 0 || string(saved) != stdout {
+				t.Fatalf("saved %x, stdout %x", saved, stdout)
+			}
+		})
+	}
+}
+
+func TestMainSpeakPreservesExplicitModelValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "model")
+	for _, tc := range []struct{ name, argument, want string }{
+		{"literal", realtimeSpeechModel + "\n", realtimeSpeechModel + "\n"},
+		{"provider", "@" + path, "other-provider\r\n"},
+		{"multiple lines", "@" + path, realtimeSpeechModel + "\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.want), 0600); err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct{ Model string }
+				if r.Method != "POST" || r.URL.Path != "/custom/v1/audio/speech" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Model != tc.want {
+					t.Errorf("unexpected speech dispatch: %s %s model=%q", r.Method, r.URL, body.Model)
+				}
+				w.Header().Set("Content-Type", "audio/pcm")
+				_, _ = w.Write([]byte("samples"))
+			}))
+			defer server.Close()
+			args := append(speechTestCommand(server), "--model", tc.argument, "--input", "Test", "--voice", "coral", "--output", "-")
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-speech-key"}, args...)
+			if got.code != 0 || got.stdout != "samples" || got.stderr != "" {
+				t.Fatalf("unexpected speech output: %+v", got)
+			}
+		})
 	}
 }

@@ -130,6 +130,9 @@ type structuredFlag struct {
 	target structuredTarget
 }
 
+// StructuredTarget identifies the request flag this alternative supplies.
+func (f *structuredFlag) StructuredTarget() cli.Flag { return f.target }
+
 func (f *structuredFlag) Set(_ string, raw string) error {
 	if err := f.target.setStructuredRaw(raw); err != nil {
 		return err

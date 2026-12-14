@@ -34,6 +34,8 @@ func TestMainRequiredInputShowsCommandHelp(t *testing.T) {
 		{"beta Responses stream false only", "Missing required options: --model.", []string{"beta:responses", "create", "--stream=false"}},
 		{"Responses stream controls only", "Add --input to create a response with the default model.", []string{"responses", "create", "--stream=true", "--stream-options.include-obfuscation=false"}},
 		{"required request flags", "Missing required options: --input, --model.", []string{"embeddings", "create"}},
+		{"structured input", "Missing required options: --model.", []string{"embeddings", "create", "--input-structured", "[hello]"}},
+		{"nested positional ID", "Missing required options: --api-key-id.", []string{"projects", "api-keys", "retrieve", "proj_fixture"}},
 		{"missing resource ID", "Missing required options: --file-id.", []string{"files", "get"}},
 		{"nested command", "Missing required options:", []string{"chat", "completions", "create"}},
 	} {
@@ -55,6 +57,50 @@ func TestMainRequiredInputShowsCommandHelp(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMainRequiredInputHelpAfterMergingRequest(t *testing.T) {
+	_, env, requests := localRecoveryEnvironment(t)
+	for _, tc := range []struct {
+		name, stdin, flag, key string
+		args                   []string
+	}{
+		{"pipe", `{"input":"synthetic-private"}`, "--model", "model", []string{"embeddings", "create"}},
+		{"flags and pipe", "input_file_id: synthetic-private", "--completion-window", "completion_window", []string{"batches", "create", "--endpoint", "/v1/responses"}},
+		{"request file", `{"model":"synthetic-private"}`, "--message", "messages", []string{"chat", "completions", "create", "--request-file", "-"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"openai"}, tc.args...)
+			got := runMainDispatchWithStdin(t, "bash", env, shellFileInput(t, []byte(tc.stdin)), args...)
+			want := "\n  Still needed: " + tc.flag + "\n  JSON/YAML keys: " + tc.key + ".\n"
+			if got.code != 1 || got.stdout != "" || !strings.HasPrefix(got.stderr, "Missing required options: "+tc.flag+".\n") ||
+				!strings.Contains(got.stderr, want) || strings.Contains(got.stderr, "synthetic-private") || requests.Load() != 0 {
+				t.Fatalf("missing input after merge: %+v; requests=%d", got, requests.Load())
+			}
+		})
+	}
+}
+
+func TestMainRequiredInputHelpAfterAPIRejection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["input"] != "synthetic-private" || body["model"] != "fixture" {
+			t.Errorf("request did not combine pipe and flag: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"code":"missing_required_parameter","param":"dimensions","message":"synthetic-private"}}`)
+	}))
+	defer server.Close()
+	env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=sk-fake-required-help", "NO_COLOR=1"}
+	args := []string{"openai", "embeddings", "create"}
+	help := runMainDispatchWithEnv(t, "bash", env, append(args, "--help")...)
+	stdin := shellFileInput(t, []byte(`{"input":"synthetic-private"}`))
+	got := runMainDispatchWithStdin(t, "bash", env, stdin, append(args, "--model", "fixture")...)
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "Add --dimensions with a value.") ||
+		help.code != 0 || help.stdout == "" || !strings.HasSuffix(got.stderr, "\n\n"+help.stdout) || strings.Contains(got.stderr, "synthetic-private") {
+		t.Fatalf("API rejection must keep the standard reference: %+v", got)
 	}
 }
 

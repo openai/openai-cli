@@ -22,7 +22,7 @@ func readablePermissionRecovery(root *cli.Command, failure error, apierr *openai
 	}
 	message := readableAPIAccessPermissionMessage(root, failure, apierr)
 	if files := readableAPIPermissionMessage(failure, apierr); files != "" {
-		if strings.Contains(message, "Missing permission: api.webhooks.") {
+		if strings.Contains(message, "Missing permission: ") {
 			message += "\n" + files
 		} else {
 			message = files
@@ -42,29 +42,38 @@ func readablePermissionRecovery(root *cli.Command, failure error, apierr *openai
 
 // Interpret only the API's explicit missing-scope diagnostic. Never display its
 // prose or use it to change request, retry, authentication, or exit behavior.
-func readableAPIPermissionMessage(failure error, apierr *openai.Error) string {
+func missingAPIPermission(apierr *openai.Error, want string) bool {
 	if apierr.StatusCode != http.StatusUnauthorized && apierr.StatusCode != http.StatusForbidden {
-		return ""
-	}
-	// The SDK can populate Message while partially decoding malformed JSON.
-	if raw := apierr.RawJSON(); raw != "" && !gjson.Valid(raw) {
-		return ""
+		return false
 	}
 	const prefix = "You have insufficient permissions for this operation. Missing scopes: "
 	scopes, ok := strings.CutPrefix(apierr.Message, prefix)
-	if !ok || strings.ContainsFunc(apierr.Message, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
-		return ""
+	if !ok || !strings.Contains(scopes, want) {
+		return false
 	}
-	scopes, _, _ = strings.Cut(scopes, ". ")
-	scopes = strings.TrimSuffix(scopes, ".")
-	missingFilesWrite := false
-	for _, scope := range strings.Split(scopes, ", ") {
+	// The SDK can populate Message while partially decoding malformed JSON.
+	if raw := apierr.RawJSON(); raw != "" && !gjson.Valid(raw) {
+		return false
+	}
+	if strings.ContainsFunc(apierr.Message, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
+		return false
+	}
+	scopes, _, hasProse := strings.Cut(scopes, ". ")
+	if !hasProse {
+		scopes = strings.TrimSuffix(scopes, ".")
+	}
+	found := false
+	for scope := range strings.SplitSeq(scopes, ", ") {
 		if !permissionScopeName.MatchString(scope) {
-			return ""
+			return false
 		}
-		missingFilesWrite = missingFilesWrite || scope == "api.files.write"
+		found = found || scope == want
 	}
-	if !missingFilesWrite {
+	return found
+}
+
+func readableAPIPermissionMessage(failure error, apierr *openai.Error) string {
+	if !missingAPIPermission(apierr, "api.files.write") {
 		return ""
 	}
 	message := "The API denied this request."

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	transformers "github.com/openai/openai-cli/internal/output/transform"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
@@ -27,9 +28,47 @@ func ConfigureText(root *cli.Command) {
 			continue
 		}
 		command := resource.Command("create")
+		if name == "audio:translations" {
+			configureFileTranslation(command)
+		} else {
+			configureTranscriptionHelp(command)
+		}
 		next := command.Action
 		command.Action = func(ctx context.Context, command *cli.Command) error {
 			return next(context.WithValue(ctx, audioTextKey{}, &audioTextBody{}), command)
+		}
+	}
+}
+
+func configureTranscriptionHelp(command *cli.Command) {
+	for _, flag := range command.Flags {
+		switch f := flag.(type) {
+		case *requestflag.Flag[string]:
+			switch f.Name {
+			case "model":
+				f.Usage = "Use gpt-transcribe for saved recordings."
+			case "language":
+				f.Usage = "Set one input language for models that accept it. For gpt-transcribe, repeat --languages for language hints."
+			case "response-format":
+				f.Usage = "For gpt-transcribe, use json and extract text with --transform text --raw-output."
+			case "prompt":
+				f.Usage = "Guide models that accept prompts. For gpt-transcribe, repeat --keyword for words or phrases."
+			}
+		case *requestflag.Flag[[]string]:
+			switch f.Name {
+			case "include":
+				f.Usage = "Request logprobs on models that support token probabilities."
+			case "timestamp-granularity":
+				f.Usage = "Request word or segment times with verbose_json on compatible models. gpt-transcribe does not return these timestamps."
+			}
+		case *requestflag.Flag[any]:
+			if f.Name == "chunking-strategy" {
+				f.Usage = "Set how compatible models split the recording into chunks."
+			}
+		case *requestflag.Flag[*bool]:
+			if f.Name == "stream" {
+				f.Usage = "Stream transcription events on models that support streaming."
+			}
 		}
 	}
 }

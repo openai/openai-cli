@@ -47,6 +47,7 @@ type PreparationHooks struct {
 	ResolvedJSONOptions func(map[string]any, http.Header, []byte) []option.RequestOption
 	// EmbedMultipart owns partial-result cleanup on failure. On success, shared
 	// preparation takes responsibility for the returned uploads until encoding.
+	// A nil map selects a bodyless transport after consuming all fields locally.
 	EmbedMultipart func(map[string]any, *OnceStdinReader) (map[string]any, error)
 	Encoding       EncodingHooks
 }
@@ -228,7 +229,13 @@ func FlagOptions(
 
 	var embedded any
 	if bodyType == MultipartFormEncoded && bodyIsMap && hooks.EmbedMultipart != nil {
-		embedded, err = hooks.EmbedMultipart(bodyMap, &stdinReader)
+		var form map[string]any
+		form, err = hooks.EmbedMultipart(bodyMap, &stdinReader)
+		if form == nil {
+			bodyType = EmptyBody
+		} else {
+			embedded = form
+		}
 	} else {
 		embedded, err = EmbedRequestFiles(cmd, requestContents.Body, "body", embedStyle, &stdinReader)
 	}

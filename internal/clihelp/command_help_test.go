@@ -165,6 +165,24 @@ func TestCompleteHelpKeepsExplicitFeatureTemplates(t *testing.T) {
 	}
 }
 
+func TestPermissionNoteStaysOutOfSearch(t *testing.T) {
+	const note = "Your key needs permission to read this resource."
+	command := &cli.Command{
+		Name: "list", Usage: "List resources.", Description: "Available resources.",
+		Metadata: map[string]any{"help-permission-note": note},
+	}
+	summary, detail := SearchCommandText(command, "resources list")
+	if summary != command.Usage || detail != command.Description {
+		t.Fatalf("permission text changed search results: %q %q", summary, detail)
+	}
+	for _, width := range []int{40, 80} {
+		help := commandHelpAtWidth(command, "openai", "resources list", width)
+		if strings.Count(strings.Join(strings.Fields(help), " "), note) != 1 {
+			t.Fatalf("permission note missing or repeated at width %d: %s", width, help)
+		}
+	}
+}
+
 func TestRootHelpIntroducesSetupModelsAndSearch(t *testing.T) {
 	for _, invocation := range []string{"openai", "'/tmp/CLI build/openai'", "go run ./cmd/openai"} {
 		for _, width := range []int{40, 80} {

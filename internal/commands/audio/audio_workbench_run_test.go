@@ -165,3 +165,19 @@ func TestAudioFramedWorkspaceFillsViewportWithoutClearingHistory(t *testing.T) {
 		require.Equal(t, frame, paint.String(), "unchanged redraw must not scroll the screen")
 	}
 }
+
+func TestTranslationAppleTerminalStartsOnRowBelowCommand(t *testing.T) {
+	t.Setenv("TERM_PROGRAM", "Apple_Terminal")
+	t.Setenv("KITTY_WINDOW_ID", "")
+	paint := &audioRecordedFrames{}
+	m := &terminalTranslationModel{width: 96, height: 24}
+	inline := &audioWorkbenchInline{model: m, painter: paint, profile: colorprofile.ASCII}
+	inline.Init()
+	require.Equal(t, 1, strings.Count(paint.String(), "\r\n"))
+	require.Contains(t, paint.String(), "\r\n"+ansi.CursorUp(1)+ansi.SaveCursor)
+	require.NotContains(t, paint.String(), ansi.RequestModeAutoWrap)
+	require.Contains(t, paint.String(), ansi.RequestCursorPositionReport)
+	inline.start()
+	inline.drawFrame(96, 24)
+	require.Contains(t, paint.String(), "╭")
+}

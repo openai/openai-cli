@@ -145,7 +145,7 @@ func TestMainCommandSubgroupsLegacyPrefixCompletion(t *testing.T) {
 		"audio":                         "Generate speech, transcribe audio, translate live, and create voices.",
 		"auth":                          "Inspect authentication configuration locally",
 		"audio:transcriptions":          "Convert audio to text.",
-		"audio:translations":            "Translate supported audio to English text.",
+		"audio:translations":            "Translate a saved recording.",
 		"admin:organization:audit-logs": "List organization actions and configuration changes.",
 	}
 	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
