@@ -33,6 +33,9 @@ def stop(*_):
 
 
 class Completions(BaseHTTPRequestHandler):
+    # A partial request must not hold up fixture shutdown.
+    timeout = 2
+
     def log_message(self, *_):
         pass
 

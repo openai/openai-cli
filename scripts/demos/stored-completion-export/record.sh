@@ -47,12 +47,22 @@ for build in before after; do
   cmp "$demo_output/expected.jsonl" "$demo_output/$build-files/completions.jsonl"
   test "$(ls -A "$demo_output/$build-files")" = completions.jsonl
 done
-for scene in before retry; do
-  grep -Eq '^[[:space:]]*3 +completions\.jsonl$' "$demo_output/$scene.txt"
-done
-grep -Fxq 'Saved completions.jsonl' "$demo_output/after.txt"
-grep -Fxq 'Stored completions: 3' "$demo_output/after.txt"
-grep -Fxq 'All pages fetched.' "$demo_output/after.txt"
-grep -Fxq 'The destination already exists. Choose a new --output path.' "$demo_output/retry.txt"
+python3 -I -B - "$demo_output" <<'PY'
+from pathlib import Path
+import sys
+
+count = ["$ wc -l completions.jsonl", "3 completions.jsonl"]
+expected = {
+    "before": count,
+    "after": ["Saved completions.jsonl", "Stored completions: 3", "All pages fetched."],
+    "retry": ["The destination already exists. Choose a new --output path.", *count],
+}
+for scene, result in expected.items():
+    lines = (Path(sys.argv[1]) / f"{scene}.txt").read_text().splitlines()
+    # Skip the heading and two command lines. Check all output up to the final prompt.
+    visible = [line.strip() for line in lines if line.strip()]
+    if visible[3:] != [*result, "$"]:
+        raise SystemExit(f"Unexpected {scene} transcript. Check {scene}.txt.")
+PY
 demo_assemble_capture 300 before after retry
 printf 'Recorded stored Chat Completion export in %s\n' "$demo_output"
