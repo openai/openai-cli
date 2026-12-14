@@ -10,6 +10,7 @@ import (
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/packages/pagination"
+	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
@@ -30,10 +31,26 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 		if after != "" {
 			query.After = openai.String(after)
 		}
-		return projects.List(ctx, query, opts...)
+		page, err := projects.List(ctx, query, opts...)
+		if err != nil || page == nil {
+			return page, err
+		}
+		fields := reportDirectoryFields(page.RawJSON(), "list", "data", "has_more", "last_id")
+		more := fields["has_more"].Type
+		if !fields["data"].IsArray() || (more != gjson.True && more != gjson.False) ||
+			(page.HasMore && fields["last_id"].Type != gjson.String) {
+			return nil, errIncompleteOrgLookup
+		}
+		return page, nil
 	}, func(p openai.Project) (string, bool) {
-		if ids[p.ID] && p.JSON.Name.Valid() && projectSetupField(p.Name) && !containsConfiguredAdminCredential(p.Name, secrets) {
-			name := strings.TrimSpace(p.Name)
+		fields := reportDirectoryFields(p.RawJSON(), "organization.project", "id", "name")
+		id, label := fields["id"], fields["name"]
+		if id.Type != gjson.String || id.Str != p.ID ||
+			(label.Type != gjson.Null && label.Type != gjson.String) {
+			return p.ID, false
+		}
+		name := strings.TrimSpace(label.Str)
+		if ids[p.ID] && projectSetupField(label.Str) && !containsConfiguredAdminCredential(name, secrets) {
 			names[p.ID] = name
 			counts[name]++
 		}
@@ -52,4 +69,28 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 		}
 	}
 	return names
+}
+
+// The SDK can coerce non-string names or choose one of two conflicting IDs.
+// Check the original fields before replacing any report ID with a name.
+func reportDirectoryFields(raw, object string, keys ...string) map[string]gjson.Result {
+	keys = append(keys, "object", "error")
+	fields := make(map[string]gjson.Result, len(keys))
+	gjson.Parse(raw).ForEach(func(key, value gjson.Result) bool {
+		for _, name := range keys {
+			if strings.EqualFold(key.Str, name) {
+				if _, duplicate := fields[name]; duplicate || key.Str != name {
+					fields = nil
+					return false
+				}
+				fields[name] = value
+				break
+			}
+		}
+		return true
+	})
+	if kind := fields["object"]; (kind.Exists() && kind.Str != object) || fields["error"].Type != gjson.Null {
+		return nil
+	}
+	return fields
 }
