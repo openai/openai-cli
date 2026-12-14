@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -127,13 +128,39 @@ func handleSummary(parent context.Context, command *cli.Command, policies Option
 	if err != nil {
 		return err
 	}
-	if err := result.write(output.Writer{Context: parent, Sink: root.Writer}, format); err != nil {
-		return &commands.LocalError{Message: "Could not write the usage summary. Check the output file or pipe.", Cause: err}
+	if result.Partial && root.Writer == os.Stdout {
+		// A closed consumer must not hide an unavailable source behind SIGPIPE.
+		return output.StreamToStdout(func(stdout *os.File) error {
+			return result.publish(parent, stdout, format)
+		})
 	}
-	if result.Completions.Status == "unavailable" && result.Costs.Status == "unavailable" {
-		return &commands.LocalError{Message: "Usage and costs are unavailable. Check the selected organization and Admin API key permissions."}
+	return result.publish(parent, root.Writer, format)
+}
+
+func (s summary) publish(ctx context.Context, dest io.Writer, format string) error {
+	const unavailable = "Usage and costs are unavailable. Check the selected organization and Admin API key permissions."
+	both := s.Completions.Status == "unavailable" && s.Costs.Status == "unavailable"
+	if err := s.write(output.Writer{Context: ctx, Sink: dest}, format); err != nil {
+		message := "Could not write the usage summary. Check the output file or pipe."
+		if s.Partial {
+			reason := "Some completion counts are unavailable."
+			switch {
+			case both:
+				reason = unavailable
+			case s.Completions.Status == "unavailable":
+				reason = "Usage is unavailable."
+			case s.Costs.Status == "unavailable":
+				reason = "Costs are unavailable."
+			}
+			message = reason + " " + message
+			err = errors.Join(errors.New(reason), err)
+		}
+		return &commands.LocalError{Message: message, Cause: err}
 	}
-	return parent.Err()
+	if both {
+		return &commands.LocalError{Message: unavailable}
+	}
+	return ctx.Err()
 }
 
 func (s *summary) collect(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption) error {

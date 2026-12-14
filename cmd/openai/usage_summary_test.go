@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -321,4 +326,65 @@ func TestMainUsageSummaryInterruptDuringCosts(t *testing.T) {
 		}
 	})
 	checkUsageInterrupt(t, server, ready, canceled, []string{"openai", "usage", "summary", "--format", "json"})
+}
+
+func TestMainUsageSummaryOutputFailurePreservesSourceStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses Unix read-only stdout and closed pipes")
+	}
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, denied, want string
+	}{
+		{"both", "both", "Usage and costs are unavailable"},
+		{"usage", summaryUsagePath, "Usage is unavailable"},
+		{"costs", summaryCostsPath, "Costs are unavailable"},
+		{"missing measure", "", "Some completion counts are unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if tc.denied == "both" || tc.denied == r.URL.Path {
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, `{"error":{"message":"private detail"}}`)
+					return
+				}
+				records := ""
+				if r.URL.Path == summaryUsagePath && tc.denied == "" {
+					records = `{"object":"organization.usage.completions.result","input_tokens":9}`
+				}
+				_, _ = io.WriteString(w, usageReportPage(records, "", false))
+			})
+			for _, format := range []string{"text", "json"} {
+				t.Run(format, func(t *testing.T) {
+					reader, writer, err := os.Pipe()
+					require.NoError(t, err)
+					dest, other := reader, writer
+					if format == "text" {
+						dest, other = writer, reader
+					}
+					defer dest.Close()
+					require.NoError(t, other.Close())
+					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+					defer cancel()
+					child := exec.CommandContext(ctx, binary, "-test.run=^TestMainDispatchProcess$", "--",
+						"openai", "usage", "summary", "--format", format, "--format-error", format)
+					child.Env = append(usageReportEnv(server), "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1")
+					var stderr bytes.Buffer
+					child.Stdout, child.Stderr = dest, &stderr
+					err = child.Run()
+					require.NoError(t, ctx.Err())
+					var exit *exec.ExitError
+					require.ErrorAs(t, err, &exit)
+					require.Equal(t, 1, exit.ExitCode())
+					if format == "json" {
+						require.True(t, gjson.Valid(stderr.String()))
+					}
+					require.Contains(t, stderr.String(), tc.want)
+					require.Contains(t, stderr.String(), "Could not write the usage summary")
+					require.NotContains(t, stderr.String(), "private detail")
+				})
+			}
+		})
+	}
 }
