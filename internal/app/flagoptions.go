@@ -133,6 +133,16 @@ func flagOptionsWithStdin(
 			return embedSkillZIP(cmd, body, stdin)
 		}
 	}
+	var translation audio.FileTranslation
+	fileTranslation := bodyType == MultipartFormEncoded && localcommands.ResourceName(cmd) == "audio:translations" && (cmd.Name == "create" || cmd.Name == "translate")
+	if fileTranslation {
+		hooks.EmbedMultipart = func(body map[string]any, stdin *requestconfig.OnceStdinReader) (map[string]any, error) {
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			return translation.Embed(ctx, cmd, body, stdin)
+		}
+	}
 	var speechBody []byte
 	speechRequest := bodyType == ApplicationJSON && audio.IsSpeechRequest(cmd)
 	if speechRequest {
@@ -142,6 +152,12 @@ func flagOptionsWithStdin(
 	options, err = requestconfig.FlagOptions(cmd, nestedFormat, arrayFormat, bodyType, ignoreStdin, stdin, hooks)
 	if err != nil {
 		return nil, err
+	}
+	if fileTranslation {
+		return translation.Options(cmd, audio.TranslationOptions{
+			DefaultRequestOptions:  GetDefaultRequestOptions,
+			AuthenticationGuidance: translationAuthenticationGuidance,
+		}, options), nil
 	}
 	if speechRequest {
 		return audio.SpeechModelOptions(speechBody, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })

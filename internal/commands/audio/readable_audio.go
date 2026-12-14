@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	transformers "github.com/openai/openai-cli/internal/output/transform"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
@@ -27,9 +28,31 @@ func ConfigureText(root *cli.Command) {
 			continue
 		}
 		command := resource.Command("create")
+		if name == "audio:translations" {
+			configureFileTranslation(command)
+		} else {
+			configureTranscriptionHelp(command)
+		}
 		next := command.Action
 		command.Action = func(ctx context.Context, command *cli.Command) error {
 			return next(context.WithValue(ctx, audioTextKey{}, &audioTextBody{}), command)
+		}
+	}
+}
+
+func configureTranscriptionHelp(command *cli.Command) {
+	for _, flag := range command.Flags {
+		f, ok := flag.(*requestflag.Flag[string])
+		if !ok {
+			continue
+		}
+		switch f.Name {
+		case "model":
+			f.Usage = "Use gpt-transcribe for saved recordings. " + f.Usage
+		case "language":
+			f.Usage = "Set one input language for models that accept it. For gpt-transcribe, repeat --languages for language hints."
+		case "response-format":
+			f.Usage = "For gpt-transcribe, use json and extract text with --transform text --raw-output. " + f.Usage
 		}
 	}
 }

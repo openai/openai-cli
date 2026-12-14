@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -29,7 +30,18 @@ func PlayPCM(ctx context.Context, source io.ReadCloser, rate, channels int) erro
 	return playPCM(ctx, source, rate, channels, systemHelpers())
 }
 
+// PlayPCMWithProgress reports the clock of the PCM sent to FFplay. This
+// includes playback-only padding and cannot establish physical audibility.
+func PlayPCMWithProgress(ctx context.Context, source io.ReadCloser, rate, channels int, report func(time.Duration)) error {
+	return streamPCM(ctx, source, rate, channels, 0, report, systemHelpers())
+}
+
 func playPCM(ctx context.Context, source io.ReadCloser, rate, channels int, h helpers) error {
+	return streamPCM(ctx, source, rate, channels, 0, nil, h)
+}
+
+// The optional callback receives the player's clock in the original recording.
+func streamPCM(ctx context.Context, source io.ReadCloser, rate, channels int, offset time.Duration, report func(time.Duration), h helpers) error {
 	if source == nil {
 		return ErrInvalidAudio
 	}
@@ -52,12 +64,11 @@ func playPCM(ctx context.Context, source io.ReadCloser, rate, channels int, h he
 	if channels == 1 {
 		// Raw PCM already supplies the format and sample rate. The demuxer
 		// defaults to mono, so FFplay can start without analyzing the stream.
-		args = append(playerInputArguments("s16le", false),
-			"-sample_rate", strconv.Itoa(rate), "-nofind_stream_info", "-i", "pipe:0")
-		header = nil
+		args = append(playerInputArguments("s16le", report != nil), "-sample_rate", strconv.Itoa(rate))
 	} else {
-		args, _ = playerArguments("wav", false)
+		args = playerInputArguments("caf", report != nil)
 	}
+	args = append(args, "-nofind_stream_info", "-i", "pipe:0")
 	command, err := helperCommand(work, h, "ffplay", args)
 	if err != nil {
 		return err
@@ -68,7 +79,7 @@ func playPCM(ctx context.Context, source io.ReadCloser, rate, channels int, h he
 	}
 	defer read.Close()
 	defer write.Close()
-	diagnostics := &helperDiagnostics{}
+	diagnostics := &playerOutput{ctx: ctx, offset: offset, report: report}
 	command.Stdin, command.Stdout, command.Stderr = read, io.Discard, diagnostics
 	if err := command.Start(); err != nil {
 		if ctx.Err() != nil {
@@ -88,6 +99,7 @@ func playPCM(ctx context.Context, source io.ReadCloser, rate, channels int, h he
 		copied <- err
 	}()
 	runErr := command.Wait()
+	diagnostics.finish()
 	stopHelperProcess(command)
 	complete := pcm.complete.Load()
 	// A player may exit before its source produces bytes. Close the source and
@@ -108,25 +120,30 @@ func playPCM(ctx context.Context, source io.ReadCloser, rate, channels int, h he
 	return nil
 }
 
-// An open-ended WAV header carries channel metadata across FFplay versions.
-// Raw PCM channel flags differ between old and current FFmpeg releases.
+// FFplay probes an open-ended WAV for more data, sometimes until capture
+// stops. A Core Audio Format stream describes the PCM layout up front without
+// version-specific raw channel flags. Only the pipe uses this header.
 func streamPCMHeader(rate, channels int) ([]byte, error) {
 	if rate <= 0 || channels <= 0 || channels > 65535/2 || uint64(rate) > uint64(^uint32(0))/uint64(channels*2) {
 		return nil, ErrInvalidAudio
 	}
-	header := make([]byte, 44)
-	copy(header, "RIFF")
-	binary.LittleEndian.PutUint32(header[4:], ^uint32(0))
-	copy(header[8:], "WAVEfmt ")
-	binary.LittleEndian.PutUint32(header[16:], 16)
-	binary.LittleEndian.PutUint16(header[20:], 1)
-	binary.LittleEndian.PutUint16(header[22:], uint16(channels))
-	binary.LittleEndian.PutUint32(header[24:], uint32(rate))
-	binary.LittleEndian.PutUint32(header[28:], uint32(rate)*uint32(channels)*2)
-	binary.LittleEndian.PutUint16(header[32:], uint16(channels*2))
-	binary.LittleEndian.PutUint16(header[34:], 16)
-	copy(header[36:], "data")
-	binary.LittleEndian.PutUint32(header[40:], ^uint32(0))
+	if channels == 1 {
+		return nil, nil // Raw s16le defaults to mono.
+	}
+	header := make([]byte, 68)
+	copy(header, "caff")
+	binary.BigEndian.PutUint16(header[4:], 1)
+	copy(header[8:], "desc")
+	binary.BigEndian.PutUint64(header[12:], 32)
+	binary.BigEndian.PutUint64(header[20:], math.Float64bits(float64(rate)))
+	copy(header[28:], "lpcm")
+	binary.BigEndian.PutUint32(header[32:], 2) // Little-endian integer samples.
+	binary.BigEndian.PutUint32(header[36:], uint32(channels*2))
+	binary.BigEndian.PutUint32(header[40:], 1) // One frame per packet.
+	binary.BigEndian.PutUint32(header[44:], uint32(channels))
+	binary.BigEndian.PutUint32(header[48:], 16)
+	copy(header[52:], "data")
+	binary.BigEndian.PutUint64(header[56:], math.MaxUint64) // Unknown size, followed by a zero edit count.
 	return header, nil
 }
 
@@ -234,9 +251,14 @@ func playWithProgress(ctx context.Context, file *os.File, format string, offset 
 	return playDecoded(ctx, file, size, format, offset, report, h)
 }
 
-// frames comes from offsetFrames, so the result cannot exceed the valid offset.
+// Very long recordings can outlast the range of a time.Duration.
 func frameOffset(frames int64, rate uint32) time.Duration {
-	return time.Duration(frames/int64(rate))*time.Second + time.Duration(frames%int64(rate))*time.Second/time.Duration(rate)
+	seconds := frames / int64(rate)
+	fraction := time.Duration(frames%int64(rate)) * time.Second / time.Duration(rate)
+	if seconds > int64((math.MaxInt64-fraction)/time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(seconds)*time.Second + fraction
 }
 
 func offsetFrames(offset time.Duration, rate uint32, frames int64) int64 {
@@ -254,11 +276,11 @@ func offsetFrames(offset time.Duration, rate uint32, frames int64) int64 {
 
 // PlayPCMFrom replays retained PCM16 starting at a complete sample frame.
 // The caller owns the immutable recording and its underlying descriptor.
-func PlayPCMFrom(ctx context.Context, source *io.SectionReader, rate, channels int, offset time.Duration) error {
-	return playPCMFrom(ctx, source, rate, channels, offset, systemHelpers())
+func PlayPCMFrom(ctx context.Context, source *io.SectionReader, rate, channels int, offset time.Duration, report func(time.Duration)) error {
+	return playPCMFrom(ctx, source, rate, channels, offset, report, systemHelpers())
 }
 
-func playPCMFrom(ctx context.Context, source *io.SectionReader, rate, channels int, offset time.Duration, h helpers) error {
+func playPCMFrom(ctx context.Context, source *io.SectionReader, rate, channels int, offset time.Duration, report func(time.Duration), h helpers) error {
 	if source == nil || offset < 0 {
 		return ErrInvalidAudio
 	}
@@ -273,5 +295,37 @@ func playPCMFrom(ctx context.Context, source *io.SectionReader, rate, channels i
 	if start == source.Size() {
 		return ctx.Err()
 	}
-	return playPCM(ctx, io.NopCloser(io.NewSectionReader(source, start, source.Size()-start)), rate, channels, h)
+	// FFplay can exit while the device still holds the last speech samples.
+	// Only the player receives these extra frames. The file and its clock end at the original sample.
+	remaining := io.NewSectionReader(source, start, source.Size()-start)
+	tail := io.LimitReader(pcmSilence{}, PCMPlaybackTailFrames(rate, channels)*align)
+	if report != nil {
+		end := frameOffset(source.Size()/align, uint32(rate))
+		notify := report
+		atEnd := false
+		report = func(position time.Duration) {
+			if !atEnd {
+				atEnd = position >= end
+				notify(min(position, end))
+			}
+		}
+	}
+	return streamPCM(ctx, io.NopCloser(io.MultiReader(remaining, tail)), rate, channels, frameOffset(start/align, uint32(rate)), report, h)
+}
+
+// PCMPlaybackTailFrames gives the player up to 150 ms to drain the device queue.
+// Limit only generated silence. Normal 192 kHz, eight-channel PCM gets the full tail.
+func PCMPlaybackTailFrames(rate, channels int) int64 {
+	const maxPaddingBytes = 512 * 1024
+	if rate <= 0 || channels <= 0 {
+		return 0
+	}
+	return min((int64(rate)*150+999)/1000, maxPaddingBytes/(int64(channels)*2))
+}
+
+type pcmSilence struct{}
+
+func (pcmSilence) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
 }

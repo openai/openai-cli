@@ -375,12 +375,7 @@ func (m *audioWorkbench) measuredWaveformRows(height, marker int) []string {
 	boundary := m.selectedBoundary()
 	wave, levels := audioWaveformRows(m.result.analysis.Peaks, m.waveformWidth(), max(3, height), boundary, true)
 	middle := len(wave) / 2
-	// Connect the measured columns only at zero amplitude, keeping all peak tips.
-	axis := []rune(waveformCenterline.Replace(wave[middle]))
-	last := len(axis) - 1
-	axis[0], axis[last] = '╶', '╴'
-	axis[marker] = '┃'
-	wave[middle] = string(axis)
+	connectWaveformAxis(wave, marker)
 	if height == 1 {
 		wave = wave[middle : middle+1]
 	}
@@ -396,20 +391,7 @@ func (m *audioWorkbench) measuredWaveformRows(height, marker int) []string {
 }
 
 func (m *audioWorkbench) timelineRail(width, marker int) string {
-	if marker <= 0 {
-		start := "╶"
-		if marker == 0 {
-			start = "╺"
-		}
-		return "  " + m.borderStyle().Render(start+strings.Repeat("─", width-2)+"╴")
-	}
-	// The heavier elapsed stroke stays distinct on terminals without color.
-	played := "╺" + strings.Repeat("━", marker-1)
-	if marker == width-1 {
-		return "  " + m.elapsedWaveformStyle().Render(played+"╸")
-	}
-	return "  " + m.elapsedWaveformStyle().Render(played+"╾") +
-		m.borderStyle().Render(strings.Repeat("─", width-marker-2)+"╴")
+	return "  " + audioTimelineRail(width, marker, m.borderStyle(), m.elapsedWaveformStyle())
 }
 
 func (m *audioWorkbench) playbackVerb() string {

@@ -22,11 +22,27 @@ For multilingual audio, repeat `--languages` to supply language hints to `gpt-tr
 For example, `--languages en --languages es` sends two entries in `languages[]`.
 Models that accept a single input language use `--language`, which sends the separate `language` field.
 
+## Translate a recording
+
+Use [Realtime translation](audio-workbench.md#translate-a-recording-in-a-script) with FFmpeg and a named recording.
+The CLI waits for the last translated caption before writing the result.
+A failed session exits unsuccessfully and leaves stdout empty.
+
+```sh
+openai audio translate --file sample.wav --model gpt-realtime-translate
+openai --format json audio translate --file sample.wav --model gpt-realtime-translate --target-language fr
+```
+
+The default target language is English. The JSON result contains a single `text` field.
+Realtime translation provides no timestamps or subtitle files.
+
+## Legacy timestamps and subtitles
+
 Use `whisper-1` with `verbose_json` for word and segment timestamps.
 Use `gpt-4o-transcribe-diarize` with `diarized_json` for speaker labels and segment timestamps.
-These options use different model contracts. The translation endpoint returns English text.
+The legacy translation endpoint returns English text.
 The [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models)
-schedules `whisper-1` and `gpt-4o-transcribe-diarize` for removal on February 26, 2027.
+lists February 26, 2027 as the shutdown date for these models and `/v1/audio/translations`.
 
 ```sh
 openai audio transcribe --file sample.wav --model whisper-1 --response-format verbose_json --timestamp-granularity segment --timestamp-granularity word
@@ -37,6 +53,8 @@ openai audio translate --file sample.wav --model whisper-1 --response-format ver
 Readable segment groups keep each speaker, timestamp, text, and additional field together.
 Timestamps include readable times and original seconds. Word details remain available below the transcript.
 Explicit `--format json` preserves the complete response structure.
+
+## Streamed transcripts and text output
 
 Streamed transcript deltas appear immediately. A matching final text snapshot
 does not repeat the transcript. Revised final text is labeled as an update.
@@ -53,6 +71,16 @@ a JSON string.
 openai --format raw audio:transcriptions create --file sample.wav --model whisper-1 --response-format srt > captions.srt
 ```
 
+## Speech output
+
+Use [Realtime speech](audio-workbench.md) for new WAV or PCM recordings.
+
+```sh
+openai audio speak --model gpt-realtime-2.1-mini --voice coral --input 'Hello' --response-format wav --output speech.wav
+```
+
+The [speech guide](https://developers.openai.com/api/docs/guides/text-to-speech) lists January 6, 2027 as the shutdown date for the legacy speech models.
+The following examples use the legacy Speech API.
 Speech SSE shows an audio-size summary and retains usage and other metadata.
 No audio is played automatically. Explicit JSON, JSONL, YAML, pretty and explore
 formats retain event payloads; `--transform` retains extraction behavior.
@@ -72,5 +100,4 @@ its final event is incomplete. Unknown events remain visible. Raw speech SSE
 is checked for failures while its bytes are copied; a saved partial file is
 not reported as a successful download.
 
-These examples use existing commands and flags. Model and response-format
-support still depends on the API. There are no image features or new credentials.
+Model and response format support depend on the API.

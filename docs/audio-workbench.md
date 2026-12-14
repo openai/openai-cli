@@ -188,16 +188,25 @@ See [transcript output](transcript-output.md) for finite transcription and trans
 openai audio translate-live
 ```
 
-The terminal opens with **Start microphone** selected. Press Enter to start. Speak when the screen shows **Listening**.
-Press Space to stop capture and live playback. The CLI collects the final captions and audio for replay or saving.
+The terminal starts on **Start microphone**. **Output** shows the system playback device when available.
+Press P to play a local test tone. Press Enter to start capture.
+Speak when the terminal shows **Listening**.
+Press M to release the microphone while translated audio continues playing. Press M again to resume capture.
+Press Space once to stop capture. The CLI waits for final captions and finishes playing any remaining speech.
+While **Finishing translation…** appears, press S to queue a save or Space to queue replay when audio is available.
 
-Use Left or Right to choose **Audio file** or **Typed text**. Press Enter to enter a file path or text.
-Press Enter to apply the input. Press Enter again on the translation action to submit it.
-Choose **Translate into** to change the target language. Open **More settings** for models, playback, and the save folder.
-Typed text uses the Responses API.
+Use Left or Right to choose **Audio file** or **Typed text**.
+Press Enter to edit the input. In the file field, press Tab to complete a path.
+Press Enter to apply the input. Press Enter on **Translate file** or **Translate text** to submit it.
+Typed text uses the Responses API. The CLI sends the text literally, including a leading `@`.
 
-If the request fails before it produces output, the form shows the cause and selects **Retry translation**.
-Press Enter to retry with the same input. If the session received captions or audio, you can still save them.
+Choose **To** to change the target language.
+Press Ctrl+S to change the models, playback, noise reduction, or save folder.
+Press `?` to see more shortcuts. Use F1 while editing.
+The CLI estimates the original language from captions. It shows a hint when the language matches your target.
+
+If a request fails before producing output, the form selects **Retry translation**.
+Press Enter to retry with the same input. You can save any captions or audio from an interrupted session.
 
 Audio input requires FFmpeg. Audio playback requires FFplay. Use `--no-playback` for captions without speaker output.
 On macOS, allow microphone access for your terminal when the system prompts you.
@@ -206,13 +215,30 @@ On Windows, supply the DirectShow microphone name with `--input-device`. Linux u
 ```sh
 openai audio translate-live --target-language es
 openai audio translate-live --file recording.wav --target-language fr
+openai audio translate-live --timing
 ```
 
-After translation, press `?` for more shortcuts. Press T to read the full transcript.
-Press Tab to switch between original and translated text.
-Press P to replay translated audio. Use Left or Right before replay to select a start time.
-Press S to save the result. Set `--output-dir` to choose its parent folder.
-The CLI saves captions and any translated audio in a new private directory.
+With `--timing`, the CLI prints capture, caption, and playback times when you exit `audio translate-live`.
+The player clock measures playback progress. It cannot confirm that you heard the audio.
+
+### Replay and save a translation
+
+Press Space on the result to play, pause, or resume translated audio.
+Use Left or Right to seek while paused. Press T to read the full transcript.
+Press Tab to switch between original and translated captions.
+
+Press S to save the result to Translation History.
+The CLI creates a private directory for the captions and any translated WAV audio.
+Use `--output-dir` to choose the parent folder.
+If you stop a file before it finishes, Translation History marks the saved result **Partial**.
+For microphone recordings, the CLI shortens trailing silence of at least one second to 250 ms.
+It preserves pauses between phrases.
+
+Press H after saving to open Translation History with that result selected.
+You can also choose **Translation history** from setup to browse the current save folder.
+Press Enter to open a result. Press P to replay its audio.
+Voice Studio keeps speech History separately.
+On the result screen, press Esc to return to setup or Q to exit. Save first to keep the result.
 
 ### Share browser-tab audio
 
@@ -242,14 +268,30 @@ A failed replacement attempt preserves the previous recording until new translat
 Clear removes the current browser recording. Browser recordings do not enter speech History.
 Ctrl+C closes the local page's connection and removes its private launch file.
 
-For English translation of a saved recording, the file translation endpoint currently accepts `whisper-1`.
+## Translate a recording in a script
+
+Use `audio translate` with `gpt-realtime-translate` for a saved recording.
+The CLI requires FFmpeg and a named local file with a supported extension, such as `.wav` or `.mp3`.
+Realtime cannot read audio from stdin.
 
 ```sh
-openai audio translate --file recording.wav --model whisper-1
+openai audio translate --file recording.wav --model gpt-realtime-translate
+openai audio translate --file recording.wav --model gpt-realtime-translate --target-language fr --response-format text > french.txt
+openai --format json audio translate --file recording.wav --model gpt-realtime-translate
 ```
 
+The CLI sends audio at playback speed and waits for the final translation before printing the text.
+It skips playback and Translation History.
+The default target language is English. Set `--target-language` to choose another language.
+The default response format is JSON. The CLI displays readable text automatically.
+Use `--format json` to keep the `{"text":"..."}` object or `--response-format text` for plain text.
+
+Realtime does not support `--prompt`, `--temperature`, subtitle formats, or timestamp output.
+The legacy `--model whisper-1` route still supports English translation through `/v1/audio/translations`.
 OpenAI plans to retire both `whisper-1` and `/v1/audio/translations` on February 26, 2027.
 See the [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models).
+
+## Speech History
 
 Speech History groups recordings by local date and shows one prompt row per recording. Date headings use pale sky blue in dark terminals and the darker blue accent in light terminals.
 Search History by clip text, voice, format, or local recording date. Search ignores letter case.

@@ -88,6 +88,7 @@ func configureCompletionValues(root *cli.Command) {
 	bindCreate("embeddings", "model", openai.EmbeddingModelTextEmbedding3Large, openai.EmbeddingModelTextEmbedding3Small)
 	bindCreate("moderations", "model", openai.ModerationModelOmniModerationLatest)
 	bindCreate("audio:transcriptions", "model", openai.AudioModelGPTTranscribe)
+	bindCreate("audio:translations", "model", modeldefaults.Translation, "whisper-1")
 	bindCreate("audio:speech", "model", modeldefaults.Speech, openai.SpeechModelGPT4oMiniTTS)
 	bindCreate("embeddings", "encoding-format",
 		string(openai.EmbeddingNewParamsEncodingFormatFloat), string(openai.EmbeddingNewParamsEncodingFormatBase64))

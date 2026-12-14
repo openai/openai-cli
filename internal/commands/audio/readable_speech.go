@@ -48,7 +48,7 @@ func ConfigureSpeech(root *cli.Command, presentation func(context.Context, *cli.
 		case *requestflag.Flag[string]:
 			switch f.Name {
 			case "model":
-				f.Usage = "The composer defaults to " + realtimeSpeechModel + " through the Realtime API. Choose a Speech API ID such as gpt-4o-mini-tts, tts-1, or tts-1-hd to use the Speech endpoint."
+				f.Usage = "The composer defaults to " + realtimeSpeechModel + " through the Realtime API. Choose a Speech API ID such as gpt-4o-mini-tts, tts-1, or tts-1-hd to use the Speech endpoint. These Speech API models retire January 6, 2027."
 			case "input":
 				f.Usage = "Text to read aloud. Speech API models accept up to 4096 characters."
 			case "response-format":

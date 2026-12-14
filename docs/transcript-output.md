@@ -3,13 +3,16 @@
 Finite transcription and translation responses show the complete transcript first.
 Each segment then groups its text, speaker, timestamps, and details together.
 Readable output applies in terminals and pipes.
-These examples use existing commands and flags.
+For plain transcripts, use `gpt-transcribe`.
+For translated text, use [Realtime file translation](audio-workbench.md#translate-a-recording-in-a-script).
+Neither workflow supplies Whisper word timestamps.
+The following timestamp examples use legacy models that OpenAI plans to retire on February 26, 2027.
 
 ```sh
 openai audio transcribe --file meeting.wav --model gpt-4o-transcribe-diarize --response-format diarized_json --chunking-strategy auto
 ```
 
-For example, the readable output includes:
+The CLI groups the speaker and times under each segment.
 
 ```text
 Thanks for calling. I need help.
@@ -66,8 +69,7 @@ Plain text, SRT, VTT, and streaming retain the [existing audio presentation](rea
 These transcript formatting rules do not change model defaults, request inputs, or streaming behavior.
 
 The [speech-to-text guide](https://developers.openai.com/api/docs/guides/speech-to-text#speaker-diarization) documents these API options.
-Diarization requires chunking for inputs longer than 30 seconds; `auto` selects server chunking.
+Diarization requires chunking for inputs longer than 30 seconds. Use `auto` for server chunking.
 The diarization model does not support `timestamp_granularities`.
-OpenAI plans to retire `whisper-1` and `gpt-4o-transcribe-diarize` on February 26, 2027.
 See the [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models).
-Synthetic CLI checks verify presentation and request construction, not live model access.
+Synthetic CLI checks verify presentation and request construction. Live model access requires a separate check.

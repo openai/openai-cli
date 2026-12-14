@@ -175,7 +175,7 @@ func newAudioWorkbench(ctx context.Context, command *cli.Command, next cli.Actio
 	return m
 }
 
-func (m *audioWorkbench) Init() tea.Cmd { return tea.RequestBackgroundColor }
+func (m *audioWorkbench) Init() tea.Cmd { return nil } // The inline frame requests the background color.
 func audioTick() tea.Cmd {
 	return tea.Tick(200*time.Millisecond, func(t time.Time) tea.Msg { return audioWorkTick(t) })
 }
