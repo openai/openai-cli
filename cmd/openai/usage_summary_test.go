@@ -265,13 +265,14 @@ func TestMainUsageSummaryValidatesBeforeRequests(t *testing.T) {
 		{"--from", costReportFrom},
 		{"--from", costReportFrom, "--to", costReportTo, "--timezone", "America/Los_Angeles"},
 		{"--since", "7d", "--from", costReportFrom, "--to", costReportTo},
-		{"--since="}, {"--project-id="}, {"--project-id=synthetic-usage-report-admin"}, {"--project", "proj_a", "--project-id", "proj_b"},
+		{"--since="}, {"--since", "last-month"}, {"--project-id="}, {"--project-id=synthetic-usage-report-admin"}, {"--project", "proj_a", "--project-id", "proj_b"},
 		{"--format", "raw"}, {"--transform", "requests"}, {"--raw-output"}, {"extra"},
 	} {
 		args := append([]string{"openai", "usage", "summary"}, flags...)
 		got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), args...)
 		require.NotZero(t, got.code, "%v: %+v", flags, got)
 		require.Empty(t, got.stdout, "%v", flags)
+		require.NotContains(t, got.stderr, "--period", "%v", flags)
 	}
 }
 

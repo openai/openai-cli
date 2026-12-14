@@ -27,7 +27,11 @@ func TestMainExploreStandaloneSelection(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	for _, tc := range []struct{ name, query, key, want string }{
+	for _, tc := range []struct{ name, input, key, want string }{
+		{"catalog", "", "enter", "openai admin GROUP | COMMAND"},
+		{"workflow", "\t", "enter", "openai org costs report --period last-month"},
+		{"back to catalog", "\t\t", "enter", "openai admin GROUP | COMMAND"},
+		{"preview", "invite a teammate", "enter", "Invite a teammate · Offline preview"},
 		{"list", "skills list", "enter", "openai skills list [FLAGS]"},
 		{"required input", "files delete", "enter", "Required request inputs: --file-id"},
 		{"file permissions", "files permissions", "enter", "Uploads require Files Write."},
@@ -37,7 +41,7 @@ func TestMainExploreStandaloneSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			child := exec.CommandContext(ctx, python, "-I", "-B", "testdata/explore_selection.py", binary, tc.query, tc.key)
+			child := exec.CommandContext(ctx, python, "-I", "-B", "testdata/explore_selection.py", binary, tc.input, tc.key)
 			child.Env = []string{
 				"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "TERM=xterm-256color", "NO_COLOR=1",
 				"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_CLI_NO_UPDATE_CHECK=1", "OPENAI_CLI_NO_AUTO_UPDATE=1",

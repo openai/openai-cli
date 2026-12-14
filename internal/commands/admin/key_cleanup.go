@@ -49,7 +49,7 @@ func keyCleanupCommand(policy Options, adminKeys bool) *cli.Command {
 			"completion-root-flag-values": map[string][]string{"format": {"auto", "text", "json"}},
 			"help-content": clihelp.Content{Description: "Preview keys by their recorded last use. Unknown last use always skips deletion. Review the exact IDs before applying. Each invocation deletes at most one key.",
 				Examples: []clihelp.Example{
-					{Description: "Review keys with old or unknown last use.", Command: example + " --unused-before 2025-01-01"},
+					{Description: "Review keys with old or unknown last use to find stale keys.", Command: example + " --unused-before 2025-01-01"},
 					{Description: "Delete one reviewed stale key.", Command: example + " --unused-before 2025-01-01 --key-id key_example --apply --yes"},
 				}},
 		},

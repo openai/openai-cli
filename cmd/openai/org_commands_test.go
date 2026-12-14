@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -207,6 +209,110 @@ func TestMainOrgReportRoutes(t *testing.T) {
 			require.Contains(t, got.stdout, tc.field)
 			require.Positive(t, count.Load())
 		})
+	}
+}
+
+func TestMainOrgReportsLastMonth(t *testing.T) {
+	before := time.Now().UTC()
+	checkMonth := func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		start, err := strconv.ParseInt(query.Get("start_time"), 10, 64)
+		assert.NoError(t, err)
+		end, err := strconv.ParseInt(query.Get("end_time"), 10, 64)
+		assert.NoError(t, err)
+		until := time.Unix(end, 0).UTC()
+		assert.Equal(t, 1, until.Day())
+		assert.EqualValues(t, 0, end%86400)
+		assert.Equal(t, until.AddDate(0, -1, 0).Unix(), start)
+		assert.False(t, until.After(time.Now()))
+		assert.True(t, before.Before(until.AddDate(0, 1, 0)))
+		_, _ = io.WriteString(w, `{"object":"page","data":[],"has_more":false,"next_page":null}`)
+	}
+	costs, costRequests := costReportServer(t, checkMonth)
+	usage, usageRequests := usageReportFixture(t, "embeddings", "project_id", checkMonth)
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(costs), "openai", "org", "costs", "report", "--period", "last-month")
+	require.Zero(t, got.code, got.stderr)
+	require.EqualValues(t, 1, costRequests.Load())
+	got = runMainDispatchWithEnv(t, "bash", usageReportEnv(usage), "openai", "org", "usage", "report", "--period", "last-month", "--activity", "embeddings")
+	require.Zero(t, got.code, got.stderr)
+	require.EqualValues(t, 1, usageRequests.Load())
+}
+
+func TestMainOrgReportRejectsUnsafeLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		row  string
+	}{
+		{"currency", []string{"costs", "report"}, `{"object":"organization.costs.result","project_id":"proj_demo","amount":{"value":1,"currency":"synthetic-usage-report-admin"}}`},
+		{"line item", []string{"costs", "report", "--group-by", "line-item"}, `{"object":"organization.costs.result","line_item":"prefix-synthetic-usage-report-project","amount":{"value":1,"currency":"usd"}}`},
+		{"project", []string{"usage", "report", "--activity", "completions"}, `{"object":"organization.usage.completions.result","project_id":"synthetic-usage-report-admin","num_model_requests":1,"input_tokens":5,"output_tokens":2}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == summaryCostsPath {
+					_, _ = io.WriteString(w, costReportPage(tc.row, "", false))
+					return
+				}
+				_, _ = io.WriteString(w, usageReportPage(tc.row, "", false))
+			})
+			for _, format := range [][]string{{"--format", "text"}, {"--format", "json"}, {"--export", "csv"}} {
+				args := append([]string{"openai", "org"}, tc.args...)
+				args = append(args, "--from", costReportFrom, "--to", costReportTo, "--format-error", "json")
+				got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), append(args, format...)...)
+				require.Equal(t, 1, got.code, "%v", format)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "invalid report label")
+				require.Contains(t, got.stderr, "OPENAI_BASE_URL")
+				require.NotContains(t, got.stderr, "synthetic-usage-report-")
+			}
+		})
+	}
+}
+
+func TestMainOrgReportChecksComparisonLabels(t *testing.T) {
+	server, seen := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+		row := ""
+		if r.URL.Query().Get("start_time") == costReportStart {
+			row = `{"object":"organization.costs.result","project_id":"proj_demo","amount":{"value":1,"currency":"synthetic-cost-report-admin"}}`
+		}
+		_, _ = io.WriteString(w, costReportPage(row, "", false))
+	})
+	got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), "openai", "org", "costs", "report",
+		"--from", costReportTo, "--to", "2026-10-15", "--compare", "previous")
+	require.EqualValues(t, 2, seen.Load())
+	require.Equal(t, 1, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "invalid report label")
+	require.Contains(t, got.stderr, "OPENAI_BASE_URL")
+	require.NotContains(t, got.stderr, "synthetic-cost-report-admin")
+}
+
+func TestMainOrgReportKeepsAPIKeyIDs(t *testing.T) {
+	server, _ := usageReportFixture(t, "completions", "api_key_id", func(w http.ResponseWriter, r *http.Request) {
+		row := `{"object":"organization.usage.completions.result","api_key_id":"key_1234567890","num_model_requests":1,"input_tokens":5,"output_tokens":2}`
+		_, _ = io.WriteString(w, usageReportPage(row, "", false))
+	})
+	got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), "openai", "org", "usage", "report",
+		"--period", "last-month", "--activity", "completions", "--group-by", "api-key", "--format", "json")
+	require.Zero(t, got.code, got.stderr)
+	require.Contains(t, got.stdout, "key_1234567890")
+	require.Empty(t, got.stderr)
+}
+
+func TestMainOrgReportPeriodValidation(t *testing.T) {
+	for _, resource := range []string{"costs", "usage"} {
+		for _, args := range [][]string{
+			{"--period="}, {"--period", "30d"}, {"--period", "last-month", "--since", "30d"},
+			{"--period", "last-month", "--from", "2026-09-01", "--to", "2026-10-01"},
+			{"--period", "last-month", "--to="}, {"--since", "last-month"},
+		} {
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=http://127.0.0.1:1", "OPENAI_ADMIN_KEY=synthetic-admin"},
+				append([]string{"openai", "org", resource, "report"}, args...)...)
+			require.Equal(t, 1, got.code, "%s %v: %+v", resource, args, got)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, "--period", "%s %v", resource, args)
+		}
 	}
 }
 

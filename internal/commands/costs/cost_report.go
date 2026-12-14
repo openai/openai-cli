@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
@@ -25,6 +24,7 @@ import (
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -46,11 +46,10 @@ func Register(root *cli.Command, options Options) {
 			Metadata: map[string]any{
 				admin.CredentialsRequiredMetadata: true,
 				"help-content": clihelp.Content{
-					Description: "Requires an organization Admin API key. Start is inclusive; end is exclusive. " +
-						"The Costs API reports whole UTC days. Both dates must start at midnight UTC. " +
-						"Reads every page before printing a report. Repeat --project-id to filter by project. " +
-						"Supports --format text or json, or --export csv. " +
-						"Does not read stdin or support --transform or --raw-output.",
+					Description: "Requires an organization Admin API key. The Costs API uses whole UTC days. " +
+						"Both dates must start at midnight UTC, even with --timezone. Repeat --project-id to filter. " +
+						"Terminal reports look up project names when permitted. " +
+						"Use --format json or --export csv for IDs and exact amounts.",
 					Examples: []clihelp.Example{
 						{Description: "Report the last 30 complete UTC days:", Command: "costs report --since 30d"},
 						{Description: "Compare the last 30 days with the preceding 30 days:", Command: "costs report --since 30d --compare previous"},
@@ -62,11 +61,12 @@ func Register(root *cli.Command, options Options) {
 			Flags: []cli.Flag{
 				&cli.StringFlag{Name: "from", Usage: "Inclusive start date, YYYY-MM-DD (requires --to)", OnlyOnce: true},
 				&cli.StringFlag{Name: "to", Usage: "Exclusive end date, YYYY-MM-DD (requires --from)", OnlyOnce: true},
+				&cli.StringFlag{Name: "period", Usage: "Use last-month for the previous UTC calendar month", OnlyOnce: true},
 				&cli.StringFlag{Name: "since", Usage: "Last N complete UTC days, for example 30d", OnlyOnce: true},
 				&cli.StringFlag{Name: "timezone", Usage: "Timezone for both dates. Both local midnights must coincide with midnight UTC.", Value: "UTC", OnlyOnce: true},
 				&cli.StringFlag{Name: "compare", Usage: "Compare with the previous equal-length period or YYYY-MM-DD..YYYY-MM-DD", OnlyOnce: true},
 				&cli.StringFlag{Name: "group-by", Usage: "Group costs by project or line-item", Value: "project", OnlyOnce: true},
-				&cli.StringSliceFlag{Name: "project-id", Usage: "Include only this exact project ID; repeat for multiple projects"},
+				&cli.StringSliceFlag{Name: "project-id", Usage: "Include only this exact project ID. Repeat for multiple projects."},
 				&cli.StringFlag{Name: "export", Usage: "Write CSV to stdout: csv; use without --format", OnlyOnce: true},
 			},
 			Action: func(ctx context.Context, command *cli.Command) error { return handleCostReport(ctx, command, options) },
@@ -79,6 +79,7 @@ type costReport struct {
 	ComparisonPeriod *ReportRange           `json:"comparison_period,omitempty"`
 	GroupBy          transform.CostGrouping `json:"group_by"`
 	Rows             []transform.CostRow    `json:"rows"`
+	totalUnavailable bool
 }
 
 func handleCostReport(parent context.Context, command *cli.Command, policies Options) (err error) {
@@ -111,10 +112,7 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 			return &localcommands.LocalError{Message: "--project-id requires a nonempty project ID"}
 		}
 	}
-	if command.IsSet("since") && (command.IsSet("from") || command.IsSet("to") || command.String("since") == "") {
-		return &localcommands.LocalError{Message: "Use --since with a day count such as 30d and omit --from and --to."}
-	}
-	from, to, err := reporting.ResolveDates(command.String("from"), command.String("to"), command.String("since"), time.Now())
+	from, to, err := reporting.ResolveDates(command, "")
 	if err != nil {
 		return &localcommands.LocalError{Message: err.Error(), Cause: err}
 	}
@@ -186,13 +184,44 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	secrets := request.ConfiguredCredentials(root, os.LookupEnv)
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if request.ReflectsCredential(row.Currency, secrets) ||
+			(row.Label != nil && request.ReflectsCredential(*row.Label, secrets)) {
+			return &localcommands.LocalError{Message: "The Costs API returned an invalid report label. The CLI wrote no report. " +
+				"Check any --base-url or OPENAI_BASE_URL override before retrying."}
+		}
+	}
+	report := costReport{ReportRange: period, ComparisonPeriod: comparison, GroupBy: group, Rows: rows}
+	if format == "text" && terminal.IsWriterTerminal(root.Writer) && len(rows) > 0 {
+		totals, err := current.CurrencyTotals(ctx, baseline, rows)
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// A cross-project sum can exceed the precision budget even when every
+		// individual group fits. Keep the valid rows in that case.
+		report.totalUnavailable = err != nil
+		var names map[string]string
+		if group == transform.CostByProject {
+			ids := make(map[string]bool)
+			for _, row := range rows {
+				if row.Label != nil && *row.Label != "" {
+					ids[*row.Label] = true
+				}
+			}
+			names = admin.ReportProjectNames(ctx, command, client.Admin.Organization.Projects, options, ids)
+		}
+		report.Rows = terminalRows(rows, totals, names)
+	}
 	// Restore ordinary interrupt handling before a potentially blocked stdout write.
 	// The caller's context still controls output; Ctrl+C can terminate a blocked pipe.
 	stop()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	report := costReport{ReportRange: period, ComparisonPeriod: comparison, GroupBy: group, Rows: rows}
 	if err := writeCostReport(parent, root.Writer, format, report); err != nil {
 		return &localcommands.LocalError{Message: "Could not write the cost report. Output may be incomplete; check the output file or pipe.", Cause: err}
 	}
@@ -318,11 +347,17 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 		csvOut.Flush()
 		return csvOut.Error()
 	default:
-		if _, err := fmt.Fprintf(out, "Period: %s to %s %s (end exclusive)\n", report.From, report.To, report.Timezone); err != nil {
+		dates := func(period ReportRange) string {
+			if terminal.IsWriterTerminal(destination) {
+				return reporting.DateRange(period.StartTime, period.EndTime, period.Timezone)
+			}
+			return fmt.Sprintf("%s to %s %s (end exclusive)", period.From, period.To, period.Timezone)
+		}
+		if _, err := fmt.Fprintln(out, "Period:", dates(report.ReportRange)); err != nil {
 			return err
 		}
 		if previous := report.ComparisonPeriod; previous != nil {
-			if _, err := fmt.Fprintf(out, "Comparison: %s to %s %s (end exclusive)\n", previous.From, previous.To, previous.Timezone); err != nil {
+			if _, err := fmt.Fprintln(out, "Comparison:", dates(*previous)); err != nil {
 				return err
 			}
 		}
@@ -330,7 +365,14 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 			_, err := io.WriteString(out, "No cost records.\n")
 			return err
 		}
-		return writeCostReportTable(ctx, out, report)
+		if err := writeCostReportTable(ctx, out, report); err != nil {
+			return err
+		}
+		if report.totalUnavailable {
+			_, err := io.WriteString(out, "Total unavailable. The combined amount exceeds the exact precision limit.\n")
+			return err
+		}
+		return nil
 	}
 }
 

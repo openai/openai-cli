@@ -44,7 +44,7 @@ func Register(root *cli.Command) {
 		Metadata:    map[string]any{localcommands.LocalUtilityMetadata: true, "help-command-section": "Local tools"},
 		Usage:       "Search local CLI commands and examples without running them.",
 		ArgsUsage:   "[SEARCH_TERMS...]",
-		Description: "Pass search terms to print matching commands and examples, ranked by relevance. Search works offline and in pipes.\n\nWithout search terms, browse commands alphabetically. Type to search. Arrow keys choose a command. Without shell integration, Enter shows its help. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
+		Description: "Browse all commands alphabetically with the arrow keys. Type to search the full catalog. With an empty search, press Tab to view common workflows or return to all commands. Without shell integration, Enter shows help. Escape cancels. Press Ctrl+G to expand or compact the panel. Use --full-screen to start expanded.\n\nPass search terms to print matching commands and examples. Search works offline and in pipes.\nWith shell integration, zsh and fish put the selection at your prompt. In Bash 4.3+, press Ctrl+X, then Tab to insert it. If you installed a standalone binary, press F2 when offered to set up insertion.",
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: "full-screen", Usage: "Start interactive search expanded to fill the terminal."},
 			&cli.BoolFlag{Name: "suggestions", Hidden: true},
@@ -124,11 +124,41 @@ var taskPhrases = map[string][]commandsuggest.TaskPhrase{
 		{Text: "voice cloning"},
 	},
 	"audio voices delete": {{Text: "delete a custom voice", AnyWordOrder: true}},
+	"admin org projects create production --geography eu --dry-run": {
+		{Text: "create a production project"},
+		{Text: "create production project"},
+	},
+	"org members invite alice@example.com --project production --dry-run": {
+		{Text: "invite a teammate"},
+		{Text: "invite teammate"},
+	},
+	"org costs report --period last-month": {
+		{Text: "how much did I spend last month"},
+		{Text: "how much did we spend last month"},
+		{Text: "what did I spend last month"},
+		{Text: "what did we spend last month"},
+	},
+	// The bare audit checks owner access. Only the example asks for last use.
+	"org audit --unused-before 2026-09-01": {
+		{Text: "stale keys"},
+		{Text: "stale API keys"},
+		{Text: "stale project keys"},
+		{Text: "stale project API keys"},
+		{Text: "unused keys"},
+		{Text: "unused API keys"},
+		{Text: "unused project keys"},
+		{Text: "which keys are unused"},
+		{Text: "which keys are stale"},
+		{Text: "which API keys are unused"},
+		{Text: "which API keys are stale"},
+		{Text: "which project keys are unused"},
+		{Text: "which project keys are stale"},
+	},
 }
 
 func exploreCandidates(root *cli.Command, native, bash, shell string) []commandsuggest.Candidate {
 	help := commandsuggest.CatalogHelp{Command: clihelp.SearchCommandText, Flag: clihelp.SearchFlagText}
-	return commandsuggest.Catalog(root, native, taskPhrases, help, clihelp.VisibleCommands, func(command *cli.Command, path string) []commandsuggest.Candidate {
+	catalog := commandsuggest.Catalog(root, native, taskPhrases, help, clihelp.VisibleCommands, func(command *cli.Command, path string) []commandsuggest.Candidate {
 		// Search examples describe queries, not additional destinations.
 		if path == "explore" {
 			return nil
@@ -143,6 +173,8 @@ func exploreCandidates(root *cli.Command, native, bash, shell string) []commands
 		}
 		return candidates
 	})
+	labelWorkflows(root, catalog, native)
+	return catalog
 }
 
 func commandExplore(ctx context.Context, command *cli.Command) error {
@@ -271,6 +303,12 @@ func commandExplore(ctx context.Context, command *cli.Command) error {
 	}
 	if err := clihelp.WriteCommandHelp(ctx, selected.HelpCommand(root), output); err != nil {
 		return exploreFailure("Could not display help for the selected command.", 1, err)
+	}
+	if selected.Workflow != nil {
+		if err := writeWorkflow(command, output, selected.Candidate); err != nil {
+			commandsuggest.Invalidate(command)
+			return exploreFailure("Could not display the selected workflow.", 1, err)
+		}
 	}
 	return nil
 }

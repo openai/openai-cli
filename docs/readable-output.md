@@ -51,6 +51,44 @@ In a terminal, `openai admin admin-api-keys list` shows the name, owner, masked
 key, and complete Admin key ID. Readable output uses `[redacted]` for the masked
 key. Choose `--format text` for inventory details such as creation and expiry.
 
+## Extract structured data
+
+Save this example as `extract.json`. Use a model that supports structured outputs in your project.
+
+```json
+{
+  "model": "gpt-4.1-mini",
+  "input": "Extract the item and quantity from: 3 notebooks.",
+  "store": false,
+  "text": {
+    "format": {
+      "type": "json_schema",
+      "name": "order",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "item": {"type": "string"},
+          "quantity": {"type": "integer"}
+        },
+        "required": ["item", "quantity"],
+        "additionalProperties": false
+      }
+    }
+  }
+}
+```
+
+Run the command with an API key that can create responses. This request can incur charges.
+
+```sh
+openai responses create --request-file extract.json --answer-only
+```
+
+The schema requests a JSON object. `--answer-only` prints the answer without the response metadata.
+A successful answer can look like `{"item":"notebooks","quantity":3}`.
+Check the exit status before parsing the answer.
+
 ## Confirming a destructive action
 
 In an interactive terminal, the CLI names the action and its target before sending the request.

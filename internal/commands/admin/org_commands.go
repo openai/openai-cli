@@ -54,7 +54,15 @@ func RegisterOrgCommands(root *cli.Command, policy Options) {
 		usage    string
 	}{{admin.Command("usage"), "Report organization activity by project, user, key, or model."}, {root.Command("costs"), "Report organization costs by project or line item."}} {
 		if report.resource != nil && report.resource.Command("report") != nil {
-			org.Commands = append(org.Commands, orgGroup(report.resource.Name, report.usage, commands.CloneResourceCommand(report.resource.Command("report"))))
+			task := commands.CloneResourceCommand(report.resource.Command("report"))
+			if content, ok := task.Metadata["help-content"].(clihelp.Content); ok {
+				content.Examples = []clihelp.Example{{
+					Description: "Report the previous calendar month in UTC.",
+					Command:     "org " + report.resource.Name + " report --period last-month",
+				}}
+				task.Metadata["help-content"] = content
+			}
+			org.Commands = append(org.Commands, orgGroup(report.resource.Name, report.usage, task))
 		}
 	}
 	if audit := admin.Command("audit"); audit != nil {

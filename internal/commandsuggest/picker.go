@@ -27,6 +27,7 @@ var ErrCanceled = errors.New("command selection canceled")
 
 type commandPicker struct {
 	candidates      []Candidate
+	workflowView    bool
 	search          *searchIndex
 	matches         []int
 	query           []rune
@@ -85,8 +86,20 @@ func (m *commandPicker) checkWindowSize() (resize tea.Cmd, ready bool) {
 	return func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} }, false
 }
 
+func (m *commandPicker) canSwitchViews() bool {
+	return len(m.query) == 0 && len(m.search.workflows) != 0
+}
+
+func (m *commandPicker) showingWorkflows() bool {
+	return m.workflowView && len(m.query) == 0
+}
+
 func (m *commandPicker) filter() {
-	m.matches = m.search.search(string(m.query))
+	if m.showingWorkflows() {
+		m.matches = m.search.workflows
+	} else {
+		m.matches = m.search.search(string(m.query))
+	}
 	m.selected = 0
 }
 
@@ -134,6 +147,12 @@ func (m *commandPicker) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.String() {
+		case "tab":
+			if !msg.IsRepeat && m.canSwitchViews() {
+				m.workflowView = !m.workflowView
+				m.filter()
+			}
+			return m, nil
 		case "f2":
 			m.confirmSetup = m.setupPrompt != "" && m.width >= 40 && m.height >= 12
 			return m, nil
@@ -396,9 +415,13 @@ func (m *commandPicker) View() (view tea.View) {
 	if m.height-8-leadingRows-frameRows-footerGapRows-len(footer) < 1 {
 		footerGapRows = 0
 	}
-	rows := min(6, m.height-8-leadingRows-frameRows-footerGapRows-len(footer))
+	available := m.height - 8 - leadingRows - frameRows - footerGapRows - len(footer)
+	rows := min(6, available)
 	count := fmt.Sprintf("%d commands", len(m.matches))
-	if len(m.query) > 0 {
+	if m.showingWorkflows() {
+		rows = min(len(m.matches), available)
+		count = fmt.Sprintf("Workflows %d/%d · Tab all commands", m.selected+1, len(m.matches))
+	} else if len(m.query) > 0 {
 		count = fmt.Sprintf("%d matches", len(m.matches))
 		if len(m.matches) == 1 {
 			count = "1 match"
@@ -406,7 +429,18 @@ func (m *commandPicker) View() (view tea.View) {
 	} else if len(m.matches) == 1 {
 		count = "1 command"
 	}
-	title := ansi.Truncate(m.title, width-ansi.StringWidth(count)-1, "…")
+	if !m.workflowView && m.canSwitchViews() {
+		const hint = "Tab workflows · "
+		if ansi.StringWidth(m.title+"  "+hint+count) <= width {
+			count = hint + count
+		}
+	}
+	title := m.title
+	if m.showingWorkflows() && ansi.StringWidth(title+" "+count) > width {
+		title = "Workflows"
+		count = fmt.Sprintf("%d/%d · Tab A–Z", m.selected+1, len(m.matches))
+	}
+	title = ansi.Truncate(title, width-ansi.StringWidth(count)-1, "…")
 	header := strong.Render(title) + strings.Repeat(" ", width-ansi.StringWidth(title)-ansi.StringWidth(count)) + muted.Render(count)
 	queryLine, queryCursor := m.queryView(width)
 	queryText := strings.TrimPrefix(queryLine, "Search  ")
@@ -420,7 +454,10 @@ func (m *commandPicker) View() (view tea.View) {
 	lines = append(lines, header, queryLine, rule)
 	detailWidth := width - 2
 	details := []string{"", "", ""}
-	if len(m.matches) > 0 {
+	if m.showingWorkflows() {
+		c := m.candidates[m.matches[m.selected]]
+		details = workflowDetails(c, detailWidth)
+	} else if len(m.matches) > 0 {
 		candidate := m.candidates[m.matches[m.selected]]
 		description := candidate.Description
 		if description == "" {
@@ -459,7 +496,21 @@ func (m *commandPicker) View() (view tea.View) {
 		line := ""
 		if index < len(m.matches) {
 			candidate := m.candidates[m.matches[index]]
-			label := ansi.Truncate(highlightQuery(candidate.Command, words, index == m.selected), width-2, "…")
+			var label string
+			if m.showingWorkflows() {
+				w := candidate.Workflow
+				gap := width - 2 - ansi.StringWidth(w.Title) - ansi.StringWidth(w.Requires)
+				label = ansi.Truncate(w.Title, width-2, "…")
+				if gap >= 2 {
+					access := w.Requires
+					if index != m.selected {
+						access = muted.Render(access)
+					}
+					label += strings.Repeat(" ", gap) + access
+				}
+			} else {
+				label = ansi.Truncate(highlightQuery(candidate.Command, words, index == m.selected), width-2, "…")
+			}
 			line = "  " + label
 			if index == m.selected {
 				line = "› " + label
@@ -517,6 +568,28 @@ func (m *commandPicker) View() (view tea.View) {
 	view.Cursor = tea.NewCursor(cursorX, cursorY)
 	view.Cursor.Shape = tea.CursorBar
 	return view
+}
+
+func workflowDetails(c Candidate, width int) []string {
+	// Split at a space so flags such as --dry-run stay intact. When the
+	// command exceeds two rows, show the omitted middle and keep its tail.
+	first := ansi.Truncate(c.Command, width, "")
+	preview := []string{first}
+	if first != c.Command {
+		if i := strings.LastIndexByte(first, ' '); i > 0 && c.Command[len(first)] != ' ' {
+			first = first[:i]
+		}
+		tail := strings.TrimPrefix(c.Command[len(first):], " ")
+		if n := ansi.StringWidth(tail) - width; n > 0 {
+			tail = ansi.TruncateLeft(tail, n+1, "…")
+		}
+		preview = []string{first, tail}
+	}
+	note := c.Workflow.Detail
+	if ansi.StringWidth(c.Workflow.Title+"  "+c.Workflow.Requires) > width {
+		note = c.Workflow.Requires + " · " + note
+	}
+	return append(preview, ansi.Truncate(note, width, "…"))
 }
 
 func (m *commandPicker) closingRows() int {

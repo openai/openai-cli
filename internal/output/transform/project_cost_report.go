@@ -298,6 +298,39 @@ func (a *CostAccumulator) RowsComparedTo(ctx context.Context, baseline *CostAccu
 	return rows, nil
 }
 
+// CurrencyTotals sums the unrounded groups in report order. Keep each currency
+// separate and use the same decimal precision rules as the individual rows.
+func (a *CostAccumulator) CurrencyTotals(ctx context.Context, baseline *CostAccumulator, rows []CostRow) ([]CostRow, error) {
+	sum := func(source *CostAccumulator) (*CostAccumulator, error) {
+		if source == nil {
+			return nil, nil
+		}
+		result := NewCostAccumulator(source.grouping, source.window.start, source.window.end)
+		for _, row := range rows {
+			key := costKey{currency: row.Currency}
+			group := key
+			if row.Label != nil {
+				group.label, group.assigned = *row.Label, true
+			}
+			amount, err := result.amount(key).add(ctx, source.amount(group))
+			if err != nil {
+				return nil, err
+			}
+			result.totals[key] = amount
+		}
+		return result, nil
+	}
+	current, err := sum(a)
+	if err != nil {
+		return nil, err
+	}
+	previous, err := sum(baseline)
+	if err != nil {
+		return nil, err
+	}
+	return current.RowsComparedTo(ctx, previous)
+}
+
 func (a *CostAccumulator) amount(key costKey) costDecimal {
 	if amount, ok := a.totals[key]; ok {
 		return amount

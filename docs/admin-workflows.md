@@ -54,6 +54,24 @@ The admin help links to local context, organization workflows, and project setup
 Use `openai profile --help` to save or switch defaults.
 Use `openai org --help` to browse common workflows.
 
+Run `openai explore` to browse all commands without an API key.
+Press **Tab** with an empty search to see [workflow previews](command-insertion.md#workflow-previews).
+You can also search by task. The first two suggested commands preview changes without making API requests.
+
+```sh
+openai explore "create a production project"
+openai explore "invite a teammate"
+openai explore "how much did I spend last month?"
+openai explore "which keys are unused?"
+```
+
+Use `openai org costs report --period last-month` for the previous UTC calendar month.
+Use `openai org usage report --period last-month --group-by model` to see usage by model.
+The terminal shows current project names when the Admin API key can list projects.
+For exact IDs and values, use `--format json` or `--export csv`.
+For `openai org audit --unused-before 2026-09-01`, replace the example date with your UTC cutoff.
+The audit also checks project health. It reports unknown last use separately and never deletes keys.
+
 | Job | Terminal command | Public API or local operation | Result or limit |
 | --- | --- | --- | --- |
 | Select an organization or project | `openai profile set work --organization org_example --project proj_example` | Local profile registry | Create the profile first. Activate it with `openai profile activate work`. |
