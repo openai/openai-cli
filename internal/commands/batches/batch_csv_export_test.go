@@ -22,7 +22,8 @@ import (
 // Export is read-only on the API. The batch's original input proves every
 // source row belongs to this batch, even when some requests have no result.
 func exportBatchCSV(ctx context.Context, client openai.Client, options []option.RequestOption, batch gjson.Result, sourcePath, destPath string) (err error) {
-	if err := validateBatchCSVResults(batch); err != nil {
+	files, err := batchCSVFiles(batch)
+	if err != nil {
 		return err
 	}
 	if _, statErr := os.Lstat(destPath); !errors.Is(statErr, os.ErrNotExist) {
@@ -37,10 +38,37 @@ func exportBatchCSV(ctx context.Context, client openai.Client, options []option.
 	if err != nil {
 		return err
 	}
-	if err := writeBatchCSVResults(ctx, client, options, batch, sourcePath, file, nil); err != nil {
+	if err := writeBatchCSVResults(ctx, client, options, files, sourcePath, file, nil); err != nil {
 		return err
 	}
 	return saveBatchCSVResults(ctx, file, destPath)
+}
+
+func TestBatchCSVExportRejectsAmbiguousFileIDBeforeReadingFiles(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request: %s", r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	client := openai.NewClient(option.WithAPIKey("synthetic-export-key"), option.WithBaseURL(server.URL), option.WithUnsafeAllowHTTP())
+	for _, selection := range []string{"input", "output", "error"} {
+		t.Run(selection, func(t *testing.T) {
+			dir := t.TempDir()
+			src, dest := filepath.Join(dir, "tickets.csv"), filepath.Join(dir, "results.csv")
+			require.NoError(t, os.WriteFile(src, []byte("message\nhello\n"), 0600))
+			batch := gjson.Parse(fmt.Sprintf(`{"status":"completed","input_file_id":"input","output_file_id":"output","error_file_id":null,"%s\u005ffile_id":"file_wrong"}`, selection))
+			err := exportBatchCSV(t.Context(), client, nil, batch, src, dest)
+			require.ErrorContains(t, err, "invalid "+selection+" file ID")
+			require.NoFileExists(t, dest)
+		})
+	}
+}
+
+func TestBatchCSVRejectsAmbiguousStatus(t *testing.T) {
+	batch := gjson.Parse(`{"status":"completed","status":"in_progress","input_file_id":"input","output_file_id":"output"}`)
+	files, err := batchCSVFiles(batch)
+	require.Error(t, err)
+	require.Empty(t, files)
 }
 
 func TestBatchCSVExportReordersAndRetainsEveryRow(t *testing.T) {

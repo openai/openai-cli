@@ -18,6 +18,7 @@ type batchSubmission struct {
 	Stage               string
 	InputFileID         string
 	Batch               *openai.Batch
+	RepeatedOutcome     bool
 	Rejected, Uncertain bool
 }
 
@@ -73,27 +74,41 @@ func submitBatchRequest(ctx context.Context, client openai.Client, options []opt
 		}
 		uploadOptions = append(uploadOptions, option.WithMaxRetries(0))
 		state.Stage = "upload"
-		file, err := client.Files.New(ctx, openai.FileNewParams{}, uploadOptions...)
-		if err != nil {
+		var uploadResponse batchObjectResponse
+		if _, err := client.Files.New(ctx, openai.FileNewParams{}, uploadResponse.options(uploadOptions)...); err != nil {
 			return state, err
 		}
-		if file == nil || file.ID == "" {
-			return state, batchError("The upload response did not contain a file ID.")
+		inputFileID = batchResponseID(uploadResponse.object())
+		if inputFileID == "" {
+			return state, batchError("The upload response did not contain a file ID that the CLI could verify.")
 		}
-		inputFileID = file.ID
 	}
 	state.InputFileID = inputFileID
 	state.Stage = "create"
 	createOptions := append(options[:len(options):len(options)], option.WithJSONSet("input_file_id", inputFileID), option.WithMaxRetries(0))
-	batch, err := client.Batches.New(ctx, openai.BatchNewParams{}, createOptions...)
-	if err != nil {
+	var createResponse batchObjectResponse
+	if _, err := client.Batches.New(ctx, openai.BatchNewParams{}, createResponse.options(createOptions)...); err != nil {
 		return state, err
 	}
-	if batch == nil || batch.ID == "" {
-		return state, batchError("The batch creation response did not contain a batch ID.")
+	receipt := createResponse.object()
+	id := batchResponseID(receipt)
+	if id == "" {
+		return state, batchError("The batch creation response did not contain a batch ID that the CLI could verify.")
 	}
-	state.Batch = batch
+	if !batchMatchesInput(receipt, inputFileID) {
+		return state, batchError("The batch creation response did not match the submitted input file ID.")
+	}
+	var batch openai.Batch
+	if err := batch.UnmarshalJSON(createResponse.body); err != nil || batch.ID != id {
+		return state, batchError("The CLI could not verify the batch creation response.")
+	}
+	state.Batch = &batch
 	state.Stage = "receipt"
+	// A bad status must not discard a verified ID or invite another submission.
+	if batchOutcomeRepeated(receipt) {
+		state.RepeatedOutcome = true
+		return state, batchError("The batch creation response repeated a status or request count field.")
+	}
 	return state, nil
 }
 

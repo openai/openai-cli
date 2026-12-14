@@ -3,10 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/commands/vectorstores"
 	"github.com/openai/openai-go/v4"
+	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
@@ -24,6 +26,20 @@ func configureVectorStoreWorkspace(root *cli.Command) {
 			}
 			client := openai.NewClient(append(GetDefaultRequestOptions(command), options...)...)
 			return vectorstores.NewService(client), nil
+		},
+		WriteStore: func(ctx context.Context, cmd *cli.Command, store *openai.VectorStore) error {
+			root := cmd.Root()
+			opts := ShowJSONOpts{
+				Context: ctx, Operation: "(resource) vector_stores > (method) create", Title: "vector-stores duplicate",
+				OutputKind: OutputResponse, Format: root.String("format"), ExplicitFormat: root.IsSet("format"),
+				RawOutput: root.Bool("raw-output"), Transform: root.String("transform"),
+				Stdout: root.Writer, Stderr: root.ErrWriter,
+			}
+			if resolvedOutputFormat(opts) == "text" && opts.Transform == "" && !opts.RawOutput {
+				_, err := fmt.Fprintf(root.Writer, "Created %s. Check indexing with openai vector-stores files list %s.\n", store.ID, store.ID)
+				return err
+			}
+			return ShowJSON(gjson.Parse(store.RawJSON()), opts)
 		},
 		ErrorMessage: func(err error) string {
 			var apierr *openai.Error

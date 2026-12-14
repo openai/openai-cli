@@ -293,7 +293,13 @@ func TestMainDispatchAPIPermissionBatchPartialCollection(t *testing.T) {
 	// and connection; do not repeat collection or submit a replacement batch.
 	corrected.Store(true)
 	errorPath := filepath.Join(directory, "error.jsonl")
-	recovered := runReadableCommand(t, server, "batches", "download", "--batch-id", "batch_synthetic", "--file", "error", "--output", errorPath)
+	_, hint, found := strings.Cut(result.stderr, "batches download ")
+	hint, _, complete := strings.Cut(hint, "NEW_PATH")
+	if !found || !complete || hint != "--batch-id=batch_synthetic --file error --output " {
+		t.Fatalf("missing retry arguments: %q", result.stderr)
+	}
+	args := append(strings.Fields("batches download "+hint), errorPath)
+	recovered := runReadableCommand(t, server, args...)
 	if recovered.code != 0 || recovered.stderr != "" || retrieved.Load() != 2 || outputRequests.Load() != 1 || errorRequests.Load() != 2 || mutations.Load() != 0 {
 		t.Fatalf("separate download recovery failed: result=%+v retrieve=%d output=%d error=%d mutations=%d", recovered, retrieved.Load(), outputRequests.Load(), errorRequests.Load(), mutations.Load())
 	}

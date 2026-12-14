@@ -118,7 +118,8 @@ func TestProjectRecordTimestampsUsesNestedFileDiscriminator(t *testing.T) {
 
 func TestUserTableUsesLocalTimestamp(t *testing.T) {
 	operation := "(resource) admin.organization.users > (method) list"
-	raw := `{"object":"organization.user","id":"user_fixture","name":"Synthetic","added_at":1781135168,"counter":9007199254740993}`
+	// With no name, email or role, the dynamic table shows the timestamp and counter.
+	raw := `{"object":"organization.user","id":"user_fixture","added_at":1781135168,"counter":9007199254740993}`
 	table, err := ProjectRecordTable(t.Context(), operation, []gjson.Result{gjson.Parse(raw)})
 	require.NoError(t, err)
 	for i, column := range table.Headers {

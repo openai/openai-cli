@@ -105,8 +105,7 @@ func fetchBatchBrowsePage(ctx context.Context, client openai.Client, options []o
 		if ctx.Err() != nil {
 			return false
 		}
-		id := item.Get("id")
-		if !item.IsObject() || id.Type != gjson.String || id.Str == "" {
+		if batchResponseID(item) == "" || batchOutcomeRepeated(item) {
 			invalid = true
 			return false
 		}
@@ -117,7 +116,7 @@ func fetchBatchBrowsePage(ctx context.Context, client openai.Client, options []o
 		return batchBrowsePage{}, err
 	}
 	if invalid {
-		return batchBrowsePage{}, batchError("The API returned a Batch without an ID. Refresh the browser to retry.")
+		return batchBrowsePage{}, batchError("The API returned an invalid batch ID or repeated status or count fields. Refresh the browser to retry.")
 	}
 	if more.Bool() {
 		if len(page.items) == 0 || page.items[len(page.items)-1].Get("id").Str == after {
@@ -312,15 +311,10 @@ func (w workflow) runBatchBrowser(ctx context.Context, cmd *cli.Command, client 
 }
 
 func (w workflow) renderBatchBrowserAction(ctx context.Context, cmd *cli.Command, client openai.Client, options []option.RequestOption, id string, actions *batchBrowserScreen, show func(context.Context, *batchBrowserScreen) error, beforeOutput func(context.Context) error, body io.Writer) error {
-	var raw []byte
-	opts := append(options[:len(options):len(options)], option.WithResponseBodyInto(&raw))
-	if _, err := client.Batches.Get(ctx, id, opts...); err != nil {
+	batch, err := fetchBatchBrowserDetails(ctx, client, options, id)
+	if err != nil {
 		return err
 	}
-	if !gjson.ValidBytes(raw) || !gjson.ParseBytes(raw).IsObject() || gjson.ParseBytes(raw).Get("id").Str != id {
-		return batchError("The API returned invalid Batch details. Return to the action menu and retry Batch details.")
-	}
-	batch := gjson.ParseBytes(raw)
 	actions.setOverview(batch)
 	action := actions.chosen
 	if action == "refresh" {
@@ -333,7 +327,11 @@ func (w workflow) renderBatchBrowserAction(ctx context.Context, cmd *cli.Command
 		action = "output"
 	}
 	if selection, save := strings.CutPrefix(action, "save:"); save {
-		if batch.Get(selection+"_file_id").Str == "" {
+		fileID, err := batchFileID(batch, selection)
+		if err != nil {
+			return err
+		}
+		if fileID == "" {
 			title, message := batchBrowserMissingFile(batch, selection)
 			if err := writeBatchBrowserSection(ctx, body, title, message); err != nil {
 				return err
@@ -382,13 +380,17 @@ func (w workflow) renderBatchBrowserAction(ctx context.Context, cmd *cli.Command
 				}
 			}
 		}
-		if batch.Get(selection+"_file_id").Str == "" && !showDiagnostics {
+		fileID, err := batchFileID(batch, selection)
+		if err != nil {
+			return err
+		}
+		if fileID == "" && !showDiagnostics {
 			title, message := batchBrowserMissingFile(batch, selection)
 			if err := writeBatchBrowserSection(ctx, body, title, message); err != nil {
 				return err
 			}
-		} else if batch.Get(selection+"_file_id").Str != "" {
-			if err := w.browseBatchRecords(ctx, cmd, client, options, batch, selection, actions, show, beforeOutput); err != nil {
+		} else if fileID != "" {
+			if err := w.browseBatchRecords(ctx, cmd, client, options, batch, selection, fileID, actions, show, beforeOutput); err != nil {
 				return err
 			}
 		}

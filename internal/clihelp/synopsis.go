@@ -164,7 +164,14 @@ func positionalHelpFlags(command *cli.Command, flags []cli.Flag) []cli.Flag {
 	return positionals
 }
 
+// PathAlternative names a flag that can supply a required path input.
+func PathAlternative(command *cli.Command, name string) string {
+	alternatives, _ := command.Metadata["help-path-alternative"].(map[string]string)
+	return alternatives[name]
+}
+
 func synopsisInputNote(command *cli.Command) string {
+	var flagOnly []string
 	var names, keys []string
 	for _, flag := range command.VisibleFlags() {
 		required, ok := flag.(interface{ IsRequiredAsFlagOrStdin() bool })
@@ -191,7 +198,12 @@ func synopsisInputNote(command *cli.Command) string {
 		if key == "" && !input.IsBodyRoot() {
 			continue
 		}
-		names = append(names, "--"+flag.Names()[0])
+		label := "--" + flag.Names()[0]
+		if alt := PathAlternative(command, flag.Names()[0]); alt != "" {
+			label += " or --" + alt
+			flagOnly = append(flagOnly, "--"+alt)
+		}
+		names = append(names, label)
 		if key != "" && !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
@@ -199,7 +211,12 @@ func synopsisInputNote(command *cli.Command) string {
 	if len(names) == 0 {
 		return ""
 	}
-	note := "Required request inputs: " + strings.Join(names, ", ") + ". Supply them through flags or piped JSON/YAML."
+	note := "Required request inputs: " + strings.Join(names, ", ") + "."
+	if len(flagOnly) > 0 {
+		note += " Pass " + strings.Join(flagOnly, ", ") + " as a flag only."
+	} else {
+		note += " Supply them through flags or piped JSON/YAML."
+	}
 	if len(positionalHelpFlags(command, command.VisibleFlags())) > 0 {
 		note += " The shown positional arguments can replace their matching flags."
 	}

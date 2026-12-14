@@ -94,7 +94,7 @@ func TestMainBatchSubmitInterruptedMutation(t *testing.T) {
 }
 
 func TestMainBatchSubmitFailedReceiptPreservesCreatedID(t *testing.T) {
-	for _, failure := range []string{"interrupt", "closed_pipe"} {
+	for _, failure := range []string{"interrupt", "closed_pipe", "ambiguous_timeout"} {
 		t.Run(failure, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "input.jsonl")
 			if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
@@ -109,12 +109,20 @@ func TestMainBatchSubmitFailedReceiptPreservesCreatedID(t *testing.T) {
 					io.WriteString(w, `{"id":"file_synthetic_uploaded"}`)
 					return
 				}
+				if failure == "ambiguous_timeout" {
+					io.WriteString(w, `{"id":"batch_confirmed","status":"completed","status":"failed","future_data":"`+strings.Repeat("x", 8<<20)+`"}`)
+					return
+				}
 				json.NewEncoder(w).Encode(map[string]any{"id": "batch_confirmed", "status": "validating", "future_data": strings.Repeat("x", 8<<20)})
 			}))
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			child := batchesWorkflowProcess(t, ctx, server, "--format", "json", "batches", "submit", "--file", path, "--endpoint", "/v1/responses", "--completion-window", "24h")
+			args := []string{"--format", "json", "batches", "submit", "--file", path, "--endpoint", "/v1/responses", "--completion-window", "24h"}
+			if failure == "ambiguous_timeout" {
+				args = append(args, "--wait", "--wait-timeout", "1s")
+			}
+			child := batchesWorkflowProcess(t, ctx, server, args...)
 			stdout, err := child.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -134,6 +142,9 @@ func TestMainBatchSubmitFailedReceiptPreservesCreatedID(t *testing.T) {
 				if err := child.Process.Signal(os.Interrupt); err != nil {
 					t.Fatal(err)
 				}
+			} else if failure == "ambiguous_timeout" {
+				// Leave stdout full. The deadline starts as soon as creation succeeds.
+				wantExit = 124
 			} else if err := stdout.Close(); err != nil {
 				t.Fatal(err)
 			}

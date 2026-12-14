@@ -44,6 +44,7 @@ func ConfigureCommand(root *cli.Command) {
 	configureCertificateCompatibility(root)
 	configureAudioVoices(root)
 	configureVectorStoreSearch(root)
+	configureVectorStoreNames(root)
 	requestconfig.ConfigureRootFlags(root)
 	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
 	auth.Register(root)
@@ -87,10 +88,15 @@ func ConfigureCommand(root *cli.Command) {
 	configureAgentsSessionCreation(root)
 	configureDecisionsReplay(root)
 	// Configure reviewed generated actions before compatibility routes clone their flags.
-	for _, route := range [][2]string{{"responses", "create"}, {"chat:completions", "create"}, {"responses:input-tokens", "count"}} {
-		if resource := root.Command(route[0]); resource != nil {
-			if action := resource.Command(route[1]); action != nil {
+	for _, route := range []struct{ resource, action, path string }{
+		{"responses", "create", "/responses"},
+		{"chat:completions", "create", "/chat/completions"},
+		{"responses:input-tokens", "count", "/responses/input_tokens"},
+	} {
+		if resource := root.Command(route.resource); resource != nil {
+			if action := resource.Command(route.action); action != nil {
 				requestconfig.EnableRequestFile(action)
+				configureRequestPreview(action, route.path)
 			}
 		}
 	}

@@ -55,6 +55,9 @@ Press `p` in batch details or a request record to print it into shell scrollback
 
 For scripts, use `list`, `retrieve`, `results`, and `--format json`.
 The browser requires an interactive terminal and readable output.
+Use your terminal's paste command for long instructions or paths.
+Terminals with bracketed paste send the text as one event.
+Sending each character as a separate keystroke can fill the browser's 64-event queue.
 
 ## Start from a CSV
 
@@ -134,6 +137,10 @@ Direct HTTP 401/403 responses report an access rejection.
 Correct access before retrying the failed operation.
 If upload succeeded, reuse its file ID with `create` instead of repeating `submit`.
 Transport failures, server failures, and redirected access failures can leave the mutation outcome uncertain.
+The CLI also stops for blank or conflicting receipt IDs, or multiple JSON documents in one response.
+An ambiguous upload receipt stops creation. An ambiguous creation receipt stops automatic waiting.
+If only the status or request counts conflict, the CLI keeps the verified batch ID for recovery.
+Use `--format json` without `--transform` to keep the full creation response in this case.
 Check `files list` after an uncertain upload, or `batches list` after uncertain creation.
 Reuse the same connection and project settings.
 Then use `create --input-file-id` if you confirm that no batch exists.
@@ -166,7 +173,7 @@ The expiration example keeps output and error files for one day after each file'
 Omit expiration flags to use the service default.
 Create also accepts `--output-expires-after '{"anchor":"created_at","seconds":86400}'`.
 Omission does not promise indefinite retention.
-The [Batch guide](https://developers.openai.com/api/docs/guides/batch) documents automatic output deletion after 30 days.
+By default, [output and error files](https://developers.openai.com/api/docs/guides/batch) expire 30 days after each file's creation.
 Inspect the file's `expires_at` value for its returned expiration timestamp.
 
 Input files have a separate retention policy.
@@ -183,9 +190,9 @@ The completion window is `24h`.
 Output expiration accepts 3,600 through 2,592,000 seconds, anchored at `created_at`.
 The CLI forwards fields without adding endpoint or model restrictions.
 
-The create reference includes `/v1/videos`.
-However, the [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-03-24-sora-2-video-generation-models-and-videos-api) lists September 24, 2026 as its shutdown date.
-This documentation conflict does not establish current Videos availability.
+The [Batch creation reference](https://developers.openai.com/api/reference/resources/batches/methods/create) lists the supported OpenAI endpoints, including `/v1/images/generations` and `/v1/images/edits`.
+OpenAI [retired the Videos API](https://developers.openai.com/api/docs/guides/your-data) on September 24, 2026.
+The CLI still recognizes `/v1/videos` for compatible servers.
 
 ## Wait and save results
 
@@ -219,6 +226,10 @@ Downloads never overwrite another process's files.
 A new directory uses private permissions. Each new file uses private permissions where the operating system supports them.
 Successful files remain saved if another download fails or local work stops.
 Ordinary download failures still allow the other available file to download.
+If the API repeats a file ID field, the CLI skips that file and exits nonzero.
+If collection hits both a local error and an API error, `--format-error text` reports both.
+For `batches wait`, `--format-error json` preserves the API error object.
+The browser also rejects ambiguous file IDs. CSV export checks all file IDs before fetching any records.
 Ctrl+C stops further local work.
 
 After a partial download, retry only the missing file to a new path:
@@ -249,7 +260,8 @@ For example, extract the exact ID without copying labels:
 openai --transform id --raw-output batches retrieve batch_example
 ```
 
-Readable output includes UTC lifecycle dates, the completion window, and metadata.
+Readable output shows lifecycle dates in your local time zone with the UTC offset.
+It also includes the completion window and metadata.
 Completed batches include the duration from creation to completion.
 Explicit formats and extraction retain the original timestamps and API fields.
 
@@ -316,12 +328,18 @@ openai --transform status --raw-output batches retrieve batch_example --wait
 Progress and create hints use stderr only with human output and terminal stdout/stderr.
 Pipes, extraction, and machine formats for either results or errors receive no progress or hints.
 A successful create can show a follow-up command containing its returned batch ID.
+The CLI omits this hint if the response repeats an ID or contradicts the submitted input file ID.
 Explicit connection or authentication overrides instead show a reminder to reuse those options.
 The CLI never copies private option values into a hint.
 Interruption during final output can leave partial data on stdout.
 
 Wait continues through `validating`, `in_progress`, `finalizing`, and `cancelling`.
 It stops at `completed`, `failed`, `expired`, or `cancelled`.
+Repeated status or request count fields stop the wait before the CLI reports progress or downloads files.
+For a matching batch ID, `--format json`, `jsonl`, and `raw` preserve the full response, including repeated fields.
+The CLI reports the conflict on stderr and exits 1. Check the exit status before processing the response.
+The CLI skips summaries and `--transform` output because they could hide a conflicting value.
+The browser, list watch, and CSV export also reject these ambiguous results.
 An unknown future status prints the response and exits nonzero.
 
 | Wait result | Exit status |
@@ -336,6 +354,13 @@ An unknown future status prints the response and exits nonzero.
 Ordinary retrieve retains its existing HTTP-success exit behavior, regardless of batch status.
 `--wait=false` also retains ordinary retrieval.
 Ctrl+C and SIGTERM stop local work. Neither cancels the remote batch.
+
+The CLI can continue local work after its launcher exits.
+Behavior depends on the operating system, terminal, and supervisor.
+Use the supervisor to stop the CLI child.
+Supervisors should signal only dedicated process groups they control.
+Retrieve the batch's state before resuming.
+
 Inside the interactive explorer, `q` or keyboard Ctrl+C closes the view and retains the batch outcome.
 The wait deadline also stops the explorer.
 Terminal restoration gets up to 200 ms of cleanup time.
@@ -372,7 +397,9 @@ openai batches download batch_example --file input --output original.jsonl
 
 `--file` defaults to `output`; it also accepts `error` and `input`.
 The command retrieves the batch once, then downloads its selected file through Files.
-It works whenever that file ID exists, including partial results.
+`download` and `results` require one JSON response with a single batch ID that matches the requested ID.
+Both commands stop before fetching content if the batch ID or selected file ID is missing or ambiguous.
+You can download partial results when the selected file ID exists.
 An absent file ID or unavailable remote file returns nonzero.
 The command does not wait automatically.
 
@@ -469,9 +496,11 @@ openai --format json batches results batch_example --custom-id example-1 --match
 ```
 
 Readable results omit reviewed configuration fields that repeat request settings.
+They show active image compression and any input transformations.
+Compact results mark the position of encrypted-only reasoning items without printing their ciphertext.
 JSON, JSONL, raw output, and extraction retain the complete selected data.
 Large records and unfamiliar structures use a labeled detailed view.
-The detailed view preserves complete content without imposing a new size limit.
+The detailed view preserves complete content, including any ciphertext, without imposing a new size limit.
 
 The response contains a `data` array and supports normal output formats and extraction.
 The explorer supports interactive inspection when a terminal is available.
@@ -500,7 +529,8 @@ openai files delete file_example
 ```
 
 Deletion removes the file, including its use in vector stores.
-File deletion and batch cancellation are separate operations.
+Use `batches cancel` to request cancellation of an active batch.
+The [Batches API](https://developers.openai.com/api/reference/resources/batches/) does not offer an operation to delete a batch.
 
 ## Access and safety
 

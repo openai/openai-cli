@@ -206,6 +206,8 @@ func (m *workspace) reflow() {
 func (m *workspace) layoutEditor() {
 	label := managementForms[m.page]
 	switch m.page {
+	case "duplicate":
+		label = "New store name"
 	case "create":
 		label = "Store name"
 	case "upload":
@@ -330,6 +332,11 @@ func (m *workspace) View() tea.View {
 	switch m.page {
 	case "stores", "filter":
 		lines = m.storeLines(lines, footer)
+	case "duplicate":
+		lines = append(lines, m.heading("Duplicate store"))
+		lines = append(lines, m.editorLines("New store name")...)
+		lines = append(lines, m.muted().Render("Reindexing may add storage costs."))
+		footer = "Enter review · Esc cancel"
 	case "create":
 		lines = append(lines, m.editorLines("Store name")...)
 		lines = append(lines, m.divider())
@@ -368,7 +375,7 @@ func (m *workspace) View() tea.View {
 		count := m.passageRows()
 		offset := min(m.offset, max(0, len(m.passageLines)-count))
 		lines = append(lines, m.passageLines[offset:min(len(m.passageLines), offset+count)]...)
-		footer = passageFooter
+		footer = m.documentFooter()
 	default:
 		body, hint := m.managementLines()
 		lines = append(lines, body...)
@@ -376,11 +383,11 @@ func (m *workspace) View() tea.View {
 			footer = hint
 		}
 	}
-	if m.note != "" {
+	if m.note != "" || m.clipboard.notice != "" {
 		note := m.feedbackLines()
 		for i := range note {
 			style := m.muted()
-			if i == 0 && m.lastErr != nil {
+			if i == 0 && m.lastErr != nil && m.clipboard.notice == "" {
 				style = m.statusStyle("failed")
 			}
 			note[i] = style.Render(note[i])
@@ -392,6 +399,9 @@ func (m *workspace) View() tea.View {
 
 func (m *workspace) feedbackLines() []string {
 	message, _ := m.storeFeedback()
+	if m.clipboard.notice != "" {
+		message = m.clipboard.notice
+	}
 	if message == "" {
 		return nil
 	}
@@ -417,7 +427,7 @@ func (m *workspace) feedbackLines() []string {
 
 func (m *workspace) passageRows() int {
 	if m.page == "document" {
-		return max(1, m.contentRows(passageFooter)-3-len(m.feedbackLines()))
+		return max(1, m.contentRows(m.documentFooter())-3-len(m.feedbackLines()))
 	}
 	return max(1, m.contentRows(searchPassageFooter)-4-len(m.feedbackLines()))
 }

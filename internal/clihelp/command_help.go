@@ -347,6 +347,10 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 			}
 		}
 	}
+	if request.RequestFileFlag(command) != nil && declaredFlag(command, "dry-run") != nil {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
+	}
 	referenceTitle := "FULL REFERENCE"
 	rows, complete := commonFlagRows(command, example, width)
 	if rows != "" {

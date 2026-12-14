@@ -139,7 +139,11 @@ func (w workflow) submitBatch(ctx context.Context, cmd *cli.Command) (err error)
 			}
 		}
 		if submission.Batch != nil {
-			message = "Batch created: " + strconv.Quote(submission.Batch.ID) + ".\nCould not display its receipt. Retrieve this batch with the same connection and project settings.\nDo not repeat submit."
+			message = "Batch created: " + strconv.Quote(submission.Batch.ID) + ".\n"
+			if !submission.RepeatedOutcome {
+				message += "Could not display its receipt. "
+			}
+			message += "Retrieve this batch with the same connection and project settings.\nDo not repeat submit."
 			if submission.Stage == "wait" {
 				message = "Batch created: " + strconv.Quote(submission.Batch.ID) + ".\nLocal waiting or result collection did not finish successfully.\nResume with batches wait using this batch ID and the same connection and project settings.\nChoose a new --output-dir if result files already exist. Do not repeat submit."
 				if waitState.Stopped {
@@ -234,17 +238,22 @@ func (w workflow) submitBatch(ctx context.Context, cmd *cli.Command) (err error)
 	}
 	client := openai.NewClient(w.options.DefaultRequestOptions(cmd)...)
 	submission, err = submitBatchRequest(ctx, client, options, headers, path, "", snapshot)
-	if err != nil {
+	if err != nil && !submission.RepeatedOutcome {
 		return err
+	}
+	// The wait deadline covers output after creation, even if the receipt
+	// itself prevents the first poll.
+	waitCtx := ctx
+	if timeout := cmd.Duration("wait-timeout"); timeout > 0 {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	if submission.RepeatedOutcome {
+		return w.ambiguousBatchError(waitCtx, cmd, gjson.Parse(submission.Batch.RawJSON()), "create", err)
 	}
 	if cmd.Bool("wait") {
 		submission.Stage = "wait"
-		waitCtx := ctx
-		if timeout := cmd.Duration("wait-timeout"); timeout > 0 {
-			var cancel context.CancelFunc
-			waitCtx, cancel = context.WithTimeout(ctx, timeout)
-			defer cancel()
-		}
 		if w.options.HumanTerminal(waitCtx, cmd.Root()) {
 			if err := w.batchCollectionReceipt(waitCtx, cmd, "Batch created: "+strconv.Quote(submission.Batch.ID)+". Waiting for completion."); err != nil {
 				return err
