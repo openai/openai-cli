@@ -490,6 +490,11 @@ func TestMainFilesWorkflowHelpExplainsPaths(t *testing.T) {
 }
 
 func TestMainFilesWorkflowHelpIncludesExamples(t *testing.T) {
+	group := runMainDispatch(t, "bash", "openai", "files", "--help")
+	require.Zero(t, group.code, group.stderr)
+	require.Contains(t, group.stdout, `files upload "sample file.jsonl" --purpose batch`)
+	require.Contains(t, group.stdout, "files download file-example")
+
 	for _, tc := range []struct{ command, example string }{
 		{"upload", `openai files upload "upload space.txt" --purpose user_data`},
 		{"get", "openai files get file-example"},

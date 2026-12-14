@@ -57,9 +57,9 @@ func Configure(root *cli.Command) {
 	files.Metadata["help-content"] = clihelp.Content{
 		Description: files.Description,
 		Examples: []clihelp.Example{
-			{Description: "Upload a local file:", Command: `files upload "upload space.txt" --purpose user_data`},
-			{Description: "Inspect its metadata:", Command: `files get file-example`},
-			{Description: "Save its contents:", Command: `files download file-example --output "downloaded copy.txt"`},
+			{Description: "Upload a file for Batch:", Command: `files upload "sample file.jsonl" --purpose batch`},
+			{Description: "Inspect its metadata with the returned ID in place of file-example:", Command: `files get file-example`},
+			{Description: "Save its contents using the same file ID:", Command: `files download file-example --output "downloaded copy.txt"`},
 		},
 	}
 	if upload := files.Command("upload"); upload != nil {
