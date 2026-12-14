@@ -74,7 +74,8 @@ func configureStoredCompletions(root *cli.Command) {
 			export.Flags = append(export.Flags, flag)
 		}
 	}
-	export.Flags = append(export.Flags, storedCompletionFilterFlags()...)
+	filters := storedCompletionFilterFlags()
+	export.Flags = append(export.Flags, filters...)
 	request.SetPipedInputValidator(export, validateStoredCompletionFilters)
 	const formatHelp = "Export accepts --format auto or jsonl. Use chat completions list for other formats or field extraction."
 	setCompleteHelpContent(export, clihelp.Content{
@@ -82,7 +83,8 @@ func configureStoredCompletions(root *cli.Command) {
 		Description: "Only completions created with store=true are available. The API filters by model and metadata. " +
 			"The CLI checks dates, text and tool calls locally on every page. Text searches ignore case. All filters must match. " +
 			"Each line preserves the returned choices, metadata and other fields. Input messages stay separate. A failed export can leave partial stdout.",
-		CompactNote:       "Only store=true completions appear. Use --order desc for newest first. Filter all pages by date, text or tool. --input-contains reads input messages separately.",
+		CompactNote:       "Export saves all replies in each matching record (store=true). Input messages stay separate. Use --order desc for newest first.",
+		SearchFilters:     filters,
 		InheritedFlagHelp: map[string]string{"format": formatHelp, "transform": formatHelp, "raw-output": formatHelp},
 		Examples: []clihelp.Example{
 			{Description: "Save all matching pages to a new file", Command: "chat completions export --model model-demo --output completions.jsonl"},
@@ -90,10 +92,20 @@ func configureStoredCompletions(root *cli.Command) {
 		},
 	})
 	setBriefFlagDescriptions(export, map[string]string{
-		"output":   "New JSONL file or - for stdout. Never overwrites a file.",
-		"limit":    "Items per API page. Export always reads all matching pages.",
-		"metadata": "Filter by metadata key-value pairs in JSON or YAML.",
-		"order":    "Timestamp order, asc (default) or desc.",
+		"output":             "New JSONL file or - for stdout. Never overwrites.",
+		"model":              "Filter by model ID.",
+		"limit":              "Items per page. Export reads every page.",
+		"after":              "Start after this completion ID.",
+		"metadata":           "Filter by metadata key-value pairs in JSON or YAML.",
+		"order":              "Timestamp order, asc (default) or desc.",
+		"from":               "On or after this UTC date (YYYY-MM-DD).",
+		"to":                 "Before this UTC date (YYYY-MM-DD).",
+		"input-contains":     "Search input messages. Makes extra requests.",
+		"output-contains":    "Search replies, refusals and audio transcripts.",
+		"tool":               "Match the exact tool name, including case.",
+		"tool-call-contains": "Search tool call IDs, names, arguments or input.",
+		"has-tool-calls":     "Only completions with tool calls.",
+		"no-tool-calls":      "Only completions without tool calls.",
 	})
 	group.Commands = append(group.Commands, export)
 }
