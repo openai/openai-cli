@@ -292,6 +292,28 @@ func TestStoredCompletionLatePageFailure(t *testing.T) {
 
 func TestStoredCompletionHelp(t *testing.T) {
 	for _, route := range []string{"chat completions", "chat:completions"} {
+		short := runMainDispatch(t, "bash", strings.Fields("openai "+route+" export --help")...)
+		require.Zero(t, short.code, "%+v", short)
+		require.Empty(t, short.stderr)
+		overview := strings.Join(strings.Fields(short.stdout), " ")
+		require.Contains(t, overview, "all replies in each matching record")
+		require.Contains(t, overview, "Input messages stay separate.")
+		common := helpSection(short.stdout, "COMMON FLAGS", "SEARCH FILTERS")
+		require.Contains(t, common, "--output, -o")
+		require.Contains(t, common, "--metadata")
+		filters := helpSection(short.stdout, "SEARCH FILTERS", "ALL FLAGS")
+		require.Contains(t, filters, "Only completions with tool calls.")
+		require.Contains(t, filters, "Only completions without tool calls.")
+		var names []string
+		for _, line := range strings.Split(filters, "\n") {
+			if label := strings.TrimSpace(line); strings.HasPrefix(label, "--") {
+				names = append(names, strings.Fields(label)[0])
+			}
+		}
+		require.Equal(t, []string{"--from", "--to", "--input-contains", "--output-contains",
+			"--tool", "--tool-call-contains", "--has-tool-calls", "--no-tool-calls"}, names)
+		require.Contains(t, short.stdout, "openai help --all "+route+" export")
+
 		got := runMainDispatch(t, "bash", strings.Fields("openai help --all "+route+" export")...)
 		require.Zero(t, got.code, "%+v", got)
 		for _, flag := range []string{"--output=PATH", "--model", "--metadata=JSON", "--order", "--limit", "--after", "store=true"} {

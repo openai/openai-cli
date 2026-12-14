@@ -102,6 +102,11 @@ openai org projects bootstrap --name Reports --monthly-spend-limit-cents 500 --d
 ```
 
 Add `--rate-limit MODEL:max_requests_per_1_minute=25` to set a supported model's request limit.
+Use `max_tokens_per_1_day` for ordinary daily tokens and `batch_1_day_max_input_tokens` for daily batch input tokens.
+Setup requires an integer for each requested field in the model's rate-limit record. Zero counts as a value.
+If the initial list omits a requested field or returns null, setup stops before changing rates or granting access.
+Setup may already have created the project. Use its project ID to resume.
+
 Use `--model-permission-mode allow_list` and repeat `--model-id` to replace the full model list.
 Tool switches change only the selected hosted tools.
 Add `--group-id GROUP_ID --group-role-id ROLE_ID` to grant access after the settings pass verification.
