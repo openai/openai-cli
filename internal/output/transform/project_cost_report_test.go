@@ -179,6 +179,7 @@ func TestProjectCostAccumulatorRejectsIncompleteMoneyAndUnknownObjects(t *testin
 		`null`, `[]`, `{}`, `{"object":"organization.costs.result","amount":null}`,
 		`{"object":"organization.costs.result","amount":{"value":1}}`,
 		`{"object":"organization.costs.result","amount":{"currency":"","value":1}}`,
+		`{"object":"organization.costs.result","amount":{"currency":"   ","value":1}}`,
 		`{"object":"organization.costs.result","amount":{"currency":null,"value":1}}`,
 		`{"object":"organization.costs.result","amount":{"currency":123,"value":1}}`,
 		`{"object":"organization.costs.result","amount":{"currency":"usd"}}`,

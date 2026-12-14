@@ -70,8 +70,11 @@ func metricField(metric UsageMetric) string {
 
 // AddPage adds validated records and returns the API continuation information.
 func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, string, error) {
-	page, err := usageObject(ctx, raw, "data", "has_more", "next_page")
+	page, err := usageObject(ctx, raw, "object", "error", "data", "has_more", "next_page")
 	if err != nil {
+		return false, "", err
+	}
+	if err := validateReportEnvelope("page", page["object"], page["error"]); err != nil {
 		return false, "", err
 	}
 	var more *bool
@@ -89,8 +92,11 @@ func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, strin
 		}
 	}
 	for _, rawBucket := range data {
-		bucket, err := usageObject(ctx, rawBucket, "results", "start_time", "end_time")
+		bucket, err := usageObject(ctx, rawBucket, "object", "error", "results", "start_time", "end_time")
 		if err != nil {
+			return false, "", err
+		}
+		if err := validateReportEnvelope("bucket", bucket["object"], bucket["error"]); err != nil {
 			return false, "", err
 		}
 		if err := a.window.validateBucket(bucket["start_time"], bucket["end_time"]); err != nil {

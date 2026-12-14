@@ -106,7 +106,7 @@ func handleSummary(parent context.Context, command *cli.Command, policies Option
 			return &commands.LocalError{Message: "--project-id requires a nonempty project ID"}
 		}
 		if result.ProjectID != "" && id != result.ProjectID {
-			return &commands.LocalError{Message: "--project-id conflicts with the selected project. Use --project to select the same project for both reports."}
+			return &commands.LocalError{Message: "--project-id conflicts with the selected project. Check --project and any OpenAI-Project header, or omit --project-id."}
 		}
 		result.ProjectID = id
 	}

@@ -211,7 +211,7 @@ func TestMainUsageSummaryValidatesBeforeRequests(t *testing.T) {
 		{"--from", costReportFrom},
 		{"--from", costReportFrom, "--to", costReportTo, "--timezone", "America/Los_Angeles"},
 		{"--since", "7d", "--from", costReportFrom, "--to", costReportTo},
-		{"--since="}, {"--project-id="}, {"--project", "proj_a", "--project-id", "proj_b"},
+		{"--since="}, {"--project-id="}, {"--project-id=synthetic-usage-report-admin"}, {"--project", "proj_a", "--project-id", "proj_b"},
 		{"--format", "raw"}, {"--transform", "requests"}, {"--raw-output"}, {"extra"},
 	} {
 		args := append([]string{"openai", "usage", "summary"}, flags...)
@@ -260,7 +260,7 @@ func TestMainUsageSummaryLateCostFailure(t *testing.T) {
 					_, _ = io.WriteString(w, `{"error":{"message":"private detail"}}`)
 				}
 			})
-			got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), "openai", "usage", "summary")
+			got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), "openai", "usage", "summary", "--from", costReportFrom, "--to", costReportTo)
 			require.NotContains(t, got.stdout+got.stderr, "private detail")
 			require.NotContains(t, got.stdout+got.stderr, "123.45")
 			if status == http.StatusForbidden {
@@ -275,4 +275,50 @@ func TestMainUsageSummaryLateCostFailure(t *testing.T) {
 			require.Contains(t, got.stderr, "costs (HTTP "+strconv.Itoa(status)+")")
 		})
 	}
+}
+
+func TestMainUsageSummaryRejectsFalseEmptyPages(t *testing.T) {
+	for _, path := range []string{summaryUsagePath, summaryCostsPath} {
+		for name, page := range map[string]string{
+			"error":             `{"object":"page","error":{"message":"private denial"},"data":[],"has_more":false}`,
+			"wrong page type":   `{"object":"other","data":[],"has_more":false}`,
+			"wrong bucket type": `{"data":[{"object":"other","results":[]}],"has_more":false}`,
+			"bucket error":      `{"data":[{"object":"bucket","error":{"message":"private denial"},"results":[]}],"has_more":false}`,
+		} {
+			t.Run(strings.TrimPrefix(path, "/organization/")+"/"+name, func(t *testing.T) {
+				server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+					switch {
+					case r.URL.Path != path:
+						_, _ = io.WriteString(w, usageReportPage("", "", false))
+					case r.URL.Query().Get("page") == "":
+						_, _ = io.WriteString(w, usageReportPage("", "second", true))
+					default:
+						_, _ = io.WriteString(w, page)
+					}
+				})
+				got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), "openai", "usage", "summary", "--format=json")
+				require.NotZero(t, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "invalid report data")
+				require.NotContains(t, got.stderr, "private denial")
+			})
+		}
+	}
+}
+
+func TestMainUsageSummaryInterruptDuringCosts(t *testing.T) {
+	ready, canceled := make(chan struct{}), make(chan struct{})
+	server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == summaryUsagePath:
+			_, _ = io.WriteString(w, usageReportPage("", "", false))
+		case r.URL.Query().Get("page") == "":
+			_, _ = io.WriteString(w, costReportPage("", "two", true))
+		default:
+			close(ready)
+			<-r.Context().Done()
+			close(canceled)
+		}
+	})
+	checkUsageInterrupt(t, server, ready, canceled, []string{"openai", "usage", "summary", "--format", "json"})
 }
