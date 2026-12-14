@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/apiquery"
@@ -16,6 +14,7 @@ import (
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
+	"golang.org/x/net/http/httpguts"
 )
 
 // PathResolver supplies one required path parameter after validating other request inputs.
@@ -89,22 +88,29 @@ func FlagOptions(
 	}()
 
 	if cmd.Bool("debug") {
-		sensitiveHeaders := slices.Collect(maps.Keys(headers))
 		root := cmd.Root()
+		sensitiveHeaders, headerValues := SensitiveHeaderInputs(root, os.LookupEnv)
 		secrets := ConfiguredCredentials(root, os.LookupEnv)
-		for _, name := range []string{"organization", "project"} {
-			if ContainsCredential(root.String(name), secrets) {
-				sensitiveHeaders = append(sensitiveHeaders, "OpenAI-"+name)
+		selection, configured := ConfiguredProjectContext(root)
+		if !configured {
+			selection.Organization.Value = root.String("organization")
+			selection.Project.Value = root.String("project")
+		}
+		for _, field := range []struct{ header, id string }{
+			{"OpenAI-Organization", selection.Organization.Value},
+			{"OpenAI-Project", selection.Project.Value},
+		} {
+			// The dump trims field whitespace and can rewrite invalid values
+			// before the transport rejects them. Hide invalid fields entirely.
+			id := strings.Trim(field.id, " \t")
+			if !httpguts.ValidHeaderFieldValue(id) || ContainsCredential(id, secrets) || debugmiddleware.ReflectsValue(id, headerValues) {
+				sensitiveHeaders = append(sensitiveHeaders, field.header)
 			}
 		}
-		// The SDK reads environment headers. Match its name parsing so these
-		// values receive the same redaction as explicit header flags.
-		for line := range strings.SplitSeq(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n") {
-			if name, _, ok := strings.Cut(line, ":"); ok {
-				sensitiveHeaders = append(sensitiveHeaders, strings.TrimSpace(name))
-			}
-		}
-		options = append(options, option.WithMiddleware(debugmiddleware.NewRequestLoggerWithOptions(hooks.DebugCapture, sensitiveHeaders...).Middleware()))
+		secrets = append(secrets, headerValues...)
+		logger := debugmiddleware.NewRequestLoggerWithOptions(hooks.DebugCapture, sensitiveHeaders...)
+		logger.ContainsCredential = func(value string) bool { return ReflectsCredential(value, secrets) }
+		options = append(options, option.WithMiddleware(logger.Middleware()))
 	}
 
 	requestContents := requestflag.ExtractRequestContents(cmd)

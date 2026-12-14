@@ -265,7 +265,7 @@ func readableAPIErrorMessage(root *cli.Command, failure error, apierr *openai.Er
 }
 
 func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
-	requestID := clioutput.APIRequestID(apierr)
+	requestID := clioutput.APIRequestID(root, apierr)
 	message := readableAPIStatusMessage(root, failure, apierr, surface, requestID, output...)
 	// Workflow messages contain fixed local stage/outcome guidance. Preserve
 	// the underlying API error for structured formats and error identity.
