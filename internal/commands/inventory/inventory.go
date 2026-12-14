@@ -30,10 +30,13 @@ type family struct {
 	tokens                              []string
 }
 
+// ProjectListResponse.data and the individual GET share the Project schema.
+var projectFamily = family{name: "project", object: "organization.project", id: "id", admin: true, single: true, numbers: []string{"created_at", "archived_at"}, enums: map[string]string{"status": "active archived"}}
+
 // These are reviewed GET operations from api_reference/openapi.transformed.yml.
 // Never discover endpoints, fields, or continuation URLs from response data.
 var families = []family{
-	{name: "project", object: "organization.project", id: "id", admin: true, single: true, numbers: []string{"created_at", "archived_at"}, enums: map[string]string{"status": "active archived"}},
+	projectFamily,
 	{name: "files", path: "files", object: "file", id: "id", numbers: []string{"created_at", "expires_at", "bytes"}, enums: map[string]string{"purpose": "assistants assistants_output batch batch_output fine-tune fine-tune-results vision user_data evals"}},
 	{name: "vector_stores", path: "vector_stores", object: "vector_store", id: "id", numbers: []string{"created_at", "expires_at", "last_active_at", "usage_bytes"}, enums: map[string]string{"status": "expired in_progress completed"}},
 	{name: "users", path: "users", object: "organization.project.user", id: "id", admin: true, numbers: []string{"added_at"}, enums: map[string]string{"role": "owner member"}},
@@ -130,7 +133,7 @@ func (c *collector) readWithin(ctx context.Context, timeout time.Duration, f fam
 	return page, status, err
 }
 
-func collectInventory(ctx context.Context, target scope, selected []string, secrets []string, read readPage) report {
+func collectInventory(ctx context.Context, target scope, selected []string, secrets []string, read readPage, listedProject map[string]any) report {
 	r := report{SchemaVersion: 1, Scope: target, Filters: selected, KeyFilter: "any", Complete: true,
 		Families: []familyResult{}, Omitted: []string{"batches (organization listing scope not verified)", "responses", "conversations", "chat_completions", "assistants_threads", "evals", "fine_tuning", "uploads", "webhooks", "skills", "audio", "models", "vector_store_files", "file_contents", "role_permissions_and_inherited_access", "other_spend_limits", "other_hosted_tools", "organization_resources", "other_unlisted_families"},
 		Redaction: "allowlisted_metadata_only; names, filenames, emails, contents, metadata, key values (including redacted_value), and unknown fields omitted; financial policy and security posture may be retained and are sensitive; identifiers retained"}
@@ -144,8 +147,16 @@ func collectInventory(ctx context.Context, target scope, selected []string, secr
 			r.Families = append(r.Families, familyResult{Name: f.name, Status: "not_selected", Items: []map[string]any{}})
 			continue
 		}
-		remaining := maxPagesPerFamily
-		result := c.pages(ctx, f, target.ProjectID, &remaining)
+		var result familyResult
+		if f.name == "project" && listedProject != nil {
+			// This record came from one validated organization list page.
+			// Count it against the report budget without issuing a second GET.
+			result = familyResult{Name: f.name, Selected: true, Complete: true, Status: "complete", Pages: 1, Items: []map[string]any{listedProject}}
+			c.usedItems++
+		} else {
+			remaining := maxPagesPerFamily
+			result = c.pages(ctx, f, target.ProjectID, &remaining)
+		}
 		if discover {
 			result.Dependency = !requested
 			vectorParent = result
@@ -571,7 +582,7 @@ func projectRecord(source map[string]json.RawMessage, f family, project string, 
 			continue
 		}
 		// Project.status is nullable in the checked-in schema.
-		if f.name == "project" && key == "status" && string(value) == "null" {
+		if f.object == projectFamily.object && key == "status" && string(value) == "null" {
 			item[key] = nil
 			continue
 		}

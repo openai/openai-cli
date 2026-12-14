@@ -28,7 +28,8 @@ func TestInventoryProjects(t *testing.T) {
 			}
 			switch r.URL.Query().Get("after") {
 			case "":
-				_, _ = io.WriteString(w, `{"object":"list","data":[{"object":"organization.project","id":"proj_a","name":"private"}],"has_more":true}`)
+				// Only files are selected. Unrequested project fields must not block discovery.
+				_, _ = io.WriteString(w, `{"object":"list","data":[{"object":"organization.project","id":"proj_a","name":"private","status":"unknown"}],"has_more":true}`)
 			case "proj_a":
 				_, _ = io.WriteString(w, `{"object":"list","data":[{"object":"organization.project","id":"proj_b"}],"has_more":false}`)
 			default:
@@ -105,7 +106,13 @@ func TestInventoryProjects(t *testing.T) {
 }
 
 func TestInventoryIncompleteProjectDiscovery(t *testing.T) {
-	for _, body := range []string{`{"object":"list","data":[{"object":"organization.project","id":"proj_a/../b"}],"has_more":false}`, `{"object":"list","data":[],"has_more":true}`, "denied"} {
+	for _, body := range []string{
+		`{"object":"list","data":[{"object":"organization.project","id":"proj_a/../b"}],"has_more":false}`,
+		`{"object":"list","data":[{"object":"organization.project","id":"proj_a","status":"unknown"}],"has_more":false}`,
+		`{"object":"list","data":[{"object":"organization.project","id":"proj_a","created_at":-1}],"has_more":false}`,
+		`{"object":"list","data":[],"has_more":true}`,
+		"denied",
+	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/organization/projects" {
 				t.Error("invalid project reached second request")
@@ -127,5 +134,100 @@ func TestInventoryIncompleteProjectDiscovery(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(result.stdout), &out); err != nil || result.code == 0 || out.Complete || out.Projects == nil || len(out.Projects) != 0 || out.Discovery.Status == "" {
 			t.Fatalf("unexpected result: %s %v", result.stdout, err)
 		}
+	}
+}
+
+func TestInventoryReusesListedProjects(t *testing.T) {
+	var pageCalls, childCalls, detailCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer synthetic-scope-admin-key" {
+			t.Error("unexpected method or credential")
+		}
+		if r.URL.Path == "/organization/projects" {
+			pageCalls.Add(1)
+			if r.Header.Get("OpenAI-Project") != "" || r.URL.Query().Get("include_archived") != "true" {
+				t.Error("unexpected discovery scope")
+			}
+			switch r.URL.Query().Get("after") {
+			case "":
+				io.WriteString(w, `{"object":"list","data":[{"object":"organization.project","id":"proj_a","name":"private","status":null,"created_at":42,"archived_at":null}],"has_more":true}`)
+			case "proj_a":
+				io.WriteString(w, `{"object":"list","data":[{"object":"organization.project","id":"proj_b","status":"archived","created_at":43,"archived_at":51,"external_key_id":"private"}],"has_more":false}`)
+			default:
+				t.Error("unexpected discovery cursor")
+			}
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/users") {
+			childCalls.Add(1)
+			if r.URL.Path != "/organization/projects/"+r.Header.Get("OpenAI-Project")+"/users" {
+				t.Error("incorrect membership scope")
+			}
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		detailCalls.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	run := func(args ...string) (string, int) {
+		pageCalls.Store(0)
+		childCalls.Store(0)
+		detailCalls.Store(0)
+		r := runMainDispatchWithEnv(t, "bash", inventoryScopeEnv(server), append([]string{"openai", "inventory"}, args...)...)
+		assertInventoryScopeNoCredentials(t, r)
+		if strings.Contains(r.stdout+r.stderr, "private") {
+			t.Fatal("exported unapproved fields")
+		}
+		return r.stdout, r.code
+	}
+	for _, format := range []string{"json", "yaml"} {
+		text, code := run("export", "--all-projects", "--only", "project", "--format", format)
+		if code != 0 || pageCalls.Load() != 2 || detailCalls.Load() != 0 || childCalls.Load() != 0 {
+			t.Fatalf("%s exit %d, pages %d, redundant details %d", format, code, pageCalls.Load(), detailCalls.Load())
+		}
+		raw := []byte(text)
+		if format == "yaml" {
+			var err error
+			if raw, err = yaml.YAMLToJSON(raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var doc struct {
+			Complete bool
+			Projects []struct {
+				Families []struct {
+					Name     string
+					Complete bool
+					Pages    int
+					Items    []map[string]any
+				}
+			}
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil || !doc.Complete || len(doc.Projects) != 2 {
+			t.Fatalf("incomplete %s discovery", format)
+		}
+		want := []map[string]any{
+			{"object": "organization.project", "id": "proj_a", "status": nil, "created_at": float64(42), "archived_at": nil},
+			{"object": "organization.project", "id": "proj_b", "status": "archived", "created_at": float64(43), "archived_at": float64(51)},
+		}
+		for n, project := range doc.Projects {
+			got := project.Families[0]
+			if got.Name != "project" || !got.Complete || got.Pages != 1 || len(got.Items) != 1 || !reflect.DeepEqual(got.Items[0], want[n]) {
+				t.Fatalf("wrong project projection in %s: %+v", format, got)
+			}
+		}
+	}
+	out, code := run("--all-projects", "--only", "project,users")
+	if code == 0 || childCalls.Load() != 2 || detailCalls.Load() != 0 || strings.Count(out, "HTTP 403") != 2 || !strings.Contains(out, "proj_b  ·  Archived") {
+		t.Fatalf("lost membership failure or listed metadata: %s", out)
+	}
+	if strings.Count(out, "inventory export") != 1 || !strings.Contains(out, "inventory export --all-projects --only project,users") {
+		t.Fatalf("export hint lost organization scope: %s", out)
+	}
+	out, code = run("export", "--projects", "proj_b", "--only", "project")
+	if code == 0 || pageCalls.Load() != 0 || detailCalls.Load() != 1 || !strings.Contains(out, "permission_denied") {
+		t.Fatal("explicit selection must respect its own permission failure")
 	}
 }

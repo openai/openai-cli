@@ -129,10 +129,18 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 	section("Access", "users", "service_accounts", "groups", "roles", "certificates", "api_keys")
 	section("Settings", "hosted_tools", "model_permissions", "data_retention", "spend_limit", "spend_alerts", "health_alert_rules", "rate_limits")
 
-	fmt.Fprintf(&b, "\n%s\n  %s inventory export --project-id %s", style.Note("For records and coverage, run"), invocation, r.Scope.ProjectID)
-	if len(r.Filters) != len(families) || slices.Contains(r.Filters, vectorFilesFamily.name) {
-		names := make([]string, len(r.Filters))
-		for i, name := range r.Filters {
+	if r.Scope.ProjectContext != "all_visible_projects" {
+		b.WriteString(exportHint(invocation, "--project-id "+r.Scope.ProjectID, r.Filters, style))
+	}
+	return b.String()
+}
+
+func exportHint(invocation, selection string, filters []string, style listview.Style) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n%s\n  %s inventory export %s", style.Note("For records and coverage, run"), invocation, selection)
+	if len(filters) != len(families) || slices.Contains(filters, vectorFilesFamily.name) {
+		names := make([]string, len(filters))
+		for i, name := range filters {
 			names[i] = selector(name)
 		}
 		b.WriteString(" --only " + strings.Join(names, ","))

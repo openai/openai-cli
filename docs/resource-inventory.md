@@ -54,7 +54,11 @@ openai inventory export --all-projects --only project,rate-limits --format yaml
 `--projects` accepts distinct IDs in input order. You can repeat the flag.
 `--all-projects` uses the Admin API key to list visible projects, including archived projects.
 Discovery calls `GET /organization/projects` without a project header. It follows the validated ID cursor.
-The CLI sends each selected project ID in its own subsequent requests.
+For `--all-projects`, the CLI uses each validated list record for the `project` check.
+It counts one source page for that record. The discovery section counts the actual list pages.
+The CLI prints one export command that preserves `--all-projects` and the selected resources.
+Explicit project IDs still use individual project lookups.
+Other checks send the project ID with each request. They can fail even when the organization lists the project.
 A project-scoped API key can fail on other projects. Use management selectors for an admin-only report.
 
 Multi-project JSON and YAML wrap the individual reports in a `projects` array.
@@ -121,7 +125,7 @@ This is not an overall runtime limit.
 
 | `--only` value | Reviewed GET route | Retained fields |
 | --- | --- | --- |
-| `project` | `/organization/projects/{project_id}` | ID, object, created/archived timestamps, status |
+| `project` | `/organization/projects` for `--all-projects`, otherwise `/organization/projects/{project_id}` | ID, object, created/archived timestamps, status |
 | `files` | `/files` with explicit project header | ID, object, created/expiry timestamps, bytes, purpose |
 | `vector-stores` | `/vector_stores` with explicit project header | ID, object, created/expiry/last-active timestamps, usage bytes, status |
 | `vector-store-files` (opt-in) | `/vector_stores/{vector_store_id}/files` with explicit project header | ID, object, parent store ID, usage bytes, created timestamp, status |

@@ -6,17 +6,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/itchyny/json2yaml"
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/output/listview"
 	"github.com/urfave/cli/v3"
 )
 
 type projectSelection struct {
-	mode string
-	ids  []string
+	mode     string
+	projects []inventoryProject
+}
+
+type inventoryProject struct {
+	id     string
+	listed map[string]any
 }
 
 func (s projectSelection) multi() bool { return s.mode != "explicit_project_id" }
@@ -27,23 +34,25 @@ func validProject(id string, secrets []string) bool {
 
 func selectProjects(cmd *cli.Command, secrets []string) (projectSelection, error) {
 	var s projectSelection
+	var ids []string
 	switch {
 	case cmd.IsSet("project-id") && !cmd.IsSet("projects") && !cmd.Bool("all-projects"):
-		s = projectSelection{"explicit_project_id", []string{cmd.String("project-id")}}
+		s.mode, ids = "explicit_project_id", []string{cmd.String("project-id")}
 	case cmd.IsSet("projects") && !cmd.IsSet("project-id") && !cmd.Bool("all-projects"):
-		s = projectSelection{"explicit_projects", cmd.StringSlice("projects")}
+		s.mode, ids = "explicit_projects", cmd.StringSlice("projects")
 	case cmd.Bool("all-projects") && !cmd.IsSet("project-id") && !cmd.IsSet("projects"):
 		return projectSelection{mode: "all_visible_projects"}, nil
 	}
-	if len(s.ids) == 0 {
+	if len(ids) == 0 {
 		return s, localError("Inventory requires exactly one of --project-id, --projects or --all-projects.")
 	}
 	seen := map[string]bool{}
-	for _, id := range s.ids {
+	for _, id := range ids {
 		if seen[id] || !validProject(id, secrets) {
 			return s, localError("Inventory requires distinct, literal proj_ project IDs.")
 		}
 		seen[id] = true
+		s.projects = append(s.projects, inventoryProject{id: id})
 	}
 	return s, nil
 }
@@ -56,18 +65,26 @@ type discovery struct {
 	Count      int    `json:"count"`
 }
 
-func (s *projectSelection) discover(ctx context.Context, secrets []string, read readPage) discovery {
+func (s *projectSelection) discover(ctx context.Context, secrets []string, read readPage, includeProject bool) discovery {
 	if s.mode != "all_visible_projects" {
-		return discovery{Mode: s.mode, Status: "explicit", Count: len(s.ids)}
+		return discovery{Mode: s.mode, Status: "explicit", Count: len(s.projects)}
 	}
 	c := collector{read: read, secrets: secrets}
 	remaining := maxPagesPerFamily
-	f := family{name: "projects", object: "organization.project", id: "id", admin: true}
+	f := projectFamily
+	f.name, f.single = "projects", false
+	if !includeProject {
+		f.numbers, f.enums = nil, nil
+	}
 	result := c.pages(ctx, f, "", &remaining)
 	for _, item := range result.Items {
-		s.ids = append(s.ids, item["id"].(string))
+		p := inventoryProject{id: item["id"].(string)}
+		if includeProject {
+			p.listed = item
+		}
+		s.projects = append(s.projects, p)
 	}
-	return discovery{s.mode, result.Status, result.Pages, result.HTTPStatus, len(s.ids)}
+	return discovery{s.mode, result.Status, result.Pages, result.HTTPStatus, len(s.projects)}
 }
 
 // YAML uses the JSON projection, including its field names and omission rules.
@@ -91,7 +108,7 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 	complete, stopped := true, false
 	if targets.multi() {
 		ctx, finish, cleanup := inventoryInterruptContext(parent)
-		d := targets.discover(ctx, secrets, reader(""))
+		d := targets.discover(ctx, secrets, reader(""), slices.Contains(selected, "project"))
 		finish()
 		stopped = ctx.Err() != nil
 		cleanup()
@@ -114,13 +131,13 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 		}
 	}
 	written := 0
-	for _, id := range targets.ids {
+	for _, project := range targets.projects {
 		if (stopped || parent.Err() != nil) && targets.multi() {
 			break
 		}
-		target.ProjectID = id
+		target.ProjectID = project.id
 		ctx, finish, cleanup := inventoryInterruptContext(parent)
-		r := collectInventory(ctx, target, selected, secrets, reader(id))
+		r := collectInventory(ctx, target, selected, secrets, reader(project.id), project.listed)
 		finish()
 		stopped = stopped || ctx.Err() != nil
 		cleanup()
@@ -149,10 +166,14 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 		}
 		written++
 	}
-	complete = complete && !stopped && parent.Err() == nil && written == len(targets.ids)
+	complete = complete && !stopped && parent.Err() == nil && written == len(targets.projects)
 	if targets.multi() {
 		var err error
 		switch format {
+		case "text":
+			if targets.mode == "all_visible_projects" && written > 0 && !stopped {
+				_, err = w.WriteString(exportHint(clihelp.DisplayInvocation(root), "--all-projects", selected, listview.ReportStyle(root.Writer)))
+			}
 		case "json":
 			_, err = fmt.Fprintf(w, "],\"complete\":%t}\n", complete)
 		case "yaml":

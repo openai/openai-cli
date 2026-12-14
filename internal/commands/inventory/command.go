@@ -109,7 +109,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 
 	targetScope := scope{ProjectContext: targets.mode, OrganizationContext: "implicit", Visibility: "caller_visible; not a transactional snapshot"}
 	if resolved, ok := request.ConfiguredProjectContext(root); ok {
-		if resolved.Project.Value != "" && (targets.multi() || resolved.Project.Value != targets.ids[0]) {
+		if resolved.Project.Value != "" && (targets.multi() || resolved.Project.Value != targets.projects[0].id) {
 			return localError("Inventory project ID conflicts with the effective request project. Align project settings and literal headers.")
 		}
 		if resolved.Organization.Value != "" {
