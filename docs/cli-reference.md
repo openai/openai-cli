@@ -107,17 +107,41 @@ entries. Environment header values are also redacted in debug logs. Use
 
 ## Mutual TLS
 
-Mutual TLS is currently in beta. To opt in and activate a CA certificate for
-your organization or project, follow the
-[OpenAI Mutual TLS Beta Program](https://help.openai.com/en/articles/10876024-openai-mutual-tls-beta-program)
-instructions.
+Use an Admin API key with `api.mtls.read` to list and inspect certificates.
+Uploading, renaming, activating, deactivating and deleting certificates require `api.mtls.write`.
+See the [mutual TLS guide](https://developers.openai.com/api/docs/guides/mutual-tls) for permissions and certificate requirements.
 
-To authenticate API-key requests with a mutual TLS client certificate, provide
-the client certificate and private key as separate PEM files. If certificate
-chain support is enabled for your organization, the certificate file must
-contain the leaf certificate first, followed by any intermediate certificates.
-Otherwise, use a client certificate signed directly by an activated CA
-certificate.
+### Check certificate status
+
+An upload registers a CA certificate. Activation is a separate operation.
+The upload receipt shows the organization activation state when the API returns it.
+If the API omits that state, the CLI shows `not reported`.
+
+Check both scopes. Replace `proj_example` with the intended project ID.
+
+```sh
+openai admin certificates list
+openai admin projects certificates list --project-id proj_example
+```
+
+An activation request does not test mTLS enforcement.
+If the CLI cannot confirm activation, check the applicable list before retrying.
+Use `--format json` for returned records or `--format raw` for the activation response envelope.
+
+### Verify client authentication
+
+Use a dedicated test project. Activation affects all clients in the selected scope.
+After activation, send a read request with the project API key and a trusted client certificate.
+Repeat the request without a client certificate and check for `certificate_required`.
+An active certificate can appear in the list before all requests reflect the change.
+If the results disagree, repeat the read checks before continuing.
+
+During CA rotation, verify that both clients work before deactivating the old CA.
+Then confirm that the replacement still works.
+Check that a client trusted only by the old CA receives `certificate_verification_failed`.
+
+Provide the client certificate and private key as separate PEM files.
+Put the leaf certificate first in the certificate file, followed by any required intermediate certificates.
 
 ```sh
 export OPENAI_MTLS_CLIENT_CERT_FILE=/run/secrets/openai/client-chain.pem
@@ -174,6 +198,29 @@ Only processes that inherit the setting use it.
 Configure containers, SSH sessions, and environment-clearing launchers separately.
 An explicit `literal` assignment overrides inherited `legacy` for that process.
 
+## Preview a request offline
+
+Add `--dry-run` to check a request before sending it. These examples need no API key.
+
+```sh
+openai responses create --input "Translate: hello" --max-output-tokens 80 --dry-run
+openai chat completions create --request-file request.yaml --dry-run
+openai responses input-tokens count --input "Hello" --dry-run --format json
+```
+
+The CLI applies the same input parsing, flag overrides, local validation and defaults as a live request.
+It reads referenced files and stdin. Use `OPENAI_UNTRUSTED_STDIN=true` for untrusted pipelines.
+The preview stops before API dispatch. Only the server can check permissions, model availability and API-specific constraints.
+
+The JSON preview includes the HTTP method, relative API path and redacted body.
+It shows the default Responses model, selected numeric and Boolean controls, and explicit nulls.
+It masks other strings, arrays and objects, including prompts, custom model names and metadata.
+It counts undeclared fields in `additional_redacted_fields` and omits their names, headers and the base URL.
+Use `--format json` for compact output. Omit response extraction and saving options.
+
+Remove `--dry-run` to send a request. The CLI reads its inputs again.
+To pass the text `--dry-run` as a value, use an assignment such as `--input=--dry-run`.
+
 ## Whole-request input and retries
 
 `responses create --request-file PATH` reads a JSON or YAML request object;
@@ -181,6 +228,10 @@ use `--request-file -` for stdin. It buffers the full input before validation an
 waits for **EOF**, even after a complete JSON object. Pipe producers must close
 their output. There is no input-read timeout flag; use your process supervisor
 if you need to bound the invocation. HTTP timeouts do not cover input reading.
+
+[`decisions create`](decisions-playground.md) also accepts `--request-file PATH` or `--request-file -`.
+This command treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
+Use `--image PATH` once per missing image in the saved request. List input images first, then question images.
 
 - **`responses create`** uses the SDK default of up to two retries for eligible
   failures. Retries resend the prepared body without rereading stdin or rerunning

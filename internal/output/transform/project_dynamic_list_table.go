@@ -165,9 +165,32 @@ func listScalarText(value gjson.Result) string {
 	return value.Raw // Preserve large integers, decimals, booleans and null.
 }
 
+// A compact table selects known columns. Additional scalar metadata stays
+// available in explicit output. Never guess at nested shapes or hide a new
+// diagnostic, credential, or access change behind a successful-looking row.
+func listMetadata(key string, value gjson.Result) bool {
+	if value.Type == gjson.JSON || key == "" || listDetailField(key) {
+		return false
+	}
+	for _, c := range key {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	for word := range strings.SplitSeq(key, "_") {
+		switch word {
+		case "", "reason", "detail", "details", "message", "failed", "failure", "failures",
+			"shutdown", "disabled", "enabled", "revoked", "deleted", "blocked", "denied", "suspended",
+			"access", "active", "expired", "banned", "permission", "permissions", "state", "status", "limit", "limits":
+			return false
+		}
+	}
+	return true
+}
+
 // Keep diagnostics and credential-bearing fields together in labeled output.
 func listDetailField(key string) bool {
-	for _, word := range strings.Split(strings.ToLower(key), "_") {
+	for word := range strings.SplitSeq(strings.ToLower(key), "_") {
 		switch word {
 		case "error", "errors", "warning", "warnings", "action", "actions", "incomplete",
 			"key", "keys", "secret", "password", "credentials", "credential", "token",

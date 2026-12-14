@@ -65,9 +65,9 @@ func workspaceRoutingRoot(terminal bool) (*cli.Command, *workspaceRoutingState) 
 			return nil, nil
 		}},
 		terminal: func(*cli.Command) (*os.File, *os.File, bool) { return nil, nil, terminal },
-		run: func(_ context.Context, _ Service, _ func(error) string, _, _ *os.File, fullScreen bool) error {
+		run: func(_ context.Context, _ Service, _ func(error) string, _, _ *os.File, start workspaceStart) error {
 			state.run++
-			state.fullScreen = fullScreen
+			state.fullScreen = start.fullScreen
 			return nil
 		},
 	}.configure(root)
@@ -265,7 +265,7 @@ func TestWorkspaceLaunchFailureRetainsIdentity(t *testing.T) {
 	called := false
 	command := workspaceCommand{
 		options: Options{NewService: func(context.Context, *cli.Command) (Service, error) { return nil, failure }},
-		run: func(context.Context, Service, func(error) string, *os.File, *os.File, bool) error {
+		run: func(context.Context, Service, func(error) string, *os.File, *os.File, workspaceStart) error {
 			called = true
 			return nil
 		},

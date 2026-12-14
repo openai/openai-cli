@@ -237,7 +237,7 @@ $matches = @($expansion.CompletionMatches | Where-Object { $_.CompletionText -ne
  $errors = $null
  $ast = [System.Management.Automation.Language.Parser]::ParseInput($completedLine,[ref]$tokens,[ref]$errors)
  $elements = $ast.EndBlock.Statements[0].PipelineElements[0].CommandElements
- [pscustomobject]@{ text=$_.CompletionText; line=$completedLine; errors=$errors.Count; args=@($elements | ForEach-Object { $_.Value }) }
+ [pscustomobject]@{ text=$_.CompletionText; label=$_.ListItemText; tip=$_.ToolTip; line=$completedLine; errors=$errors.Count; args=@($elements | ForEach-Object { $_.Value }) }
 })
 [pscustomobject]@{ backend=$global:completionBackendArgs; matches=$matches } | ConvertTo-Json -Depth 5 -Compress
 `
@@ -269,9 +269,9 @@ $matches = @($expansion.CompletionMatches | Where-Object { $_.CompletionText -ne
 			var result struct {
 				Backend []string
 				Matches []struct {
-					Text, Line string
-					Errors     int
-					Args       []string
+					Text, Label, Tip, Line string
+					Errors                 int
+					Args                   []string
 				}
 			}
 			require.NoError(t, json.Unmarshal(out, &result), string(out))
@@ -283,6 +283,14 @@ $matches = @($expansion.CompletionMatches | Where-Object { $_.CompletionText -ne
 					require.Len(t, match.Args, 5)
 					require.Equal(t, []string{"--format", "json"}, match.Args[3:])
 				}
+			} else if tc.name == "nonfile value" || tc.name == "assigned nonfile value" {
+				// The sole result suppresses filename fallback without editing the line.
+				require.Len(t, result.Matches, 1)
+				got := result.Matches[0]
+				require.Equal(t, strings.Replace(tc.line, "|", "", 1), got.Line)
+				require.Zero(t, got.Errors)
+				require.Equal(t, " ", got.Label)
+				require.Equal(t, " ", got.Tip)
 			} else if tc.want == nil {
 				require.Empty(t, result.Matches)
 			} else {

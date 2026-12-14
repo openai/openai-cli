@@ -7,6 +7,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
@@ -40,7 +41,13 @@ func configureKeyInventory(root *cli.Command) {
 				command.Description += "\nOwner project access describes the owner's access, not key validity."
 				if method == "list" {
 					command.Description += "\nThe terminal table shows names, owners, masked keys, and complete key IDs. Choose --format text for details."
-					command.Description += "\nList visibility follows the API default; --owner-project-access any requests all enabled project keys."
+					command.Description += "\nKEY STATUS shows whether the key is active. A dash means the API omitted the status."
+					command.Description += "\nUse --owner-project-access any to include keys whose owners have lost project access. This does not filter by key status."
+					for _, field := range command.Flags {
+						if flag, ok := field.(*requestflag.Flag[string]); ok && flag.Name == "owner-project-access" {
+							flag.Usage = "Filter by the owner's project access. Use active for owners with access, inactive for owners without access, or any for both."
+						}
+					}
 				}
 			} else {
 				command.Description += "\nA service-account role describes membership, not credential validity."

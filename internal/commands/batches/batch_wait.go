@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	localcommands "github.com/openai/openai-cli/internal/commands"
+	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -66,6 +68,16 @@ func batchContextError(err error) error {
 
 type batchCreateContextKey struct{}
 
+const batchCreateInputKey = "batch-create-input-file-id"
+
+// ObserveCreateInput remembers only the file ID sent by this create command.
+// The flag value alone does not include piped JSON or YAML.
+func ObserveCreateInput(cmd *cli.Command, body []byte) {
+	if _, ok := cmd.Metadata[batchCreateInputKey]; ok {
+		cmd.Metadata[batchCreateInputKey] = gjson.GetBytes(body, "input_file_id").Str
+	}
+}
+
 func (w workflow) configureBatchCommands(root *cli.Command) {
 	for _, resource := range root.Commands {
 		if resource.Name != "batches" {
@@ -77,10 +89,17 @@ func (w workflow) configureBatchCommands(root *cli.Command) {
 			case "list":
 				w.configureBatchListWatch(command)
 			case "create":
+				for _, flag := range command.Flags {
+					if endpoint, ok := flag.(*requestflag.Flag[string]); ok && endpoint.Name == "endpoint" {
+						endpoint.Usage = batchCreateEndpointUsage()
+					}
+				}
 				submit = w.newBatchSubmitCommand(command)
 				previous := command.Action
 				command.Action = func(ctx context.Context, cmd *cli.Command) error {
-					return previous(context.WithValue(ctx, batchCreateContextKey{}, cmd), cmd)
+					create := localcommands.CloneResourceCommand(cmd)
+					create.Metadata[batchCreateInputKey] = ""
+					return previous(context.WithValue(ctx, batchCreateContextKey{}, create), create)
 				}
 			case "retrieve":
 				command.Flags = append(command.Flags,
@@ -230,13 +249,17 @@ func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []o
 			return batchError("The API returned invalid batch JSON. Local waiting stopped; retrieve the batch again to check its status.")
 		}
 		batch := gjson.ParseBytes(raw)
-		returnedID := batch.Get("id")
-		if returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
+		returnedID, validID := batchIDField(batch, "id")
+		if !validID || returnedID.Type != gjson.String || returnedID.Str == "" || returnedID.Str != id {
 			identity := &batchIdentityError{Requested: id}
-			if returnedID.Type == gjson.String {
+			if validID && returnedID.Type == gjson.String {
 				identity.Returned = &returnedID.Str
 			}
 			return &WorkflowError{message: identity.Error(), cause: identity}
+		}
+		if batchOutcomeRepeated(batch) {
+			err := batchError("The API repeated a batch status or request count field. Local waiting stopped. Retrieve the batch again to check its status.")
+			return w.ambiguousBatchError(ctx, cmd, batch, "retrieve", err)
 		}
 		terminal, result := batchWaitResult(batch)
 		if terminal && state != nil {
@@ -328,6 +351,30 @@ func batchProgress(batch gjson.Result) string {
 	return "Batch status: " + status
 }
 
+// Only display a verified batch in formats that preserve every repeated key.
+// A summary or path lookup could present one of the values as authoritative.
+func (w workflow) ambiguousBatchError(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string, conflict error) error {
+	root := cmd.Root()
+	if root.String("transform") != "" {
+		return conflict
+	}
+	switch clioutput.ResolveFormat(clioutput.FormatOptions{Format: root.String("format"), RawOutput: root.Bool("raw-output")}) {
+	case "json", "jsonl", "raw":
+		outputErr := w.batchShowJSON(ctx, cmd, batch, operation)
+		if ctx.Err() != nil {
+			return batchContextError(errors.Join(ctx.Err(), context.Cause(ctx), conflict, outputErr))
+		}
+		if outputErr != nil {
+			// Keep both failures in the structured diagnostic without exposing a path.
+			return &WorkflowError{
+				message: WorkflowErrorMessage(conflict) + "\n" + batchOutputFailureMessage,
+				cause:   errors.Join(conflict, outputErr),
+			}
+		}
+	}
+	return conflict
+}
+
 func (w workflow) batchShowJSON(ctx context.Context, cmd *cli.Command, batch gjson.Result, operation string) error {
 	root := cmd.Root()
 	var diagnostics io.Writer = terminal.BorrowedWriter{Writer: batchDiagnosticWriter{ctx: ctx, file: os.Stderr}, File: os.Stderr}
@@ -351,21 +398,31 @@ func ShowNextCommand(batch gjson.Result, opts HintOptions) error {
 	if !ok || !opts.HumanTerminal(opts.Context, cmd.Root()) {
 		return nil
 	}
-	id := batch.Get("id").String()
+	if !gjson.Valid(batch.Raw) || batchOutcomeRepeated(batch) {
+		return nil
+	}
+	id := batchHintID(batch)
 	if id == "" {
 		return nil
 	}
-	// A safe token works in all supported shells. Suppress unusual IDs rather
-	// than interpolate untrusted syntax into a copyable command.
-	for _, r := range id {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
-			return nil
-		}
+	if input, create := cmd.Metadata[batchCreateInputKey].(string); create && (input == "" || !batchMatchesInput(batch, input)) {
+		return nil
 	}
 	if batchHintNeedsRequestOptions(cmd.Root()) {
 		return readable.WriteText(opts.Stderr, "To wait for this batch, reuse the same connection and authentication options with batches retrieve --wait.")
 	}
 	return readable.WriteText(opts.Stderr, fmt.Sprintf("Follow this batch:\n  %s batches retrieve --batch-id=%s --wait", clihelp.DisplayInvocation(cmd.Root()), id))
+}
+
+// Only interpolate an unambiguous token that works in all supported shells.
+func batchHintID(batch gjson.Result) string {
+	id := batchResponseID(batch)
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+			return ""
+		}
+	}
+	return id
 }
 
 // A new process inherits environment configuration but loses command-line

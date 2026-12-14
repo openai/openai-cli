@@ -329,10 +329,11 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 	var inputNote string
 	if content.InputNote == "" {
 		if remaining := remainingInputs(command); len(remaining) != 0 {
-			names, keys := inputLabels(command, remaining)
+			names, keys, flagNote := inputLabels(command, remaining)
 			out.WriteByte('\n')
 			out.WriteString(wrapPlainDescription("Still needed: "+names, "  ", width))
 			out.WriteString(wrapDescription(keys, "  ", width))
+			out.WriteString(wrapDescription(flagNote, "  ", width))
 		} else {
 			inputNote = synopsisInputNote(command)
 		}
@@ -378,6 +379,10 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		}
 	}
 	writePermissionNote(&out, command, width)
+	if request.RequestFileFlag(command) != nil && declaredFlag(command, "dry-run") != nil {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
+	}
 	referenceTitle := "FULL REFERENCE"
 	rows, complete := commonFlagRows(command, example, width)
 	if rows != "" {

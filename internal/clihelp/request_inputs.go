@@ -73,6 +73,16 @@ func remainingCommandLineInputs(command *cli.Command) []requiredInput {
 	// even when an explicit path flag appears after an operand.
 	flags := command.VisibleFlags()
 	operands := command.NArg()
+	inputs := requiredInputs(flags)
+	for _, input := range inputs {
+		alt := PathAlternative(command, input.flag.Names()[0])
+		if alt != "" && explicit[declaredFlag(command, alt)] {
+			if operands > 0 || supplied[input.flag] {
+				return nil
+			}
+			supplied[input.flag] = true
+		}
+	}
 	for _, flag := range positionalHelpFlags(command, flags) {
 		if operands > 0 && !supplied[flag] {
 			supplied[flag] = true
@@ -82,7 +92,6 @@ func remainingCommandLineInputs(command *cli.Command) []requiredInput {
 	if operands > 0 {
 		return nil
 	}
-	inputs := requiredInputs(flags)
 	remaining := slices.DeleteFunc(inputs, func(input requiredInput) bool { return supplied[input.flag] })
 	// Keep the reference intact unless the command is partially filled in.
 	if len(remaining) == len(inputs) {

@@ -23,7 +23,7 @@ Run from the repository root. Build the fixture into the ignored output folder:
 
 ```sh
 mkdir -p dist/demos/bin
-go build -o dist/demos/bin/demo-api ./scripts/demos/main.go
+go build -o dist/demos/bin/demo-api ./scripts/demos
 ```
 
 Independently build a before CLI from the comparison base and an after CLI from
@@ -337,3 +337,23 @@ The recorder checks saved filenames, full printed paths, original image bytes
 and explicit JSON bypass. It retains source files, saved PNGs, request hashes,
 transcripts and the alternative `image-edit-saving.tape` VHS recipe.
 Inspect all five screenshots and `comparison.gif` before sharing.
+
+### Stored Chat Completions
+
+The [export comparison](stored-completion-export/README.md) records the same two pages with `list` and `export`.
+It also checks that repeating the export preserves the existing file.
+
+## Certificate uploads and activation
+
+Build the demo API and both CLI binaries as described under [Reproduce](#reproduce).
+Use full commit IDs and an empty output directory outside the repository.
+
+```sh
+bash scripts/demos/record-certificates.sh \
+  /path/to/before/openai /path/to/after/openai \
+  "$BEFORE_SHA" "$AFTER_SHA" /path/to/evidence/certificates
+```
+
+The fixture accepts one synthetic CA upload and a project activation request per scene.
+The activation response contains no records. The recorder checks both transcripts.
+Inspect `comparison.gif`, `before.png` and `after.png`. This replay does not exercise mTLS enforcement.

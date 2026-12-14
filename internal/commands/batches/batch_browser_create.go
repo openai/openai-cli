@@ -31,10 +31,17 @@ func newBatchBrowserDraft() *batchBrowserDraft {
 	return &batchBrowserDraft{endpoint: string(openai.BatchNewParamsEndpointV1Responses), folder: directory}
 }
 
+func batchBrowserEndpointLabel(endpoint string) string {
+	if endpoint == legacyBatchVideoEndpoint {
+		return endpoint + " (legacy, compatible servers only)"
+	}
+	return endpoint
+}
+
 func batchBrowserEndpoints() []batchBrowserChoice {
 	var choices []batchBrowserChoice
 	for _, endpoint := range batchSubmitEndpoints {
-		choices = append(choices, batchBrowserChoice{value: string(endpoint), title: string(endpoint)})
+		choices = append(choices, batchBrowserChoice{value: string(endpoint), title: batchBrowserEndpointLabel(string(endpoint))})
 	}
 	return choices
 }
@@ -132,7 +139,7 @@ func (w workflow) createBatchInBrowser(ctx context.Context, cmd *cli.Command, cl
 		if draft.inputID != "" {
 			source = "Uploaded file: " + draft.inputID
 		}
-		settings := batchBrowserChoice{value: "endpoint", title: "Endpoint", setting: draft.endpoint, detail: "All requests in the batch use one endpoint."}
+		settings := batchBrowserChoice{value: "endpoint", title: "Endpoint", setting: batchBrowserEndpointLabel(draft.endpoint), detail: "All requests in the batch use one endpoint."}
 		if draft.csv != nil {
 			settings = batchBrowserChoice{value: "csv-settings", title: "CSV setup", setting: draft.csv.column, detail: "Edit the input column, task, or model."}
 		} else if !draft.endpointSet && draft.inputID == "" {
@@ -431,7 +438,7 @@ func batchBrowserReview(cmd *cli.Command, draft *batchBrowserDraft, snapshot os.
 		lines = append(lines, fmt.Sprintf("Requests: %d", csv.preview.Count), "Input column: "+csv.column,
 			"Task: "+csv.instructions, "Model: "+csv.model, "First input: "+csv.preview.FirstInput, "")
 	}
-	lines = append(lines, "Endpoint: "+draft.endpoint, "Completion window: 24 hours")
+	lines = append(lines, "Endpoint: "+batchBrowserEndpointLabel(draft.endpoint), "Completion window: 24 hours")
 	args = append(args, "--endpoint", draft.endpoint, "--completion-window", "24h")
 	if draft.expires == 0 {
 		lines = append(lines, "Output expiration: Server default")

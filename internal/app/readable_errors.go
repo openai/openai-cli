@@ -16,6 +16,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
+	"github.com/openai/openai-cli/internal/commands/vectorstores"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
@@ -116,8 +117,9 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 	isAPI := errors.As(failure, &apierr)
 	var streamerr *ssestream.StreamError
 	isStream := !errors.Is(failure, context.Canceled) && errors.As(failure, &streamerr)
+	var duplicateFailure *vectorstores.DuplicateError
 	var limitsFailure *limitsWorkflowFailure
-	if errors.As(failure, &limitsFailure) {
+	if errors.As(failure, &limitsFailure) || errors.As(failure, &duplicateFailure) {
 		// Aggregate source failures retain their causes, but expose only the
 		// workflow's safe outcome. Individual API payloads are not the result.
 		isAPI, isStream = false, false
@@ -180,6 +182,12 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 			message, autoHelp, localRequired = missing, true, true
 		} else {
 			message = readableLocalErrorMessage(root, failure, presenter)
+		}
+		var export *storedCompletionExportError
+		if errors.As(failure, &export) && !strings.Contains(message, export.Error()) {
+			// Keep the safe API or transport guidance alongside the export
+			// outcome. Structured errors retain the original API payload.
+			message += "\n" + export.Error()
 		}
 		var missingInput *clihelp.MissingInputError
 		if !isAPI && !isStream && !interrupted && errors.As(failure, &missingInput) {

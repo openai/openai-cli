@@ -16,11 +16,14 @@ type ListTableProjection struct {
 	// FullValues projections preserve every column and ignore this index.
 	ProtectedColumn int
 	FullValues      bool
+	// Compact is a validated alternative when all scalar columns cannot fit.
+	// Dynamic lists without a resource overview retain labeled fallback.
+	Compact *ListTableProjection
 }
 
 // ProjectListTable selects columns from one loaded API page. It preserves IDs
-// and leaves terminal escaping to the renderer. Unsupported or unfamiliar
-// records require full-page fallback, so no partial table hides their details.
+// and leaves terminal escaping to the renderer. Ambiguous records and
+// diagnostics request labeled output for the entire page.
 // Cancellation returns an error instead of a partial table or fallback.
 func ProjectListTable(ctx context.Context, operation string, items []gjson.Result) (ListTableProjection, error) {
 	if !IsResourceListOperation(operation) {
@@ -74,23 +77,27 @@ func ProjectRecordTable(ctx context.Context, operation string, items []gjson.Res
 			return ListTableProjection{}, nil
 		}
 		var err error
-		var summary gjson.Result
+		var supported bool
 		if object == "organization.project" {
 			// An unconfigured decryption key has no list detail. Keep other values in labeled output.
 			if item.Get("psp_decryption_key_id").Type != gjson.Null {
 				return ListTableProjection{}, nil
 			}
-			summary, _, err = summarizeResourceFields(ctx, item, fields,
+			var record map[string]gjson.Result
+			record, err = tableResourceFields(ctx, item, fields,
 				[]string{"object", "created_at", "archived_at", "external_key_id", "residency", "psp_decryption_key_id"})
+			supported = record != nil
 		} else {
 			// Reuse the existing resource allowlists and duplicate-key checks.
-			summary, _, err = SummarizeResource(ctx, item, Route{operation, OutputPageItem})
+			var summary gjson.Result
+			summary, _, err = summarizeResource(ctx, item, Route{operation, OutputPageItem}, true)
+			supported = summary.Exists()
 		}
 		if err != nil {
 			return ListTableProjection{}, err
 		}
 		errors := item.Get("errors")
-		if !summary.Exists() || !listTableEmptyString(item.Get("status_details")) || resourceFieldPresent(errors) ||
+		if !supported || !listTableEmptyString(item.Get("status_details")) || resourceFieldPresent(errors) ||
 			errors.Exists() && errors.Type != gjson.Null && !errors.IsObject() || !listTableEmptyString(item.Get("error_file_id")) {
 			return ListTableProjection{}, nil
 		}

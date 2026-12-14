@@ -224,9 +224,10 @@ openai files upload report.txt --purpose user_data
 openai responses create --model gpt-5.5 --input @prompt.txt
 ```
 
-For a complete request, `responses create`, `chat completions create`, and
+For a complete request, `responses create`, `chat completions create`, `decisions create`, and
 `responses input-tokens count` accept `--request-file request.json`.
 Use `--request-file -` to wait for a pipeline, including delayed producers.
+For [Decisions Playground exports](docs/decisions-playground.md), use `--image PATH` for each missing image.
 For API token counting, use `openai responses input-tokens count --request-file request.json`;
 the local `tokenize` command counts text without an API request.
 Run `openai help piping` for tokenizer, upload, and script examples.
@@ -254,8 +255,11 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 | Task | Guide |
 | --- | --- |
 | Set up project access, inspect keys, and report organization usage | [Admin workflows](docs/admin-workflows.md) |
+| Inventory project resources and export redacted metadata | [Project inventory](docs/resource-inventory.md) |
+| Validate, preview and apply managed resources | [Project configuration](docs/project-configuration.md) |
 | Generate, edit, save, and preview images | [Images](docs/image-generation-saving.md) |
 | Upload and download files | [Files](docs/files.md) |
+| Export stored Chat Completions to JSONL | [Stored Chat Completions](docs/stored-completion-export.md) |
 | Submit batches and collect results | [Batches](docs/batches.md) |
 | Create vector stores, upload files, and search | [Vector stores](docs/vector-store-workspace.md) |
 | Replay a Decisions Playground request | [Decisions](docs/decisions-playground.md) |

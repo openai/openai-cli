@@ -90,6 +90,21 @@ func (f *InnerFlag[T]) ValidateCompletion() error {
 	return err
 }
 
+// EquivalentCompletionArguments checks a shell-specific spelling against an
+// already validated suggestion. Literal text must keep its exact whitespace.
+func EquivalentCompletionArguments(flag any, original, alternate string) bool {
+	parser, ok := flag.(interface{ parseCompletionArgument(string) (any, error) })
+	if !ok {
+		return false
+	}
+	want, err := parser.parseCompletionArgument(original)
+	if err != nil {
+		return false
+	}
+	got, err := parser.parseCompletionArgument(alternate)
+	return err == nil && reflect.DeepEqual(want, got)
+}
+
 // Probe one operand without running sources, validators or callbacks.
 func (f *InnerFlag[T]) parseCompletionArgument(argument string) (any, error) {
 	if !f.legacyInput && f.InputPolicy.preservesText() {

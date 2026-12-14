@@ -168,6 +168,12 @@ func positionalHelpFlags(command *cli.Command, flags []cli.Flag) []cli.Flag {
 	return positionals
 }
 
+// PathAlternative names a flag that can supply a required path input.
+func PathAlternative(command *cli.Command, name string) string {
+	alternatives, _ := command.Metadata["help-path-alternative"].(map[string]string)
+	return alternatives[name]
+}
+
 type structuredOption interface{ StructuredTarget() cli.Flag }
 
 // A CLI-only option can be required without accepting a piped request field.
@@ -205,12 +211,15 @@ func requiredInputs(flags []cli.Flag) []requiredInput {
 	return inputs
 }
 
-func inputLabels(command *cli.Command, inputs []requiredInput) (string, string) {
-	var names, keys []string
+func inputLabels(command *cli.Command, inputs []requiredInput) (string, string, string) {
+	var names, keys, flagOnly []string
 	for _, input := range inputs {
 		name := optionSpelling(input.flag)
 		if input.alternative != "" {
 			name += " or " + input.alternative
+		} else if alt := PathAlternative(command, input.flag.Names()[0]); alt != "" {
+			name += " or --" + alt
+			flagOnly = append(flagOnly, "--"+alt)
 		} else if !input.request {
 			name = synopsisFlag(command, input.flag)
 		}
@@ -219,10 +228,14 @@ func inputLabels(command *cli.Command, inputs []requiredInput) (string, string) 
 			keys = append(keys, input.key)
 		}
 	}
-	if len(keys) == 0 {
-		return strings.Join(names, ", "), ""
+	var keyNote, flagNote string
+	if len(keys) != 0 {
+		keyNote = "JSON/YAML keys: " + strings.Join(keys, ", ") + "."
 	}
-	return strings.Join(names, ", "), "JSON/YAML keys: " + strings.Join(keys, ", ") + "."
+	if len(flagOnly) != 0 {
+		flagNote = "Pass " + strings.Join(flagOnly, ", ") + " as a flag only."
+	}
+	return strings.Join(names, ", "), keyNote, flagNote
 }
 
 func synopsisInputNote(command *cli.Command) string {
@@ -231,8 +244,11 @@ func synopsisInputNote(command *cli.Command) string {
 	if len(inputs) == 0 {
 		return ""
 	}
-	names, keys := inputLabels(command, inputs)
-	note := "Required request inputs: " + names + ". Supply them through flags or piped JSON/YAML."
+	names, keys, flagNote := inputLabels(command, inputs)
+	if flagNote == "" {
+		flagNote = "Supply them through flags or piped JSON/YAML."
+	}
+	note := "Required request inputs: " + names + ". " + flagNote
 	if len(positionalHelpFlags(command, command.VisibleFlags())) > 0 {
 		note += " The shown positional arguments can replace their matching flags."
 	}

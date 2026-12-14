@@ -20,7 +20,7 @@ func TestProjectRoleListTable(t *testing.T) {
 		{"empty permissions", catalog, details + `,"permissions":[]`, []string{"Reader", "role_full_identifier", "api.project", "Custom", "0"}},
 		{"null sources", assignments, `,"permissions":[],"assignment_sources":null`, []string{"Reader", "role_full_identifier", "api.project", "Custom", "0", "-"}},
 		{"empty sources", assignments, `,"permissions":[],"assignment_sources":[]`, []string{"Reader", "role_full_identifier", "api.project", "Custom", "0", "0"}},
-		{"unfamiliar metadata", catalog, details + `,"permissions":[],"new_field":null`, nil},
+		{"unfamiliar metadata", catalog, details + `,"permissions":[],"new_field":{"detail":"preserve"}`, nil},
 		{"duplicate field", catalog, details + `,"name":"Other","permissions":[]`, nil},
 		{"wrong permission type", catalog, details + `,"permissions":[1]`, nil},
 		{"wrong source type", assignments, `,"permissions":[],"assignment_sources":[null]`, nil},

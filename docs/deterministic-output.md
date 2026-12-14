@@ -22,7 +22,7 @@ It preserves selected data, requested help, errors, and exit status.
 Saved image paths remain selected data.
 Quiet suppresses partial-image progress but preserves explicitly requested final previews.
 Quiet does not change the format or discard stdout.
-The CLI writes completion receipts to stderr after successful API binary saves or manpage writes.
+The CLI writes receipts to stderr after successful binary saves, stored Chat Completion exports, or manpage writes.
 Quiet and machine error modes suppress these receipts.
 Manpage generation reports completion after all selected files finish writing and close.
 Disabling both manpage formats writes no files and emits no save receipt.
@@ -106,6 +106,8 @@ This display bound does not limit API payloads or change structured errors.
 Shell redirection opens or truncates its destination before the CLI starts.
 The CLI cannot restore a file truncated by `>` after a failed request.
 Explicit `--output` files follow the download command's save contract.
+[Stored Chat Completion exports](stored-completion-export.md) require a new file or `--output -`.
+An export reports a closed stdout pipe as a failure.
 
 Windows PowerShell 5.1 can format redirected native stderr as PowerShell error records.
 This shell formatting can surround JSON diagnostics with `NativeCommandError` text.
