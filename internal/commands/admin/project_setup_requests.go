@@ -10,6 +10,7 @@ import (
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/respjson"
 	"github.com/urfave/cli/v3"
 )
 
@@ -131,24 +132,44 @@ func (r *projectSetupRun) verificationSteps() []string {
 	return steps
 }
 
+// The SDK can decode the first of several JSON values or choose one of
+// two conflicting fields. Require one unambiguous response before proceeding.
+func checkProjectSetupResponse(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	resp, err := next(req)
+	if err == nil && projectSetupHTTPSuccess(resp) && resp.Body != nil {
+		resp.Body = auditListBody(req.Context(), resp.Body)
+	}
+	return resp, err
+}
+
+func validSetupProjectScope(projectID string, fields map[string]respjson.Field) bool {
+	raw := fields["error"].Raw()
+	return (raw == respjson.Omitted || raw == respjson.Null) && auditProjectMatches(projectID, fields)
+}
+
 func (r *projectSetupRun) project() error {
 	var resp *http.Response
 	var project *openai.Project
 	var err error
 	in := r.input
+	opts := []option.RequestOption{option.WithResponseInto(&resp), option.WithMiddleware(checkProjectSetupResponse)}
 	if in.ProjectID != "" {
-		project, err = r.org.Projects.Get(r.ctx, in.ProjectID, option.WithResponseInto(&resp))
+		project, err = r.org.Projects.Get(r.ctx, in.ProjectID, opts...)
 	} else {
 		params := openai.AdminOrganizationProjectNewParams{Name: in.Name, Residency: openai.ProjectResidency(in.Residency)}
 		// Setup disables SDK retries and redirects. Also prevent retries by its HTTP transport.
-		project, err = r.org.Projects.New(r.ctx, params, option.WithResponseInto(&resp), option.WithMiddleware(requestconfig.WithoutBodyReplay))
+		opts = append(opts, option.WithMiddleware(requestconfig.WithoutBodyReplay))
+		project, err = r.org.Projects.New(r.ctx, params, opts...)
 	}
 	failure := "Could not confirm the target project. Check the project list before retrying. " + projectSetupRecovery(r.cmd, "projects list")
-	if err != nil || !projectSetupHTTPSuccess(resp) {
+	complete := resp != nil && (resp.StatusCode == http.StatusOK || in.ProjectID == "" && resp.StatusCode == http.StatusCreated)
+	if err != nil || !complete {
 		return projectSetupFailure(r.ctx, resp, failure)
 	}
-	if project == nil || !projectSetupID(r.cmd, project.ID) || (in.ProjectID != "" && project.ID != in.ProjectID) ||
-		(in.Name != "" && (!project.JSON.Name.Valid() || project.Name != in.Name)) || project.Object != "organization.project" || project.Status != "active" {
+	if project == nil || !auditString(project.JSON.ID) || !projectSetupID(r.cmd, project.ID) ||
+		!validSetupProjectScope(project.ID, project.JSON.ExtraFields) ||
+		(in.ProjectID != "" && project.ID != in.ProjectID) || (in.Name != "" && (!auditString(project.JSON.Name) || project.Name != in.Name)) ||
+		project.Object != "organization.project" || project.Status != "active" {
 		return &SetupError{message: failure}
 	}
 	r.result.ProjectID = project.ID
