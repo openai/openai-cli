@@ -90,8 +90,8 @@ func storageCollector(cmd *cli.Command, policy Options, projectID string) (colle
 		key == strings.TrimSpace(admin[0]) || key == strings.TrimSpace(admin[1]) {
 		return collector{}, "project_credential_required"
 	}
-	read := inventoryPageReader(cmd, policy, projectID, headers, key)
-	return collector{read: read, secrets: secrets}, ""
+	reader := inventoryPageReader(cmd, policy, headers, key)
+	return collector{read: reader(projectID), secrets: secrets}, ""
 }
 
 func storageReadFailure(status int, err error) string {

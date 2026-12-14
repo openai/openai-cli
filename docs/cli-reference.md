@@ -95,17 +95,41 @@ entries. Environment header values are also redacted in debug logs. Use
 
 ## Mutual TLS
 
-Mutual TLS is currently in beta. To opt in and activate a CA certificate for
-your organization or project, follow the
-[OpenAI Mutual TLS Beta Program](https://help.openai.com/en/articles/10876024-openai-mutual-tls-beta-program)
-instructions.
+Use an Admin API key with `api.mtls.read` to list and inspect certificates.
+Uploading, renaming, activating, deactivating and deleting certificates require `api.mtls.write`.
+See the [mutual TLS guide](https://developers.openai.com/api/docs/guides/mutual-tls) for permissions and certificate requirements.
 
-To authenticate API-key requests with a mutual TLS client certificate, provide
-the client certificate and private key as separate PEM files. If certificate
-chain support is enabled for your organization, the certificate file must
-contain the leaf certificate first, followed by any intermediate certificates.
-Otherwise, use a client certificate signed directly by an activated CA
-certificate.
+### Check certificate status
+
+An upload registers a CA certificate. Activation is a separate operation.
+The upload receipt shows the organization activation state when the API returns it.
+If the API omits that state, the CLI shows `not reported`.
+
+Check both scopes. Replace `proj_example` with the intended project ID.
+
+```sh
+openai admin certificates list
+openai admin projects certificates list --project-id proj_example
+```
+
+An activation request does not test mTLS enforcement.
+If the CLI cannot confirm activation, check the applicable list before retrying.
+Use `--format json` for returned records or `--format raw` for the activation response envelope.
+
+### Verify client authentication
+
+Use a dedicated test project. Activation affects all clients in the selected scope.
+After activation, send a read request with the project API key and a trusted client certificate.
+Repeat the request without a client certificate and check for `certificate_required`.
+An active certificate can appear in the list before all requests reflect the change.
+If the results disagree, repeat the read checks before continuing.
+
+During CA rotation, verify that both clients work before deactivating the old CA.
+Then confirm that the replacement still works.
+Check that a client trusted only by the old CA receives `certificate_verification_failed`.
+
+Provide the client certificate and private key as separate PEM files.
+Put the leaf certificate first in the certificate file, followed by any required intermediate certificates.
 
 ```sh
 export OPENAI_MTLS_CLIENT_CERT_FILE=/run/secrets/openai/client-chain.pem
