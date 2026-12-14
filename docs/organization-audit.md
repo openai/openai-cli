@@ -136,7 +136,11 @@ An empty array means the CLI found no matches in the pages it read.
 Check `unknown` for incomplete lists, including `project_user_permissions` and `project_group_permissions`.
 The CLI keeps confirmed matches and returns exit status 1 for incomplete checks.
 
-Inspect a match with the corresponding user or group ID.
+The API can list an organization owner but return HTTP 404 when the CLI requests their project roles.
+This can happen when the owner inherits access without direct project membership.
+The 404 leaves the permission check incomplete. It does not mean the user lacks access.
+
+Use `org access explain` to check organization and project roles separately for a user or group.
 
 ```sh
 openai org access explain --project proj_example --user-id user_example

@@ -520,11 +520,14 @@ func writeOrganizationAudit(ctx context.Context, root *cli.Command, format strin
 		if _, err := fmt.Fprintln(out, "\nUnknown checks"); err != nil {
 			return err
 		}
+		explainInheritedAccess := false
 		for _, gap := range report.Unknown {
 			scope := "Project list"
 			if gap.ProjectID != "" {
 				scope = "Project " + gap.ProjectID
-				if report.Health != nil {
+				if gap.projectUserRolesNotFound() {
+					explainInheritedAccess = true
+				} else if report.Health != nil {
 					scope += " · " + strings.ReplaceAll(gap.Stage, "_", " ")
 				}
 			} else if gap.Stage != "projects" {
@@ -540,6 +543,11 @@ func writeOrganizationAudit(ctx context.Context, root *cli.Command, format strin
 				return err
 			}
 		}
+		if explainInheritedAccess {
+			if _, err := fmt.Fprintln(out, "\nUsers can inherit access from their organization. The API may list them without returning their project roles."); err != nil {
+				return err
+			}
+		}
 	}
 	if _, err := fmt.Fprintln(out, "\nCoverage depends on Admin API visibility. Returned keys can be expired.\nNo resources changed."); err != nil {
 		return err
@@ -547,7 +555,14 @@ func writeOrganizationAudit(ctx context.Context, root *cli.Command, format strin
 	return report.writeNextCommands(ctx, root, out)
 }
 
+func (gap organizationAuditGap) projectUserRolesNotFound() bool {
+	return gap.Stage == "project_user_permissions" && gap.Reason == "not_found"
+}
+
 func auditGapMessage(gap organizationAuditGap) string {
+	if gap.projectUserRolesNotFound() {
+		return "HTTP 404. The CLI could not verify all project permissions."
+	}
 	if gap.Stage == "project_files" || gap.Stage == "project_vector_stores" {
 		switch gap.Reason {
 		case "project_credential_required":
@@ -566,9 +581,6 @@ func auditGapMessage(gap organizationAuditGap) string {
 	case "access_denied":
 		return "HTTP 403. Check Admin API read permissions."
 	case "not_found":
-		if gap.UserID != "" {
-			return "HTTP 404. Confirm the user exists and is visible."
-		}
 		if strings.HasSuffix(gap.Stage, "_spend_alerts") {
 			return "HTTP 404. Check the selected scope and spend alert availability."
 		}

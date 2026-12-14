@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -53,9 +54,13 @@ func runAuditPermissionReview(t *testing.T, root string, pages map[string]string
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if page == "denied" {
+		switch page {
+		case "denied":
 			w.WriteHeader(http.StatusForbidden)
 			page = `{"error":{"message":"private-marker"}}`
+		case "not_found":
+			w.WriteHeader(http.StatusNotFound)
+			page = `{"error":{"message":"User not found for project: private-marker"}}`
 		}
 		_, _ = io.WriteString(w, page)
 	}))
@@ -95,6 +100,49 @@ func TestMainOrganizationAuditPermissionMatches(t *testing.T) {
 	} {
 		assert.Contains(t, got.stdout, want)
 	}
+}
+
+func TestMainOrganizationAuditUserRoleNotFound(t *testing.T) {
+	pages := func() map[string]string {
+		p := auditPermissionPages()
+		p[auditProjectPath+"users"] = `{"data":[
+			{"object":"organization.project.user","id":"user_a","role":"owner"},
+			{"object":"organization.project.user","id":"user_b","role":"owner"}
+		],"has_more":false}`
+		p[auditUserRoles] = "not_found"
+		p["/projects/proj_demo/users/user_b/roles"] = "not_found"
+		return p
+	}
+	const permission = "--review-permission=api.files.write"
+	got := runAuditPermissionReview(t, "org", pages(), permission)
+	require.Equal(t, 1, got.code)
+	assert.Contains(t, got.stdout, "Coverage: partial")
+	assert.Contains(t, got.stdout, "role_group")
+	for _, user := range []string{"user_a", "user_b"} {
+		assert.Contains(t, got.stdout, "Project proj_demo · user "+user+" · HTTP 404. The CLI could not verify all project permissions.")
+	}
+	assert.Equal(t, 1, strings.Count(got.stdout, "Users can inherit access from their organization."))
+	assert.NotContains(t, got.stdout, "Confirm the user exists")
+	assert.Contains(t, got.stdout, "openai org access explain --project=proj_demo --user-id=user_a")
+
+	got = runAuditPermissionReview(t, "admin", pages(), permission, "--format=json", "--format-error=json")
+	require.Equal(t, 1, got.code)
+	var report map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(got.stdout), &report))
+	assert.JSONEq(t, `[
+		{"stage":"project_user_permissions","project_id":"proj_demo","user_id":"user_a","reason":"not_found","http_status":404},
+		{"stage":"project_user_permissions","project_id":"proj_demo","user_id":"user_b","reason":"not_found","http_status":404}
+	]`, string(report["unknown"]))
+	assert.JSONEq(t, `{"message":"Organization audit incomplete. Review the checks marked unknown in the report."}`, got.stderr)
+
+	other := auditPermissionPages()
+	other[auditUserRoles] = "denied"
+	other[auditGroupRoles] = "not_found"
+	got = runAuditPermissionReview(t, "admin", other, permission)
+	require.Equal(t, 1, got.code)
+	assert.Contains(t, got.stdout, "HTTP 403. Check Admin API read permissions.")
+	assert.Contains(t, got.stdout, "HTTP 404. Confirm the group exists and is visible.")
+	assert.NotContains(t, got.stdout, "inherit access")
 }
 
 func TestMainOrganizationAuditPermissionReviewIsOptional(t *testing.T) {
