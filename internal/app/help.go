@@ -441,6 +441,10 @@ func configureHelpGroups(root *cli.Command) {
 		{Owner: root, Names: []string{debugMaxBytesFlag}, Label: "BYTES"},
 		{Owner: root, Names: []string{debugMaxEventsFlag}, Label: "COUNT"},
 	}
+	if group := root.Command("chat:completions"); group != nil {
+		// List and export share the same metadata query flag on both routes.
+		labels = append(labels, clihelp.FlagLabel{Owner: group.Command("list"), Names: []string{"metadata"}, Label: "JSON"})
+	}
 	var visit func(*cli.Command, bool)
 	visit = func(command *cli.Command, image bool) {
 		if command.Metadata == nil {

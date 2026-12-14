@@ -259,6 +259,7 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 | Validate, preview and apply managed resources | [Project configuration](docs/project-configuration.md) |
 | Generate, edit, save, and preview images | [Images](docs/image-generation-saving.md) |
 | Upload and download files | [Files](docs/files.md) |
+| Export stored Chat Completions to JSONL | [Stored Chat Completions](docs/stored-completion-export.md) |
 | Submit batches and collect results | [Batches](docs/batches.md) |
 | Create vector stores, upload files, and search | [Vector stores](docs/vector-store-workspace.md) |
 | Replay a Decisions Playground request | [Decisions](docs/decisions-playground.md) |

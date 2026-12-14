@@ -10,8 +10,11 @@ demo_prepare_capture() {
   demo_after_sha="$5"
   demo_output="$6"
   demo_api_binary="$7"
-  [[ "$demo_before_sha" =~ ^[0-9a-f]{40}$ ]]
-  [[ "$demo_after_sha" =~ ^[0-9a-f]{40}$ ]]
+  # Bash 3.2 can continue past a failed standalone [[ ... ]] under set -e.
+  if ! [[ "$demo_before_sha" =~ ^[0-9a-f]{40}$ && "$demo_after_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo 'Provide the full 40-character commit IDs for both builds.' >&2
+    return 2
+  fi
   test -x "$demo_before"
   test -x "$demo_after"
   test -x "$demo_api_binary"

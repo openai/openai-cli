@@ -163,6 +163,10 @@ func configureCompletionValues(root *cli.Command) {
 			formats(inline.Command("off"), "auto", "text")
 		}
 	}
+	if completions := root.Command("chat:completions"); completions != nil {
+		// Export uses this same query flag.
+		bind(completions.Command("list"), "order", []string{string(openai.ChatCompletionListParamsOrderAsc), string(openai.ChatCompletionListParamsOrderDesc)})
+	}
 	if files := root.Command("files"); files != nil {
 		bind(files.Command("list"), "order", []string{string(openai.FileListParamsOrderAsc), string(openai.FileListParamsOrderDesc)})
 		// The upload contract uses FilePurpose, not FileObjectPurpose. Output
