@@ -16,7 +16,8 @@ import (
 // Command examples omit the executable; the renderer supplies the safe invocation.
 type Content struct {
 	Summary           string
-	CompactNote       string // Operational guidance for the first page of a large command.
+	CompactNote       string     // Operational guidance for the first page of a large command.
+	SearchFilters     []cli.Flag // Optional filters to show separately from the common flags.
 	InputNote         string
 	Description       string
 	Examples          []Example
@@ -384,7 +385,7 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
 	}
 	referenceTitle := "FULL REFERENCE"
-	rows, complete := commonFlagRows(command, example, width)
+	rows, filters, complete := compactFlagRows(command, example, width, content.SearchFilters)
 	if rows != "" {
 		section := "FLAGS"
 		if !complete {
@@ -392,9 +393,12 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		}
 		out.WriteString("\n" + style.render(style.section, section) + "\n" + rows)
 	}
+	if filters != "" {
+		out.WriteString("\n" + style.render(style.section, "SEARCH FILTERS") + "\n" + filters)
+	}
 	// If the overview already contains the command's entire local guidance,
 	// there is no additional reference for its user to discover.
-	if rows == "" && len(content.Examples) <= 1 && content.CompactNote == "" &&
+	if rows == "" && filters == "" && len(content.Examples) <= 1 && content.CompactNote == "" &&
 		command.Metadata["help-command-section"] != "Retired commands" &&
 		descriptionAfterSummary(terminalProse(command.Usage), summary) == "" &&
 		(supplied || strings.TrimSpace(command.Description) == "") {

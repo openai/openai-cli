@@ -21,7 +21,7 @@ func TestCommonFlagRowsPrioritizeRequiredAndExampleFlags(t *testing.T) {
 		output, file,
 	}}
 	for _, width := range []int{24, 40, 80} {
-		rows, _ := commonFlagRows(command, "files create -o output.wav", width)
+		rows, _, _ := compactFlagRows(command, "files create -o output.wav", width, nil)
 		plain := strings.Join(strings.Fields(rows), " ")
 		if !strings.HasPrefix(plain, "--file Path to the input file. --output-path, -o Save the result.") {
 			t.Fatalf("width %d: inputs in wrong order or without descriptions: %s", width, rows)
@@ -44,6 +44,20 @@ func TestCommonFlagRowsPrioritizeRequiredAndExampleFlags(t *testing.T) {
 	}
 	if full := fullFlagGroups(command, command.Flags, 80); !strings.Contains(full, "Only WAV and FLAC") || !strings.Contains(full, "Default: 5") {
 		t.Errorf("full flag reference lost details: %s", full)
+	}
+}
+
+func TestCompactSearchFiltersStaySeparateAndVisible(t *testing.T) {
+	required := &cli.StringFlag{Name: "output", Required: true, Usage: "New file."}
+	filter := &cli.StringFlag{Name: "input-contains", Usage: "Search input messages."}
+	hidden := &cli.StringFlag{Name: "private", Hidden: true}
+	command := &cli.Command{Name: "export", Flags: []cli.Flag{required, filter, hidden}}
+	for _, width := range []int{24, 79} {
+		common, search, complete := compactFlagRows(command, "export --input-contains test", width, command.Flags)
+		if !complete || strings.Join(strings.Fields(common), " ") != "--output New file." ||
+			strings.Join(strings.Fields(search), " ") != "--input-contains Search input messages." {
+			t.Fatalf("width %d: unexpected overview %q, filters %q, complete %t", width, common, search, complete)
+		}
 	}
 }
 
@@ -96,7 +110,7 @@ func TestCommonFlagRowsKeepAllRequiredInputs(t *testing.T) {
 		command.Flags = append(command.Flags, &cli.StringFlag{Name: name, Required: true, Usage: "Required input."})
 	}
 	command.Flags = append(command.Flags, &cli.StringFlag{Name: "extra", Usage: "Additional option."})
-	rows, _ := commonFlagRows(command, "create --extra example", 80)
+	rows, _, _ := compactFlagRows(command, "create --extra example", 80, nil)
 	if strings.Count(rows, "Required input.") != 6 || strings.Contains(rows, "--extra") {
 		t.Fatalf("all required inputs must appear before optional flags: %s", rows)
 	}

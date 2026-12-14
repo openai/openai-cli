@@ -121,19 +121,23 @@ func fullFlagGroups(command *cli.Command, flags []cli.Flag, width int) string {
 
 // Prefer the inputs someone needs to run the command, then the flags in its
 // first example. Fill the remaining space with common controls, up to five.
-func commonFlagRows(command *cli.Command, example string, width int) (string, bool) {
+func compactFlagRows(command *cli.Command, example string, width int, searchFilters []cli.Flag) (common, filters string, complete bool) {
 	// Replacement examples use the supported command's options. The old
 	// options remain documented in the explicit full reference.
 	if command.Metadata["help-command-section"] == "Retired commands" {
-		return "", true
+		return "", "", true
 	}
 	const preferredCount = 5
 	flags := command.VisibleFlags()
 	localCount := 0
-	var selected []cli.Flag
+	var selected, search []cli.Flag
 	byName := make(map[string]cli.Flag, len(flags))
 	for _, flag := range flags {
 		if names := flag.Names(); len(names) == 0 || names[0] == "help" {
+			continue
+		}
+		if slices.Contains(searchFilters, flag) && !isRequired(flag) {
+			search = append(search, flag)
 			continue
 		}
 		localCount++
@@ -145,7 +149,7 @@ func commonFlagRows(command *cli.Command, example string, width int) (string, bo
 		}
 	}
 	add := func(flag cli.Flag) {
-		if len(selected) < preferredCount && flag != nil && !slices.Contains(selected, flag) {
+		if len(selected) < preferredCount && flag != nil && !slices.Contains(selected, flag) && !slices.Contains(search, flag) {
 			selected = append(selected, flag)
 		}
 	}
@@ -171,11 +175,18 @@ func commonFlagRows(command *cli.Command, example string, width int) (string, bo
 
 	// Only promote inherited flags with an explicit brief for this command.
 	// They do not change whether the overview covers all local flags.
-	complete := localCount == len(selected)
+	complete = localCount == len(selected)
 	for _, flag := range command.VisiblePersistentFlags() {
 		if configuredFlagBrief(command, flag) != "" && SuggestFlag(command, flag) {
 			add(flag)
 		}
+	}
+	return briefFlagRows(command, selected, width), briefFlagRows(command, search, width), complete
+}
+
+func briefFlagRows(command *cli.Command, selected []cli.Flag, width int) string {
+	if len(selected) == 0 {
+		return ""
 	}
 	labels := make([]string, len(selected))
 	for i, flag := range selected {
@@ -208,7 +219,7 @@ func commonFlagRows(command *cli.Command, example string, width int) (string, bo
 		}
 		out.WriteString(style.entry(label, description, label, style.text, width, column))
 	}
-	return out.String(), complete
+	return out.String()
 }
 
 func configuredFlagBrief(command *cli.Command, flag cli.Flag) string {

@@ -84,7 +84,7 @@ func TestCommonFlagRowsExplainUndocumentedRequestFields(t *testing.T) {
 		&requestflag.Flag[int64]{Name: "limit", QueryPath: "limit"},
 		&requestflag.Flag[string]{Name: "group", HeaderPath: "X-Group"},
 	}}
-	rows, complete := commonFlagRows(command, "", 79)
+	rows, _, complete := compactFlagRows(command, "", 79, nil)
 	if !complete {
 		t.Fatal("all three flags fit on the overview")
 	}
