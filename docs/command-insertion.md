@@ -89,10 +89,10 @@ Bash 4.3 or later:
 source <(openai @completion bash --suggestions)
 ```
 
-Fish:
+In Fish, use `psub` so command insertion can read from the terminal.
 
 ```fish
-openai @completion fish --suggestions | source
+source (openai @completion fish --suggestions | psub)
 ```
 
 These commands print and load shell integration. They do not edit shell profiles.
