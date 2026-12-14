@@ -61,8 +61,13 @@ Use `--max-items` to cap the total number of files listed across pages.
 For scripts, `--format json` returns one array of those files and `--format jsonl` prints one file per line.
 An empty list produces `[]` in JSON and no lines in JSONL.
 
+A page can return no files and still report more results.
+Without a usable cursor, the CLI exits with an error because the list may be incomplete.
+For a small result set, try a larger page and keep the total small with `--max-items`.
+
 ```sh
 openai files list --limit 10 --max-items 25
+openai files list --purpose batch --limit 30 --max-items 1 --format json
 ```
 
 ## Find commands and complete paths
@@ -151,8 +156,21 @@ bytes=$(wc -c < first.jsonl) &&
 Each `--data` takes one path or `-` for stdin.
 An empty path fails locally. A zero-byte file still supplies a file.
 The order of the repeated `--part-id` flags determines the order of the bytes.
-You can add `--md5` with the checksum of the complete file.
 Use the returned `file.id` for `files get` and `files download`.
+
+To verify the assembled Batch file, replace `file-example` with that ID.
+Choose an unused output path. A successful `cmp` exits with status 0 and prints nothing.
+
+```sh
+openai files download file-example --output assembled.jsonl &&
+  (set -o pipefail
+   cat first.jsonl second.jsonl | cmp - assembled.jsonl)
+```
+
+The optional `--md5` flag sends a checksum to the API. The CLI never drops a requested checksum on failure.
+If completion returns a server error, the upload may already be complete.
+Check recent files in the same project for the expected filename and size before starting another upload.
+A matching name and size alone cannot verify the contents. A server error does not establish a checksum mismatch.
 
 If you stop between parts, keep the confirmed IDs and send only the remaining parts before expiration.
 The CLI does not discover missing part IDs or automatically resume an interrupted transfer.
