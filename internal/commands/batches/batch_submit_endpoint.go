@@ -12,6 +12,8 @@ import (
 	"github.com/openai/openai-go/v4"
 )
 
+const legacyBatchVideoEndpoint = "/v1/videos"
+
 var batchSubmitEndpoints = [...]openai.BatchNewParamsEndpoint{
 	openai.BatchNewParamsEndpointV1Responses,
 	openai.BatchNewParamsEndpointV1ChatCompletions,
@@ -20,7 +22,19 @@ var batchSubmitEndpoints = [...]openai.BatchNewParamsEndpoint{
 	openai.BatchNewParamsEndpointV1Moderations,
 	openai.BatchNewParamsEndpointV1ImagesGenerations,
 	openai.BatchNewParamsEndpointV1ImagesEdits,
-	"/v1/videos", // Keep inferring the legacy endpoint for compatible servers.
+	legacyBatchVideoEndpoint, // Keep inferring the legacy endpoint for compatible servers.
+}
+
+func batchCreateEndpointUsage() string {
+	var endpoints []string
+	for _, endpoint := range batchSubmitEndpoints {
+		if endpoint != legacyBatchVideoEndpoint {
+			endpoints = append(endpoints, string(endpoint))
+		}
+	}
+	return "Use one endpoint for the entire batch. OpenAI supports " + strings.Join(endpoints, ", ") +
+		". Embedding batches allow up to 50,000 inputs. Use the legacy " + legacyBatchVideoEndpoint +
+		" endpoint only with compatible servers."
 }
 
 // inferBatchSubmitEndpoint inspects the private bytes that submission uploads.

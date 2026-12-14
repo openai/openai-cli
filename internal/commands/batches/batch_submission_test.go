@@ -31,9 +31,19 @@ func TestBatchSubmissionRecoveryState(t *testing.T) {
 		{"upload uncertain", "local", "/files", "", 500, "upload", "", true, false, false, []string{"/files"}},
 		{"upload rejected", "local", "/files", "", 403, "upload", "", false, true, false, []string{"/files"}},
 		{"upload missing ID", "local", "/files", `{}`, 200, "upload", "", true, false, false, []string{"/files"}},
+		{"upload blank ID", "local", "/files", `{"id":" \t "}`, 200, "upload", "", true, false, false, []string{"/files"}},
+		{"upload duplicate ID", "local", "/files", `{"id":"file_wrong","\u0069d":"file_uploaded"}`, 200, "upload", "", true, false, false, []string{"/files"}},
+		{"upload second document", "local", "/files", `{"id":"file_wrong"}{}`, 200, "upload", "", true, false, false, []string{"/files"}},
+		{"upload numeric ID", "local", "/files", `{"id":123}`, 200, "upload", "", true, false, false, []string{"/files"}},
 		{"create uncertain", "local", "/batches", "", 500, "create", "file_uploaded", true, false, false, []string{"/files", "/batches"}},
 		{"create rejected", "local", "/batches", "", 403, "create", "file_uploaded", false, true, false, []string{"/files", "/batches"}},
 		{"create missing ID", "existing", "/batches", `{}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
+		{"create blank ID", "existing", "/batches", `{"id":" \t "}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
+		{"create duplicate ID", "existing", "/batches", `{"id":"batch_wrong","id":"batch_created"}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
+		{"create second document", "existing", "/batches", `{"id":"batch_wrong"}{}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
+		{"create numeric ID", "existing", "/batches", `{"id":123}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
+		{"create wrong input", "existing", "/batches", `{"id":"batch_wrong","input_file_id":"file_other"}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
+		{"create duplicate input", "existing", "/batches", `{"id":"batch_wrong","input_file_id":"file_existing","input_file_id":null}`, 200, "create", "file_existing", true, false, false, []string{"/batches"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "requests.jsonl")
@@ -121,6 +131,9 @@ func TestBatchSubmissionRecoveryState(t *testing.T) {
 			}
 			if tc.success && state.batchID() != "batch_created" {
 				t.Fatalf("created identity lost: %+v", state)
+			}
+			if !tc.success && state.Batch != nil {
+				t.Fatal("a failed submission must not confirm a batch ID")
 			}
 			mu.Lock()
 			defer mu.Unlock()

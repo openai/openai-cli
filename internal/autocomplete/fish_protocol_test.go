@@ -103,3 +103,30 @@ complete -C "$OPENAI_CLI_COMPLETION_LINE"
 		})
 	}
 }
+
+func TestFishSchemaArrayAssignment(t *testing.T) {
+	if _, err := exec.LookPath("fish"); err != nil {
+		t.Skip("Fish is not available")
+	}
+	directory := t.TempDir()
+	binary, err := os.Executable()
+	require.NoError(t, err)
+	// Use the real completion backend and argument parser from TestMain.
+	// A list from complete -C alone cannot detect an unmatched bracket on Enter.
+	require.NoError(t, os.Mkdir(filepath.Join(directory, "backend"), 0700))
+	require.NoError(t, os.Symlink(binary, filepath.Join(directory, "backend", "openai")))
+	runPickerShellPTY(t, "fish", directory, `
+set -gx PATH "$HOME/backend" $PATH
+set -gx OPENAI_CLI_SCHEMA_ARGV_RECORD "$HOME/argv"
+`, "openai_picker_disable", `
+send -- {openai --choice=[tr}
+send -- "\t\r"
+expect -exact "\[true\]\r\n"
+expect -exact "PICKER_TEST> "
+send -- "exit\r"
+expect eof
+`)
+	args, err := os.ReadFile(filepath.Join(directory, "argv"))
+	require.NoError(t, err)
+	require.JSONEq(t, `["--choice= [true]"]`, string(args))
+}

@@ -27,38 +27,84 @@ const (
 var translationSources = [...]string{"Microphone", "Audio file", "Typed text"}
 var translationLanguages = []string{"zh", "en", "fr", "de", "hi", "id", "it", "ja", "ko", "pt", "ru", "es", "vi"}
 
+func translationLanguageColumnRows() int {
+	return (len(translationLanguages) + 1) / 2
+}
+
 type terminalTranslationForm struct {
-	source                  translationSource
-	row                     int
-	advanced, languagesOpen bool
-	languageIndex           int
-	text, path, textModel   string
-	editor                  *textarea.Model
+	source                      translationSource
+	row                         int
+	settingsOpen, languagesOpen bool
+	modelsExpanded              bool
+	settingsReturnRow           int
+	settingsReturnEditor        *textarea.Model
+	languageIndex               int
+	text, path, textModel       string
+	workingDir                  string
+	pathEntered                 bool
+	editor                      *textarea.Model
+	completion                  translationPathCompletion
 }
 
 func (m *terminalTranslationModel) fields() []string {
-	rows := []string{"Source", "Language"}
+	if m.form.settingsOpen {
+		fields := []string{"Save folder", "Microphone", "Playback", "Noise reduction", "Models"}
+		if m.form.modelsExpanded {
+			fields = append(fields, "Audio model", "Transcription", "Text model")
+		}
+		return fields
+	}
+	rows := []string{"Language", "Source"}
 	switch m.form.source {
 	case translationFile:
 		rows = append(rows, "File")
 	case translationText:
 		rows = append(rows, "Text")
 	}
-	rows = append(rows, "Start", "More settings")
-	if !m.form.advanced {
-		return rows
+	if m.emptySetupInput() == "" {
+		rows = append(rows, "Start")
 	}
-	switch m.form.source {
-	case translationText:
-		return append(rows, "Text model", "Save folder")
-	case translationMicrophone:
-		rows = append(rows, "Microphone")
+	return append(rows, "History")
+}
+
+func (m *terminalTranslationModel) openSettings() {
+	m.requestOutputName()
+	if m.form.completion.lookup != nil {
+		m.form.completion.reset()
 	}
-	return append(rows, "Audio model", "Transcription", "Playback", "Noise reduction", "Save folder")
+	m.form.settingsReturnRow, m.form.settingsReturnEditor = m.form.row, m.form.editor
+	m.form.modelsExpanded = false
+	m.form.settingsOpen, m.form.row, m.form.editor = true, 0, nil
+}
+
+func (m *terminalTranslationModel) closeSettings() {
+	m.form.settingsOpen = false
+	m.form.row, m.form.editor = m.form.settingsReturnRow, m.form.settingsReturnEditor
+	m.form.settingsReturnEditor = nil
+	if m.form.editor != nil {
+		m.sizeTranslationEditor(m.form.editor)
+	}
 }
 
 func (m *terminalTranslationModel) focusSetupAction() {
-	m.form.row = slices.Index(m.fields(), "Start")
+	m.form.settingsOpen = false
+	field := m.emptySetupInput()
+	if field == "" {
+		field = "Start"
+	}
+	m.form.row = slices.Index(m.fields(), field)
+}
+
+func (m *terminalTranslationModel) emptySetupInput() string {
+	switch {
+	case m.form.source == translationText && strings.TrimSpace(m.form.text) == "":
+		return "Text"
+	case m.form.source == translationFile && (strings.TrimSpace(m.form.path) == "" ||
+		m.form.pathEntered && filePathEndsInSeparator(m.form.path)):
+		return "File"
+	default:
+		return ""
+	}
 }
 
 func (m *terminalTranslationModel) setupAction() string {
@@ -67,14 +113,8 @@ func (m *terminalTranslationModel) setupAction() string {
 	}
 	switch m.form.source {
 	case translationText:
-		if strings.TrimSpace(m.form.text) == "" {
-			return "Enter text"
-		}
 		return "Translate text"
 	case translationFile:
-		if strings.TrimSpace(m.form.path) == "" {
-			return "Enter file path"
-		}
 		return "Translate file"
 	default:
 		return "Start microphone"
@@ -111,6 +151,8 @@ func (m *terminalTranslationModel) fieldValue(field string) string {
 	switch field {
 	case "Source":
 		return translationSources[m.form.source]
+	case "Save folder":
+		return translationSaveFolderLabel(m.folder)
 	case "Language":
 		return audiolive.LanguageName(m.options.Config.Language)
 	case "Playback":
@@ -119,16 +161,15 @@ func (m *terminalTranslationModel) fieldValue(field string) string {
 		return onOff(m.options.Config.NoiseReduction)
 	}
 	value := *m.editableField(field)
+	if field == "File" {
+		return readable.InlineText(value)
+	}
 	if value != "" {
 		return strings.Join(strings.Fields(readable.Text(value)), " ")
 	}
 	switch field {
 	case "Microphone":
 		return "System default"
-	case "File":
-		return "Enter a local file path"
-	case "Text":
-		return "Enter text to translate"
 	}
 	return "Default"
 }
@@ -146,15 +187,17 @@ func (m *terminalTranslationModel) openField(field string) tea.Cmd {
 	styles.Focused.Placeholder = muted
 	styles.Focused.Selection = accent
 	edit.SetStyles(styles)
-	m.sizeTranslationEditor(&edit)
-	edit.SetValue(readable.Text(*m.editableField(field)))
+	m.form.row = slices.Index(m.fields(), field)
+	value := readable.Text(*m.editableField(field))
 	switch field {
 	case "File":
-		edit.Placeholder = "Path to your audio file"
+		value = readable.InlineText(m.form.path)
+		edit.KeyMap.InsertNewline.SetEnabled(false)
 	case "Text":
 		edit.Placeholder = "Type or paste text to translate"
 	}
-	m.form.row = slices.Index(m.fields(), field)
+	edit.SetValue(value)
+	m.sizeTranslationEditor(&edit)
 	m.form.editor = &edit
 	return edit.Focus()
 }
@@ -174,7 +217,11 @@ func (m *terminalTranslationModel) updateField(message tea.Msg) tea.Cmd {
 				m.note = "Enter a single line for this setting."
 				return nil
 			}
-			*m.editableField(field) = value
+			if field == "File" {
+				m.applyFilePath(value)
+			} else {
+				*m.editableField(field) = value
+			}
 			m.form.editor, m.note, m.retrySetup = nil, "", false
 			if field == "File" || field == "Text" {
 				m.focusSetupAction()
@@ -184,16 +231,16 @@ func (m *terminalTranslationModel) updateField(message tea.Msg) tea.Cmd {
 			}
 			return nil
 		case "alt+enter":
-			if field == "Text" {
-				edit.InsertString("\n")
+			if field != "Text" {
+				return nil
 			}
-			return nil
+			message = tea.PasteMsg{Content: "\n"}
+		default:
+			msg.Text = readable.Text(msg.Text)
+			message = msg
 		}
-		msg.Text = readable.Text(msg.Text)
-		message = msg
 	case tea.PasteMsg:
-		edit.InsertString(readable.Text(audioEditorText(msg.Content)))
-		return nil
+		message = tea.PasteMsg{Content: readable.Text(audioEditorText(msg.Content))}
 	}
 	next, cmd := edit.Update(message)
 	*edit = next
@@ -213,11 +260,47 @@ func (m *terminalTranslationModel) setupKey(key string) tea.Cmd {
 			m.form.languagesOpen = false
 		case "up", "down", "tab", "shift+tab":
 			m.form.languageIndex = (m.form.languageIndex + len(translationLanguages) + step) % len(translationLanguages)
+		case "left", "right":
+			index := m.form.languageIndex + step*translationLanguageColumnRows()
+			if index >= 0 && index < len(translationLanguages) {
+				m.form.languageIndex = index
+			}
 		case "enter":
 			m.options.Config.Language = translationLanguages[m.form.languageIndex]
 			m.form.languagesOpen = false
-			m.focusSetupAction()
+			if m.form.settingsOpen {
+				m.closeSettings()
+			}
+			if m.form.editor == nil {
+				m.focusSetupAction()
+			}
 		}
+		return nil
+	}
+	if m.form.settingsOpen && key == "esc" {
+		m.closeSettings()
+		return nil
+	}
+	if key == "p" && (field == "Playback" || (field == "Start" && m.form.source != translationText)) {
+		return m.testSpeakers()
+	}
+	if key == "," && !m.form.settingsOpen && field != "File" {
+		m.openSettings()
+		return nil
+	}
+	if field == "Models" {
+		switch key {
+		case "enter", "space":
+			m.form.modelsExpanded = !m.form.modelsExpanded
+			return nil
+		case "left", "right":
+			m.form.modelsExpanded = key == "right"
+			return nil
+		}
+	}
+	if key == "l" || (key == "enter" && field == "Language") {
+		m.form.languagesOpen = true
+		m.form.languageIndex = max(0, slices.Index(translationLanguages, m.options.Config.Language))
 		return nil
 	}
 	switch key {
@@ -227,7 +310,7 @@ func (m *terminalTranslationModel) setupKey(key string) tea.Cmd {
 		switch field {
 		case "Source", "Start":
 			m.form.source = translationSource((int(m.form.source) + len(translationSources) + step) % len(translationSources))
-			m.form.row = 0
+			m.form.row = slices.Index(fields, "Source")
 			m.note, m.retrySetup = "", false
 		case "Language":
 			i := slices.Index(translationLanguages, m.options.Config.Language)
@@ -236,28 +319,20 @@ func (m *terminalTranslationModel) setupKey(key string) tea.Cmd {
 			m.options.Listen = !m.options.Listen
 		case "Noise reduction":
 			m.options.Config.NoiseReduction = !m.options.Config.NoiseReduction
-		case "More settings":
-			m.form.advanced = key == "right" || (key == "space" && !m.form.advanced)
 		}
 	case "enter":
 		switch field {
-		case "Language":
-			m.form.languagesOpen = true
-			m.form.languageIndex = max(0, slices.Index(translationLanguages, m.options.Config.Language))
-		case "More settings":
-			m.form.advanced = !m.form.advanced
 		case "Playback":
 			m.options.Listen = !m.options.Listen
 		case "Noise reduction":
 			m.options.Config.NoiseReduction = !m.options.Config.NoiseReduction
 		case "Source":
-			if m.form.source == translationFile && strings.TrimSpace(m.form.path) == "" {
-				return m.openField("File")
-			}
-			if m.form.source == translationText && strings.TrimSpace(m.form.text) == "" {
-				return m.openField("Text")
+			if input := m.emptySetupInput(); input != "" {
+				return m.openField(input)
 			}
 			m.focusSetupAction()
+		case "History":
+			return m.openTranslationHistory()
 		case "Start":
 			return m.startTranslation()
 		default:

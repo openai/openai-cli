@@ -212,6 +212,9 @@ func TestMainNativeShell(t *testing.T) {
 					})
 				}
 			}
+			t.Run("copy request examples", func(t *testing.T) {
+				testTaskHelpExamples(t, shell, invocation)
+			})
 			t.Run("local image commands", func(t *testing.T) {
 				var requests atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

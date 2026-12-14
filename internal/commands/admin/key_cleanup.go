@@ -49,7 +49,7 @@ func keyCleanupCommand(policy Options, adminKeys bool) *cli.Command {
 			"completion-root-flag-values": map[string][]string{"format": {"auto", "text", "json"}},
 			"help-content": clihelp.Content{Description: "Preview keys by their recorded last use. Unknown last use always skips deletion. Review the exact IDs before applying. Each invocation deletes at most one key.",
 				Examples: []clihelp.Example{
-					{Description: "Review keys with old or unknown last use.", Command: example + " --unused-before 2025-01-01"},
+					{Description: "Review keys with old or unknown last use to find stale keys.", Command: example + " --unused-before 2025-01-01"},
 					{Description: "Delete one reviewed stale key.", Command: example + " --unused-before 2025-01-01 --key-id key_example --apply --yes"},
 				}},
 		},
@@ -307,14 +307,14 @@ func (plan keyCleanupPlan) scope() string {
 
 func (plan *keyCleanupPlan) listProjectKeys(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, cutoff, now int64, validID func(string) bool, opts ...option.RequestOption) {
 	reviews := map[string]keyUsageReview{}
-	ids, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
+	ids, gap := collectAuditIDs(ctx, plan.ProjectID, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
 		params := openai.AdminOrganizationProjectAPIKeyListParams{OwnerProjectAccess: openai.AdminOrganizationProjectAPIKeyListParamsOwnerProjectAccessAny, Limit: openai.Int(100)}
 		if after != "" {
 			params.After = openai.String(after)
 		}
 		return keys.List(ctx, plan.ProjectID, params, opts...)
 	}, func(key openai.ProjectAPIKey) (string, bool) {
-		if !key.JSON.ID.Valid() || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
+		if !auditProjectMatches(plan.ProjectID, key.JSON.ExtraFields) || !auditString(key.JSON.ID) || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
 			return key.ID, false
 		}
 		reviews[key.ID] = reviewKeyUsage(key.ID, key.JSON.CreatedAt.Raw(), key.JSON.LastUsedAt.Raw(), cutoff, now)
@@ -371,7 +371,11 @@ func writeKeyPlan(out io.Writer, format string, plan keyCleanupPlan) error {
 	if format == "json" {
 		return json.NewEncoder(out).Encode(plan)
 	}
-	if _, err := fmt.Fprintf(out, "Key review · %s\nLast use before %s UTC\n\n", plan.scope(), plan.UnusedBefore); err != nil {
+	return writeKeyReview(out, plan, plan.scope(), false)
+}
+
+func writeKeyReview(out io.Writer, plan keyCleanupPlan, scope string, audit bool) error {
+	if _, err := fmt.Fprintf(out, "Key review · %s\nLast use before %s UTC\n\n", scope, plan.UnusedBefore); err != nil {
 		return err
 	}
 	for _, key := range plan.Reviewed {
@@ -384,6 +388,10 @@ func writeKeyPlan(out io.Writer, format string, plan keyCleanupPlan) error {
 		}
 	}
 	if plan.Gap != nil {
+		if audit {
+			_, err := fmt.Fprintf(out, "Recent keys in pages read: %d (incomplete)\n", plan.Recent)
+			return err
+		}
 		if _, err := fmt.Fprintln(out, auditGapMessage(*plan.Gap)); err != nil {
 			return err
 		}

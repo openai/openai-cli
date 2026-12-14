@@ -27,6 +27,12 @@ func TestSchemaValueCompletionProtocol(t *testing.T) {
 			const email = `{"contact":"a@b.example"}`
 			const key = `{"@tag":"yes"}`
 			const escaped = `{"contact":"\\@@team"}`
+			array := "[true]"
+			stringArray := `["file"]`
+			if style == CompletionStyleFish {
+				array = " " + array
+				stringArray = " " + stringArray
+			}
 			for _, tc := range []struct {
 				name    string
 				version string
@@ -34,6 +40,14 @@ func TestSchemaValueCompletionProtocol(t *testing.T) {
 				status  int
 				output  string
 			}{
+				{"partial assigned array", "1", []string{"--list=[tr"}, 14, "--list=" + array + "\n"},
+				{"assigned array menu", "1", []string{"--list=["}, 14, "--list=" + array + "\n--list=" + stringArray + "\n"},
+				{"empty assignment", "1", []string{"--list="}, 14, "--list=[true]\n--list=[\"file\"]\n"},
+				{"separate array", "1", []string{"--list", "[tr"}, 14, "[true]\n"},
+				{"assigned array string prefix", "1", []string{`--list=["fi`}, 14, "--list=[\"file\"]\n"},
+				{"closed array", "1", []string{"--list=[true]"}, 14, "--list=[true]\n"},
+				{"array-shaped text", "1", []string{"--text=[tr"}, 14, "--text=[true]\n"},
+				{"stale adapter array", "", []string{"--list=[tr"}, 11, ""},
 				{"literal colon", "1", []string{"--choice", "a"}, 14, "a:b\n"},
 				{"typed string", "1", []string{"--choice=tr"}, 14, "--choice=\"true\"\n--choice=true\n"},
 				{"no match", "1", []string{"--choice", "other"}, 11, ""},
@@ -53,6 +67,9 @@ func TestSchemaValueCompletionProtocol(t *testing.T) {
 				{"filename starting with at", "1", []string{"--object", `{"contact":"@@notes`}, 13, "!\"}\n=.txt\n"},
 				{"assigned reference", "1", []string{`--object={"contact":"@file://@notes`}, 13, "!\"}\n=.txt\n"},
 				{"missing reference", "1", []string{"--object", `{"contact":"@absent`}, 13, ""},
+				{"nullable list element", "1", []string{"--item", `{"content":"@file://@notes`}, 13, "!\"}\n=.txt\n"},
+				{"nullable whole list", "1", []string{"--item", `[{"content":"@file://@notes`}, 13, "!\"}]\n=.txt\n"},
+				{"assigned nullable whole list", "1", []string{`--tool=[{"description":"@data://@notes`}, 13, "!\"}]\n=.txt\n"},
 				{"unmatched email", "1", []string{`--object={"contact":"other@`}, 13, ""},
 				{"stale adapter with email", "", []string{"--object", `{"contact":"a@`}, 13, ""},
 				{"stale adapter with reference", "", []string{`--object={"contact":"@@notes`}, 13, "!\"}\n=.txt\n"},
@@ -65,7 +82,15 @@ func TestSchemaValueCompletionProtocol(t *testing.T) {
 					root := &cli.Command{
 						Name: "openai", SkipFlagParsing: true, Writer: &output,
 						Flags: []cli.Flag{
+							&requestflag.Flag[any]{Name: "list", BodyPath: "list", Completion: requestflag.CompletionSpec{
+								Domain: requestflag.CompletionClosed, Values: []string{"[true]", `["file"]`},
+							}},
+							&requestflag.Flag[string]{Name: "text", Completion: requestflag.CompletionSpec{
+								Domain: requestflag.CompletionClosed, Values: []string{`"[true]"`},
+							}},
 							&requestflag.Flag[any]{Name: "choice", Completion: domain},
+							&requestflag.Flag[[]map[string]any]{Name: "item", BodyPath: "items", NullableObjectArray: true},
+							&requestflag.Flag[[]map[string]any]{Name: "tool", BodyPath: "tools", NullableObjectArray: true},
 							&requestflag.Flag[any]{Name: "object", BodyPath: "value", Completion: requestflag.CompletionSpec{
 								Domain: requestflag.CompletionClosed,
 								Values: []string{

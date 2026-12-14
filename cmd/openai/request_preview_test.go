@@ -1,0 +1,179 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/openai/openai-cli/internal/modeldefaults"
+	"github.com/stretchr/testify/require"
+)
+
+func TestMainRequestPreviewMatchesDispatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private-marker.yaml")
+	document := "model: private-marker-model\nmessages:\n  - role: user\n    content: private-marker-text\ntemperature: 1\n"
+	require.NoError(t, os.WriteFile(path, []byte(document), 0600))
+
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		stdin string
+	}{
+		{
+			name:  "flags override piped request",
+			args:  []string{"responses", "create", "--request-file", "-", "--store=false", "--max-output-tokens", "42"},
+			stdin: `{"model":"private-marker-model","input":"private-marker-text","metadata":{"private-marker-name":"private-marker-value"},"store":true,"temperature":null}`,
+		},
+		{
+			name: "named chat request",
+			args: []string{"chat", "completions", "create", "--request-file", path, "--temperature", "0"},
+		},
+		{
+			name:  "token count with explicit stdin",
+			args:  []string{"responses", "input-tokens", "count", "--model", "private-marker-model", "--input", "@-"},
+			stdin: "https://example.invalid/?token=private-marker-token",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, `{}`)
+			args := append([]string{"--header", "X-Private: private-marker-value"}, tc.args...)
+			preview := runShellFileCommand(t, server, shellFileInput(t, []byte(tc.stdin)),
+				[]string{"OPENAI_API_KEY=private-marker-key"}, append(args, "--dry-run")...)
+			require.Empty(t, requests)
+			require.Zero(t, preview.code, preview.stderr)
+			require.Empty(t, preview.stderr)
+			require.NotContains(t, preview.stdout, "private-marker")
+			require.NotContains(t, preview.stdout, server.URL)
+			var plan struct {
+				DryRun bool `json:"dry_run"`
+				Method string
+				Path   string
+				Body   map[string]any
+			}
+			require.NoError(t, json.Unmarshal([]byte(preview.stdout), &plan))
+			require.True(t, plan.DryRun)
+
+			// Compare against the actual SDK request, independently of the preview encoder.
+			sent := runShellFileCommand(t, server, shellFileInput(t, []byte(tc.stdin)), nil, args...)
+			require.Zero(t, sent.code, sent.stderr)
+			req := globalFlagsOneRequest(t, requests)
+			require.Equal(t, req.method, plan.Method)
+			require.Equal(t, req.path, plan.Path)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(req.body, &body))
+			require.Len(t, plan.Body, len(body))
+			for key, value := range body {
+				require.Contains(t, plan.Body, key)
+				switch value.(type) {
+				case bool, float64, nil:
+					require.Equal(t, value, plan.Body[key], key)
+				default:
+					require.NotEqual(t, value, plan.Body[key], key)
+				}
+			}
+		})
+	}
+}
+
+func TestMainRequestPreviewWithoutCredentials(t *testing.T) {
+	server, requests := globalFlagsServer(t, `{}`)
+	env := adminCredentialsProxyEnv(server.URL, []string{
+		"OPENAI_CLI_TEST_RESPONSES_SERVER=" + server.URL, "OPENAI_BASE_URL=https://api.openai.com/v1",
+		"OPENAI_UNTRUSTED_STDIN=true",
+	})
+	// Untrusted input must never open the missing file, even for a local preview.
+	stdin := shellFileInput(t, []byte(`{"input":"@private-marker-missing","private-marker-name":123456789,"stream":true}`))
+	got := runMainDispatchWithStdin(t, "bash", env, stdin, "openai", "responses", "create", "--dry-run")
+	require.Empty(t, requests)
+	require.Zero(t, got.code, got.stderr)
+	require.Empty(t, got.stderr)
+	require.NotContains(t, got.stdout, "private-marker")
+	require.NotContains(t, got.stdout, "123456789")
+	var plan struct {
+		Body           map[string]any
+		RedactedFields int `json:"additional_redacted_fields"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(got.stdout), &plan))
+	require.Equal(t, modeldefaults.Responses, plan.Body["model"])
+	require.Equal(t, true, plan.Body["stream"])
+	require.Equal(t, 1, plan.RedactedFields)
+}
+
+func TestMainRequestPreviewRejectsInvalidInput(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		stdin string
+	}{
+		{[]string{"responses", "create", "--request-file", "-"}, "private-marker: [}"},
+		{[]string{"responses", "create", "--input", "@-", "--request-file", "-"}, `{"model":"private-marker"}`},
+		{[]string{"responses", "create", "--input", "@" + filepath.Join(t.TempDir(), "private-marker")}, ""},
+		{[]string{"chat", "completions", "create", "--model", "private-marker"}, ""},
+	} {
+		server, requests := globalFlagsServer(t, `{}`)
+		got := runShellFileCommand(t, server, shellFileInput(t, []byte(tc.stdin)), nil, append(tc.args, "--dry-run")...)
+		require.Empty(t, requests)
+		require.NotZero(t, got.code, tc.args)
+		require.Empty(t, got.stdout)
+		require.NotContains(t, got.stderr, "private-marker")
+		var diagnostic struct{ Message string }
+		require.NoError(t, json.Unmarshal([]byte(got.stderr), &diagnostic))
+		require.NotEmpty(t, diagnostic.Message)
+	}
+}
+
+func TestMainRequestPreviewNeverFallsThrough(t *testing.T) {
+	for _, args := range [][]string{
+		{"responses", "create", "--input", "--dry-run"},
+		{"responses", "create", "--input", "hello", "--dry-run=false"},
+		{"responses", "create", "--input", "hello", "--dry-run", "--dry-run"},
+		{"responses", "create", "--input", "hello", "--dry-run", "--answer-only"},
+		{"chat:completions", "create", "--message", `{"role":"user","content":"hello"}`, "--model", "--dry-run"},
+		{"responses:input-tokens", "count", "--input", "hello", "--model", "--dry-run"},
+	} {
+		server, requests := globalFlagsServer(t, `{}`)
+		got := runShellFileCommand(t, server, shellFileInput(t, nil), nil, args...)
+		require.Empty(t, requests, args)
+		require.NotZero(t, got.code, args)
+		require.Empty(t, got.stdout, args)
+		require.Contains(t, got.stderr, "dry-run", args)
+	}
+
+	server, requests := globalFlagsServer(t, `{}`)
+	got := runShellFileCommand(t, server, shellFileInput(t, nil), nil, "responses", "create", "--input=--dry-run")
+	require.Zero(t, got.code, got.stderr)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(globalFlagsOneRequest(t, requests).body, &body))
+	require.Equal(t, "--dry-run", body["input"])
+}
+
+func TestMainRequestPreviewRedactsDebugAndLargeInput(t *testing.T) {
+	server, requests := globalFlagsServer(t, `{}`)
+	doc := `{"input":[{"role":"user","content":"` + strings.Repeat("private-marker", 1<<20) +
+		`"}],"metadata":{"private-marker":"abc"},"temperature":"private-marker","private-marker":1234567}`
+	got := runShellFileCommand(t, server, shellFileInput(t, []byte(doc)), nil,
+		"--debug", "--debug-body", "responses", "create", "--request-file", "-", "--dry-run")
+	require.Empty(t, requests)
+	require.Zero(t, got.code, got.stderr)
+	require.Empty(t, got.stderr)
+	require.NotContains(t, got.stdout, "private-marker")
+	require.NotContains(t, got.stdout, "1234567")
+	require.Contains(t, got.stdout, `"input":"[redacted array]"`)
+	require.Contains(t, got.stdout, `"metadata":"[redacted object]"`)
+	require.Contains(t, got.stdout, `"temperature":"[redacted]"`)
+	require.Contains(t, got.stdout, `"additional_redacted_fields":1`)
+}
+
+func TestMainRequestPreviewHelp(t *testing.T) {
+	server, requests := globalFlagsServer(t, `{}`)
+	for _, args := range [][]string{{"responses", "create"}, {"chat", "completions", "create"}, {"responses", "input-tokens", "count"}} {
+		for _, invocation := range [][]string{append(args, "--help"), append([]string{"help", "--all"}, args...)} {
+			got := runShellFileCommand(t, server, shellFileInput(t, nil), nil, invocation...)
+			require.Zero(t, got.code, got.stderr)
+			require.Contains(t, got.stdout, "--dry-run")
+			require.Contains(t, got.stdout, "redacted")
+		}
+	}
+	require.Empty(t, requests)
+}

@@ -58,8 +58,8 @@ The helper files must retain executable permission after placement.
 The renderer uses the exact font chain `Menlo,Apple Symbols` at 22 pixels.
 Menlo supplies the text metrics; Apple Symbols supplies missing glyphs.
 
-Generation, recovery, and cancellation scenarios explicitly select `gpt-4o-mini-tts` in the form.
-The fixture serves the loopback Speech API endpoint. The print-command scenario checks the fresh Realtime model default without making a request.
+Generation, recovery, and cancellation scenarios use the default Realtime model.
+The loopback fixture accepts a Realtime WebSocket connection. The print-command scenario makes no request.
 It validates the fake credential and known synthetic request fields.
 It returns mono signed PCM16 at 24 kHz, with exactly 48,000 sample frames.
 The WAV fixture wraps those same samples.
@@ -141,7 +141,7 @@ Use `--case failure` at 90×34 or `--case failure-compact` at an actual fixed 40
 Use the installed observer sources and a different fresh output directory for each case.
 These cases do not resize, rewrite cast headers, or alter captured bytes.
 
-The first explicit Ctrl+G sends synthetic Text with the actual seeded Instructions example.
+The first explicit Ctrl+G requests a Realtime connection. The fixture rejects the upgrade before the CLI sends any text.
 The fixture returns HTTP 401 with valid Request ID `req_audio_demo_401` and malicious synthetic message canaries.
 The fixture supplies the exact error code `invalid_api_key`.
 The fixture uses a custom loopback endpoint, so Error details identifies that endpoint's authentication failure.
@@ -157,7 +157,7 @@ One Escape returns to the More actions setting without quitting or sending anoth
 A model chooser round trip and More actions' Last error entry must not repeat generation.
 The failed response must not enter History.
 
-Only another explicit Ctrl+G receives the synthetic WAV response.
+Only another explicit Ctrl+G receives the synthetic PCM stream. The CLI wraps the samples in WAV.
 The second request must preserve the original Text, default Instructions, and settings exactly.
 Successful recovery must remove the active error and the Last error action.
 The checker verifies two-second measurement, one retained result, and byte-identical WAV export.
@@ -165,12 +165,6 @@ It rejects API-message canaries across the complete raw capture, including erase
 The successful session finishes through Ctrl+C with exit 130, a blank viewport, and empty owned scrollback.
 
 Each case then launches a second owned session with a new default Instructions draft.
-This session selects `tts-1` and the supported Alloy voice.
-Instructions become disabled; changing back to a supported model restores the unchanged draft.
-The session reselects `tts-1` before one explicit request.
-That request must omit the `instructions` field entirely.
-The fixture rejects legacy requests that contain Instructions or use another voice.
-
 The second session receives one synthetic HTTP 401.
 Escape first returns from recovery to the ordinary More actions setting.
 A second Escape exits with status 1 and the original safe diagnostic after terminal restoration.

@@ -46,6 +46,9 @@ type retainedUpload struct {
 	options    AttachOptions
 }
 type workMessage struct {
+	storeAction string
+	copiedID    string
+	confirmed   bool
 	managementResult
 	reset        bool
 	id           uint64
@@ -66,7 +69,11 @@ type workMessage struct {
 const matchListFocus = 6
 
 type workspace struct {
+	directOpen     bool
+	clipboard      storeClipboard
+	renameFromList bool
 	managementState
+	uploadSelection
 	ctx                                           context.Context
 	service                                       Service
 	errorMessage                                  func(error) string
@@ -133,6 +140,9 @@ func newWorkspace(ctx context.Context, service Service, errorMessage func(error)
 }
 
 func (m *workspace) Init() tea.Cmd {
+	if m.directOpen {
+		return tea.Batch(tea.RequestBackgroundColor, m.enter("home"))
+	}
 	return tea.Batch(tea.RequestBackgroundColor, m.loadStores(false))
 }
 
@@ -206,6 +216,12 @@ func (m *workspace) enter(page string) tea.Cmd {
 	m.page, m.focus, m.selected, m.offset = page, 0, 0, 0
 	if page == "stores" {
 		m.focus = m.firstStoreFocus()
+		// Opening a store directly does not fetch the inventory until the user returns.
+		if m.directOpen {
+			m.focus = 0
+			m.syncFocus()
+			return m.loadStores(false)
+		}
 	}
 	if (page == "files" || page == "batchfiles") && len(m.files) == 0 {
 		m.focus = 1
@@ -264,7 +280,7 @@ func (m *workspace) editing() bool {
 		return false
 	}
 	_, form := managementForms[m.page]
-	return m.focus == 0 && (m.page == "home" || m.page == "filter" || m.page == "create" || m.page == "upload" || form)
+	return m.focus == 0 && (m.page == "home" || m.page == "filter" || m.page == "create" || m.page == "duplicate" || m.page == "upload" || form)
 }
 
 func (m *workspace) syncFocus() tea.Cmd {
@@ -292,7 +308,12 @@ func (m *workspace) focusCount() int {
 			return 7
 		}
 		return 6
-	case "create", "browse":
+	case "browse":
+		if len(m.selectedPaths) > 0 {
+			return 4
+		}
+		return 3
+	case "create":
 		return 3
 	default:
 		return 1
@@ -310,6 +331,10 @@ func (m *workspace) listLength() int {
 		return len(m.sourceFiles)
 	case "files", "batchfiles":
 		return len(m.files)
+	case "upload-batches":
+		return len(m.uploadBatches)
+	case "upload-review":
+		return len(m.selectedPaths)
 	case "browse":
 		return len(m.entries)
 	case "home":
@@ -322,6 +347,27 @@ const zoomKey = "ctrl+g"
 
 func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quit {
+		return m, nil
+	}
+	if key, ok := message.(tea.KeyPressMsg); ok && (key.String() == "ctrl+c" || key.Keystroke() == "ctrl+c") {
+		m.quit, m.exitCode = true, 130
+		if m.cancel != nil {
+			m.cancel()
+		}
+		return m, tea.Quit
+	}
+	if msg, ok := message.(workMessage); ok && msg.kind == "copy-id" {
+		m.finishStoreCopy(msg)
+		if m.clipboard.quitAfterCopy {
+			if msg.err != nil {
+				m.lastErr = errors.Join(m.lastErr, workspaceFailure("Could not copy the store ID.", nil))
+			}
+			return m, m.quitNormally()
+		}
+		return m, nil
+	}
+	// Do not start another action after the user requests exit.
+	if m.clipboard.quitAfterCopy {
 		return m, nil
 	}
 	// Some terminal protocols include printable text alongside a modified key.
@@ -352,6 +398,7 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.complete(msg)
 	case tea.KeyPressMsg:
 		key := msg.String()
+		m.clipboard.notice = ""
 		// Only suppress repeated Enter after a mutation. Deliberate navigation or
 		// editing must remain responsive immediately after a successful request.
 		if key != "enter" {
@@ -364,13 +411,6 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}()
 			}
-		}
-		if key == "ctrl+c" {
-			m.quit, m.exitCode = true, 130
-			if m.cancel != nil {
-				m.cancel()
-			}
-			return m, tea.Quit
 		}
 		if m.busy {
 			if key == "esc" {
@@ -386,8 +426,7 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if key == "q" && !m.editing() {
-			m.quit = true
-			return m, tea.Quit
+			return m, m.quitNormally()
 		}
 		if key == "esc" {
 			return m, m.back()
@@ -397,6 +436,15 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.page == "filter" && (key == "down" || key == "tab" || key == "shift+tab") {
 			return m, m.applyStoreFilter()
+		}
+		if m.page == "upload-review" && (key == "y" || key == "r") {
+			// Modified keys can carry printable text. Require a plain key for either write.
+			if msg.Keystroke() != key {
+				return m, nil
+			}
+			if key == "y" && !m.paused && !msg.IsRepeat {
+				return m, m.continueUploads()
+			}
 		}
 		switch key {
 		case "/":
@@ -420,6 +468,25 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.focus = (m.focus + delta + m.focusCount()) % m.focusCount()
 			}
 			return m, m.syncFocus()
+		case "c":
+			if store := m.storeShortcutTarget(); store != nil && !msg.IsRepeat && msg.Keystroke() == "c" {
+				return m, m.copyStoreID(store.ID)
+			}
+		case "d":
+			if m.page == "stores" && m.focus == 0 && !msg.IsRepeat && msg.Keystroke() == "d" {
+				return m, m.openSelectedStore("duplicate")
+			}
+		case "y":
+			if m.page == "document" && m.documentBack == "duplicate" && !msg.IsRepeat && msg.Keystroke() == "y" {
+				return m, m.duplicateStore()
+			}
+		case "r":
+			if m.page == "stores" && m.focus == 0 && !msg.IsRepeat && msg.Keystroke() == "r" {
+				return m, m.openSelectedStore("rename")
+			}
+			if m.page == "upload-review" && m.canResumeUploads() && !msg.IsRepeat {
+				return m, m.continueUploads()
+			}
 		case "enter":
 			if m.retryNeedsInput || !m.lastMutation.IsZero() && time.Since(m.lastMutation) < 750*time.Millisecond {
 				return m, nil
@@ -492,6 +559,15 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *workspace) quitNormally() tea.Cmd {
+	if m.clipboard.pending {
+		m.clipboard.quitAfterCopy = true
+		return nil
+	}
+	m.quit = true
+	return tea.Quit
+}
+
 func (m *workspace) back() tea.Cmd {
 	switch m.page {
 	case "passage":
@@ -503,7 +579,14 @@ func (m *workspace) back() tea.Cmd {
 		cmd := m.enter("stores")
 		m.focus, m.selected = m.filterReturnFocus, m.filterReturnSelected
 		return cmd
-	case "rename", "expiration", "metadata", "open-batch", "delete-store", "sources":
+	case "duplicate":
+		return m.returnToStoreList("")
+	case "rename":
+		if m.renameFromList {
+			return m.returnToStoreList("")
+		}
+		return m.enter("manage")
+	case "expiration", "metadata", "open-batch", "delete-store", "sources":
 		return m.enter("manage")
 	case "attributes", "remove-file":
 		return m.enter("file")
@@ -512,13 +595,32 @@ func (m *workspace) back() tea.Cmd {
 	case "batchfiles", "cancel-batch":
 		return m.enter("batch")
 	case "batch":
+		if len(m.uploadBatches) > 0 {
+			m.uploadBatches[m.batchIndex] = m.batch
+			cmd := m.enter("upload-batches")
+			m.selected = m.batchIndex
+			return cmd
+		}
+		return m.enter("manage")
+	case "upload-batches":
+		m.uploadBatches = nil
 		return m.enter("manage")
 	case "attach-options":
 		return m.enter(m.optionsBack)
 	case "stores":
-		m.quit = true
-		return tea.Quit
+		return m.quitNormally()
+	case "upload-review":
+		if len(m.uploadBatches) > 0 {
+			return m.finishBatches("Confirmed batches only.\nCheck store files before retrying.")
+		}
+		if len(m.uploadedIDs) > 0 || m.uncertain {
+			m.uploadSelection = uploadSelection{}
+			return m.enterWithNote("upload", "Check project Files for saved uploads.")
+		}
+		m.paused = false
+		return m.enter("browse")
 	case "browse":
+		m.uploadSelection = uploadSelection{}
 		return m.enter("upload")
 	case "upload":
 		if m.uploadFromFiles {
@@ -549,15 +651,7 @@ func (m *workspace) activate() tea.Cmd {
 	case "stores":
 		switch m.focus {
 		case 0:
-			stores := m.filteredStores()
-			if len(stores) == 0 {
-				return nil
-			}
-			id := stores[m.selected].ID
-			return m.start("store", "Opening store…", func(ctx context.Context) workMessage {
-				store, err := m.service.GetStore(ctx, id)
-				return workMessage{store: store, err: err}
-			})
+			return m.openSelectedStore("")
 		case 1:
 			return m.enter("create")
 		case 2:
@@ -569,6 +663,8 @@ func (m *workspace) activate() tea.Cmd {
 		case storeFinderFocus:
 			return m.enter("filter")
 		}
+	case "duplicate":
+		return m.reviewDuplicate()
 	case "create":
 		if m.focus == 0 {
 			m.focus = 1
@@ -664,7 +760,7 @@ func (m *workspace) activate() tea.Cmd {
 			m.uploadPath = m.editor.Value()
 			m.pendingName = filepath.Base(path)
 			return m.start("upload", "Uploading file…", func(ctx context.Context) workMessage {
-				file, err := m.service.UploadFile(ctx, path)
+				file, err := m.service.UploadFile(ctx, path, nil)
 				return workMessage{file: file, err: err}
 			})
 		case 3:
@@ -672,8 +768,14 @@ func (m *workspace) activate() tea.Cmd {
 		}
 	case "files", "batchfiles":
 		return m.activateFileList()
+	case "upload-batches":
+		m.batchIndex = m.selected
+		m.batch = m.uploadBatches[m.batchIndex]
+		return m.enter("batch")
 	case "browse":
 		switch m.focus {
+		case 3:
+			return m.enter("upload-review")
 		case 0:
 			if len(m.entries) == 0 {
 				return nil
@@ -682,6 +784,9 @@ func (m *workspace) activate() tea.Cmd {
 			path := filepath.Join(m.directory, entry.name)
 			if entry.directory {
 				return m.readDirectory(path)
+			}
+			if len(m.selectedPaths) > 0 {
+				return m.enter("upload-review")
 			}
 			m.uploadPath = path
 			m.selectedUploadPath = path
@@ -802,6 +907,26 @@ func (m *workspace) setStore(store *openai.VectorStore) {
 	}
 }
 
+func (m *workspace) selectStore(store *openai.VectorStore) {
+	if m.store == nil || m.store.ID != store.ID {
+		if m.store != nil {
+			m.retainedUploads[m.store.ID] = retainedUpload{m.pendingFile, m.pendingName, m.pendingAttached, m.attachOptions}
+		}
+		filter := m.storeFilter
+		m.managementState = managementState{storeFilter: filter}
+		m.results, m.files = nil, nil
+		m.fileNext = ""
+		m.query, m.submittedQuery = "", ""
+		retained := m.retainedUploads[store.ID]
+		m.pendingFile, m.pendingName, m.pendingAttached = retained.file, retained.name, retained.attached
+		m.attachOptions = retained.options
+		m.searched, m.moreResults = false, false
+	}
+	m.setStore(store)
+	// Avoid saving the previous screen's draft over a freshly selected store.
+	m.page = ""
+}
+
 func (m *workspace) setFile(file *openai.VectorStoreFile) {
 	m.file = file
 	for i := range m.files {
@@ -819,7 +944,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 		receipt := m.note
 		defer func() { m.note = receipt + "\n" + m.note }()
 	}
-	mutation := msg.kind == "create" || msg.kind == "upload" || msg.kind == "attach" || managementMutation(msg.kind)
+	mutation := msg.kind == "create" || msg.kind == "duplicate" || msg.kind == "batch-upload" || msg.kind == "upload" || msg.kind == "attach" || managementMutation(msg.kind)
 	if mutation {
 		// An unsuccessful response can still mean that the server applied the write.
 		m.lastMutation = time.Now()
@@ -828,6 +953,12 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
+	}
+	if msg.kind == "duplicate" {
+		return m.finishDuplicate(msg)
+	}
+	if m.page == "upload-review" && (msg.kind == "batch-upload" || msg.kind == "batch-create") {
+		return m.completeUploadStep(msg, cancelled)
 	}
 	if msg.kind == "upload" && msg.file != nil && msg.file.ID != "" {
 		m.pendingFile = msg.file.ID
@@ -859,7 +990,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 		switch {
 		case msg.kind == "upload" && m.pendingFile != "":
 			m.note = "Your file uploaded. You can use the same file.\n" + m.note
-		case errors.As(msg.err, &uncertain):
+		case msg.kind != "batch-create" && errors.As(msg.err, &uncertain):
 			m.retryNeedsInput = true
 			if msg.kind == "create" {
 				m.note = "Refresh stores before retrying. The store may already exist. " + m.note
@@ -972,27 +1103,23 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 			m.fail(workspaceFailure("The API returned no store ID. Refresh stores before retrying.", nil))
 			return nil
 		}
-		if m.store == nil || m.store.ID != msg.store.ID {
-			if m.store != nil {
-				m.retainedUploads[m.store.ID] = retainedUpload{m.pendingFile, m.pendingName, m.pendingAttached, m.attachOptions}
-			}
-			filter := m.storeFilter
-			m.managementState = managementState{storeFilter: filter}
-			m.results, m.files = nil, nil
-			m.fileNext = ""
-			m.query, m.submittedQuery = "", ""
-			retained := m.retainedUploads[msg.store.ID]
-			m.pendingFile, m.pendingName, m.pendingAttached = retained.file, retained.name, retained.attached
-			m.attachOptions = retained.options
-			m.searched, m.moreResults = false, false
-		}
-		m.setStore(msg.store)
+		m.selectStore(msg.store)
 		if msg.kind == "create" {
 			m.stores = append([]openai.VectorStore{*msg.store}, m.stores...)
 			m.createName = ""
 		}
-		// Avoid saving the previous screen's draft over a freshly selected store.
-		m.page = ""
+		if msg.storeAction != "" {
+			if !m.mutable() {
+				return m.returnToStoreList(m.note)
+			}
+			if msg.storeAction == "duplicate" {
+				m.editor.SetValue("")
+				m.editor.Placeholder = "Name the new store"
+			} else {
+				m.renameFromList = true
+			}
+			return m.enter(msg.storeAction)
+		}
 		if msg.kind == "create" {
 			return m.enterWithNote("home", "Store created.")
 		}
@@ -1009,6 +1136,10 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 			m.selected = 0
 		}
 		m.stores = append(m.stores, msg.stores.Stores...)
+		if m.directOpen {
+			m.directOpen = false
+			m.selectCurrentStore()
+		}
 		m.storeNext = msg.stores.Next
 		if m.focus == 3 && m.storeNext == "" {
 			m.focus = 0

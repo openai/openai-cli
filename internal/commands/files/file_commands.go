@@ -56,10 +56,12 @@ func Configure(root *cli.Command) {
 	}
 	files.Metadata["help-content"] = clihelp.Content{
 		Description: files.Description,
+		InputNote: "For restricted keys, check permissions on both the key and your project role. " +
+			"Uploads require Files Write. Listing, inspecting, and downloading files require Files Read.",
 		Examples: []clihelp.Example{
-			{Description: "Upload a local file:", Command: `files upload "upload space.txt" --purpose user_data`},
-			{Description: "Inspect its metadata:", Command: `files get file-example`},
-			{Description: "Save its contents:", Command: `files download file-example --output "downloaded copy.txt"`},
+			{Description: "Upload a file for Batch:", Command: `files upload "sample file.jsonl" --purpose batch`},
+			{Description: "Inspect its metadata with the returned ID in place of file-example:", Command: `files get file-example`},
+			{Description: "Save its contents using the same file ID:", Command: `files download file-example --output "downloaded copy.txt"`},
 		},
 	}
 	if upload := files.Command("upload"); upload != nil {
@@ -77,7 +79,7 @@ func Configure(root *cli.Command) {
 				"The existing piped JSON/YAML keys are file and purpose.",
 			Description: upload.Description,
 			Examples: []clihelp.Example{
-				{Description: "Upload an existing file:", Command: `files upload "upload space.txt" --purpose user_data`},
+				{Description: "Upload a local file:", Command: `files upload "upload space.txt" --purpose user_data`},
 			},
 		}
 		upload.Arguments = []cli.Argument{&cli.StringArgs{Name: "path", Max: 1}}
@@ -138,7 +140,8 @@ func Configure(root *cli.Command) {
 				return next(context.WithValue(ctx, fileCommandKey{}, fileGetCommand), command)
 			}
 		} else {
-			command.Description = "Use --output PATH to save the contents, or redirect stdout to a file.\nUse --output - to force stdout. Existing download behavior also applies in a terminal."
+			command.Description = "Use --output PATH to save the contents, or redirect stdout to a file. The CLI overwrites an existing file at PATH.\n" +
+				"Use --output - to force stdout. In a terminal, the CLI displays text and saves binary files by default."
 		}
 		if command.Metadata == nil {
 			command.Metadata = map[string]any{}
@@ -150,12 +153,32 @@ func Configure(root *cli.Command) {
 		files.Commands = append(files.Commands, command)
 		localcommands.MarkCompatibilityCommand(source)
 	}
-	for name, rank := range map[string]int{"upload": 10, "get": 20, "download": 30} {
-		if command := files.Command(name); command != nil {
+	const (
+		read     = "Your API key and project role need Files Read."
+		write    = "Your API key and project role need Files Write."
+		download = read + " The API does not allow downloads of user_data files."
+	)
+	for _, action := range []struct {
+		name   string
+		rank   int
+		access string
+	}{
+		{"upload", 10, write},
+		{"get", 20, read},
+		{"download", 30, download},
+		{"create", 0, write},
+		{"retrieve", 0, read},
+		{"content", 0, download},
+		{"list", 0, read},
+	} {
+		if command := files.Command(action.name); command != nil {
 			if command.Metadata == nil {
 				command.Metadata = map[string]any{}
 			}
-			command.Metadata["help-command-rank"] = rank
+			if action.rank != 0 {
+				command.Metadata["help-command-rank"] = action.rank
+			}
+			command.Metadata["help-permission-note"] = action.access
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/audio"
+	"github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
 	"github.com/openai/openai-cli/internal/commands/skills"
@@ -69,12 +70,21 @@ func flagOptionsWithStdin(
 		return prepared, err
 	}
 	ctx, _ := cmd.Metadata[requestInputContextKey].(context.Context)
+	decisions := cmd.Name == "create" && localcommands.ResourceName(cmd) == "decisions"
+	if decisions && cmd.IsSet("image") && !cmd.IsSet("request-file") {
+		return nil, &localcommands.LocalError{Message: "Use --image with --request-file PATH or --request-file -."}
+	}
 	hooks := requestconfig.PreparationHooks{
 		InputContext:        ctx,
+		LiteralRequestFile:  decisions,
 		DebugCapture:        captureOptions,
 		PreflightMultipart:  func(body map[string]any) error { return audio.PreflightVoiceBody(cmd, body) },
+		ValidateFileInputs:  files.ValidateUploadPath,
 		ValidateCredentials: func() error { return admin.CheckCredentials(cmd) },
 		PrepareResolvedInputs: func(contents requestflag.RequestContents) error {
+			if decisions && cmd.IsSet("request-file") {
+				return restoreDecisionImages(ctx, contents.Body, cmd.StringSlice("image"))
+			}
 			if err := admin.PrepareOrgProjectCreate(cmd, contents.Body); err != nil {
 				return err
 			}
@@ -84,6 +94,10 @@ func flagOptionsWithStdin(
 			return files.ValidatePurpose(cmd, contents)
 		},
 		ResolvedJSONOptions: func(parameters map[string]any, headers http.Header, body []byte) []option.RequestOption {
+			batches.ObserveCreateInput(cmd, body)
+			if request := certificateRequestFrom(ctx); request != nil {
+				return request.options(cmd, body)
+			}
 			return agentsResolvedRequestOptions(cmd, parameters, headers, body)
 		},
 		Encoding: requestconfig.EncodingHooks{
@@ -100,6 +114,11 @@ func flagOptionsWithStdin(
 			ObserveJSON:      observeJSON,
 			ObserveMultipart: func(body io.Closer) { images.ObserveMultipart(cmd, body) },
 		},
+	}
+	if cmd.IsSet("store-name") && cmd.Metadata[storeLookupKey] == true {
+		hooks.ResolvePath = &requestconfig.PathResolver{Flag: "vector-store-id", Resolve: func(ctx context.Context, headers []option.RequestOption) error {
+			return resolveVectorStore(ctx, cmd, headers)
+		}}
 	}
 	if images.PreparingEdit(cmd) {
 		hooks.PreflightMultipart = func(body map[string]any) error { return images.PreflightEdit(cmd, body) }
@@ -118,9 +137,26 @@ func flagOptionsWithStdin(
 			return embedSkillZIP(cmd, body, stdin)
 		}
 	}
+	var translation audio.FileTranslation
+	fileTranslation := bodyType == MultipartFormEncoded && localcommands.ResourceName(cmd) == "audio:translations" && (cmd.Name == "create" || cmd.Name == "translate")
+	if fileTranslation {
+		hooks.EmbedMultipart = func(body map[string]any, stdin *requestconfig.OnceStdinReader) (map[string]any, error) {
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			return translation.Embed(ctx, cmd, body, stdin)
+		}
+	}
 	var speechBody []byte
+	var speechModelFile bool
 	speechRequest := bodyType == ApplicationJSON && audio.IsSpeechRequest(cmd)
 	if speechRequest {
+		// Check the winning value after stdin policy, before shared file expansion.
+		hooks.SelectBodyType = func(_ *cli.Command, body map[string]any) (BodyContentType, error) {
+			model, _ := body["model"].(string)
+			speechModelFile = strings.HasPrefix(model, "@")
+			return bodyType, nil
+		}
 		hooks.Encoding.ObserveJSON = append([]func([]byte){func(body []byte) { speechBody = body }}, observeJSON...)
 	}
 	ignoreStdin = ignoreStdin || localcommands.IsAsk(cmd)
@@ -128,8 +164,14 @@ func flagOptionsWithStdin(
 	if err != nil {
 		return nil, err
 	}
+	if fileTranslation {
+		return translation.Options(cmd, audio.TranslationOptions{
+			DefaultRequestOptions:  GetDefaultRequestOptions,
+			AuthenticationGuidance: translationAuthenticationGuidance,
+		}, options), nil
+	}
 	if speechRequest {
-		return audio.SpeechModelOptions(speechBody, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
+		return audio.SpeechModelOptions(speechBody, speechModelFile, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
 	}
 	if bodyType == EmptyBody && cmd.Metadata[listPagerMetadata] == true {
 		// Scope the automatic size to requests that use the owning command's flags.

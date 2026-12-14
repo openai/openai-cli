@@ -15,12 +15,17 @@ import (
 type CostGrouping string
 
 const (
+	// CostByCurrency combines all projects without mixing currencies.
+	CostByCurrency CostGrouping = "currency"
 	CostByProject  CostGrouping = "project"
 	CostByLineItem CostGrouping = "line-item"
 )
 
 // APIField returns the wire name shared by the Costs request and report rows.
 func (group CostGrouping) APIField() string {
+	if group == CostByCurrency {
+		return ""
+	}
 	if group == CostByLineItem {
 		return "line_item"
 	}
@@ -46,6 +51,9 @@ func (row CostRow) MarshalJSON() ([]byte, error) {
 		Change           string `json:"change,omitempty"`
 	}
 	values := amounts{row.Currency, row.Amount, row.ComparisonAmount, row.Change}
+	if row.grouping == CostByCurrency {
+		return json.Marshal(values)
+	}
 	if row.grouping == CostByLineItem {
 		return json.Marshal(struct {
 			LineItem *string `json:"line_item"`
@@ -89,12 +97,17 @@ func (a *CostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, n
 		return false, "", a.err
 	}
 	var page struct {
+		Object   json.RawMessage   `json:"object"`
+		Error    json.RawMessage   `json:"error"`
 		Data     []json.RawMessage `json:"data"`
 		HasMore  *bool             `json:"has_more"`
 		NextPage *string           `json:"next_page"`
 	}
-	if err = decodeCostObject(ctx, raw, &page, "data", "has_more", "next_page"); err != nil {
+	if err = decodeCostObject(ctx, raw, &page, "object", "error", "data", "has_more", "next_page"); err != nil {
 		return false, "", fmt.Errorf("invalid costs page: %w", err)
+	}
+	if err = validateReportEnvelope("page", page.Object, page.Error); err != nil {
+		return false, "", err
 	}
 	if page.Data == nil || page.HasMore == nil {
 		return false, "", errors.New("costs page requires data and has_more")
@@ -104,12 +117,17 @@ func (a *CostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, n
 	}
 	for bucketIndex, rawBucket := range page.Data {
 		var bucket struct {
+			Object  json.RawMessage   `json:"object"`
+			Error   json.RawMessage   `json:"error"`
 			Start   json.RawMessage   `json:"start_time"`
 			End     json.RawMessage   `json:"end_time"`
 			Results []json.RawMessage `json:"results"`
 		}
-		if err = decodeCostObject(ctx, rawBucket, &bucket, "results", "start_time", "end_time"); err != nil {
+		if err = decodeCostObject(ctx, rawBucket, &bucket, "object", "error", "results", "start_time", "end_time"); err != nil {
 			return false, "", fmt.Errorf("invalid costs bucket %d: %w", bucketIndex, err)
+		}
+		if err = validateReportEnvelope("bucket", bucket.Object, bucket.Error); err != nil {
+			return false, "", err
 		}
 		if err = a.window.validateBucket(bucket.Start, bucket.End); err != nil {
 			return false, "", fmt.Errorf("invalid costs bucket %d: %w", bucketIndex, err)
@@ -148,7 +166,11 @@ func costResult(ctx context.Context, raw []byte, grouping CostGrouping) (costKey
 		Amount    json.RawMessage `json:"amount"`
 	}
 	var key costKey
-	if err := decodeCostObject(ctx, raw, &result, "object", grouping.APIField(), "amount"); err != nil {
+	fields := []string{"object", "amount"}
+	if group := grouping.APIField(); group != "" {
+		fields = append(fields, group)
+	}
+	if err := decodeCostObject(ctx, raw, &result, fields...); err != nil {
 		return key, costDecimal{}, err
 	}
 	if len(result.Object) == 0 {
@@ -173,7 +195,7 @@ func costResult(ctx context.Context, raw []byte, grouping CostGrouping) (costKey
 	if err := decodeCostObject(ctx, result.Amount, &money, "value", "currency"); err != nil {
 		return key, costDecimal{}, err
 	}
-	if money.Currency == "" {
+	if strings.TrimSpace(money.Currency) == "" {
 		return key, costDecimal{}, errors.New("cost requires an amount and a nonempty currency")
 	}
 	value := money.Value
@@ -185,6 +207,9 @@ func costResult(ctx context.Context, raw []byte, grouping CostGrouping) (costKey
 		return key, costDecimal{}, err
 	}
 	key.currency = money.Currency
+	if grouping == CostByCurrency {
+		return key, amount, nil
+	}
 	label := result.ProjectID
 	if grouping == CostByLineItem {
 		label = result.LineItem
@@ -271,6 +296,39 @@ func (a *CostAccumulator) RowsComparedTo(ctx context.Context, baseline *CostAccu
 		return nil, err
 	}
 	return rows, nil
+}
+
+// CurrencyTotals sums the unrounded groups in report order. Keep each currency
+// separate and use the same decimal precision rules as the individual rows.
+func (a *CostAccumulator) CurrencyTotals(ctx context.Context, baseline *CostAccumulator, rows []CostRow) ([]CostRow, error) {
+	sum := func(source *CostAccumulator) (*CostAccumulator, error) {
+		if source == nil {
+			return nil, nil
+		}
+		result := NewCostAccumulator(source.grouping, source.window.start, source.window.end)
+		for _, row := range rows {
+			key := costKey{currency: row.Currency}
+			group := key
+			if row.Label != nil {
+				group.label, group.assigned = *row.Label, true
+			}
+			amount, err := result.amount(key).add(ctx, source.amount(group))
+			if err != nil {
+				return nil, err
+			}
+			result.totals[key] = amount
+		}
+		return result, nil
+	}
+	current, err := sum(a)
+	if err != nil {
+		return nil, err
+	}
+	previous, err := sum(baseline)
+	if err != nil {
+		return nil, err
+	}
+	return current.RowsComparedTo(ctx, previous)
 }
 
 func (a *CostAccumulator) amount(key costKey) costDecimal {

@@ -19,6 +19,8 @@ func TestMainOrganizationHealth(t *testing.T) {
 	}{
 		{"wrong group project and alert type", empty, `{"data":[{"group_id":"group_example","project_id":"proj_other","object":"project.group"}],"has_more":false}`, `{"data":[{"id":"foo","object":"project.group"}],"has_more":false}`, "unknown", "unknown", 1},
 		{"all empty", empty, empty, empty, "missing", "missing", 0},
+		{"unfinished groups", empty, `{"data":[],"has_more":false,"next":"more"}`, empty, "unknown", "missing", 1},
+		{"credential returned as resource ID", `{"data":[{"id":"synthetic-inventory-admin-key","object":"organization.project.user"}],"has_more":false}`, empty, `{"data":[{"id":"synthetic-inventory-admin-key","object":"project.spend_alert"}],"has_more":false}`, "unknown", "unknown", 1},
 		{"group assigned", empty, `{"data":[{"group_id":"group_example","project_id":"proj_example","object":"project.group"}],"has_more":false}`, empty, "present", "missing", 0},
 		{"user permission compensated by group", "forbidden", `{"data":[{"group_id":"group_example","project_id":"proj_example","object":"project.group"}],"has_more":false}`, empty, "present", "missing", 0},
 		{"incomplete", empty, "forbidden", `{"data":[],"has_more":true}`, "unknown", "unknown", 1},
@@ -56,6 +58,7 @@ func TestMainOrganizationHealth(t *testing.T) {
 			assert.Contains(t, got.stdout, `"check":"project_access_assignments","status":"`+tc.accessStatus+`"`)
 			assert.Contains(t, got.stdout, `"check":"project_spend_alerts","status":"`+tc.alertStatus+`"`)
 			assert.NotContains(t, got.stdout+got.stderr, "private-marker")
+			assert.NotContains(t, got.stdout+got.stderr, "synthetic-inventory-admin-key")
 		})
 	}
 }

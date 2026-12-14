@@ -336,6 +336,9 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	if handled, err := filecommands.ShowResult(res, filecommands.ResultOptions{ReadableOptions: fileResultOptions(opts), Quiet: quietOutput(opts.Context)}); handled {
 		return err
 	}
+	if handled, err := showCertificateUpload(res, opts); handled {
+		return err
+	}
 	if handled, err := showProjectLifecycleResult(res, opts); handled {
 		return err
 	}
@@ -511,9 +514,9 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 	opts.Format = resolvedOutputFormat(opts)
 	if opts.Format == "text" {
 		if stdout, ok := opts.Stdout.(*os.File); ok && stdout == os.Stdout {
-			return clioutput.StreamToStdout(func(*os.File) error { return clioutput.WriteReadableIterator(iter, readableOutputOptions(opts)) })
+			return clioutput.StreamToStdout(func(*os.File) error { return writeReadableIterator(iter, opts) })
 		}
-		return clioutput.WriteReadableIterator(iter, readableOutputOptions(opts))
+		return writeReadableIterator(iter, opts)
 	}
 
 	if strings.ToLower(opts.Format) == "explore" {

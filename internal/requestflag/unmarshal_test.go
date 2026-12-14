@@ -2,12 +2,20 @@ package requestflag
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
+
+func TestValidateSingleJSON(t *testing.T) {
+	require.NoError(t, ValidateSingleJSON(t.Context(), strings.NewReader(" {\"n\":1e999} \n")))
+	for _, raw := range []string{"", `{}` + " trailing", `{}[]`, `[{"k":1,"\u006b":2}]`, `{"bad":`} {
+		require.Error(t, ValidateSingleJSON(t.Context(), strings.NewReader(raw)))
+	}
+}
 
 func TestUnmarshalRequestObject(t *testing.T) {
 	for _, input := range []string{

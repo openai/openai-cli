@@ -65,6 +65,8 @@ def screen(raw, width=96, height=28, history=None):
         for char in text:
             if char == '\r':
                 x, pending = 0, False
+            elif char == '\t':
+                x, pending = min(width - 1, (x // 8 + 1) * 8), False
             elif char == '\b':
                 x, pending = max(0, x - 1), False
             elif char == '\n':
@@ -137,6 +139,10 @@ def screen(raw, width=96, height=28, history=None):
                     rows[y][x:] = [' '] * (width - x)
                     for row in range(y + 1, height):
                         rows[row] = [' '] * width
+                elif final == b'P':
+                    count = min(max(1, numbers[0]), width - x)
+                    rows[y][x:] = rows[y][x + count:] + [' '] * count
+                    pending = False
                 elif final == b'X':
                     for col in range(x, min(width, x + numbers[0])):
                         rows[y][col] = ' '

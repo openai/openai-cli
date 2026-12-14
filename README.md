@@ -62,14 +62,28 @@ On [supported private installations](docs/automatic-updates.md#supported-install
 
 ### Explore commands
 
-Find a command by describing what you want to do. No API key needed.
+Browse all commands alphabetically or type to search. Explore works offline without an API key.
 
 ```sh
 openai explore
 ```
 
-Try searching for `count tokens offline`. Use the arrow keys to highlight a command. Press **Enter** to see its help.
-With shell insertion enabled, **Enter** selects the command for editing at your prompt.
+Use the arrow keys to highlight a command. Press **Enter** to see its help.
+With [shell insertion](docs/command-insertion.md) enabled, **Enter** selects the command for editing.
+Explore never runs the selected command.
+
+With an empty search, press **Tab** to preview workflows such as **Invite a teammate**.
+Press **Tab** again to return to all commands. Typing in either view searches the full catalog.
+Try `count tokens offline`.
+
+You can also search from a script.
+
+```sh
+openai explore "how much did I spend last month?"
+openai explore "extract structured data"
+```
+
+See [workflow requirements](docs/command-insertion.md#workflow-previews) before running an example.
 
 ### Authentication
 
@@ -82,6 +96,7 @@ openai help setup
 For scripts, supply `OPENAI_API_KEY` through your environment or secret manager. [Create an API key](https://platform.openai.com/settings/organization/api-keys)
 
 Run `openai auth status` to see credential sources and the selected organization and project.
+Run [`openai doctor`](docs/doctor.md) offline to inspect overrides. Add `--online` to test model listing against a trusted endpoint. Add `--status` to read the public aggregate service summary without an API credential.
 Use `openai profile --help` to save or switch organization and project IDs.
 See [authentication status](docs/auth-status.md) and [local profiles](docs/profiles.md).
 
@@ -223,9 +238,10 @@ openai files upload report.txt --purpose user_data
 openai responses create --model gpt-5.5 --input @prompt.txt
 ```
 
-For a complete request, `responses create`, `chat completions create`, and
+For a complete request, `responses create`, `chat completions create`, `decisions create`, and
 `responses input-tokens count` accept `--request-file request.json`.
 Use `--request-file -` to wait for a pipeline, including delayed producers.
+For [Decisions Playground exports](docs/decisions-playground.md), use `--image PATH` for each missing image.
 For API token counting, use `openai responses input-tokens count --request-file request.json`;
 the local `tokenize` command counts text without an API request.
 Run `openai help piping` for tokenizer, upload, and script examples.
@@ -253,8 +269,12 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 | Task | Guide |
 | --- | --- |
 | Set up project access, inspect keys, and report organization usage | [Admin workflows](docs/admin-workflows.md) |
+| Inventory project resources and export redacted metadata | [Project inventory](docs/resource-inventory.md) |
+| Validate, preview and apply managed resources | [Project configuration](docs/project-configuration.md) |
 | Generate, edit, save, and preview images | [Images](docs/image-generation-saving.md) |
+| Generate a JSON schema or check one offline | [Schema helper](docs/schema.md) |
 | Upload and download files | [Files](docs/files.md) |
+| Export stored Chat Completions to JSONL | [Stored Chat Completions](docs/stored-completion-export.md) |
 | Submit batches and collect results | [Batches](docs/batches.md) |
 | Create vector stores, upload files, and search | [Vector stores](docs/vector-store-workspace.md) |
 | Replay a Decisions Playground request | [Decisions](docs/decisions-playground.md) |
@@ -274,6 +294,14 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 
 The optional [OpenAI CLI skill](skills/openai-cli/SKILL.md) helps a shell agent choose API commands and interpret their output.
 Install the CLI in the environment where the agent runs.
+
+Try this first instruction in your coding agent.
+
+> Run `openai doctor --format json`. Summarize any missing settings without showing credentials.
+> Find the batch submission command with `openai explore "upload a file and run a batch"`.
+> Show the command and its required inputs. Stop before uploading files or changing settings.
+
+Both commands work offline. The [batch guide](docs/batches.md#prepare-and-submit) includes a sample input file.
 
 From your project, use GitHub CLI to install the skill from a tagged release that includes it:
 

@@ -26,7 +26,7 @@ API REQUESTS
    Replace MODEL with your model ID.
        {{suggestFor . (printf "%s responses create --model MODEL --input @- < prompt.txt" $run) "bash" "zsh"}}
        {{suggestFor . (printf "%s files create --purpose user_data --file - < notes.txt" $run) "bash" "zsh"}}
-   For responses create and chat completions create, --request-file accepts a JSON or YAML file.
+   Use --request-file for responses create, chat completions create, and decisions create.
    Use --request-file - to read the request from a pipe.
        {{suggestFor . (call (index .Metadata "request-pipe-example") $run "responses create") "bash" "zsh"}}
 {{with $native := index .Root.Metadata "help-native-invocation"}}{{if ne $native $run}}   In your current shell, use this command.
@@ -54,6 +54,8 @@ func requestPipeExample(invocation, path string) string {
 		body = `{"model":"gpt-5.5","input":"Say hello"}`
 	case "chat completions create", "chat:completions create":
 		body = `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`
+	case "decisions create":
+		body = `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`
 	default:
 		return ""
 	}

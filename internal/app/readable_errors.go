@@ -16,6 +16,7 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
+	"github.com/openai/openai-cli/internal/commands/vectorstores"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
@@ -104,7 +105,8 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		return nil
 	}
 	format := errorOutputFormat(root)
-	if format == "explore" && batchcommands.InterruptedError(failure) {
+	if format == "explore" && (batchcommands.InterruptedError(failure) ||
+		schemaSelected(root) && (errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded))) {
 		format = "json"
 	}
 	// A rejected format can still be present in the parsed flag state. Present
@@ -116,8 +118,9 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 	isAPI := errors.As(failure, &apierr)
 	var streamerr *ssestream.StreamError
 	isStream := !errors.Is(failure, context.Canceled) && errors.As(failure, &streamerr)
+	var duplicateFailure *vectorstores.DuplicateError
 	var limitsFailure *limitsWorkflowFailure
-	if errors.As(failure, &limitsFailure) {
+	if errors.As(failure, &limitsFailure) || errors.As(failure, &duplicateFailure) {
 		// Aggregate source failures retain their causes, but expose only the
 		// workflow's safe outcome. Individual API payloads are not the result.
 		isAPI, isStream = false, false
@@ -126,6 +129,7 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		presenter := clihelp.NewSuggestedText(out, root)
 		command := commandErrorContext(root, failure)
 		autoHelp := false
+		localRequired := false
 		interrupted := errors.Is(failure, context.Canceled) || errors.Is(failure, context.DeadlineExceeded)
 		apiHelp := isAPI && !interrupted && command != root && apiMissingRequiredInput(apierr)
 		surface := shellError
@@ -176,9 +180,15 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		} else if isStream {
 			message = readableStreamErrorText
 		} else if missing := missingRequiredInputMessage(command, failure); missing != "" && !interrupted {
-			message, autoHelp = missing, true
+			message, autoHelp, localRequired = missing, true, true
 		} else {
 			message = readableLocalErrorMessage(root, failure, presenter)
+		}
+		var export *storedCompletionExportError
+		if errors.As(failure, &export) && !strings.Contains(message, export.Error()) {
+			// Keep the safe API or transport guidance alongside the export
+			// outcome. Structured errors retain the original API payload.
+			message += "\n" + export.Error()
 		}
 		var missingInput *clihelp.MissingInputError
 		if !isAPI && !isStream && !interrupted && errors.As(failure, &missingInput) {
@@ -197,6 +207,9 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 		if autoHelp {
 			if err := presenter.WriteText(message + "\n\n"); err != nil {
 				return err
+			}
+			if localRequired {
+				return clihelp.WriteRequiredInputHelp(ctx, command, failure, out)
 			}
 			return clihelp.WriteCommandHelp(ctx, command, out)
 		}
@@ -256,7 +269,7 @@ func readableAPIErrorMessage(root *cli.Command, failure error, apierr *openai.Er
 }
 
 func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, output ...io.Writer) string {
-	requestID := clioutput.APIRequestID(apierr)
+	requestID := clioutput.APIRequestID(root, apierr)
 	message := readableAPIStatusMessage(root, failure, apierr, surface, requestID, output...)
 	// Workflow messages contain fixed local stage/outcome guidance. Preserve
 	// the underlying API error for structured formats and error identity.
@@ -371,9 +384,9 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 	case http.StatusConflict:
 		message = "The resource changed or is not ready.\nCheck its current status."
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		message = "The request timed out.\n" + apiRetryGuidance(apierr)
+		message = "The request timed out.\n" + apiRetryGuidance(commandErrorContext(root, failure), apierr)
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
-		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(apierr)
+		message = "The API is temporarily unavailable.\n" + apiRetryGuidance(commandErrorContext(root, failure), apierr)
 	case http.StatusMethodNotAllowed, http.StatusNotImplemented:
 		message = "This API endpoint does not support this operation.\nCheck the API address and the operations it supports." +
 			apiRecoveryStep(root, surface, output, "Endpoint settings", "--help --base-url")
@@ -441,7 +454,10 @@ func readableVideosListNotFound(apierr *openai.Error) string {
 	return "Could not list videos at the configured endpoint."
 }
 
-func apiRetryGuidance(apierr *openai.Error) string {
+func apiRetryGuidance(command *cli.Command, apierr *openai.Error) string {
+	if command != nil && command.Name == "complete" && localcommands.ResourceName(command) == "uploads" {
+		return "The upload may already be complete.\nUse files list in the same project to check the name and size before uploading again."
+	}
 	request := apierr.Request
 	if request == nil && apierr.Response != nil {
 		request = apierr.Response.Request

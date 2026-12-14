@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -98,6 +99,54 @@ func TestPlayInstalledFFplayDummyDevice(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			if err := Play(ctx, testFile(t, data), format, 0); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Keep the capture side open until FFplay advances its audio clock. A
+// successful replay after EOF would miss a player buffering the entire phrase.
+func TestPlayInstalledFFplayBeforeCaptureStops(t *testing.T) {
+	if os.Getenv("OPENAI_CLI_AUDIO_NATIVE_TEST") != "1" {
+		t.Skip("requires reserved installed FFplay execution")
+	}
+	t.Setenv("SDL_AUDIODRIVER", "dummy")
+	t.Setenv("SDL_VIDEODRIVER", "dummy")
+	for name, channels := range map[string]int{"mono": 1, "stereo": 2} {
+		t.Run(name, func(t *testing.T) {
+			const rate = 24000
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			input, capture := io.Pipe()
+			defer capture.Close()
+			advanced := make(chan struct{}, 1)
+			done := make(chan error, 1)
+			go func() {
+				done <- streamPCM(ctx, input, rate, channels, 0, func(pos time.Duration) {
+					if pos >= 50*time.Millisecond {
+						select {
+						case advanced <- struct{}{}:
+						default:
+						}
+					}
+				}, systemHelpers())
+			}()
+			// One short phrase followed by the usual device drain.
+			pcm := syntheticPCM(rate * channels * 2 / 5)
+			pcm = append(pcm, make([]byte, PCMPlaybackTailFrames(rate, channels)*int64(channels*2))...)
+			if _, err := capture.Write(pcm); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-advanced:
+			case err := <-done:
+				t.Fatalf("player exited while capture was open: %v", err)
+			case <-ctx.Done():
+				t.Fatal("playback never started with capture open")
+			}
+			capture.Close()
+			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
 		})

@@ -40,7 +40,7 @@ If a group name has one of these forms, use the group's actual ID.
 An invitation grants the organization reader role and the requested project role after acceptance.
 The grant command verifies the requested project role. The `member` and `owner` shortcuts select predefined project roles.
 A leaf command's `--project` selects the target. A global `--project` before `org` sets the request header.
-The audit reports enabled project keys whose owners lost access. It reports incomplete checks separately.
+The audit reports project keys whose owners lack access. It reports incomplete checks separately.
 
 ## Platform tasks and CLI coverage
 
@@ -54,6 +54,24 @@ The admin help links to local context, organization workflows, and project setup
 Use `openai profile --help` to save or switch defaults.
 Use `openai org --help` to browse common workflows.
 
+Run `openai explore` to browse all commands without an API key.
+Press **Tab** with an empty search to see [workflow previews](command-insertion.md#workflow-previews).
+You can also search by task. The first two suggested commands preview changes without making API requests.
+
+```sh
+openai explore "create a production project"
+openai explore "invite a teammate"
+openai explore "how much did I spend last month?"
+openai explore "which keys are unused?"
+```
+
+Use `openai org costs report --period last-month` for the previous UTC calendar month.
+Use `openai org usage report --period last-month --group-by model` to see usage by model.
+The terminal shows current project names when the Admin API key can list projects.
+For exact IDs and values, use `--format json` or `--export csv`.
+For `openai org audit --unused-before 2026-09-01`, replace the example date with your UTC cutoff.
+The audit also checks project health. It reports unknown last use separately and never deletes keys.
+
 | Job | Terminal command | Public API or local operation | Result or limit |
 | --- | --- | --- | --- |
 | Select an organization or project | `openai profile set work --organization org_example --project proj_example` | Local profile registry | Create the profile first. Activate it with `openai profile activate work`. |
@@ -63,6 +81,8 @@ Use `openai org --help` to browse common workflows.
 | Preview stale project keys | `openai org keys cleanup --project-id proj_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/projects/{project}/api_keys` | Missing last-use data stays unknown. Applying requires one key ID and confirmation. |
 | Preview stale organization Admin keys | `openai admin admin-api-keys cleanup --organization org_example --unused-before 2026-01-01 --format json` | `GET /v1/organization/admin_api_keys` | Applying requires the same organization, one key ID, a fresh last-use check, and confirmation. |
 | Check project health | `openai org audit --project-id proj_example --health --format json` | Project key, user, group, service-account, and spend-alert reads | Reports visible assignments, project spend alerts, and checks the API could not complete. |
+| Check project resources | `openai org audit --project-id proj_example --empty-projects` | Project health checks, API keys, files and vector stores | Storage needs a separate project API key in `OPENAI_API_KEY`. Membership alone cannot establish resource presence. |
+| Review project permissions | `openai org audit --project-id proj_example --review-permission api.organization.projects.api_keys.write` | Project health checks and role lists for visible users and groups | The CLI checks predefined and custom roles. Repeat the flag for each exact permission ID. |
 | Compare spending | `openai org costs report --since 30d --compare previous --group-by line-item` | Two time windows from `GET /v1/organization/costs` | Reports exact totals and changes for each line item and currency. Use `--export csv` for spreadsheets. |
 
 Access reports show role assignments. They cannot guarantee that a specific request will succeed.
@@ -151,6 +171,11 @@ Project keys and organization Admin keys have separate inventories. Missing last
 Inspect the exact project and key ID before deleting a disposable key. See [spend thresholds](spend-thresholds.md) for limits and alerts.
 
 ## Report the last 30 complete UTC days
+
+Run `openai usage summary` for completion requests, token counts, and reported costs across all activity.
+The [summary](usage-reports.md#review-usage-and-costs-together) filters both sources by the selected project.
+
+Use the individual reports for a breakdown by project.
 
 ```sh
 openai admin usage report --since 30d --group-by project

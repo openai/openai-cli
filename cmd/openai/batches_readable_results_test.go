@@ -67,6 +67,34 @@ func TestMainBatchReadableResultsShowRequestedContent(t *testing.T) {
 	}
 }
 
+func TestMainBatchResultsCurrentResponseFields(t *testing.T) {
+	record := strings.Replace(batchReadableResult, `"output":[`, `"image":{"context_compression":"disabled"},"input_transformations":[],"output":[`, 1)
+	record = strings.Replace(record, `"input_tokens":31`, `"input_tokens":31,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_12h_tokens":0,"ttl_30m_tokens":0}}`, 1)
+	server := batchReadableServer(t, batchReadableInput, record)
+	got := runReadableCommand(t, server, "batches", "results", "batch_readable", "--match-input")
+	if got.code != 0 || !strings.Contains(got.stdout, "Output: positive") || !strings.Contains(got.stdout, "The delivery arrived early.") ||
+		strings.Contains(got.stdout, "Context compression") || strings.Contains(got.stdout, "Input tokens details") {
+		t.Fatalf("expected the answer and original input without default settings: %+v", got)
+	}
+
+	record = strings.Replace(record, `"output":[`, `"output":[{"type":"reasoning","id":"rs_demo","summary":[],"encrypted_content":"opaque-demo"},`, 1)
+	server = batchReadableServer(t, batchReadableInput, record)
+	got = runReadableCommand(t, server, "batches", "results", "batch_readable")
+	if got.code != 0 || !strings.Contains(got.stdout, "Encrypted reasoning: available in full JSON") ||
+		!strings.Contains(got.stdout, "positive") || strings.Contains(got.stdout, "opaque-demo") {
+		t.Fatalf("unexpected readable reasoning item: %+v", got)
+	}
+	for _, format := range []string{"json", "jsonl", "raw"} {
+		got := runReadableCommand(t, server, "--format", format, "batches", "results", "batch_readable")
+		body := gjson.Get(got.stdout, "data.0.response.body")
+		if got.code != 0 || body.Get("output.0.encrypted_content").Str != "opaque-demo" ||
+			body.Get("image.context_compression").Str != "disabled" || !body.Get("input_transformations").IsArray() ||
+			body.Get("usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens").Raw != "0" {
+			t.Errorf("machine mode %s lost response data: %+v", format, got)
+		}
+	}
+}
+
 func TestMainBatchRawTextLargeFieldAndRecord(t *testing.T) {
 	// The renderer spills this label while the producer starts spilling the next record.
 	label := strings.Repeat("l", 8192)

@@ -133,6 +133,7 @@ func Configure(root *cli.Command, args []string) ([]string, bool, error) {
 	root.Metadata["help-welcome"] = len(args) <= 1
 	delete(root.Metadata, "help-selected-command")
 	delete(root.Metadata, "help-selected-flag")
+	delete(root.Metadata, "help-inputs")
 	if root.Command("help") == nil {
 		root.Commands = append(root.Commands, &cli.Command{
 			Name: "help", Usage: "Get command help or see help piping for shell examples", HideHelpCommand: true,
@@ -284,6 +285,7 @@ func declaredFlag(command *cli.Command, name string) cli.Flag {
 func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 	chain := []*cli.Command{root}
 	remove := map[int]bool{}
+	var supplied map[cli.Flag]bool
 	help, legacy, all := false, false, false
 	completionOption := false
 	subjectIndex := -1
@@ -368,6 +370,14 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 					return args, false
 				}
 			}
+			// A flag can retain IsSet across runs. Keep only declarations seen
+			// on this invocation, excluding inherited flags and help subjects.
+			if owner == current && current != root {
+				if supplied == nil {
+					supplied = make(map[cli.Flag]bool)
+				}
+				supplied[found] = true
+			}
 			continue
 		}
 		if arg == "help" && len(current.Commands) > 0 {
@@ -379,7 +389,7 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 		}
 		next := current.Command(arg)
 		if next == nil {
-			if len(current.Commands) == 0 && current != root {
+			if current != root && len(current.VisibleCommands()) == 0 {
 				// Leaf operands are filenames or other request data. Keep them
 				// intact while looking for a genuine help switch later on.
 				continue
@@ -387,6 +397,13 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 			return args, false
 		}
 		chain = append(chain, next)
+		supplied = nil
+	}
+	// Missing-input diagnostics render the same overview as explicit help.
+	// Retain the declarations without selecting help or changing dispatch.
+	current := chain[len(chain)-1]
+	if root.Metadata != nil {
+		root.Metadata["help-inputs"] = commandInputs{command: current, flags: supplied}
 	}
 	if !help {
 		return args, false
@@ -405,7 +422,7 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 		// Explicit completion options request their reference, including safe setup previews.
 		root.Metadata["help-all"] = true
 	}
-	root.Metadata["help-selected-command"] = chain[len(chain)-1]
+	root.Metadata["help-selected-command"] = current
 	return out, true
 }
 

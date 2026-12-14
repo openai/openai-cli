@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/apiquery"
@@ -16,17 +14,30 @@ import (
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/urfave/cli/v3"
+	"golang.org/x/net/http/httpguts"
 )
+
+// PathResolver supplies one required path parameter after validating other request inputs.
+type PathResolver struct {
+	Flag    string
+	Resolve func(context.Context, []option.RequestOption) error
+}
 
 // PreparationHooks keeps feature validation and multipart specialization with
 // assembly while shared request code owns input precedence and upload cleanup.
 type PreparationHooks struct {
-	InputContext       context.Context
+	InputContext context.Context
+	ResolvePath  *PathResolver
+	// LiteralRequestFile keeps exported request data separate from explicit
+	// command-line file references, even when stdin is otherwise trusted.
+	LiteralRequestFile bool
 	DebugCapture       debugmiddleware.CaptureOptions
 	PreflightMultipart func(map[string]any) error
 	// VariantFields selects validation and binary-path declarations for a resolved request union.
 	VariantFields       func(*cli.Command, map[string]any) []cli.Flag
 	ValidateCredentials func() error
+	// ValidateFileInputs checks wrapped paths after stdin policy and before file expansion.
+	ValidateFileInputs func(*cli.Command, map[string]any) error
 	// SelectBodyType resolves file unions after stdin policy has checked file
 	// paths, but before opening them.
 	SelectBodyType func(*cli.Command, map[string]any) (BodyContentType, error)
@@ -38,6 +49,7 @@ type PreparationHooks struct {
 	ResolvedJSONOptions func(map[string]any, http.Header, []byte) []option.RequestOption
 	// EmbedMultipart owns partial-result cleanup on failure. On success, shared
 	// preparation takes responsibility for the returned uploads until encoding.
+	// A nil map selects a bodyless transport after consuming all fields locally.
 	EmbedMultipart func(map[string]any, *OnceStdinReader) (map[string]any, error)
 	Encoding       EncodingHooks
 }
@@ -62,10 +74,7 @@ func FlagOptions(
 	if err != nil {
 		return nil, err
 	}
-	headerOptions := make([]option.RequestOption, 0, len(headers))
-	for name, values := range headers {
-		headerOptions = append(headerOptions, option.WithHeader(name, values[0]))
-	}
+	headerOptions := HeaderOptions(headers)
 
 	stdinSecurity, err := NewStdinSecurity()
 	if err != nil {
@@ -82,22 +91,29 @@ func FlagOptions(
 	}()
 
 	if cmd.Bool("debug") {
-		sensitiveHeaders := slices.Collect(maps.Keys(headers))
 		root := cmd.Root()
+		sensitiveHeaders, headerValues := SensitiveHeaderInputs(root, os.LookupEnv)
 		secrets := ConfiguredCredentials(root, os.LookupEnv)
-		for _, name := range []string{"organization", "project"} {
-			if ContainsCredential(root.String(name), secrets) {
-				sensitiveHeaders = append(sensitiveHeaders, "OpenAI-"+name)
+		selection, configured := ConfiguredProjectContext(root)
+		if !configured {
+			selection.Organization.Value = root.String("organization")
+			selection.Project.Value = root.String("project")
+		}
+		for _, field := range []struct{ header, id string }{
+			{"OpenAI-Organization", selection.Organization.Value},
+			{"OpenAI-Project", selection.Project.Value},
+		} {
+			// The dump trims field whitespace and can rewrite invalid values
+			// before the transport rejects them. Hide invalid fields entirely.
+			id := strings.Trim(field.id, " \t")
+			if !httpguts.ValidHeaderFieldValue(id) || ContainsCredential(id, secrets) || debugmiddleware.ReflectsValue(id, headerValues) {
+				sensitiveHeaders = append(sensitiveHeaders, field.header)
 			}
 		}
-		// The SDK reads environment headers. Match its name parsing so these
-		// values receive the same redaction as explicit header flags.
-		for line := range strings.SplitSeq(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n") {
-			if name, _, ok := strings.Cut(line, ":"); ok {
-				sensitiveHeaders = append(sensitiveHeaders, strings.TrimSpace(name))
-			}
-		}
-		options = append(options, option.WithMiddleware(debugmiddleware.NewRequestLoggerWithOptions(hooks.DebugCapture, sensitiveHeaders...).Middleware()))
+		secrets = append(secrets, headerValues...)
+		logger := debugmiddleware.NewRequestLoggerWithOptions(hooks.DebugCapture, sensitiveHeaders...)
+		logger.ContainsCredential = func(value string) bool { return ReflectsCredential(value, secrets) }
+		options = append(options, option.WithMiddleware(logger.Middleware()))
 	}
 
 	requestContents := requestflag.ExtractRequestContents(cmd)
@@ -124,6 +140,9 @@ func FlagOptions(
 	stdinConsumedByPipe := false
 	hasRequestFile := RequestFileFlag(cmd) != nil && cmd.IsSet("request-file")
 	if hasRequestFile {
+		if hooks.LiteralRequestFile {
+			stdinSecurity.enabled = true
+		}
 		object, err := readRequestFile(ctx, cmd.String("request-file"), stdin, explicitStdin)
 		if err != nil {
 			return nil, err
@@ -159,9 +178,13 @@ func FlagOptions(
 	if missingFlags := requestflag.GetMissingRequiredFlags(fields, requestContents.Body); len(missingFlags) > 0 {
 		names := make([]string, 0, len(missingFlags))
 		for _, flag := range missingFlags {
-			names = append(names, flag.Names()[0])
+			if hooks.ResolvePath == nil || hooks.ResolvePath.Flag != flag.Names()[0] {
+				names = append(names, flag.Names()[0])
+			}
 		}
-		return nil, &MissingRequiredFlagsError{Names: names}
+		if len(names) > 0 {
+			return nil, &MissingRequiredFlagsError{Names: names}
+		}
 	}
 
 	if hooks.ValidateCredentials != nil {
@@ -174,6 +197,11 @@ func FlagOptions(
 	// for automatic expansion. In untrusted-stdin mode, reject piped values.
 	if err := WrapFileInputValues(fields, &requestContents, stdinSecurity); err != nil {
 		return nil, err
+	}
+	if body, ok := requestContents.Body.(map[string]any); ok && bodyType == MultipartFormEncoded && hooks.ValidateFileInputs != nil {
+		if err := hooks.ValidateFileInputs(cmd, body); err != nil {
+			return nil, err
+		}
 	}
 	resolvedStdin, err := StdinConsumers(requestContents, ignoreStdin)
 	if err != nil {
@@ -208,7 +236,13 @@ func FlagOptions(
 
 	var embedded any
 	if bodyType == MultipartFormEncoded && bodyIsMap && hooks.EmbedMultipart != nil {
-		embedded, err = hooks.EmbedMultipart(bodyMap, &stdinReader)
+		var form map[string]any
+		form, err = hooks.EmbedMultipart(bodyMap, &stdinReader)
+		if form == nil {
+			bodyType = EmptyBody
+		} else {
+			embedded = form
+		}
 	} else {
 		embedded, err = EmbedRequestFiles(cmd, requestContents.Body, "body", embedStyle, &stdinReader)
 	}
@@ -238,6 +272,11 @@ func FlagOptions(
 	encoding := hooks.Encoding
 	if hooks.PrepareResolvedInputs != nil {
 		if err := hooks.PrepareResolvedInputs(requestContents); err != nil {
+			return nil, err
+		}
+	}
+	if hooks.ResolvePath != nil {
+		if err := hooks.ResolvePath.Resolve(ctx, headerOptions); err != nil {
 			return nil, err
 		}
 	}

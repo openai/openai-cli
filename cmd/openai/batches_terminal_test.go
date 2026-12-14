@@ -23,7 +23,7 @@ masters, slaves = zip(pty.openpty(), pty.openpty())
 for slave in slaves:
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
 assert all(os.isatty(slave) for slave in slaves)
-process = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=slaves[0], stderr=slaves[1])
+process = subprocess.Popen(sys.argv[1:], stdin=sys.stdin, stdout=slaves[0], stderr=slaves[1])
 for slave in slaves:
     os.close(slave)
 selector = selectors.DefaultSelector()
@@ -57,7 +57,13 @@ finally:
         os.close(master)
 `
 
-func TestMainBatchesWaitTerminalErrorChannels(t *testing.T) {
+type batchTerminalResult struct {
+	Code           int
+	Stdout, Stderr string
+}
+
+func runBatchTerminal(t *testing.T, server *httptest.Server, input string, args ...string) batchTerminalResult {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("Python POSIX PTYs do not provide native Windows terminal coverage")
 	}
@@ -72,6 +78,62 @@ func TestMainBatchesWaitTerminalErrorChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	command := []string{"-c", batchesSeparatePTY, binary, "-test.run=^TestMainDispatchProcess$", "--", "openai"}
+	child := exec.CommandContext(ctx, python, append(command, args...)...)
+	child.Env = []string{"HOME=" + t.TempDir(), "TERM=xterm-256color", "FORCE_COLOR=0", "NO_COLOR=1", "GOMAXPROCS=2",
+		"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_API_KEY=sk-fake-batches-terminal", "OPENAI_BASE_URL=" + server.URL}
+	if input != "" {
+		child.Stdin = strings.NewReader(input)
+	}
+	output, err := child.CombinedOutput()
+	if err != nil {
+		t.Fatalf("PTY helper failed: %v; %s", err, output)
+	}
+	var got batchTerminalResult
+	if err := json.Unmarshal(output, &got); err != nil {
+		t.Fatalf("invalid PTY capture: %v; %s", err, output)
+	}
+	return got
+}
+
+func TestMainBatchesCreateInputHint(t *testing.T) {
+	file := simpleBatchPath(t, "file_one")
+	for _, input := range []struct{ format, body, flag string }{
+		{"json", `{"input_file_id":"file_one","endpoint":"/v1/responses","completion_window":"24h"}`, ""},
+		{"yaml", "input_file_id: file_one\nendpoint: /v1/responses\ncompletion_window: 24h\n", ""},
+		{"file", "", "@" + file},
+		{"override", `{"input_file_id":"file_other"}`, "file_one"},
+	} {
+		for _, returned := range []string{"file_one", "file_other"} {
+			t.Run(input.format+"/"+returned, func(t *testing.T) {
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
+					var body map[string]string
+					if r.Method != http.MethodPost || r.URL.Path != "/batches" || json.NewDecoder(r.Body).Decode(&body) != nil || body["input_file_id"] != "file_one" {
+						t.Error("creation request changed")
+					}
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprintf(w, `{"id":"batch_ok","input_file_id":%q}`, returned)
+				}))
+				defer server.Close()
+				args := []string{"batches", "create", "--format", "text"}
+				if input.flag != "" {
+					args = append(args, "--input-file-id", input.flag, "--endpoint", "/v1/responses", "--completion-window", "24h")
+				}
+				got := runBatchTerminal(t, server, input.body, args...)
+				hint := strings.Contains(got.Stderr, "batches retrieve --batch-id=batch_ok --wait")
+				if got.Code != 0 || requests.Load() != 1 || !strings.Contains(got.Stdout, "batch_ok") || hint != (returned == "file_one") {
+					t.Fatalf("unexpected creation hint: %+v", got)
+				}
+			})
+		}
+	}
+}
+
+func TestMainBatchesWaitTerminalErrorChannels(t *testing.T) {
 	for _, tc := range []struct {
 		name, dataFormat, errorFormat, transform string
 		progress                                 bool
@@ -101,28 +163,12 @@ func TestMainBatchesWaitTerminalErrorChannels(t *testing.T) {
 				fmt.Fprint(w, `{"error":{"message":"synthetic denial","type":"permission_error","code":"synthetic_permission"}}`)
 			}))
 			defer server.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
-			args := []string{"-c", batchesSeparatePTY, binary, "-test.run=^TestMainDispatchProcess$", "--", "openai",
-				"--format", tc.dataFormat, "--format-error", tc.errorFormat}
+			args := []string{"--format", tc.dataFormat, "--format-error", tc.errorFormat}
 			if tc.transform != "" {
 				args = append(args, "--transform-error", tc.transform)
 			}
 			args = append(args, "batches", "retrieve", "batch_synthetic", "--wait", "--poll-interval", "1ms")
-			child := exec.CommandContext(ctx, python, args...)
-			child.Env = []string{"HOME=" + t.TempDir(), "TERM=xterm-256color", "FORCE_COLOR=0", "NO_COLOR=1", "GOMAXPROCS=2",
-				"OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "OPENAI_API_KEY=sk-fake-batches-terminal", "OPENAI_BASE_URL=" + server.URL}
-			output, err := child.CombinedOutput()
-			if err != nil {
-				t.Fatalf("PTY helper failed: %v; %s", err, output)
-			}
-			var got struct {
-				Code           int
-				Stdout, Stderr string
-			}
-			if err := json.Unmarshal(output, &got); err != nil {
-				t.Fatalf("invalid PTY capture: %v; %s", err, output)
-			}
+			got := runBatchTerminal(t, server, "", args...)
 			if got.Code != 1 || got.Stdout != "" || requests.Load() != 2 {
 				t.Fatalf("result=%+v requests=%d; want exit 1, empty stdout, and two GET requests", got, requests.Load())
 			}

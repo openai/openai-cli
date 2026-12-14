@@ -367,3 +367,55 @@ func TestAPIPermissionGuidanceCancellationAndStatus(t *testing.T) {
 		require.NoError(t, root.Run(t.Context(), []string{"openai", "models", "list"}))
 	}
 }
+
+func TestAPIPermissionGuidanceAudio(t *testing.T) {
+	const prefix = "You have insufficient permissions for this operation. Missing scopes: "
+	const scope = "api.model.audio.request"
+	for _, tc := range []struct {
+		name, scopes string
+		flags        []string
+		want, hint   bool
+	}{
+		{"audio", scope + ". Check that synthetic-private", nil, true, true},
+		{"scope only", scope, nil, true, true},
+		{"duplicate period", scope + ".. Check that synthetic-private", nil, false, false},
+		{"duplicate", scope + ", " + scope + ".", nil, true, true},
+		{"mixed files", scope + ", api.files.write.", nil, true, true},
+		{"unknown suffix", scope + ".synthetic-private.", nil, false, false},
+		{"terminal escape", scope + "\x1b[31m.", nil, false, false},
+		{"recovery prose", "synthetic-private. Check that " + scope + ".", nil, false, false},
+		{"prose after list", "unknown. Check access, " + scope + ".", nil, false, false},
+		{"invalid list", "bad\nname, " + scope + ".", nil, false, false},
+		{"unknown permission", "api.other.read, " + scope + ".", nil, true, true},
+		{"invalid permission", scope + ", !!!.", nil, false, false},
+		{"unsafe suffix", scope + ". Check that you\u202e", nil, false, false},
+		{"custom origin", scope + ".", []string{"--base-url=https://synthetic-private.invalid/v1"}, true, false},
+		{"override", scope + ".", []string{"--header", "Authorization: Bearer synthetic-private"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cleanAPIAuthGuidanceEnvironment(t)
+			root := apiAuthGuidanceTestCommand(func(_ context.Context, command *cli.Command) error {
+				for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusBadRequest} {
+					apierr := &openai.Error{StatusCode: status, Code: "missing_scope", Message: prefix + tc.scopes}
+					var out bytes.Buffer
+					require.NoError(t, ShowCommandError(command.Root(), withCommandError(command, apierr), &out))
+					msg := out.String()
+					want := tc.want && status != http.StatusBadRequest
+					require.Equal(t, want, strings.Count(msg, "Missing permission: "+scope+".") == 1, msg)
+					require.Equal(t, tc.hint && want, strings.Contains(msg, "Model capabilities > Audio > Request"), msg)
+					if status != http.StatusBadRequest {
+						require.NotContains(t, msg, "synthetic-private")
+						require.NotContains(t, msg, "\x1b")
+						require.NotContains(t, msg, "All grants")
+						if tc.name == "mixed files" {
+							require.Contains(t, msg, "api.files.write")
+						}
+					}
+				}
+				return nil
+			})
+			args := append([]string{"openai"}, tc.flags...)
+			require.NoError(t, root.Run(t.Context(), append(args, "models", "list")))
+		})
+	}
+}

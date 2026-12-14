@@ -61,6 +61,18 @@ func TestFieldLabelBackground(t *testing.T) {
 	}
 }
 
+func TestHeadingWarnings(t *testing.T) {
+	for _, tc := range []struct{ hint, prefix string }{
+		{"15;0", "\x1b[38;2;226;188;121m"},
+		{"0;15", "\x1b[38;2;136;91;20m"},
+		{"", "\x1b[33m"},
+	} {
+		require.Equal(t, tc.prefix+"Unknown\x1b[m", NewHeadingStyle(colorprofile.TrueColor, tc.hint).Warning("Unknown"))
+		require.Equal(t, "\x1b[33mUnknown\x1b[m", NewHeadingStyle(colorprofile.ANSI, tc.hint).Warning("Unknown"))
+		require.Equal(t, "Unknown", NewHeadingStyle(colorprofile.NoTTY, tc.hint).Warning("Unknown"))
+	}
+}
+
 func TestListStylePreservesNavigationAndNarrowHints(t *testing.T) {
 	for _, width := range []int{1, 5, 20, 40, 80} {
 		model := New(testOptions(t.Context()), nil, func() {}, width, 24)
@@ -75,4 +87,22 @@ func TestListStylePreservesNavigationAndNarrowHints(t *testing.T) {
 		model.opts.Style = NewStyle(colorprofile.ANSI256, false)
 		require.Equal(t, plain, ansi.Strip(model.View().Content))
 	}
+}
+
+func TestHeadingStyleBackground(t *testing.T) {
+	for _, example := range []struct{ hint, prefix string }{
+		{"15;0", "\x1b[38;2;138;168;255m"},
+		{"0;15", "\x1b[38;2;49;89;188m"},
+		{"", "\x1b[38;2;138;168;255m"},
+		{"invalid;15", "\x1b[38;2;138;168;255m"},
+	} {
+		style := NewHeadingStyle(colorprofile.TrueColor, example.hint)
+		require.Equal(t, example.prefix+"Sources\x1b[m", style.Label("Sources"))
+		require.Equal(t, "Sources", NewHeadingStyle(colorprofile.NoTTY, example.hint).Label("Sources"))
+	}
+	require.Equal(t, "\x1b[38;5;111mSources\x1b[m", NewHeadingStyle(colorprofile.ANSI256, "").Label("Sources"))
+	require.Equal(t, "\x1b[94mSources\x1b[m", NewHeadingStyle(colorprofile.ANSI, "").Label("Sources"))
+	require.Equal(t, "Sources", NewHeadingStyle(colorprofile.ASCII, "").Label("Sources"))
+	require.Equal(t, "offline", NewHeadingStyle(colorprofile.TrueColor, "").Note("offline"))
+	require.Equal(t, "\x1b[1mSources\x1b[m", NewFieldStyle(colorprofile.TrueColor, "").Label("Sources"))
 }

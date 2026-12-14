@@ -27,7 +27,7 @@ func OrganizationProjectDetails(ctx context.Context, value gjson.Result) (gjson.
 	}
 	details, _, err := selectResourceFields(ctx, value,
 		[]string{"name", "id", "status", "created_at", "archived_at", "residency", "external_key_id", "psp_decryption_key_id"},
-		[]string{"object"}, func(field gjson.Result) bool { return field.Type != gjson.Null })
+		[]string{"object"}, func(field gjson.Result) bool { return field.Type != gjson.Null }, false)
 	if err != nil || !details.Exists() {
 		return gjson.Result{}, err
 	}

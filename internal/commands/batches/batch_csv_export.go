@@ -29,17 +29,33 @@ func batchCSVTerminalStatus(status string) bool {
 	}
 }
 
-func validateBatchCSVResults(batch gjson.Result) error {
-	if !batchCSVTerminalStatus(batch.Get("status").Str) {
-		return batchError("This batch has not finished. Refresh its status before exporting results.")
-	}
-	if batch.Get("input_file_id").Str == "" {
-		return batchError("The batch has no input file to match against the CSV. Open Batch details to check the file.")
-	}
-	return nil
+type batchCSVFile struct {
+	selection, id string
 }
 
-func writeBatchCSVResults(ctx context.Context, client openai.Client, options []option.RequestOption, batch gjson.Result, sourcePath string, file *os.File, preview *batchBrowserCSVRows) (err error) {
+// Validate the entire join before fetching any of its files.
+func batchCSVFiles(batch gjson.Result) ([]batchCSVFile, error) {
+	if batchOutcomeRepeated(batch) {
+		return nil, batchError("The API repeated a batch status or request count field. Refresh the batch before exporting results.")
+	}
+	if !batchCSVTerminalStatus(batch.Get("status").Str) {
+		return nil, batchError("This batch has not finished. Refresh its status before exporting results.")
+	}
+	var files []batchCSVFile
+	for _, selection := range []string{"input", "output", "error"} {
+		id, err := batchFileID(batch, selection)
+		if err != nil {
+			return nil, err
+		}
+		if selection == "input" && id == "" {
+			return nil, batchError("The batch has no input file to match against the CSV. Open Batch details to check the file.")
+		}
+		files = append(files, batchCSVFile{selection, id})
+	}
+	return files, nil
+}
+
+func writeBatchCSVResults(ctx context.Context, client openai.Client, options []option.RequestOption, files []batchCSVFile, sourcePath string, file *os.File, preview *batchBrowserCSVRows) (err error) {
 	source, err := prepareBatchCSVSnapshot(ctx, sourcePath)
 	if err != nil {
 		return err
@@ -59,13 +75,13 @@ func writeBatchCSVResults(ctx context.Context, client openai.Client, options []o
 	}
 	defer func() { err = errors.Join(err, store.close()) }()
 	var inputGroups, beforeErrors int64
-	for _, selection := range []string{"input", "output", "error"} {
+	for _, ref := range files {
+		selection := ref.selection
 		if selection == "error" {
 			beforeErrors = store.recordCount
 		}
-		id := batch.Get(selection + "_file_id").Str
-		if id != "" {
-			if err := readBatchRecordsFile(ctx, client, options, id, selection, "", selection == "input", true, store); err != nil {
+		if ref.id != "" {
+			if err := readBatchRecordsFile(ctx, client, options, ref.id, selection, "", selection == "input", true, store); err != nil {
 				return err
 			}
 		}

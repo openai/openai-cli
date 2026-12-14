@@ -6,34 +6,11 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/openai/openai-cli/internal/audiolive"
 )
-
-type terminalCaptionTime struct {
-	service  *float64
-	observed time.Time
-}
-
-func (t *terminalCaptionTime) observe(event audiolive.Event) {
-	if t.observed.IsZero() {
-		t.service, t.observed = event.ElapsedMS, time.Now()
-	}
-}
-
-func (t terminalCaptionTime) delayUntil(next terminalCaptionTime) (time.Duration, bool) {
-	if t.observed.IsZero() || next.observed.IsZero() {
-		return 0, false
-	}
-	delay := next.observed.Sub(t.observed)
-	if t.service != nil && next.service != nil {
-		delay = time.Duration((*next.service - *t.service) * float64(time.Millisecond))
-	}
-	return delay, delay >= 0
-}
 
 // Source transcripts can interleave partial text and corrections for several turns.
 // Keep fragment bytes on disk. The index preserves first-seen turn order at export.
@@ -61,12 +38,13 @@ func newTerminalInputCaptions(file *os.File) *terminalInputCaptions {
 	return &terminalInputCaptions{file: file, index: make(map[terminalCaptionItem]*terminalCaptionTurn)}
 }
 
-func (c *terminalInputCaptions) receive(event audiolive.Event) (string, error) {
+// receive returns the display tail and the accepted fragment.
+func (c *terminalInputCaptions) receive(event audiolive.Event) (string, string, error) {
 	final := event.Type == "session.input_transcript.completed"
 	text := event.Delta
 	if final {
 		if event.Transcript == nil {
-			return c.tail, nil
+			return c.tail, "", nil
 		}
 		text = *event.Transcript
 	}
@@ -80,14 +58,14 @@ func (c *terminalInputCaptions) receive(event audiolive.Event) (string, error) {
 	turn := c.index[id]
 	if turn == nil {
 		if text == "" {
-			return c.tail, nil
+			return c.tail, "", nil
 		}
 		turn = &terminalCaptionTurn{}
 		c.index[id] = turn
 		c.turns = append(c.turns, turn)
 	}
 	if turn.final && !final {
-		return c.tail, nil
+		return c.tail, "", nil
 	}
 	if (event.ItemID != "" || len(c.turns) > 1) && (final || len(turn.spans) == 0) {
 		text = strings.TrimLeftFunc(text, unicode.IsSpace)
@@ -96,12 +74,12 @@ func (c *terminalInputCaptions) receive(event audiolive.Event) (string, error) {
 	if final {
 		turn.final = true
 		if len(turn.spans) > 0 && replacements > turn.replacements {
-			return c.tail, nil
+			return c.tail, "", nil
 		}
 	}
 	n, err := c.file.WriteString(text)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	start := c.end
 	c.end += int64(n)
@@ -126,7 +104,7 @@ func (c *terminalInputCaptions) receive(event audiolive.Event) (string, error) {
 	} else {
 		c.tail, err = c.readTail()
 	}
-	return c.tail, err
+	return c.tail, text, err
 }
 
 // Read only the visible suffix when an earlier turn changes.

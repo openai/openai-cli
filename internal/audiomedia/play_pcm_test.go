@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,15 +27,49 @@ func TestPlayPCMFromSeeksInMonoFrames(t *testing.T) {
 	h, directory := testHelpers(t, "play")
 	data := syntheticPCM(480 * 2)
 	source := io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))
-	if err := playPCMFrom(t.Context(), source, 48000, 1, 5*time.Millisecond, h); err != nil {
+	if err := playPCMFrom(t.Context(), source, 48000, 1, 5*time.Millisecond, nil, h); err != nil {
 		t.Fatal(err)
 	}
 	record := readHelperRecord(t, directory, "ffplay")
 	assertInputBoundary(t, record.Args, "s16le")
 	rate := slices.Index(record.Args, "-sample_rate")
 	recorded, err := hex.DecodeString(record.Input)
-	if err != nil || rate < 0 || record.Args[rate+1] != "48000" || !bytes.Equal(recorded, data[240*2:]) {
+	if err != nil || rate < 0 || record.Args[rate+1] != "48000" {
 		t.Fatal("mono replay changed the sample rate or seek position")
+	}
+	checkReplaySamples(t, recorded, data[240*2:], 48000, 1)
+}
+
+func TestPlayPCMFromReportsOriginalRecordingClock(t *testing.T) {
+	for _, channels := range []int{1, 2} {
+		data := make([]byte, 48000*channels*2)
+		source := io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))
+		var positions []time.Duration
+		err := playPCMFrom(t.Context(), source, 48000, channels, 500*time.Millisecond+time.Nanosecond,
+			func(position time.Duration) { positions = append(positions, position) }, progressHelpers(t, "progress"))
+		if err != nil || !slices.Equal(positions, []time.Duration{500 * time.Millisecond, 700 * time.Millisecond}) {
+			t.Fatalf("channels=%d positions=%v error=%v", channels, positions, err)
+		}
+	}
+}
+
+func TestPlayPCMFromClockStopsAtLastRecordedFrame(t *testing.T) {
+	source := io.NewSectionReader(bytes.NewReader(make([]byte, 4800)), 0, 4800)
+	var positions []time.Duration
+	err := playPCMFrom(t.Context(), source, 24000, 1, 50*time.Millisecond,
+		func(position time.Duration) { positions = append(positions, position) }, progressHelpers(t, "progress"))
+	if err != nil || !slices.Equal(positions, []time.Duration{50 * time.Millisecond, 100 * time.Millisecond}) {
+		t.Fatalf("position includes the device drain: %v, %v", positions, err)
+	}
+}
+
+func TestPCMPlaybackTailFrames(t *testing.T) {
+	for _, test := range []struct{ rate, channels, want int }{
+		{1, 1, 1}, {24000, 1, 3600}, {192000, 8, 28800}, {65536, 32767, 8},
+	} {
+		if got := PCMPlaybackTailFrames(test.rate, test.channels); got != int64(test.want) {
+			t.Fatalf("tail at %d Hz for %d channels: got %d frames, want %d", test.rate, test.channels, got, test.want)
+		}
 	}
 }
 
@@ -42,18 +77,32 @@ func TestPlayPCMFromSeeksInStereoFrames(t *testing.T) {
 	h, directory := testHelpers(t, "play")
 	data := syntheticPCM(480 * 4)
 	source := io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))
-	if err := playPCMFrom(t.Context(), source, 48000, 2, 5*time.Millisecond, h); err != nil {
+	if err := playPCMFrom(t.Context(), source, 48000, 2, 5*time.Millisecond, nil, h); err != nil {
 		t.Fatal(err)
 	}
-	recorded, err := hex.DecodeString(readHelperRecord(t, directory, "ffplay").Input)
-	if err != nil || len(recorded) < 44 || !bytes.Equal(recorded[44:], data[240*4:]) {
+	record := readHelperRecord(t, directory, "ffplay")
+	assertInputBoundary(t, record.Args, "caf")
+	recorded, err := hex.DecodeString(record.Input)
+	if err != nil || len(recorded) < 68 {
 		t.Fatal("replay started on the wrong sample frame")
 	}
-	if err := PlayPCMFrom(t.Context(), source, 48000, 2, time.Second); err != nil {
+	checkReplaySamples(t, recorded[68:], data[240*4:], 48000, 2)
+	if err := PlayPCMFrom(t.Context(), source, 48000, 2, time.Second, nil); err != nil {
 		t.Fatalf("seeking beyond the end: %v", err)
 	}
-	if err := PlayPCMFrom(t.Context(), io.NewSectionReader(source, 0, 3), 48000, 2, time.Second); !errors.Is(err, ErrInvalidAudio) {
+	if err := PlayPCMFrom(t.Context(), io.NewSectionReader(source, 0, 3), 48000, 2, time.Second, nil); !errors.Is(err, ErrInvalidAudio) {
 		t.Fatalf("incomplete stereo frame: %v", err)
+	}
+}
+
+func checkReplaySamples(t *testing.T, player, recording []byte, rate, channels int) {
+	t.Helper()
+	padding := rate * 150 / 1000 * channels * 2
+	if len(player) != len(recording)+padding || !bytes.Equal(player[:len(recording)], recording) {
+		t.Fatal("device drain changed the recording or replay offset")
+	}
+	if !bytes.Equal(player[len(recording):], make([]byte, padding)) {
+		t.Fatal("device drain introduced non-silent samples")
 	}
 }
 
@@ -85,9 +134,12 @@ func TestPlayPCMPreservesStreamMetadataAndBytes(t *testing.T) {
 				t.Fatal("mono playback metadata, startup options, or samples changed")
 			}
 		} else {
-			assertInputBoundary(t, record.Args, "wav")
-			if len(data) != 44+len(body) || string(data[:4]) != "RIFF" || string(data[8:16]) != "WAVEfmt " ||
-				binary.LittleEndian.Uint32(data[24:]) != 48000 || int(binary.LittleEndian.Uint16(data[22:])) != channels || !bytes.Equal(data[44:], body) {
+			assertInputBoundary(t, record.Args, "caf")
+			if len(data) != 68+len(body) || string(data[:4]) != "caff" || string(data[8:12]) != "desc" ||
+				math.Float64frombits(binary.BigEndian.Uint64(data[20:])) != 48000 || string(data[28:32]) != "lpcm" ||
+				binary.BigEndian.Uint32(data[32:]) != 2 || int(binary.BigEndian.Uint32(data[44:])) != channels ||
+				string(data[52:56]) != "data" || binary.BigEndian.Uint64(data[56:]) != math.MaxUint64 ||
+				!slices.Contains(record.Args, "-nofind_stream_info") || !bytes.Equal(data[68:], body) {
 				t.Fatal("multichannel playback header or samples changed")
 			}
 		}

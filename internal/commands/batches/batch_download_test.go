@@ -429,6 +429,65 @@ func TestBatchDownloadStdoutIgnoresDataFormatting(t *testing.T) {
 	}
 }
 
+func TestBatchFileResponseIdentity(t *testing.T) {
+	const files = `"input_file_id":"file_input","output_file_id":"file_output","error_file_id":"file_error"}`
+	for _, tc := range []struct{ name, response string }{
+		{"missing", "{" + files},
+		{"empty", `{"id":"",` + files},
+		{"null", `{"id":null,` + files},
+		{"mismatch", `{"id":"batch_other",` + files},
+		{"number", `{"id":123,` + files},
+		{"duplicate", `{"id":"123","\u0069d":"batch_other",` + files},
+		{"duplicate_files", `{"id":"123","input_file_id":"other","output_file_id":"other","error_file_id":"other",` + files},
+		{"numeric_files", `{"id":"123","input_file_id":456,"output_file_id":456,"error_file_id":456}`},
+		{"blank_files", `{"id":"123","input_file_id":" ","output_file_id":"\t","error_file_id":" \t "}`},
+		{"second_document", `{"id":"123",` + files + `{"id":"batch_other"}`},
+	} {
+		for _, mode := range []string{"download", "stdout", "results", "match"} {
+			t.Run(tc.name+"/"+mode, func(t *testing.T) {
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					requests.Add(1)
+					if r.Method != http.MethodGet || r.URL.Path != "/batches/123" {
+						t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+						http.NotFound(w, r)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, tc.response)
+				}))
+				defer server.Close()
+
+				// A numeric response ID must not match a string ID with the same digits.
+				dir := t.TempDir()
+				var out bytes.Buffer
+				makeCommand := batchDownloadTestCommand
+				args := []string{"openai", "batches", "download", "123"}
+				switch mode {
+				case "download":
+					args = append(args, "--file", "error", "--output", filepath.Join(dir, "errors.jsonl"))
+				case "stdout":
+					args = append(args, "--file", "input", "--output", "-")
+				case "results", "match":
+					makeCommand = batchRecordsTestCommand
+					args = []string{"openai", "batches", "results", "123"}
+					if mode == "match" {
+						args = append(args, "--match-input")
+					}
+				}
+				err := makeCommand(t, server.URL, &out).Run(t.Context(), args)
+				require.Error(t, err)
+				require.NotContains(t, err.Error(), "batch_other")
+				require.Equal(t, int32(1), requests.Load())
+				require.Empty(t, out.String())
+				entries, err := os.ReadDir(dir)
+				require.NoError(t, err)
+				require.Empty(t, entries)
+			})
+		}
+	}
+}
+
 func TestBatchDownloadMissingFileAndAPIFailure(t *testing.T) {
 	for _, missing := range []bool{true, false} {
 		t.Run(map[bool]string{true: "absent", false: "expired"}[missing], func(t *testing.T) {

@@ -16,11 +16,14 @@ openai costs report --from 2026-10-01 --to 2026-10-08 --project-id proj_example
 openai --format json costs report --from 2026-10-01 --to 2026-10-08
 openai costs report --from 2026-10-01 --to 2026-10-08 --export csv > costs.csv
 openai costs report --since 30d --group-by project
+openai costs report --period last-month
 openai costs report --since 30d --group-by line-item --export csv
 ```
 
-Use an inclusive start date and an exclusive end date, both in `YYYY-MM-DD`.
+Use one date selector per report. With `--from` and `--to`, supply an inclusive start and exclusive end in `YYYY-MM-DD`.
 Alternatively, `--since 30d` selects the 30 complete days ending at today's UTC midnight.
+`--period last-month` selects the previous UTC calendar month.
+On March 15, 2024, it covers February 1 through February 29.
 For all of October, use `--from 2026-10-01 --to 2026-11-01`.
 The Costs API reports whole UTC days. UTC is the default.
 A named timezone works only when both local midnights coincide with UTC midnights.
@@ -35,7 +38,15 @@ The root `--project` still sets the request header; it does not filter report ro
 
 ## Output
 
-Text output shows the full project ID or line item, currency, and amount without color or a pager.
+The terminal shows the first and last included days and a total for each currency.
+It rounds USD to cents after adding exact amounts. A positive charge below one cent shows `<$0.01`.
+Credits below one cent keep their exact amounts. Rounded rows may not add up to the displayed total.
+If exact addition exceeds the precision limit, the report keeps the rows and marks the total unavailable.
+
+Project tables request current names from the Projects API, including archived projects.
+Duplicate names include the project ID. Missing names and incomplete or inconsistent project lists leave the original IDs.
+The CLI stops before printing a report if it detects a credential in a group label or currency.
+Redirected text, JSON and CSV keep IDs and exact amounts without a name lookup or total rows.
 Long rows can wrap in narrow terminals.
 Missing or null group values appear as `(unattributed)`.
 An empty string appears as `(empty project ID)` or `(empty line item)`.
@@ -52,7 +63,7 @@ Line-item reports set `group_by` to `"line-item"`. Each row contains `line_item`
 For example, `{"line_item":"Input tokens","currency":"usd","amount":"12.34"}`.
 The selected group field is a string or `null`.
 `amount` is an exact decimal string. It never passes through binary floating-point arithmetic.
-Trailing decimal zeros are removed. Amounts are not rounded to two decimal places.
+Trailing decimal zeros are removed. JSON keeps the full precision.
 Negative amounts remain negative.
 Very large exponents use exact scientific notation, such as `1e1000000000`, without expanding their zeros.
 Each group and currency pair has a separate row.
@@ -86,6 +97,7 @@ openai costs report --from 2026-10-01 --to 2026-11-01 --compare 2026-09-01..2026
 ```
 
 `previous` selects the preceding period with the same number of UTC days.
+With `--period last-month`, that period can cross a month boundary.
 Explicit comparison dates use the same timezone and exclusive end as the primary dates.
 Both requests use the same project filters and grouping.
 Each row includes the current amount, comparison amount, and change (current minus comparison).
@@ -124,14 +136,15 @@ Each generated Costs request returns one page.
 Pass its `next_page` value as `--page` while `has_more` is true.
 Do not treat one raw page as a complete report.
 
-No report reaches stdout until every page succeeds.
-Any request, parsing, or pagination failure exits nonzero without a partial total.
+The CLI requires HTTP 200 for every Costs API page before it prints a report.
+An accepted or partial response cannot establish a complete total.
+Failures during Costs API requests, parsing or pagination cause a nonzero exit without a partial total.
 Ctrl+C cancels requests and aggregation, then exits with status 130.
 Output failures also exit nonzero; a redirected file can contain incomplete output.
 Shell redirection can create or truncate its destination before the command runs.
 
 This feature reports money returned by the Costs API.
-It does not report token usage, estimate prices, change billing, resolve project names, or reconcile invoices.
+It does not report token usage, estimate prices, change billing, or reconcile invoices.
 Other usage and billing workflows remain separate.
 No live organization account was used for the synthetic client tests.
 
