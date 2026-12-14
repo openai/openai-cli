@@ -28,6 +28,17 @@ type inventoryProject struct {
 
 func (s projectSelection) multi() bool { return s.mode != "explicit_project_id" }
 
+func (s projectSelection) exportSelection() string {
+	if s.mode == "all_visible_projects" {
+		return "--all-projects"
+	}
+	ids := make([]string, len(s.projects))
+	for i, p := range s.projects {
+		ids[i] = p.id
+	}
+	return "--projects " + strings.Join(ids, ",")
+}
+
 func validProject(id string, secrets []string) bool {
 	return strings.HasPrefix(id, "proj_") && len(id) > len("proj_") && safeToken(id, secrets)
 }
@@ -106,9 +117,18 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 	writeError := localError("Could not write inventory. Check the output file or pipe; output may be incomplete.")
 	cancelled := localError("Inventory canceled. Output may be incomplete; check the exit status before using it.")
 	complete, stopped := true, false
+	var table *projectTable
+	var d discovery
+	var style listview.Style
+	var invocation string
+	var width int
+	if format == "text" {
+		style, width = listview.ReportStyle(root.Writer), summaryWidth(root.Writer)
+		invocation = clihelp.DisplayInvocation(root)
+	}
 	if targets.multi() {
 		ctx, finish, cleanup := inventoryInterruptContext(parent)
-		d := targets.discover(ctx, secrets, reader(""), slices.Contains(selected, "project"))
+		d = targets.discover(ctx, secrets, reader(""), slices.Contains(selected, "project"))
 		finish()
 		stopped = ctx.Err() != nil
 		cleanup()
@@ -124,7 +144,14 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 				_, err = w.WriteString("projects:\n")
 			}
 		default:
-			_, err = w.WriteString(discoverySummary(d, root.Writer))
+			if complete {
+				table = newProjectTable(targets.projects, selected, width)
+			}
+			if table != nil {
+				_, err = w.WriteString(style.Label(table.header))
+			} else {
+				_, err = w.WriteString(discoverySummary(d, style))
+			}
 		}
 		if err != nil {
 			return false, writeError
@@ -144,12 +171,14 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 		complete = complete && r.Complete
 		var err error
 		switch {
+		case table != nil:
+			_, err = w.WriteString(table.row(r, style))
 		case format == "text":
 			if written > 0 {
 				_, err = w.WriteString("\n")
 			}
 			if err == nil {
-				_, err = w.WriteString(textSummary(r, clihelp.DisplayInvocation(root), root.Writer))
+				_, err = w.WriteString(renderSummary(r, invocation, style, width < 62))
 			}
 		case targets.multi() && format == "yaml":
 			err = encodeReport(w, format, []report{r})
@@ -171,8 +200,13 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 		var err error
 		switch format {
 		case "text":
-			if targets.mode == "all_visible_projects" && written > 0 && !stopped {
-				_, err = w.WriteString(exportHint(clihelp.DisplayInvocation(root), "--all-projects", selected, listview.ReportStyle(root.Writer)))
+			if written > 0 && !stopped && parent.Err() == nil {
+				if table != nil {
+					_, err = w.WriteString("\n" + table.totals(d, style, width))
+				}
+				if err == nil {
+					_, err = w.WriteString(exportHint(invocation, targets.exportSelection(), selected, style))
+				}
 			}
 		case "json":
 			_, err = fmt.Fprintf(w, "],\"complete\":%t}\n", complete)

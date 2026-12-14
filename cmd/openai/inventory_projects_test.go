@@ -97,6 +97,14 @@ func TestInventoryProjects(t *testing.T) {
 		}
 	}
 	calls.Store(0)
+	view := runMainDispatchWithEnv(t, "bash", env, "openai", "inventory", "--projects", "proj_a", "--projects", "proj_b", "--only", "files")
+	assertInventoryScopeNoCredentials(t, view)
+	if view.code != 1 || calls.Load() != 2 || strings.Contains(view.stdout+view.stderr, "private") ||
+		!strings.Contains(view.stdout, "proj_a             1\nproj_b       Unknown\n  Files   permission denied, HTTP 403") ||
+		strings.Count(view.stdout, "inventory export") != 1 || !strings.Contains(view.stdout, "inventory export --projects proj_a,proj_b --only files") {
+		t.Fatalf("partial inventory lost the project or export scope: %s", view.stdout)
+	}
+	calls.Store(0)
 	for _, args := range [][]string{{"--project-id", "proj_a", "--all-projects"}, {"--projects", "proj_a,proj_a"}, {"--projects", "proj_a,../proj_b"}, {"--projects", "proj_a", "--all-projects"}, {"--project", "proj_a", "--all-projects"}} {
 		result := runMainDispatchWithEnv(t, "bash", env, append([]string{"openai", "inventory", "export"}, args...)...)
 		if result.code == 0 || calls.Load() != 0 {
@@ -219,8 +227,13 @@ func TestInventoryReusesListedProjects(t *testing.T) {
 			}
 		}
 	}
-	out, code := run("--all-projects", "--only", "project,users")
-	if code == 0 || childCalls.Load() != 2 || detailCalls.Load() != 0 || strings.Count(out, "HTTP 403") != 2 || !strings.Contains(out, "proj_b  ·  Archived") {
+	out, code := run("--all-projects", "--only", "project")
+	if code != 0 || pageCalls.Load() != 2 || detailCalls.Load() != 0 || !strings.HasPrefix(out, "Project ID   Status\nproj_a       Unknown\nproj_b       Archived\n") ||
+		!strings.Contains(out, "2 visible  ·  1 archived  ·  1 unknown") {
+		t.Fatalf("lost project status or totals: %s", out)
+	}
+	out, code = run("--all-projects", "--only", "project,users")
+	if code == 0 || childCalls.Load() != 2 || detailCalls.Load() != 0 || strings.Count(out, "HTTP 403") != 2 || !strings.Contains(out, "proj_b       Archived   Unknown") {
 		t.Fatalf("lost membership failure or listed metadata: %s", out)
 	}
 	if strings.Count(out, "inventory export") != 1 || !strings.Contains(out, "inventory export --all-projects --only project,users") {

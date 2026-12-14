@@ -56,10 +56,16 @@ openai inventory export --all-projects --only project,rate-limits --format yaml
 Discovery calls `GET /organization/projects` without a project header. It follows the validated ID cursor.
 For `--all-projects`, the CLI uses each validated list record for the `project` check.
 It counts one source page for that record. The discovery section counts the actual list pages.
-The CLI prints one export command that preserves `--all-projects` and the selected resources.
 Explicit project IDs still use individual project lookups.
 Other checks send the project ID with each request. They can fail even when the organization lists the project.
 A project-scoped API key can fail on other projects. Use management selectors for an admin-only report.
+
+The text view compares project status and resource counts in one row per project.
+Include `project` in `--only` to see status totals.
+`Unknown` means the status or count was unavailable. `Partial` means the CLI retained some records before a read failed.
+The CLI prints the reason and any retained count below the affected row.
+Policy values, vector store file checks, incomplete discovery and wide tables use the grouped view.
+One export command preserves the project and resource selections in either view.
 
 Multi-project JSON and YAML wrap the individual reports in a `projects` array.
 The wrapper contains `schema_version` 1, `discovery` and `complete`.

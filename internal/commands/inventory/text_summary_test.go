@@ -1,7 +1,6 @@
 package inventory
 
 import (
-	"io"
 	"math"
 	"strings"
 	"testing"
@@ -13,7 +12,7 @@ import (
 
 func TestTextSummary(t *testing.T) {
 	r := report{
-		Scope:   scope{ProjectID: "proj_demo"},
+		Scope:   scope{ProjectID: "proj_demo", ProjectContext: "explicit_project_id"},
 		Filters: []string{"project", "files", "users", "api_keys", "certificates", "model_permissions", "data_retention"},
 		Families: []familyResult{
 			{Name: "project", Selected: true, Complete: true, Items: []map[string]any{{"status": "active"}}},
@@ -44,13 +43,13 @@ Settings
 For records and coverage, run
   openai inventory export --project-id proj_demo --only project,files,users,api-keys,certificates,model-permissions,data-retention
 `
-	if got := textSummary(r, "openai", io.Discard); got != want {
+	if got := renderSummary(r, "openai", listview.Style{}, false); got != want {
 		t.Fatalf("unexpected text summary:\n%s", got)
 	}
 }
 
 func TestInventorySummaryTheme(t *testing.T) {
-	r := report{Scope: scope{ProjectID: "proj_demo"}, Filters: []string{"files", "users", "api_keys", "rate_limits"},
+	r := report{Scope: scope{ProjectID: "proj_demo", ProjectContext: "explicit_project_id"}, Filters: []string{"files", "users", "api_keys", "rate_limits"},
 		Families: []familyResult{
 			{Name: "files", Selected: true, Complete: true},
 			{Name: "users", Selected: true, Complete: true},
@@ -82,10 +81,10 @@ func TestInventorySummaryTheme(t *testing.T) {
 }
 
 func TestTextSummaryIncompletePages(t *testing.T) {
-	r := report{Scope: scope{ProjectID: "proj_demo"}, Filters: []string{"files"}, Families: []familyResult{
+	r := report{Scope: scope{ProjectID: "proj_demo", ProjectContext: "explicit_project_id"}, Filters: []string{"files"}, Families: []familyResult{
 		{Name: "files", Selected: true, Status: "permission_denied", HTTPStatus: 403, Items: []map[string]any{{"id": "file_private"}}},
 	}}
-	got := textSummary(r, "'./my cli'", io.Discard)
+	got := renderSummary(r, "'./my cli'", listview.Style{}, false)
 	for _, want := range []string{"0 of 1 check complete", "Files   1 found so far (permission denied, HTTP 403)", "Check API key permissions", "'./my cli' inventory export --project-id proj_demo --only files"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)

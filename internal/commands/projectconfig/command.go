@@ -87,6 +87,7 @@ func execute(ctx context.Context, cmd *cli.Command, defaults policy) error {
 	}
 	secrets := request.ConfiguredCredentials(root, os.LookupEnv)
 	secrets = append(secrets, os.Getenv("GH_TOKEN"))
+	style := listview.ReportStyle(root.Writer)
 	emit := func(value any, text string) error {
 		// Neither the workspace lock nor the SIGINT handler belongs to a blocked sink.
 		cancelled := ctx.Err()
@@ -122,7 +123,7 @@ func execute(ctx context.Context, cmd *cli.Command, defaults policy) error {
 		if err := writeNew(cmd.String("out"), data); err != nil {
 			return err
 		}
-		return emit(object{"status": "saved", "sha256": hash(data), "revision": b.Revision}, "Bundle SHA-256  "+hash(data)+"\n")
+		return emit(object{"status": "saved", "sha256": hash(data), "revision": b.Revision}, style.Label("Bundle SHA-256")+"\n  "+hash(data)+"\n")
 	}
 
 	file := cmd.String("file")
@@ -155,7 +156,8 @@ func execute(ctx context.Context, cmd *cli.Command, defaults policy) error {
 		return err
 	}
 	if cmd.Name == "validate" {
-		return emit(object{"status": "valid", "workspace": m.Workspace, "order": m.order, "inputs_sha256": m.fingerprint}, fmt.Sprintf("Valid configuration for %s\nOrder  %s\n", m.Workspace, strings.Join(m.order, ", ")))
+		message := fmt.Sprintf("%s  ·  %s\n  %s  %s\n", style.Label("Valid configuration"), m.Workspace, style.Note("Resource order"), strings.Join(m.order, ", "))
+		return emit(object{"status": "valid", "workspace": m.Workspace, "order": m.order, "inputs_sha256": m.fingerprint}, message)
 	}
 	a, err := newAPI(cmd, m, defaults, secrets)
 	if err != nil {
@@ -186,7 +188,7 @@ func execute(ctx context.Context, cmd *cli.Command, defaults policy) error {
 				return err
 			}
 		}
-		if err := emit(p, preview(p, listview.ReportStyle(root.Writer))); err != nil {
+		if err := emit(p, preview(p, style)); err != nil {
 			return err
 		}
 		if p.Status != "ready" {
@@ -207,15 +209,19 @@ func execute(ctx context.Context, cmd *cli.Command, defaults policy) error {
 	}
 	x := run{api: a, source: m, plan: p, state: &st, save: save}
 	err = x.apply(ctx, cmd.String("confirm"), resume, cmd.String("resolve"))
-	status := "applied"
+	status, title := "applied", style.Label("Plan applied")
 	if err != nil {
-		status = "stopped"
+		status, title = "stopped", style.Warning("Plan stopped")
 	}
 	completed := durable
 	out := object{"status": status, "completed": completed, "total": len(p.Operations), "pending": st.Pending, "approval_sha256": p.Approval}
-	message := fmt.Sprintf("Plan %s. Completed %d of %d operations.\n", status, completed, len(p.Operations))
+	operations := "operations"
+	if len(p.Operations) == 1 {
+		operations = "operation"
+	}
+	message := fmt.Sprintf("%s  ·  %d of %d %s complete\n", title, completed, len(p.Operations), operations)
 	if st.Pending != nil {
-		message += "Pending verification  " + st.Pending.Key + "  " + st.Pending.ID + "\n"
+		message += "  " + style.Warning("Pending verification") + "  " + st.Pending.Key + "  " + st.Pending.ID + "\n"
 	}
 	return errors.Join(err, emit(out, message))
 }
@@ -226,12 +232,15 @@ func preview(p plan, style listview.Style) string {
 	if p.Status != "ready" {
 		title = style.Warning("Plan blocked")
 	}
-	fmt.Fprintf(&b, "%s  %s\n", title, p.Target.Workspace)
-	fmt.Fprintf(&b, "  %s  %s", p.Target.Endpoint, p.Target.Organization)
-	if p.Target.Project != "" {
-		b.WriteString("  " + p.Target.Project)
+	fmt.Fprintf(&b, "%s  ·  %s\n", title, p.Target.Workspace)
+	target := func(label, value string) {
+		fmt.Fprintf(&b, "  %s  %s\n", style.Note(fmt.Sprintf("%-12s", label)), value)
 	}
-	b.WriteByte('\n')
+	target("Organization", p.Target.Organization)
+	if p.Target.Project != "" {
+		target("Project", p.Target.Project)
+	}
+	target("Endpoint", p.Target.Endpoint)
 	if len(p.Operations) == 0 {
 		b.WriteString("\nNo managed resources.\n")
 	}
@@ -285,7 +294,7 @@ func preview(p plan, style listview.Style) string {
 		}
 	}
 	if p.Approval != "" {
-		fmt.Fprintf(&b, "\n%s  %s\n", style.Note("Approval SHA-256"), p.Approval)
+		fmt.Fprintf(&b, "\n%s\n  %s\n", style.Label("Approval SHA-256"), p.Approval)
 	}
 	return b.String()
 }
