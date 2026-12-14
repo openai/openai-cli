@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
@@ -31,7 +34,10 @@ func runOrganizationSettingsRequest(ctx context.Context, command *cli.Command, m
 	if err := client.Execute(ctx, method, path, requestBody, &response, opts...); err != nil {
 		return err
 	}
-	return showAdminSettings(ctx, command, response, "organization settings")
+	if !utf8.Valid(response) || !json.Valid(response) {
+		return &localcommands.LocalError{Message: "The API returned invalid JSON for organization settings."}
+	}
+	return showAdminSettings(ctx, command, gjson.ParseBytes(response))
 }
 
 func runProjectServiceTierRequest(ctx context.Context, command *cli.Command, projectID string, update *openai.AdminOrganizationProjectServiceTierSettingUpdateParams) error {
@@ -42,8 +48,11 @@ func runProjectServiceTierRequest(ctx context.Context, command *cli.Command, pro
 	client := openai.NewClient(GetDefaultRequestOptions(command)...)
 	tiers := client.Admin.Organization.Projects.ServiceTierSettings
 	var response []byte
-	opts = append(opts, option.WithResponseBodyInto(&response))
+	var res *http.Response
+	opts = append(opts, option.WithResponseBodyInto(&response), option.WithResponseInto(&res))
 	if update == nil {
+		// Keep Admin credentials and the settings read on the requested project.
+		opts = append(opts, option.WithHTTPClient(requestconfig.DiagnosticClient(command.Root())))
 		_, err = tiers.Get(ctx, projectID, opts...)
 	} else {
 		opts = append(opts, requestconfig.ConfirmedMutationOptions(command, false)...)
@@ -52,15 +61,64 @@ func runProjectServiceTierRequest(ctx context.Context, command *cli.Command, pro
 	if err != nil {
 		return err
 	}
-	return showAdminSettings(ctx, command, response, "project service tier settings")
+	invalid := func(message string) error {
+		if update != nil {
+			message += " Retrieve the project settings before retrying the update."
+		}
+		return &localcommands.LocalError{Message: message}
+	}
+	if res == nil {
+		return invalid("The project service tier API returned no response.")
+	}
+	if res.StatusCode != http.StatusOK {
+		return invalid(fmt.Sprintf("The project service tier API returned HTTP %d. Expected HTTP 200.", res.StatusCode))
+	}
+	if !utf8.Valid(response) || !json.Valid(response) {
+		return invalid("The API returned invalid JSON for project service tier settings.")
+	}
+	settings := gjson.ParseBytes(response)
+	if !validProjectServiceTiers(settings) {
+		return invalid("The API did not return complete project service tier settings.")
+	}
+	return showAdminSettings(ctx, command, settings)
 }
 
-func showAdminSettings(ctx context.Context, command *cli.Command, response []byte, resource string) error {
-	if !utf8.Valid(response) || !json.Valid(response) {
-		return &localcommands.LocalError{Message: "The API returned invalid JSON for " + resource + "."}
+// The SDK's raw body option bypasses decoding. Require unambiguous settings
+// while allowing additional fields and future tier names.
+func validProjectServiceTiers(settings gjson.Result) bool {
+	if !settings.IsObject() {
+		return false
 	}
+	var hasDefault, hasEnabled, hasObject bool
+	valid := true
+	settings.ForEach(func(key, value gjson.Result) bool {
+		switch key.Str {
+		case "default":
+			valid = !hasDefault && strings.TrimSpace(value.Str) != ""
+			hasDefault = true
+		case "enabled_tiers":
+			valid = !hasEnabled && (value.Str == "all" || value.IsArray())
+			if valid && value.IsArray() {
+				value.ForEach(func(_, tier gjson.Result) bool {
+					valid = strings.TrimSpace(tier.Str) != ""
+					return valid
+				})
+			}
+			hasEnabled = true
+		case "object":
+			valid = !hasObject && value.Str == "project.service_tier_settings"
+			hasObject = true
+		case "error":
+			valid = false
+		}
+		return valid
+	})
+	return valid && hasDefault && hasEnabled
+}
+
+func showAdminSettings(ctx context.Context, command *cli.Command, settings gjson.Result) error {
 	root := command.Root()
-	return ShowJSON(gjson.ParseBytes(response), ShowJSONOpts{
+	return ShowJSON(settings, ShowJSONOpts{
 		Context: ctx, OutputKind: OutputResponse, Format: command.String("format"),
 		ExplicitFormat: command.IsSet("format"), RawOutput: command.Bool("raw-output"),
 		Transform: command.String("transform"), Stdout: root.Writer, Stderr: root.ErrWriter,

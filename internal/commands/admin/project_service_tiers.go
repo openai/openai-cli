@@ -47,7 +47,7 @@ func RegisterProjectServiceTiers(root *cli.Command, request projectTierRequest) 
 				Flags: []cli.Flag{
 					projectFlag(),
 					&cli.StringFlag{Name: "default", Usage: "Default tier for automatic requests (standard, fast, or scale).", OnlyOnce: true},
-					&cli.StringSliceFlag{Name: "enabled-tiers", Usage: "Replace optional tiers with all, a JSON array, or a comma-separated list of flex, fast, ultrafast. Use '[]' for Standard only."},
+					&cli.StringSliceFlag{Name: "enabled-tiers", Usage: "Replace optional tiers with all, a JSON array, or a comma-separated list of flex, fast, ultrafast. Both '[]' and an empty string clear all optional tiers."},
 				}, Action: run},
 		},
 	})

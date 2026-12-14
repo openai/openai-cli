@@ -105,6 +105,67 @@ func TestProjectServiceTierUncertainWrite(t *testing.T) {
 	require.EqualValues(t, 1, count.Load())
 }
 
+func TestProjectServiceTierResponseContract(t *testing.T) {
+	const settings = `{"default":"standard","enabled_tiers":[]}`
+	for _, tc := range []struct {
+		name, action string
+		status       int
+		body, want   string
+	}{
+		{"future tier", "retrieve", 200, `{"default":"future","enabled_tiers":["future"],"extra":true}`, ""},
+		{"all tiers", "update", 200, `{"default":"standard","enabled_tiers":"all"}`, ""},
+		{"no optional tiers", "update", 200, settings, ""},
+		{"redirect", "retrieve", 307, settings, "307"},
+		{"partial read", "retrieve", 206, settings, "206"},
+		{"accepted write", "update", 202, settings, "202"},
+		{"partial write", "update", 206, settings, "206"},
+		{"missing default", "retrieve", 200, `{"enabled_tiers":[]}`, "complete"},
+		{"missing tiers", "update", 200, `{"default":"standard"}`, "complete"},
+		{"invalid tier", "update", 200, `{"default":"standard","enabled_tiers":[null]}`, "complete"},
+		{"duplicate field", "update", 200, `{"default":"fast","default":"standard","enabled_tiers":[]}`, "complete"},
+		{"wrong resource", "retrieve", 200, `{"object":"other","default":"standard","enabled_tiers":[]}`, "complete"},
+		{"error", "update", 200, `{"default":"standard","enabled_tiers":[],"error":{"message":"failed"}}`, "complete"},
+		{"invalid JSON", "update", 200, `{"default":`, "invalid JSON"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				count.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/other-project" {
+					t.Error("forwarded request to a different project")
+				} else {
+					if tc.status == http.StatusTemporaryRedirect {
+						w.Header().Set("Location", "/other-project")
+					}
+					w.WriteHeader(tc.status)
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			args := []string{"openai", "projects", "service-tier-settings", tc.action, "--project-id", "proj_example", "--format", "json"}
+			if tc.action == "update" {
+				args = append(args, "--default", "standard")
+			}
+			got := runMainDispatchWithEnv(t, "bash", []string{
+				"OPENAI_BASE_URL=" + server.URL + "/v1/", "OPENAI_ADMIN_KEY=synthetic-admin",
+			}, args...)
+			require.EqualValues(t, 1, count.Load())
+			if tc.want == "" {
+				require.Zero(t, got.code, got.stderr)
+				require.JSONEq(t, tc.body, got.stdout)
+				return
+			}
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, tc.want)
+			if tc.action == "update" {
+				require.Contains(t, got.stderr, "Retrieve the project settings before retrying")
+			}
+		})
+	}
+}
+
 func TestProjectServiceTierReadErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, adminKey, message string
