@@ -62,7 +62,8 @@ For scripts, `--format json` returns one array of those files and `--format json
 An empty list produces `[]` in JSON and no lines in JSONL.
 
 A page can return no files and still report more results.
-Without a usable cursor, the CLI exits with an error because the list may be incomplete.
+During automatic pagination, the CLI stops with an error when the API omits a required cursor.
+Use `--format raw` to inspect a single API page, including `has_more`.
 For a small result set, try a larger page and keep the total small with `--max-items`.
 
 ```sh
@@ -167,7 +168,8 @@ openai files download file-example --output assembled.jsonl &&
    cat first.jsonl second.jsonl | cmp - assembled.jsonl)
 ```
 
-The optional `--md5` flag sends a checksum to the API. The CLI never drops a requested checksum on failure.
+The optional `--md5` flag sends a checksum to the API.
+The CLI no longer retries `uploads complete` automatically. It preserves the first error, including any checksum failure.
 If completion returns a server error, the upload may already be complete.
 Check recent files in the same project for the expected filename and size before starting another upload.
 A matching name and size alone cannot verify the contents. A server error does not establish a checksum mismatch.

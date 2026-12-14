@@ -63,3 +63,34 @@ func TestMainFileUploadCompletionUncertain(t *testing.T) {
 	got = runMainCommandAPIErrorResponse(t, 500, "application/json", `{"error":`+detail+`}`, []string{"uploads", "cancel", "upload-private-id"})
 	require.NotContains(t, got.stderr, "files list")
 }
+
+func TestMainFileUploadCompletionPreservesFirstFailure(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if calls.Add(1) == 1 {
+					w.Header().Set("retry-after-ms", "1")
+					w.WriteHeader(http.StatusInternalServerError)
+					fmt.Fprint(w, `{"error":{"message":"first failure","type":"server_error"}}`)
+					return
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"error":{"message":"already complete","code":"upload_not_pending"}}`)
+			}))
+			defer server.Close()
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=" + server.URL + "/v1", "OPENAI_API_KEY=synthetic"},
+				"openai", "uploads", "complete", "upload-test", "--part-id", "part-test", "--format-error", format)
+			require.Equal(t, int32(1), calls.Load())
+			require.Equal(t, 1, got.code)
+			require.Empty(t, got.stdout)
+			if format == "json" {
+				require.JSONEq(t, `{"message":"first failure","type":"server_error"}`, got.stderr)
+			} else {
+				require.Contains(t, got.stderr, "HTTP 500")
+				require.Contains(t, got.stderr, "files list")
+			}
+		})
+	}
+}
