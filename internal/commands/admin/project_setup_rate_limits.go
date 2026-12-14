@@ -14,7 +14,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-const setupRateLimitHelp = "For all rate-limit fields, run the same executable with help --all projects rate-limits update. Replace hyphens with underscores."
+const setupRateLimitHelp = "For all rate-limit fields, run the same executable with help --all projects rate-limits update. Drop the leading -- and replace hyphens with underscores. Setup can change only fields the model reports as integers."
 
 func parseSetupRateLimits(cmd *cli.Command) (map[string]map[string]int64, error) {
 	var limits map[string]map[string]int64
@@ -60,6 +60,12 @@ func setupRateLimitMatches(row openai.ProjectRateLimit, field string, want int64
 	return err == nil && got == want
 }
 
+func (r *projectSetupRun) validRateLimit(row openai.ProjectRateLimit) bool {
+	return row.Object == "project.rate_limit" && auditString(row.JSON.ID) && validAccessID(r.cmd, row.ID) &&
+		auditString(row.JSON.Model) && projectSetupField(row.Model) &&
+		validSetupProjectScope(r.result.ProjectID, row.JSON.ExtraFields)
+}
+
 func (r *projectSetupRun) findRateLimits(targets map[string]map[string]int64) (map[string]openai.ProjectRateLimit, error) {
 	q := openai.AdminOrganizationProjectRateLimitListRateLimitsParams{Limit: openai.Int(100)}
 	result := map[string]openai.ProjectRateLimit{}
@@ -67,12 +73,13 @@ func (r *projectSetupRun) findRateLimits(targets map[string]map[string]int64) (m
 	seenIDs := map[string]bool{}
 	for {
 		var resp *http.Response
-		page, err := r.org.Projects.RateLimits.ListRateLimits(r.ctx, r.result.ProjectID, q, option.WithResponseInto(&resp))
-		if err != nil || !projectSetupHTTPSuccess(resp) || page == nil || !page.JSON.HasMore.Valid() || !page.JSON.Data.Valid() {
+		page, err := r.org.Projects.RateLimits.ListRateLimits(r.ctx, r.result.ProjectID, q,
+			option.WithResponseInto(&resp), option.WithMiddleware(checkProjectSetupResponse))
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || !validAuditCursorPage(r.result.ProjectID, page) {
 			return nil, r.failure(resp, "Could not read all project rate limits.")
 		}
 		for _, row := range page.Data {
-			if row.Object != "project.rate_limit" || !projectSetupField(row.Model) || !validAccessID(r.cmd, row.ID) {
+			if !r.validRateLimit(row) {
 				return nil, r.failure(nil, "The API returned an incomplete rate-limit record.")
 			}
 			if seenIDs[row.ID] {
@@ -96,7 +103,7 @@ func (r *projectSetupRun) findRateLimits(targets map[string]map[string]int64) (m
 		if !page.HasMore {
 			break
 		}
-		if !page.JSON.LastID.Valid() || page.LastID == "" || seenCursors[page.LastID] {
+		if len(page.Data) == 0 || !auditString(page.JSON.LastID) || !projectSetupField(page.LastID) || seenCursors[page.LastID] {
 			return nil, r.failure(nil, "Could not confirm the rate-limit list cursor.")
 		}
 		seenCursors[page.LastID] = true
@@ -128,9 +135,11 @@ func (r *projectSetupRun) applyRateLimits(targets map[string]map[string]int64) e
 			continue
 		}
 		var resp *http.Response
-		opts = append(opts, option.WithResponseInto(&resp), option.WithMiddleware(requestconfig.WithoutBodyReplay))
+		opts = append(opts, option.WithResponseInto(&resp), option.WithMiddleware(requestconfig.WithoutBodyReplay),
+			option.WithMiddleware(checkProjectSetupResponse))
 		row, err := r.org.Projects.RateLimits.UpdateRateLimit(r.ctx, r.result.ProjectID, before[model].ID, openai.AdminOrganizationProjectRateLimitUpdateRateLimitParams{}, opts...)
-		if err != nil || !projectSetupHTTPSuccess(resp) || row == nil || row.ID != before[model].ID || row.Model != model || row.Object != "project.rate_limit" {
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || row == nil ||
+			!r.validRateLimit(*row) || row.ID != before[model].ID || row.Model != model {
 			return r.failure(resp, "Could not confirm the model rate-limit update.")
 		}
 		changed = true
