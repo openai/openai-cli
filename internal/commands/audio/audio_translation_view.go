@@ -11,26 +11,36 @@ import (
 )
 
 type translationLayout struct {
-	width, height        int
-	framed, expanded     bool
-	title, muted, accent lipgloss.Style
-	frame                lipgloss.Style
-	divider              string
+	width, height               int
+	framed, expanded, canResize bool
+	title, muted, accent        lipgloss.Style
+	frame                       lipgloss.Style
+	divider                     string
 }
 
 func (m *terminalTranslationModel) translationFramed() bool {
 	return m.width >= 60 && m.height >= 16
 }
 
-func (m *terminalTranslationModel) translationViewport() (width, height int) {
+func (m *terminalTranslationModel) translationViewport(expanded bool) (width, height int) {
 	width, height = max(1, m.width-4), m.height
 	if m.translationFramed() {
 		width, height = m.width-7, m.height-2
 	}
-	if m.expanded {
-		return min(144, width), height
+	if m.form.languagesOpen {
+		return min(36, width), height
 	}
-	return min(72, width), min(18, height)
+	compactWidth, compactHeight := min(72, width), min(18, height)
+	if !m.started && m.form.settingsOpen {
+		compactWidth, compactHeight = min(52, width), height
+	}
+	if !expanded {
+		return compactWidth, compactHeight
+	}
+	if m.translationFramed() && (width != compactWidth || height != compactHeight) {
+		width = m.width - 5 // Reserve the last terminal cell and four cells for the frame.
+	}
+	return width, height
 }
 
 func (m *terminalTranslationModel) reflowTranslation() {
@@ -43,10 +53,12 @@ func (m *terminalTranslationModel) reflowTranslation() {
 }
 
 func (m *terminalTranslationModel) translationLayout() translationLayout {
-	width, height := m.translationViewport()
+	width, height := m.translationViewport(m.expanded)
+	otherWidth, otherHeight := m.translationViewport(!m.expanded)
 	layout := translationLayout{
 		width: width, height: height, framed: m.translationFramed(), expanded: m.expanded,
-		frame: lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1),
+		frame:     lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1),
+		canResize: width != otherWidth || height != otherHeight,
 	}
 	layout.title, layout.muted, layout.accent = m.styles()
 	fill, edge, secondary := "#E9EFFE", "#BAC4D8", "#657087"
@@ -90,15 +102,15 @@ func (l translationLayout) heading(left, right string) string {
 }
 
 func (l translationLayout) footer(pairs ...[2]string) []string {
-	return l.shortcutLines(true, pairs...)
-}
-
-func (l translationLayout) shortcutLines(showLayout bool, pairs ...[2]string) []string {
 	var rows []string
 	separator := l.muted.Render(" · ")
 	var line string
-	for _, pair := range pairs {
-		item := l.accent.Render(pair[0]) + " " + l.muted.Render(pair[1])
+	for i, pair := range pairs {
+		label := pair[1]
+		if i > 0 {
+			label = l.muted.Render(label)
+		}
+		item := l.accent.Render(pair[0]) + " " + label
 		if line != "" && ansi.StringWidth(line+separator+item) > l.width {
 			rows = append(rows, line)
 			line = ""
@@ -108,22 +120,52 @@ func (l translationLayout) shortcutLines(showLayout bool, pairs ...[2]string) []
 		}
 		line += item
 	}
-	if !showLayout {
-		return append(rows, line)
-	}
-	action := "expand"
-	if l.expanded {
-		action = "compact"
-	}
-	toggle := l.accent.Render("Ctrl+L") + " " + l.muted.Render(action)
-	if line != "" {
-		gap := l.width - ansi.StringWidth(line) - ansi.StringWidth(toggle)
-		if gap >= 3 {
-			return append(rows, line+strings.Repeat(" ", gap)+toggle)
+	if l.canResize {
+		action := "full screen"
+		if l.expanded {
+			action = "compact"
 		}
-		rows = append(rows, line)
+		toggle := l.accent.Render("Ctrl+L") + " " + l.muted.Render(action)
+		gap := l.width - ansi.StringWidth(line) - ansi.StringWidth(toggle)
+		if gap < 3 {
+			return append(rows, line, toggle)
+		}
+		line += strings.Repeat(" ", gap) + toggle
 	}
-	return append(rows, toggle)
+	return append(rows, line)
+}
+
+// Show the primary actions on one line. More keys stay available on demand.
+func (m *terminalTranslationModel) shortcuts(l translationLayout, visible int, pairs ...[2]string) []string {
+	if m.showKeys {
+		var keys [][2]string
+		for _, pair := range pairs {
+			if pair[0] == "Esc" {
+				if m.history == nil && m.transcript == nil {
+					continue
+				}
+				pair[0] = "Q" // History and the reader also accept Q to go back.
+			}
+			keys = append(keys, pair)
+		}
+		return l.footer(append(keys, [2]string{"Esc", "close keys"})...)
+	}
+	l.canResize = false
+	help := [2]string{"?", "keys"}
+	if m.shortcutKeyIsText() {
+		help[0] = "F1"
+	}
+	for count := min(visible, len(pairs)); count > 0; count-- {
+		keys := append(pairs[:count:count], help)
+		if rows := l.footer(keys...); len(rows) == 1 {
+			return rows
+		}
+	}
+	return l.footer(help)
+}
+
+func (m *terminalTranslationModel) shortcutKeyIsText() bool {
+	return m.history == nil && m.transcript == nil && (m.form.editor != nil || m.canTypeFilePath())
 }
 
 func (l translationLayout) panel(rows, footer []string, cursor *tea.Cursor) tea.View {
@@ -136,8 +178,14 @@ func (l translationLayout) panel(rows, footer []string, cursor *tea.Cursor) tea.
 	}
 	content := strings.Join(rows, "\n")
 	if l.framed {
+		if l.expanded && l.canResize {
+			l.frame = l.frame.Height(l.height + 2 - len(footer))
+		}
 		content = l.frame.Render(content)
 	} else {
+		if l.expanded && l.canResize {
+			content += strings.Repeat("\n", max(0, l.height-len(rows)-len(footer)))
+		}
 		content = "  " + strings.ReplaceAll(content, "\n", "\n  ")
 	}
 	for _, row := range footer {
@@ -155,16 +203,24 @@ func (l translationLayout) panel(rows, footer []string, cursor *tea.Cursor) tea.
 	return view
 }
 
+func (m *terminalTranslationModel) translationUsable() bool { return m.width >= 40 && m.height >= 16 }
+
 func (m *terminalTranslationModel) View() tea.View {
-	if m.width < 40 || m.height < 16 {
-		return tea.NewView(ansi.Truncate("Resize to 40 × 16. Space stops; Ctrl+C exits.", max(1, m.width-1), "…"))
+	if !m.translationUsable() {
+		hint := "Resize to 40 × 16. Ctrl+C exits."
+		if m.started && !m.finished {
+			hint = "Resize to 40 × 16. Space stops; Ctrl+C exits."
+		}
+		return tea.NewView(ansi.Truncate(hint, max(1, m.width-1), "…"))
 	}
 	layout := m.translationLayout()
 	switch {
-	case !m.started:
-		return m.setupView(layout)
 	case m.transcript != nil:
 		return m.transcriptView(layout)
+	case m.history != nil:
+		return m.translationHistoryView(layout)
+	case !m.started:
+		return m.setupView(layout)
 	default:
 		return m.resultView(layout)
 	}

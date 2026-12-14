@@ -3,6 +3,8 @@ package vectorstores
 import (
 	"context"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/openai/openai-go/v4"
@@ -13,13 +15,15 @@ import (
 
 // StorePage and FilePage retain the cursor for an explicit Load more action.
 type StorePage struct {
-	Stores []openai.VectorStore
-	Next   string
+	Stores          []openai.VectorStore
+	Next            string
+	ambiguousLookup bool
 }
 
 type FilePage struct {
-	Files []openai.VectorStoreFile
-	Next  string
+	Files           []openai.VectorStoreFile
+	Next            string
+	ambiguousLookup bool
 }
 
 // SearchPage reports continuation without inventing an unsupported API input.
@@ -35,11 +39,13 @@ type Service interface {
 	ListStores(context.Context, string) (StorePage, error)
 	GetStore(context.Context, string) (*openai.VectorStore, error)
 	CreateStore(context.Context, string) (*openai.VectorStore, error)
+	createConfiguredStore(context.Context, openai.VectorStoreNewParams) (*openai.VectorStore, error)
+	submitDuplicateBatch(context.Context, string, []duplicateFile) error
 	UpdateStore(context.Context, string, map[string]any) (*openai.VectorStore, error)
 	DeleteStore(context.Context, string) error
 	ListFiles(context.Context, string, string) (FilePage, error)
 	ListSourceFiles(context.Context, string) (SourcePage, error)
-	UploadFile(context.Context, string) (*openai.FileObject, error)
+	UploadFile(context.Context, string, os.FileInfo) (*openai.FileObject, error)
 	AttachFile(context.Context, string, string, AttachOptions) (*openai.VectorStoreFile, error)
 	GetFile(context.Context, string, string) (*openai.VectorStoreFile, error)
 	UpdateFile(context.Context, string, string, map[string]any) (*openai.VectorStoreFile, error)
@@ -61,6 +67,27 @@ func NewService(client openai.Client) Service { return &sdkService{client: clien
 func validResponseID(field respjson.Field) bool {
 	raw := field.Raw()
 	return strings.HasPrefix(raw, `"`) && raw != `""`
+}
+
+// SDK fields can only represent one value. Inspect the original keys before
+// trusting a page, target ID or receipt to authorize another write.
+func uniqueFields(raw string, names ...string) bool {
+	seen := make(map[string]bool)
+	unique := true
+	gjson.Parse(raw).ForEach(func(key, _ gjson.Result) bool {
+		if len(names) == 0 || slices.Contains(names, key.Str) {
+			unique = !seen[key.Str]
+			seen[key.Str] = true
+		}
+		return unique
+	})
+	return unique
+}
+
+// Browsing can display a page even when a lookup cannot prove completeness.
+func ambiguousInventory(raw, data, more string) bool {
+	return (more != "true" && more != "false") || !gjson.Parse(data).IsArray() ||
+		!uniqueFields(raw, "data", "has_more", "last_id")
 }
 
 // An attempted write can succeed remotely even if its response is lost or malformed.
@@ -99,13 +126,16 @@ func (s *sdkService) ListStores(ctx context.Context, after string) (StorePage, e
 	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return StorePage{}, workspaceFailure("The API returned an incomplete store list. Refresh stores to try again.", nil)
 	}
-	result := StorePage{Stores: page.Data}
+	result := StorePage{Stores: page.Data, ambiguousLookup: ambiguousInventory(page.RawJSON(), page.JSON.Data.Raw(), page.JSON.HasMore.Raw())}
 	var last string
 	for _, store := range page.Data {
 		if !validResponseID(store.JSON.ID) {
 			return result, workspaceFailure("The API returned a store without an ID. Refresh stores to try again.", nil)
 		}
 		last = store.ID
+	}
+	if cursor := page.JSON.ExtraFields["last_id"]; page.HasMore && cursor.Raw() != "" && gjson.Parse(cursor.Raw()).Str != last {
+		return StorePage{}, workspaceFailure("The store list returned an inconsistent cursor. Refresh stores to try again.", nil)
 	}
 	result.Next, err = nextCursor(after, last, page.HasMore)
 	return result, err
@@ -123,8 +153,12 @@ func (s *sdkService) GetStore(ctx context.Context, id string) (*openai.VectorSto
 }
 
 func (s *sdkService) CreateStore(ctx context.Context, name string) (*openai.VectorStore, error) {
+	return s.createConfiguredStore(ctx, openai.VectorStoreNewParams{Name: openai.String(name)})
+}
+
+func (s *sdkService) createConfiguredStore(ctx context.Context, params openai.VectorStoreNewParams) (*openai.VectorStore, error) {
 	var attempt mutationAttempt
-	store, err := s.client.VectorStores.New(ctx, openai.VectorStoreNewParams{Name: openai.String(name)},
+	store, err := s.client.VectorStores.New(ctx, params,
 		option.WithMaxRetries(0), option.WithMiddleware(attempt.observe))
 	if err != nil {
 		return nil, attempt.failure(err)
@@ -147,13 +181,16 @@ func (s *sdkService) ListFiles(ctx context.Context, storeID, after string) (File
 	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return FilePage{}, workspaceFailure("The API returned an incomplete file list. Refresh files to try again.", nil)
 	}
-	result := FilePage{Files: page.Data}
+	result := FilePage{Files: page.Data, ambiguousLookup: ambiguousInventory(page.RawJSON(), page.JSON.Data.Raw(), page.JSON.HasMore.Raw())}
 	var last string
 	for _, file := range page.Data {
 		if !validAttachmentID(file, storeID) {
 			return result, workspaceFailure("The API returned an unexpected file. Refresh files to try again.", nil)
 		}
 		last = file.ID
+	}
+	if cursor := page.JSON.ExtraFields["last_id"]; page.HasMore && cursor.Raw() != "" && gjson.Parse(cursor.Raw()).Str != last {
+		return FilePage{}, workspaceFailure("The file list returned an inconsistent cursor. Refresh files to try again.", nil)
 	}
 	result.Next, err = nextCursor(after, last, page.HasMore)
 	return result, err

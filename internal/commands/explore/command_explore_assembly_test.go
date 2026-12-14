@@ -36,6 +36,19 @@ func TestExploreBrowsesInstalledCommandsAlphabetically(t *testing.T) {
 	}
 }
 
+func TestExploreFilesGetExampleStandsAlone(t *testing.T) {
+	root := commands.Command
+	app.ConfigureCommand(root)
+	_, _, err := app.ConfigureHelp(root, []string{"openai", "explore"})
+	require.NoError(t, err)
+	candidates := explore.CandidatesForTest(root, "openai", "openai", "bash")
+
+	matches := commandsuggest.Search(candidates, "files get file-example")
+	require.NotEmpty(t, matches)
+	require.Equal(t, "openai files get file-example", matches[0].Command)
+	require.Equal(t, "Inspect its metadata with the returned ID in place of file-example:", matches[0].Description)
+}
+
 func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 	root := commands.Command
 	app.ConfigureCommand(root)
@@ -43,10 +56,14 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 	require.NoError(t, err)
 	candidates := explore.CandidatesForTest(root, "openai", "openai", "bash")
 
-	for path, phrases := range explore.TaskPhrasesForTest {
-		t.Run(path, func(t *testing.T) {
+	for command, phrases := range explore.TaskPhrasesForTest {
+		t.Run(command, func(t *testing.T) {
+			path, _, _ := strings.Cut(command, " --")
 			target := root
 			for _, name := range strings.Split(path, " ") {
+				if len(target.Commands) == 0 {
+					break // Positional example arguments follow the leaf command.
+				}
 				target = target.Command(name)
 				require.NotNil(t, target, "unknown command in task phrase registry: %s", path)
 				require.Equal(t, name, target.Name, "use the canonical command path")
@@ -57,7 +74,8 @@ func TestEveryTaskPhraseFindsItsInstalledCommandFirst(t *testing.T) {
 					require.NotEmpty(t, strings.TrimSpace(phrase.Text), "task phrase cannot be blank")
 					matches := commandsuggest.Search(candidates, phrase.Text)
 					require.NotEmpty(t, matches, "no results for %q", phrase.Text)
-					require.Equal(t, "openai "+path, strings.TrimSuffix(matches[0].Command, " --help"),
+					require.Same(t, target, matches[0].HelpCommand(root))
+					require.Equal(t, "openai "+command, strings.TrimSuffix(matches[0].Command, " --help"),
 						"first result for %q", phrase.Text)
 				})
 			}
@@ -179,6 +197,40 @@ func TestExploreSearchesResolvedHelp(t *testing.T) {
 			for _, candidate := range commandsuggest.Search(catalog, "widgets "+word) {
 				require.NotEqual(t, "openai widgets", candidate.Command)
 			}
+		})
+	}
+}
+
+func TestExploreWorkflowsSelectInstalledExamples(t *testing.T) {
+	root := commands.Command
+	app.ConfigureCommand(root)
+	_, _, err := app.ConfigureHelp(root, []string{"openai", "explore"})
+	require.NoError(t, err)
+	for _, shell := range []string{"bash", "zsh", "fish", "pwsh"} {
+		t.Run(shell, func(t *testing.T) {
+			native, bash := clihelp.ShellInvocations(root, "/tmp/test dir/openai", shell)
+			candidates := explore.CandidatesForTest(root, native, bash, shell)
+			orders := map[int]string{}
+			for _, c := range candidates {
+				w := c.Workflow
+				if w == nil {
+					continue
+				}
+				require.NotEmpty(t, w.Requires)
+				require.NotEmpty(t, w.Detail)
+				require.NotContains(t, orders, w.Order)
+				orders[w.Order] = w.Title
+				require.True(t, strings.HasPrefix(c.Command, native+" "), c.Command)
+				require.NotNil(t, c.HelpCommand(root))
+				matches := commandsuggest.Search(candidates, w.Title)
+				require.NotEmpty(t, matches, w.Title)
+				require.Equal(t, c.Command, matches[0].Command, w.Title)
+				if w.Requires == "Offline preview" {
+					require.True(t, strings.HasSuffix(c.Command, " --dry-run"), c.Command)
+				}
+			}
+			require.Len(t, orders, 10)
+			require.Equal(t, "Report last month's spend", orders[0])
 		})
 	}
 }

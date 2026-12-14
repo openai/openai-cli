@@ -489,6 +489,35 @@ func TestMainFilesWorkflowHelpExplainsPaths(t *testing.T) {
 	require.NotContains(t, text, "example.txt is the path")
 }
 
+func TestMainFilesWorkflowHelpGroupExamples(t *testing.T) {
+	for _, args := range [][]string{{"openai", "files", "--help"}, {"openai", "help", "--all", "files"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_BASE_URL=invalid-files-help-url"}, args...)
+			require.Zero(t, got.code, "%+v", got)
+			require.Empty(t, got.stderr)
+			intro, _, found := strings.Cut(got.stdout, "\nEXAMPLES\n")
+			require.True(t, found)
+			require.Contains(t, intro, "For restricted keys")
+			examples := helpSection(got.stdout, "EXAMPLES", "ACTIONS")
+			var commands []string
+			for line := range strings.SplitSeq(examples, "\n") {
+				if command, ok := strings.CutPrefix(line, "    $ "); ok {
+					commands = append(commands, command)
+				}
+			}
+			// The Files guide uses a Batch input because user_data files cannot be downloaded.
+			require.Equal(t, []string{
+				`openai files upload "sample file.jsonl" --purpose batch`,
+				"openai files get file-example",
+				`openai files download file-example --output "downloaded copy.txt"`,
+			}, commands)
+			text := strings.Join(strings.Fields(examples), " ")
+			require.Contains(t, text, "Inspect its metadata with the returned ID in place of file-example: $ "+commands[1])
+			require.Contains(t, text, "Save its contents using the same file ID: $ "+commands[2])
+		})
+	}
+}
+
 func TestMainFilesWorkflowHelpIncludesExamples(t *testing.T) {
 	for _, tc := range []struct{ command, example string }{
 		{"upload", `openai files upload "upload space.txt" --purpose user_data`},
@@ -529,7 +558,7 @@ func TestMainFilesWorkflowPositionalCompletion(t *testing.T) {
 		// Older Bash/Zsh adapters omit the static-value capability marker.
 		wantPurpose := mainDispatchResult{code: 11}
 		if style == "fish" || style == "pwsh" {
-			wantPurpose = mainDispatchResult{stdout: "assistants\nbatch\nevals\nfine-tune\nuser_data\nvision\n"}
+			wantPurpose = mainDispatchResult{stdout: "assistants\nbatch\nevals\nuser_data\nvision\n"}
 		}
 		got := runMainDispatchWithEnv(t, style, env, mainCompletionArgs(style, "files", "upload", "--purpose", "")...)
 		require.Equal(t, wantPurpose, got, "%s purpose", style)
@@ -546,5 +575,57 @@ func TestMainFilesWorkflowHelpAfterOperands(t *testing.T) {
 		require.Zero(t, got.code, "%+v", got)
 		require.Empty(t, got.stderr)
 		require.True(t, strings.HasPrefix(got.stdout, "openai files "+args[1]+" "), got.stdout)
+		output := strings.Join(strings.Fields(got.stdout), " ")
+		require.Contains(t, output, "Your API key and project role")
+	}
+}
+
+func TestMainFilesWorkflowHelpPermissionGuidance(t *testing.T) {
+	env := []string{"OPENAI_BASE_URL=invalid-files-help-url"}
+	const read = "Your API key and project role need Files Read."
+	const write = "Your API key and project role need Files Write."
+	for _, tc := range []struct {
+		path  string
+		wants []string
+	}{
+		{"files", []string{"both the key and your project role", "Uploads require Files Write.", "Listing, inspecting, and downloading files require Files Read."}},
+		{"files upload", []string{write}},
+		{"files create", []string{write}},
+		{"files get", []string{read}},
+		{"files retrieve", []string{read}},
+		{"files list", []string{read}},
+		{"files download", []string{read, "The API does not allow downloads of user_data files."}},
+		{"files content", []string{read, "The API does not allow downloads of user_data files."}},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			path := strings.Fields(tc.path)
+			brief := runMainDispatchWithEnv(t, "bash", env, append(append([]string{"openai"}, path...), "--help")...)
+			full := runMainDispatchWithEnv(t, "bash", env, append([]string{"openai", "help", "--all"}, path...)...)
+			for _, got := range []mainDispatchResult{brief, full} {
+				require.Zero(t, got.code, "%+v", got)
+				require.Empty(t, got.stderr)
+				output := strings.Join(strings.Fields(got.stdout), " ")
+				require.Equal(t, 1, strings.Count(output, "project role"), output)
+				for _, want := range tc.wants {
+					require.Contains(t, output, want)
+				}
+				if tc.path == "files upload" {
+					require.NotContains(t, output, "Files Read")
+				}
+			}
+			require.NotContains(t, brief.stdout, "Key setup:")
+			require.Equal(t, 1, strings.Count(full.stdout, "Key setup: openai help setup\n"), full.stdout)
+		})
+	}
+}
+
+func TestMainFilesPermissionHelpIsScopedToFiles(t *testing.T) {
+	env := []string{"OPENAI_BASE_URL=invalid-files-help-url"}
+	for _, path := range []string{"responses create", "files delete"} {
+		other := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+path+" --help")...)
+		require.Zero(t, other.code, "%s", other.stderr)
+		require.NotContains(t, other.stdout, "For restricted keys")
+		require.NotContains(t, other.stdout, "Files Write")
+		require.NotContains(t, other.stdout, "Batch Write")
 	}
 }

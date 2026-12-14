@@ -44,6 +44,35 @@ func TestMainBatchesWaitRejectsMalformedJSON(t *testing.T) {
 	}
 }
 
+func TestMainBatchesWaitAmbiguousWriteFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"batch_synthetic","status":"failed","status":"completed"}`)
+	}))
+	defer server.Close()
+	// A read-only file exercises a real write failure without a broken pipe signal.
+	out, err := os.Open(simpleBatchPath(t, simpleBatchInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	for _, format := range []string{"text", "json"} {
+		t.Run(format, func(t *testing.T) {
+			child := batchesWorkflowProcess(t, t.Context(), server, "batches", "wait", "batch_synthetic",
+				"--format", "json", "--format-error", format)
+			var stderr bytes.Buffer
+			child.Stdout, child.Stderr = out, &stderr
+			err := child.Run()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 1 || format == "json" && !json.Valid(stderr.Bytes()) ||
+				!strings.Contains(stderr.String(), "repeated") || !strings.Contains(stderr.String(), "Output may be incomplete") ||
+				strings.Contains(stderr.String(), out.Name()) {
+				t.Fatalf("combined error: %v stderr=%q", err, stderr.String())
+			}
+		})
+	}
+}
+
 func TestMainBatchesBlockedStdoutCancellation(t *testing.T) {
 	for _, operation := range []string{"wait_interrupt", "wait_timeout", "download_interrupt", "receipt_interrupt"} {
 		t.Run(operation, func(t *testing.T) {
@@ -53,13 +82,19 @@ func TestMainBatchesBlockedStdoutCancellation(t *testing.T) {
 			}
 			const payloadSize = 4 << 20
 			large := strings.Repeat("x", payloadSize)
+			fileID := "file_output"
+			if operation == "receipt_interrupt" {
+				// Enlarge the receipt without changing the requested batch's identity.
+				fileID = large
+			}
+			contentPath := "/files/" + fileID + "/content"
 			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
 				if r.Method != http.MethodGet {
 					t.Errorf("local cancellation mutated remote work: %s %s", r.Method, r.URL)
 				}
-				if r.URL.Path == "/files/file_output/content" {
+				if r.URL.Path == contentPath {
 					w.Header().Set("Content-Type", "application/jsonl")
 					if operation == "receipt_interrupt" {
 						io.WriteString(w, batchesWorkflowContent)
@@ -74,12 +109,17 @@ func TestMainBatchesBlockedStdoutCancellation(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				response := batchesWorkflowResponse("completed", batchesWorkflowCounts)
 				if operation == "receipt_interrupt" {
-					response = strings.Replace(response, `"id":"batch_synthetic"`, `"id":"`+large+`"`, 1)
+					response = strings.Replace(response, `"output_file_id":"file_output"`, `"output_file_id":"`+fileID+`"`, 1)
 				} else if strings.HasPrefix(operation, "wait_") {
 					response = strings.TrimSuffix(response, "}") + `,"padding":"` + large + `"}`
 				}
 				fmt.Fprint(w, response)
 			}))
+			if operation == "receipt_interrupt" {
+				// Only this synthetic server receives a request line containing the large file ID.
+				server.Config.MaxHeaderBytes = http.DefaultMaxHeaderBytes + len(contentPath)
+			}
+			server.Start()
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 			defer cancel()

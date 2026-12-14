@@ -16,7 +16,10 @@ import (
 	"github.com/openai/openai-cli/internal/commands/explore"
 	filecommands "github.com/openai/openai-cli/internal/commands/files"
 	"github.com/openai/openai-cli/internal/commands/images"
+	"github.com/openai/openai-cli/internal/commands/inventory"
 	"github.com/openai/openai-cli/internal/commands/manpages"
+	"github.com/openai/openai-cli/internal/commands/projectconfig"
+	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/openai/openai-cli/internal/commands/tokenize"
 	"github.com/openai/openai-cli/internal/commands/usage"
 	"github.com/openai/openai-cli/internal/commands/webhooks"
@@ -42,17 +45,21 @@ func ConfigureCommand(root *cli.Command) {
 	requestflag.ConfigureUnannotatedCommands(root, legacyTextUnionFields)
 	root.Flags = append(root.Flags, debugCaptureFlags()...)
 	configureCertificateCompatibility(root)
+	configureCertificateResults(root)
 	configureAudioVoices(root)
 	configureVectorStoreSearch(root)
+	configureVectorStoreNames(root)
 	requestconfig.ConfigureRootFlags(root)
 	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())
 	auth.Register(root)
+	auth.RegisterDoctor(root, GetDefaultRequestOptions)
 	auth.RegisterProfiles(root)
 	// Batch workflows preserve positional path inputs and need the same help annotations.
 	configureBatchCommands(root)
 	configureSkillFolders(root)
 	clihelp.DescribeRequestInputs(root)
 	configureSkillDownload(root)
+	configureStoredCompletions(root)
 	images.RegisterModels(root, ImageModelOptions())
 	configureReadableOutput(root)
 	configureResponseAnswerOutput(root)
@@ -73,22 +80,27 @@ func ConfigureCommand(root *cli.Command) {
 		DefaultRequestOptions: GetDefaultRequestOptions,
 		PrepareRequest:        prepareAdminRead,
 	})
+	usageOptions := usage.Options{DefaultRequestOptions: GetDefaultRequestOptions, PrepareRequest: prepareAdminRead}
+	root.Commands = append(root.Commands, usage.SummaryGroup(usageOptions))
 	if group := root.Command("admin:organization:usage"); group != nil && group.Command("report") == nil {
-		group.Commands = append(group.Commands, usage.ReportCommand(usage.Options{
-			DefaultRequestOptions: GetDefaultRequestOptions,
-			PrepareRequest:        prepareAdminRead,
-		}))
+		group.Commands = append(group.Commands, usage.ReportCommand(usageOptions))
 	}
 	adminPolicy := registerAdminWorkflows(root)
 	admin.ConfigureProjectLifecycle(root, adminPolicy)
 	webhooks.Configure(root, webhookCommandOptions())
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)
+	configureDecisionsReplay(root)
 	// Configure reviewed generated actions before compatibility routes clone their flags.
-	for _, route := range [][2]string{{"responses", "create"}, {"chat:completions", "create"}, {"responses:input-tokens", "count"}} {
-		if resource := root.Command(route[0]); resource != nil {
-			if action := resource.Command(route[1]); action != nil {
+	for _, route := range []struct{ resource, action, path string }{
+		{"responses", "create", "/responses"},
+		{"chat:completions", "create", "/chat/completions"},
+		{"responses:input-tokens", "count", "/responses/input_tokens"},
+	} {
+		if resource := root.Command(route.resource); resource != nil {
+			if action := resource.Command(route.action); action != nil {
 				requestconfig.EnableRequestFile(action)
+				configureRequestPreview(action, route.path)
 			}
 		}
 	}
@@ -99,10 +111,17 @@ func ConfigureCommand(root *cli.Command) {
 	registerLimitsCommands(root)
 	localcommands.ConfigureTasks(root)
 	admin.RegisterOrganizationAudit(root, GetDefaultRequestOptions, prepareAdminRead)
+	inventory.Register(root, inventory.Options{DefaultRequestOptions: GetDefaultRequestOptions})
 	admin.RegisterOrgCommands(root, adminPolicy)
+	projectconfig.Register(root, GetDefaultRequestOptions)
 	registerAudioCommands(root)
 	filecommands.Configure(root)
 	configureVectorStoreWorkspace(root)
+	schema.Register(root, schema.Options{
+		DefaultRequestOptions: GetDefaultRequestOptions,
+		Notice:                writeSchemaNotice,
+		ShowReceipt:           showSchemaReceipt,
+	})
 	tokenize.Register(root)
 	localcommands.RegisterArchiveInstall(root)
 	localcommands.RegisterUpdates(root, writeOutputReceipt)

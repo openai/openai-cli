@@ -68,6 +68,14 @@ flowchart LR
 | CodeQL analysis and publication | Candidate analysis; trusted result publication | `.github/workflows/codeql.yml` analyzes the candidate with autobuild and stages SARIF. `codeql-upload.yml` runs separately on `workflow_run` using trusted main tooling. | Analysis has `permissions: {}` and consumes prepared same-run source artifacts. Only the trusted publisher has `security-events: write` and `statuses: write`; neither job receives release/signing credentials. | Candidate runner writes untrusted report artifacts; trusted publisher submits them to GitHub code scanning. | Publisher executes no candidate code, reads fixed ZIP members as data, verifies the source run/attempt and current GitHub SHA/ref, and fixes the tool/language categories. This confines publication authority; it does not attest candidate report correctness. | [.github/workflows/codeql.yml](../../.github/workflows/codeql.yml), [.github/workflows/codeql-upload.yml](../../.github/workflows/codeql-upload.yml), [.github/scripts/codeql_upload.py](../../.github/scripts/codeql_upload.py) |
 | Release | Official artifacts and publishing credentials | A job without protected write/signing credentials generates fixed release inputs from a validated tag; a protected publisher verifies them before obtaining publishing credentials. | Fixed artifact paths, protected `publish` environment, scoped app tokens, signing/notarization secrets. | Release jobs, GitHub releases, Homebrew, artifact attestation. | Tag-on-main and SHA binding, fixed artifact verification, verified GoReleaser, protected environment, and isolated attestation permissions. | [release tooling](../releasing.md), [.github/workflows/publish-release.yml:17-90](../../.github/workflows/publish-release.yml#L17-L90), [.github/workflows/publish-release.yml:92-152](../../.github/workflows/publish-release.yml#L92-L152), [.github/workflows/publish-release.yml:247-273](../../.github/workflows/publish-release.yml#L247-L273) |
 
+### File translation
+
+`audio translate --model gpt-realtime-translate` opens the selected regular recording before connecting to the configured Realtime endpoint.
+FFmpeg reads the recording from its file descriptor with restricted protocols and a fixed demuxer.
+The CLI requests translated captions without source transcription. It skips microphone capture, playback, and Translation History.
+The CLI holds translated text in memory until the session closes successfully.
+Explicit Whisper requests continue to use multipart file uploads.
+
 ### Terminal translation
 
 `audio translate-live` uses a native terminal interface by default. The CLI connects to the configured API after explicit start.
@@ -75,6 +83,8 @@ Microphone capture uses the selected FFmpeg audio backend. File capture sends th
 The decoder restricts protocols and demuxers. FFplay receives translated samples through a pipe.
 Typed translation sends literal user text through the Responses API with storage disabled.
 The CLI stages recordings in private files. Explicit Save creates a separate directory for the export.
+Translation History reads saved exports locally. It checks file identity before opening a listed recording or transcript.
+Muting releases the microphone. The CLI sends silence until the user resumes capture or stops the session.
 Shutdown cancels capture and playback, waits for their helpers, then cleans up owned temporary files.
 
 ### Optional live translation browser companion

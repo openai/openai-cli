@@ -133,6 +133,7 @@ func readableAPIAccessPermissionMessage(root *cli.Command, failure error, apierr
 		return ""
 	}
 	const prefix = "You have insufficient permissions for this operation."
+	audio := missingAPIPermission(apierr, "api.model.audio.request")
 	var scopes string
 	if apierr.Message != prefix {
 		rest, ok := strings.CutPrefix(apierr.Message, prefix+" Missing scopes: ")
@@ -142,7 +143,7 @@ func readableAPIAccessPermissionMessage(root *cli.Command, failure error, apierr
 		scopes, _, ok = strings.Cut(rest, ". Check that ")
 		if !ok {
 			scopes, ok = strings.CutSuffix(rest, ".")
-			if !ok {
+			if !ok && !audio {
 				return ""
 			}
 		}
@@ -163,6 +164,9 @@ func readableAPIAccessPermissionMessage(root *cli.Command, failure error, apierr
 	if write {
 		lines = append(lines, "Missing permission: api.webhooks.write.")
 	}
+	if audio {
+		lines = append(lines, "Missing permission: api.model.audio.request.")
+	}
 	admin := apiAuthenticationAdminCommand(root, failure)
 	flag, variable, label := "api-key", "OPENAI_API_KEY", "API key"
 	if admin {
@@ -177,7 +181,11 @@ func readableAPIAccessPermissionMessage(root *cli.Command, failure error, apierr
 	case admin:
 		lines = append(lines, "Next: ask an organization owner to check this admin key's permissions and your role.")
 	default:
-		lines = append(lines, "Next: check this key's access and your organization and project roles.",
+		next := "Next: check this key's access and your organization and project roles."
+		if audio {
+			next = "Next: check Model capabilities > Audio > Request for this key and verify your project role."
+		}
+		lines = append(lines, next,
 			"API keys: "+apiAuthenticationKeyURL,
 			"Select the intended project before checking this key.")
 		if read || write {

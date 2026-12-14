@@ -88,8 +88,11 @@ func checkBatch(batch *openai.VectorStoreFileBatch, err error, store, id string)
 }
 
 func (s *sdkService) CreateBatch(ctx context.Context, store string, files []string, opts AttachOptions) (*openai.VectorStoreFileBatch, error) {
-	batch, err := s.client.VectorStores.FileBatches.New(ctx, store, openai.VectorStoreFileBatchNewParams{FileIDs: files}, opts.requestOptions()...)
-	return checkBatch(batch, err, store, "")
+	var attempt mutationAttempt
+	options := append(opts.requestOptions(), option.WithMiddleware(attempt.observe))
+	batch, err := s.client.VectorStores.FileBatches.New(ctx, store, openai.VectorStoreFileBatchNewParams{FileIDs: files}, options...)
+	batch, err = checkBatch(batch, err, store, "")
+	return batch, attempt.failure(err)
 }
 
 func (s *sdkService) GetBatch(ctx context.Context, store, id string) (*openai.VectorStoreFileBatch, error) {

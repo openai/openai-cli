@@ -120,6 +120,10 @@ func TestCapturePCMPlatformDeviceArguments(t *testing.T) {
 			if input < 0 || args[input+1] != tc.input || backend < 0 || args[backend+1] != tc.backend {
 				t.Fatalf("device selection: %v", args)
 			}
+			probe := slices.Index(args, "-probesize")
+			if (tc.platform == "darwin" && (probe < 0 || probe+1 >= input || args[probe+1] != "32")) || (tc.platform != "darwin" && probe >= 0) {
+				t.Fatalf("stream probe arguments: %v", args)
+			}
 			for option, value := range map[string]string{"-map": "0:a:0", "-ac": "1", "-ar": "24000", "-c:a": "pcm_s16le"} {
 				at := slices.Index(args, option)
 				if at < 0 || args[at+1] != value {

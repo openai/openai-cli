@@ -293,7 +293,13 @@ func TestMainDispatchAPIPermissionBatchPartialCollection(t *testing.T) {
 	// and connection; do not repeat collection or submit a replacement batch.
 	corrected.Store(true)
 	errorPath := filepath.Join(directory, "error.jsonl")
-	recovered := runReadableCommand(t, server, "batches", "download", "--batch-id", "batch_synthetic", "--file", "error", "--output", errorPath)
+	_, hint, found := strings.Cut(result.stderr, "batches download ")
+	hint, _, complete := strings.Cut(hint, "NEW_PATH")
+	if !found || !complete || hint != "--batch-id=batch_synthetic --file error --output " {
+		t.Fatalf("missing retry arguments: %q", result.stderr)
+	}
+	args := append(strings.Fields("batches download "+hint), errorPath)
+	recovered := runReadableCommand(t, server, args...)
 	if recovered.code != 0 || recovered.stderr != "" || retrieved.Load() != 2 || outputRequests.Load() != 1 || errorRequests.Load() != 2 || mutations.Load() != 0 {
 		t.Fatalf("separate download recovery failed: result=%+v retrieve=%d output=%d error=%d mutations=%d", recovered, retrieved.Load(), outputRequests.Load(), errorRequests.Load(), mutations.Load())
 	}
@@ -302,5 +308,58 @@ func TestMainDispatchAPIPermissionBatchPartialCollection(t *testing.T) {
 	}
 	if data, err := os.ReadFile(outputPath); err != nil || string(data) != batchesWorkflowContent {
 		t.Errorf("recovery changed the completed output: bytes=%q error=%v", data, err)
+	}
+}
+
+func TestMainDispatchAPIPermissionAudio(t *testing.T) {
+	t.Run("malformed response", func(t *testing.T) {
+		body := `{"error":{"message":"You have insufficient permissions for this operation. Missing scopes: api.model.audio.request.","code":"missing_scope",}}`
+		got := runMainAPIErrorResponse(t, http.StatusUnauthorized, "application/json", body)
+		if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "HTTP 401") || strings.Contains(got.stderr, "api.model.audio.request") {
+			t.Fatalf("invalid response produced an audio diagnosis: %+v", got)
+		}
+	})
+	const detail = `{"message":"You have insufficient permissions for this operation. Missing scopes: api.model.audio.request. Check that synthetic-private","type":"invalid_request_error","code":"missing_scope"}`
+	clip := filepath.Join(t.TempDir(), "synthetic.wav")
+	if err := os.WriteFile(clip, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for action, path := range map[string]string{"transcribe": "/v1/audio/transcriptions", "translate": "/v1/audio/translations"} {
+		t.Run(action, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != path || r.Header.Get("Authorization") != "Bearer synthetic-test" || r.FormValue("model") != "whisper-1" {
+					t.Error("unexpected audio request")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("X-Request-ID", "req_audio")
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, `{"error":`+detail+"}")
+			}))
+			defer server.Close()
+			for i, format := range []string{"text", "json"} {
+				got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-test"},
+					"openai", "--base-url", server.URL+"/v1", "--format-error", format, "audio", action, "--file", clip, "--model", "whisper-1")
+				if got.code != 1 || got.stdout != "" || calls.Load() != int32(i+1) {
+					t.Fatalf("permission failure changed status, stdout or request count: %+v calls=%d", got, calls.Load())
+				}
+				if format == "json" {
+					var original, result any
+					if json.Unmarshal([]byte(detail), &original) != nil || json.Unmarshal([]byte(got.stderr), &result) != nil || !reflect.DeepEqual(result, original) {
+						t.Fatalf("structured error changed: %q", got.stderr)
+					}
+					continue
+				}
+				for _, want := range []string{"Missing permission: api.model.audio.request.", "HTTP 401", "Request ID: req_audio", "help permissions"} {
+					if !strings.Contains(got.stderr, want) {
+						t.Errorf("missing %q in %q", want, got.stderr)
+					}
+				}
+				if strings.Contains(got.stderr, "synthetic-") || strings.Contains(got.stderr, "Model capabilities") {
+					t.Errorf("custom endpoint exposed request details or platform instructions: %q", got.stderr)
+				}
+			}
+		})
 	}
 }

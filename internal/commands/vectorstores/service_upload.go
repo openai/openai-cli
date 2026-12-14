@@ -13,11 +13,11 @@ import (
 	"github.com/openai/openai-go/v4/option"
 )
 
-func (s *sdkService) UploadFile(ctx context.Context, path string) (file *openai.FileObject, err error) {
+func (s *sdkService) UploadFile(ctx context.Context, path string, expected os.FileInfo) (file *openai.FileObject, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	upload, err := openUpload(ctx, path)
+	upload, err := openUpload(ctx, path, expected)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,9 @@ func (s *sdkService) UploadFile(ctx context.Context, path string) (file *openai.
 	return file, attempt.failure(err)
 }
 
-func openUpload(ctx context.Context, path string) (request.FileUpload, error) {
+var errChangedSelection = workspaceFailure("File changed. Press Esc.\nSelect the file again.", nil)
+
+func openUpload(ctx context.Context, path string, expected os.FileInfo) (request.FileUpload, error) {
 	// Open before validation, without waiting for a FIFO writer after replacement.
 	// Never reopen the path after checking the owned descriptor.
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -61,6 +63,9 @@ func openUpload(ctx context.Context, path string) (request.FileUpload, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return request.FileUpload{}, errors.Join(workspaceFailure("Could not read the selected file. Check its path and permissions.", err), file.Close())
+	}
+	if expected != nil && (!os.SameFile(expected, info) || expected.Size() != info.Size() || !expected.ModTime().Equal(info.ModTime())) {
+		return request.FileUpload{}, errors.Join(errChangedSelection, file.Close())
 	}
 	if !info.Mode().IsRegular() {
 		if info.IsDir() {

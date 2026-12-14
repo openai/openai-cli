@@ -489,6 +489,9 @@ func getAllPossibleCompletions(completionStyle CompletionStyle, root *cli.Comman
 
 	if isFlag(current) && !literal {
 		for _, flag := range flags {
+			if !clihelp.SuggestFlag(cmd, flag) {
+				continue
+			}
 			if vf, ok := flag.(cli.VisibleFlag); ok && !vf.IsVisible() {
 				continue
 			}
@@ -736,6 +739,9 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 	descriptions := os.Getenv("OPENAI_CLI_COMPLETION_DESCRIPTIONS") == "1"
 	for _, completion := range result.Completions {
 		name := completion.Name
+		if completionStyle == CompletionStyleFish && result.Behavior == ShellCompletionBehaviorSchemaValue && len(args) > 0 {
+			name = fishArrayAssignment(result.jsonFlag, args[len(args)-1], name)
+		}
 		if completionStyle == CompletionStyleZsh && result.Behavior != ShellCompletionBehaviorSchemaValue {
 			name = strings.ReplaceAll(name, ":", "\\:")
 		}
@@ -758,6 +764,21 @@ func ExecuteShellCompletion(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 	return cli.Exit("", int(result.Behavior))
+}
+
+// Fish appends an escaped closing bracket to an unquoted --flag=[ prefix.
+// A space before the array makes Fish replace the whole token and escape both
+// brackets. Only use this spelling when the flag parses the same value.
+func fishArrayAssignment(flag cli.Flag, current, candidate string) string {
+	name, prefix, assigned := strings.Cut(current, "=")
+	if !assigned || !isFlag(name) || !strings.HasPrefix(prefix, "[") || strings.ContainsAny(prefix, "\\'\"]") {
+		return candidate
+	}
+	value, ok := strings.CutPrefix(candidate, name+"=")
+	if !ok || !strings.HasPrefix(value, prefix) || !requestflag.EquivalentCompletionArguments(flag, value, " "+value) {
+		return candidate
+	}
+	return name + "= " + value
 }
 
 // rebuildColonSeparatedArgs supports older adapters that send standalone colon

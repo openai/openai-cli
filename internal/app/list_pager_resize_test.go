@@ -55,7 +55,7 @@ func TestListPagerResizeRendersCachedRecords(t *testing.T) {
 				// Fit exactly the longer of the two records and a footer. Space
 				// must use cached data before the injected third-request error.
 				screen := func(width int) tea.WindowSizeMsg {
-					contentWidth := max(1, width-1)
+					contentWidth := max(1, width-3) // Marker plus the reserved right edge.
 					content := presentation(pages[1], contentWidth)
 					body := ansi.Hardwrap(strings.TrimSuffix(content, "\n"), contentWidth, true)
 					return tea.WindowSizeMsg{Width: width, Height: strings.Count(body, "\n") + 2}
@@ -78,7 +78,9 @@ func TestListPagerResizeRendersCachedRecords(t *testing.T) {
 					require.Positive(t, footer, "all records and controls must fit this fixture: %q", view)
 					require.Contains(t, view[footer+1:], "q")
 					body := view[:footer]
-					require.Equal(t, strings.Join(strings.Fields(presentation(pages[index], max(1, width-1))), ""), strings.Join(strings.Fields(body), ""),
+					require.Equal(t, 1, strings.Count(body, "> "), "one marked record")
+					body = strings.Replace(body, "> ", "", 1)
+					require.Equal(t, strings.Join(strings.Fields(presentation(pages[index], max(1, width-3))), ""), strings.Join(strings.Fields(body), ""),
 						"cached records must use the current width")
 					for _, line := range strings.Split(view, "\n") {
 						require.LessOrEqual(t, ansi.StringWidth(line), width)

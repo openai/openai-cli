@@ -44,7 +44,7 @@ func translationEventFailure(eventErr translationServiceError, configuring bool)
 	if configuring {
 		switch strings.TrimPrefix(eventErr.Param, "session.") {
 		case "audio.output.language":
-			return audiolive.Failure("The API rejected the target language. Choose another language under Translate into.")
+			return audiolive.Failure("The API rejected the target language. Choose another language and try again.")
 		case "audio.input.transcription", "audio.input.transcription.model":
 			return audiolive.Failure("The API rejected the transcription model. Check the selected transcription model and project access.")
 		case "audio.input.noise_reduction", "audio.input.noise_reduction.type":

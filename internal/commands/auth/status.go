@@ -1,10 +1,11 @@
-// Package auth owns offline authentication inspection commands.
+// Package auth owns authentication diagnostics and local profiles.
 package auth
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/profiles"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-cli/internal/request"
 	"github.com/urfave/cli/v3"
@@ -131,9 +133,22 @@ func authStatusTextValue(value authStatusValue) string {
 	return strings.NewReplacer("\n", `\n`, "\t", `\t`).Replace(readable.Text(value.Value))
 }
 
+// Keep the resolved inputs private. Only auth status needs a displayable URL.
+type authConfiguration struct {
+	api, admin         authStatusCredential
+	profile            authStatusValue
+	selection          request.ProjectContext
+	endpoint           *url.URL
+	baseSource         string
+	secrets            []string
+	environment        map[string]authStatusValue
+	literal, inherited http.Header
+	saved              profiles.Values
+}
+
 // Match the CLI and SDK option layers without constructing an SDK client or request.
 // Snapshot the relevant environment inputs once; never enumerate unrelated secrets.
-func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(string) (string, bool)) (authStatusReport, error) {
+func resolveAuthConfiguration(ctx context.Context, root *cli.Command, lookup func(string) (string, bool)) (authConfiguration, error) {
 	environment := make(map[string]authStatusValue, 8)
 	for _, name := range []string{"OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "OPENAI_WEBHOOK_SECRET", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "OPENAI_BASE_URL", "OPENAI_CUSTOM_HEADERS", "OPENAI_PROFILE"} {
 		if value, present := lookup(name); present {
@@ -142,7 +157,7 @@ func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(strin
 	}
 	literal, err := request.Headers(root)
 	if err != nil {
-		return authStatusReport{}, &commands.LocalError{Message: "Invalid --" + err.Error() + ".", Cause: err}
+		return authConfiguration{}, &commands.LocalError{Message: "Invalid --" + err.Error() + ".", Cause: err}
 	}
 	inherited := request.EnvironmentHeaders(environment["OPENAI_CUSTOM_HEADERS"].Value)
 	setting := func(flag, variable string) authStatusValue {
@@ -169,9 +184,9 @@ func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(strin
 		base = authStatusValue{Value: value, Source: "flag:--base-url"}
 		baseSource = "--base-url"
 	}
-	endpoint, userinfo, err := authStatusBaseURL(base, baseSource)
+	endpoint, err := parseAuthBaseURL(base.Value, baseSource)
 	if err != nil {
-		return authStatusReport{}, err
+		return authConfiguration{}, err
 	}
 	credential := func(flag, variable, kind string) authStatusCredential {
 		key := setting(flag, variable)
@@ -191,7 +206,7 @@ func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(strin
 			}
 		}
 		// net/http supplies Basic authorization from URL user information only when Authorization is empty.
-		if !result.Configured && userinfo != nil {
+		if !result.Configured && endpoint.User != nil {
 			return authStatusCredential{Configured: true, Type: "url_basic_auth", Source: base.Source}
 		}
 		return result
@@ -199,7 +214,7 @@ func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(strin
 	env := func(key string) (string, bool) { value, present := environment[key]; return value.Value, present }
 	name, profile, err := request.SelectedProfile(ctx, root, env)
 	if err != nil {
-		return authStatusReport{}, err
+		return authConfiguration{}, err
 	}
 	selection := request.ResolveProjectContext(root, env, literal, inherited, name, profile)
 	selected := authStatusValue{Value: name, Source: "unset"}
@@ -211,16 +226,33 @@ func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(strin
 	case name != "":
 		selected.Source = "saved default"
 	}
+	return authConfiguration{
+		api:         credential("api-key", "OPENAI_API_KEY", "api_key"),
+		admin:       credential("admin-api-key", "OPENAI_ADMIN_KEY", "admin_api_key"),
+		profile:     selected,
+		selection:   selection,
+		endpoint:    endpoint,
+		baseSource:  base.Source,
+		secrets:     request.ConfiguredCredentials(root, env),
+		environment: environment, literal: literal, inherited: inherited, saved: profile,
+	}, nil
+}
+
+func resolveAuthStatus(ctx context.Context, root *cli.Command, lookup func(string) (string, bool)) (authStatusReport, error) {
+	config, err := resolveAuthConfiguration(ctx, root, lookup)
+	if err != nil {
+		return authStatusReport{}, err
+	}
 	report := authStatusReport{
 		Offline:      true,
-		Profile:      selected,
-		API:          credential("api-key", "OPENAI_API_KEY", "api_key"),
-		Admin:        credential("admin-api-key", "OPENAI_ADMIN_KEY", "admin_api_key"),
-		Organization: authStatusValue(selection.Organization),
-		Project:      authStatusValue(selection.Project),
-		BaseURL:      endpoint,
+		Profile:      config.profile,
+		API:          config.api,
+		Admin:        config.admin,
+		Organization: authStatusValue(config.selection.Organization),
+		Project:      authStatusValue(config.selection.Project),
+		BaseURL:      authStatusBaseURL(config.endpoint, config.baseSource),
 	}
-	secrets := request.ConfiguredCredentials(root, env)
+	secrets := config.secrets
 	report.Profile.redact(secrets)
 	report.Organization.redact(secrets)
 	report.Project.redact(secrets)
@@ -241,20 +273,23 @@ func (field *authStatusValue) redact(secrets []string) bool {
 	return false
 }
 
-func authStatusBaseURL(base authStatusValue, source string) (authStatusEndpoint, *url.Userinfo, error) {
-	if err := request.ValidateBaseURL(base.Value, source); err != nil {
+func parseAuthBaseURL(value, source string) (*url.URL, error) {
+	if err := request.ValidateBaseURL(value, source); err != nil {
 		// The missing-scheme error contains the supplied value. Expose only known, value-free diagnostics.
 		message := source + " must start with http:// or https://."
 		switch err.Error() {
 		case source + request.BaseURLHTTPSRequired, source + request.BaseURLHostRequired:
 			message = err.Error() + "."
 		}
-		return authStatusEndpoint{}, nil, &commands.LocalError{Message: message}
+		return nil, &commands.LocalError{Message: message}
 	}
-	if base.Value == "" {
-		return authStatusEndpoint{authStatusValue: base}, nil, nil
+	return url.Parse(value)
+}
+
+func authStatusBaseURL(parsed *url.URL, source string) authStatusEndpoint {
+	if parsed.Host == "" {
+		return authStatusEndpoint{authStatusValue: authStatusValue{Source: source}}
 	}
-	parsed, _ := url.Parse(base.Value) // ValidateBaseURL has already parsed the same string.
 	redacted := parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != ""
 	// Custom paths can contain credentials. Display only the origin and known public API paths.
 	path := parsed.EscapedPath()
@@ -265,5 +300,5 @@ func authStatusBaseURL(base authStatusValue, source string) (authStatusEndpoint,
 		path, redacted = "/", true
 	}
 	safe := (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: path}).String()
-	return authStatusEndpoint{authStatusValue: authStatusValue{Value: safe, Source: base.Source}, Redacted: redacted}, parsed.User, nil
+	return authStatusEndpoint{authStatusValue: authStatusValue{Value: safe, Source: source}, Redacted: redacted}
 }

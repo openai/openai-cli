@@ -190,7 +190,7 @@ func (creation keyCreation) run(ctx context.Context, command *cli.Command, polic
 	}
 
 	var requestID *string
-	id := clioutput.APIRequestID(&openai.Error{Request: outgoing, Response: response})
+	id := clioutput.APIRequestID(command, &openai.Error{Request: outgoing, Response: response})
 	if safeAdminKeyIdentifier(credentials, id, "req_", key.Value) {
 		requestID = &id
 	}

@@ -41,9 +41,12 @@ The CLI uses public API paths. Replace each placeholder with the corresponding r
 | Replace a service account key | `openai admin projects service-accounts api-keys create` | `POST /v1/organization/projects/{project_id}/service_accounts/{service_account_id}/api_keys` | Protect the response. Test the replacement before retiring the old key. |
 | Create an Admin key | `openai admin admin-api-keys create` | `POST /v1/organization/admin_api_keys` | Choose a private destination explicitly. |
 | Audit owner access | `openai org audit` | `GET /v1/organization/projects/{project_id}/api_keys` | The inactive-owner filter depends on backend support. It cannot prove key validity. |
+| Check project resources | `openai org audit` | `GET /v1/files` | [`--empty-projects`](organization-audit.md#find-projects-without-visible-resources) checks keys, files and vector stores independently of membership. Storage needs a separate project API key. |
+| Review project permissions | `openai org audit` | `GET /v1/projects/{project_id}/users/{user_id}/roles` | Repeat [`--review-permission`](organization-audit.md#review-project-permissions) for each exact permission ID. The CLI checks user and group roles, including custom roles. |
 | Check organization alerts | `openai org audit` | `GET /v1/organization/spend_alerts` | Add `--organization-alerts`. Project alerts use a separate endpoint. |
 | Review audit events | `openai admin audit-logs list` | `GET /v1/organization/audit_logs` | Organization event history differs from a configuration audit. |
 | Compare costs | `openai org costs report` | `GET /v1/organization/costs` | Group by project or line item. Keep currencies separate. |
+| Summarize activity | `openai usage summary` | `GET /v1/organization/usage/completions` | Also reads `GET /v1/organization/costs` for [all activity in the same scope](usage-reports.md#review-usage-and-costs-together). |
 | Review usage | `openai org usage report` | `GET /v1/organization/usage/completions` | Each [activity](usage-reports.md) has a separate endpoint and supported groupings. |
 | Check hard limits | `openai admin projects spend-limit retrieve` | `GET /v1/organization/projects/{project_id}/spend_limit` | [Limits](limits-workspace.md) explains gaps for soft budgets and tier changes. |
 | Review model access | `openai admin projects model-permissions retrieve` | `GET /v1/organization/projects/{project_id}/model_permissions` | Allow and deny lists have different meanings. |

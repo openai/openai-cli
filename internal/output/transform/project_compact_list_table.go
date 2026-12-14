@@ -37,7 +37,7 @@ func projectCompactListTable(ctx context.Context, operation string, items []gjso
 	}
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
-		values, err := knownResourceFields(ctx, item, fields, omitted)
+		values, err := tableResourceFields(ctx, item, fields, omitted)
 		if err != nil {
 			return ListTableProjection{}, err
 		}

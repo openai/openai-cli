@@ -147,7 +147,7 @@ func TestNewListCommandsInheritPager(t *testing.T) {
 			screen := runResourceListObserver(t, map[string]any{
 				"process": "TestNewListCommandProcess", "args": []string{"openai", "widgets", verb},
 				"home": t.TempDir(), "endpoint": "http://127.0.0.1:1", "action": "discover",
-				"mode": "complete", "expected": 0, "markers": []string{"CALIBRATION", "REGION", "Space: browse"},
+				"mode": "complete", "expected": 0, "copyID": "widget_02", "markers": []string{"CALIBRATION", "REGION", "Space: browse"},
 			})
 			require.Regexp(t, `widget_01 +42 +-`, screen)
 			require.Regexp(t, `widget_02 +42 +west`, screen)
@@ -180,6 +180,22 @@ func TestNewNestedListBrowsesByDefault(t *testing.T) {
 				"spans": []string{"Revisions 1–6", "Revisions 7–12", "Revisions 13–17 of 17", "Revisions 7–12 of 17"},
 			})
 			require.EqualValues(t, 3, calls.Load())
+		})
+	}
+}
+
+// Future nested SDK lists inherit ID copying through their canonical name
+// and aliases. Copying the second visible ID must not fetch another page.
+func TestNewNestedListInheritsIDCopy(t *testing.T) {
+	for _, route := range []string{"widgets revisions history", "widgets revisions ls", "widgets:revisions list-snapshots"} {
+		t.Run(route, func(t *testing.T) {
+			server, calls := listPageSizeFixture(t, "container", 17, "6")
+			runResourceListObserver(t, map[string]any{
+				"process": "TestNewListCommandProcess", "args": strings.Fields("openai " + route + " --pager"),
+				"endpoint": server.URL, "home": t.TempDir(), "width": 110, "height": 8,
+				"action": "discover", "mode": "normal", "expected": 0, "copyID": "container_002", "quitAfterCopy": true,
+			})
+			require.EqualValues(t, 1, calls.Load())
 		})
 	}
 }

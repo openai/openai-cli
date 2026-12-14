@@ -22,7 +22,8 @@ func ConfigureHelp(root *cli.Command, args []string) ([]string, bool, error) {
 	configureGlobalFlagDescriptions(root)
 	configureHelpGroups(root)
 	root.Metadata["help-key-setup-topic"] = func(command *cli.Command) string {
-		return keySetupTopic(isAdminAPICommand(command))
+		// Cloned org actions retain their credential requirement even without an admin ancestor.
+		return keySetupTopic(command.Metadata[admin.CredentialsRequiredMetadata] == true || isAdminAPICommand(command))
 	}
 	manpages.ConfigureHelp(root)
 	configureImageHelpContent(root)
@@ -270,6 +271,30 @@ func setBriefFlagDescriptions(command *cli.Command, descriptions map[string]stri
 func configureLocalHelpContent(root *cli.Command) {
 	const formats = "Local output supports --format auto, text, or json."
 	const selection = "It does not support --transform or --raw-output."
+	if doctor := root.Command("doctor"); doctor != nil {
+		setCompleteHelpContent(doctor, clihelp.Content{
+			CompactNote: "Doctor runs offline by default. Check that you trust the base URL before using --online.",
+			Description: doctor.Description,
+			Examples: []clihelp.Example{
+				{Description: "Get the offline report as JSON.", Command: "doctor --format json"},
+				{Description: "Check direct TCP access without sending credentials.", Command: "doctor --network"},
+				{Description: "Test model listing with your API credential.", Command: "doctor --online"},
+			},
+		})
+		doctor.Metadata["help-flag-usages"] = []clihelp.FlagUsage{
+			{Owner: doctor, Names: []string{"network"},
+				Brief: "Try a direct TCP connection to the API host and port. No HTTP, authentication, or service health checks."},
+			{Owner: doctor, Names: []string{"online"},
+				Brief: "Send GET /models to the configured base URL with your API credential. This tests only model listing."},
+			{Owner: root, Names: []string{"debug"}, Usage: "Doctor suppresses HTTP debug logs to protect credentials and endpoint details."},
+			{Owner: root, Names: []string{"format"}, Brief: "auto, text, or json (default: auto)",
+				Usage: "Use --format auto, text, or json. Auto adapts to your terminal. Text always prints one line per check. " +
+					"With --format json, errors use JSON on stderr unless you set --format-error."},
+			{Owner: root, Names: []string{"format-error"}, Usage: "Choose the stderr format from " + strings.Join(OutputFormats, ", ") + ". " +
+				"With --format json, errors use JSON unless you set --format-error."},
+			{Owner: root, Names: []string{"transform", "raw-output"}, Usage: "Doctor does not support --transform or --raw-output.", Unsupported: true},
+		}
+	}
 	localFlags := map[string]string{
 		"format": formats, "transform": selection, "raw-output": selection,
 		"format-error": "", "transform-error": "",
@@ -417,6 +442,10 @@ func configureHelpGroups(root *cli.Command) {
 		{Owner: root, Names: []string{debugMaxBytesFlag}, Label: "BYTES"},
 		{Owner: root, Names: []string{debugMaxEventsFlag}, Label: "COUNT"},
 	}
+	if group := root.Command("chat:completions"); group != nil {
+		// List and export share the same metadata query flag on both routes.
+		labels = append(labels, clihelp.FlagLabel{Owner: group.Command("list"), Names: []string{"metadata"}, Label: "JSON"})
+	}
 	var visit func(*cli.Command, bool)
 	visit = func(command *cli.Command, image bool) {
 		if command.Metadata == nil {
@@ -427,6 +456,16 @@ func configureHelpGroups(root *cli.Command) {
 			resource = command.Name
 		}
 		switch resource {
+		case "admin:organization:usage":
+			if command.Command("report") != nil {
+				setCompleteHelpContent(command, clihelp.Content{
+					Description: command.Description,
+					Examples: []clihelp.Example{{
+						Description: "Completions by project for seven complete UTC days (Admin API key):",
+						Command:     "admin usage report --since 7d --activity completions",
+					}},
+				})
+			}
 		case "admin:organization:external-storage":
 			if validate := command.Command("validate"); validate != nil {
 				setCompleteHelpContent(validate, clihelp.Content{
@@ -467,7 +506,7 @@ func configureHelpGroups(root *cli.Command) {
 				setCompleteHelpContent(create, content)
 				setBriefFlagDescriptions(create, map[string]string{
 					"model":             modelBrief,
-					"input":             "Text, image, or file input.",
+					"input":             "Text, images, files, audio, or video references.",
 					"instructions":      "System or developer instructions.",
 					"stream":            "Stream the response as it is generated.",
 					"max-output-tokens": "Output token limit, including reasoning tokens.",
@@ -506,7 +545,6 @@ func configureHelpGroups(root *cli.Command) {
 		if responses != nil && (command == responses.Command("create") || command == responses.Command("compact")) {
 			for _, flag := range command.Flags {
 				if options, ok := flag.(*requestflag.Flag[map[string]any]); ok && options.Name == "image" {
-					commandLabels = append(commandLabels, clihelp.FlagLabel{Owner: command, Names: []string{"image"}, Label: "JSON"})
 					options.HideDefault = true
 					options.Usage = `Pass --image '{"context_compression":"enabled"}' or set --image.context-compression to auto, enabled, or disabled.`
 					break
@@ -514,9 +552,6 @@ func configureHelpGroups(root *cli.Command) {
 			}
 		}
 		if batchCommands != nil && (command == batchCommands.Command("create") || command == batchCommands.Command("submit")) {
-			commandLabels = append(commandLabels, clihelp.FlagLabel{
-				Owner: command, Names: []string{"metadata", "output-expires-after"}, Label: "JSON",
-			})
 			for _, flag := range command.Flags {
 				if metadata, ok := flag.(*requestflag.Flag[map[string]any]); ok && metadata.Name == "metadata" {
 					const example = "Use a JSON object, for example: --metadata '{\"scenario\":\"example\"}'.\n\n"

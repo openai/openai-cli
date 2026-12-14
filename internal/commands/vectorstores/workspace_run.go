@@ -20,7 +20,7 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func runWorkspace(parent context.Context, service Service, errorMessage func(error) string, input, output *os.File, fullScreen bool) (resultErr error) {
+func runWorkspace(parent context.Context, service Service, errorMessage func(error) string, input, output *os.File, start workspaceStart) (resultErr error) {
 	ctx, stopSignals := workspaceSignalContext(parent)
 	signalContext := ctx
 	defer func() {
@@ -71,7 +71,12 @@ func runWorkspace(parent context.Context, service Service, errorMessage func(err
 	painter := cliterminal.NewPainter(screen, cancel)
 	defer painter.Stop()
 	model := newWorkspace(ctx, service, errorMessage)
-	model.fullScreen = fullScreen
+	model.clipboard.write = storeClipboardWriter(terminal)
+	model.fullScreen = start.fullScreen
+	if start.store != nil {
+		model.directOpen = true
+		model.setStore(start.store)
+	}
 	model.decLineDrawing = cliterminal.SupportsDECLineDrawing()
 	model.width, model.height = width, height
 	model.dark = cliterminal.DarkBackground(os.Getenv("COLORFGBG"))
@@ -196,13 +201,14 @@ func (p *workspaceInline) Init() tea.Cmd {
 	p.modesActive = true
 	p.appleTerminal = os.Getenv("TERM_PROGRAM") == "Apple_Terminal" && os.Getenv("KITTY_WINDOW_ID") == ""
 	query := ansi.ResetModeTextCursorEnable + ansi.SetModeBracketedPaste
+	var probe string
 	if p.appleTerminal {
 		// Terminal.app can print the trailing p of each unsupported mode query.
 		// Reserve a row so wrapping the probe cannot scroll the saved cursor.
 		p.hardLines = true
 		if w, h := p.model.width, p.model.height; w >= 3 && h >= 2 {
 			p.wrapProbeSize = tea.WindowSizeMsg{Width: w, Height: h}
-			query += "\r\n" + ansi.CursorUp(1) + cliterminal.WrapProbe(w)
+			probe = "\r\n" + ansi.CursorUp(1) + cliterminal.WrapProbe(w)
 		}
 	} else {
 		query += ansi.RequestModeAltScreenSaveCursor + ansi.RequestModeAutoWrap
@@ -211,6 +217,11 @@ func (p *workspaceInline) Init() tea.Cmd {
 		query += ansi.RequestBackgroundColor
 	}
 	p.painter.Control(query)
+	if probe != "" {
+		// Keep the probe's carriage returns out of the ordered mode controls.
+		// The first workspace frame can replace a probe that timed out.
+		p.painter.Frame(probe)
+	}
 	return tea.Batch(p.model.Init(), tea.Tick(150*time.Millisecond, func(time.Time) tea.Msg { return workspaceWrapTimeout{} }))
 }
 

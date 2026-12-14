@@ -59,9 +59,22 @@ func configureCommandHelp(command *cli.Command, invocation, path string) {
 func commandContent(command *cli.Command, path string) (Content, bool) {
 	content, supplied := command.Metadata["help-content"].(Content)
 	if !supplied {
-		content = Content{Description: command.Description, Examples: examples[path]}
+		content = Content{Description: command.Description, Examples: examples[strings.ReplaceAll(path, ":", " ")]}
 	}
 	return content, supplied
+}
+
+// Render action prerequisites separately from the searchable description.
+// Common permission terms can otherwise hide unrelated search results.
+func writePermissionNote(out *strings.Builder, command *cli.Command, width int) {
+	note, _ := command.Metadata["help-permission-note"].(string)
+	if note == "" && command.Metadata[request.AdminCredentialsRequiredMetadata] == true {
+		note = "Set OPENAI_ADMIN_KEY for OpenAI requests."
+	}
+	if note != "" {
+		out.WriteByte('\n')
+		out.WriteString(wrapPlainDescription(terminalProse(note), "  ", width))
+	}
 }
 
 func commandHelpAtWidth(command *cli.Command, invocation, path string, width int) string {
@@ -151,6 +164,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 		out.WriteByte('\n')
 		out.WriteString(wrapDescription(note, "  ", width))
 	}
+	writePermissionNote(&out, command, width)
 	if request.RequestFileFlag(command) != nil {
 		out.WriteByte('\n')
 		out.WriteString(wrapDescription("Read JSON or YAML from a pipe with --request-file -.", "  ", width))
@@ -176,6 +190,11 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			content.Examples = append(content.Examples, Example{"Admin commands for keys and limits:", "admin"})
 		}
 		if !startup {
+			if auth := command.Command("auth"); auth != nil && !auth.Hidden {
+				if status := auth.Command("status"); status != nil && !status.Hidden {
+					content.Examples = append(content.Examples, Example{"Check the selected organization and project:", "auth status"})
+				}
+			}
 			content.Examples = append(content.Examples, Example{"List available models:", "models list"})
 			if help := command.Command("help"); help != nil && help.Command("piping") != nil {
 				content.Examples = append(content.Examples, Example{"Pipe text, files, and API requests:", "help piping"})
@@ -236,7 +255,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 			out.WriteString("\n" + heading("OUTPUT") + "\n")
 		}
 		if full {
-			out.WriteString(globalFlagIndex(flags, width))
+			out.WriteString(globalFlagIndex(command, flags, width))
 			if content.GlobalOptionsNote != "" {
 				out.WriteByte('\n')
 			}
@@ -306,6 +325,20 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 	style := commandHelpStyle(command)
 	out.WriteString(commandIntroduction(command, invocation, path, summary, width))
 
+	// Custom input notes can describe conditional requirements and forms.
+	var inputNote string
+	if content.InputNote == "" {
+		if remaining := remainingInputs(command); len(remaining) != 0 {
+			names, keys, flagNote := inputLabels(command, remaining)
+			out.WriteByte('\n')
+			out.WriteString(wrapPlainDescription("Still needed: "+names, "  ", width))
+			out.WriteString(wrapDescription(keys, "  ", width))
+			out.WriteString(wrapDescription(flagNote, "  ", width))
+		} else {
+			inputNote = synopsisInputNote(command)
+		}
+	}
+
 	native, exampleRun := commandHelpInvocations(command, invocation)
 	var example string
 	exampleTitle := "EXAMPLE"
@@ -321,11 +354,9 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		out.WriteString("\n" + style.render(style.section, exampleTitle) + "\n")
 		fmt.Fprintf(&out, "  $ %s\n", recordHelpExample(command, example, content.BashExamples))
 	}
-	if content.InputNote == "" {
-		if note := synopsisInputNote(command); note != "" {
-			out.WriteByte('\n')
-			out.WriteString(wrapDescription(note, "  ", width))
-		}
+	if inputNote != "" {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription(inputNote, "  ", width))
 	}
 	// Handwritten guidance can describe saving, interactive inputs or other
 	// operational constraints that users need before running the example.
@@ -346,6 +377,11 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 				out.WriteString(wrapPlainDescription(text, "  ", width))
 			}
 		}
+	}
+	writePermissionNote(&out, command, width)
+	if request.RequestFileFlag(command) != nil && declaredFlag(command, "dry-run") != nil {
+		out.WriteByte('\n')
+		out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
 	}
 	referenceTitle := "FULL REFERENCE"
 	rows, complete := commonFlagRows(command, example, width)
@@ -477,10 +513,13 @@ func descriptionAfterSummary(description, summary string) string {
 	return strings.TrimPrefix(description, summary+" ")
 }
 
-func globalFlagIndex(flags []cli.Flag, width int) string {
-	var names []string
+func globalFlagIndex(command *cli.Command, flags []cli.Flag, width int) string {
+	// Full help accounts for every inherited spelling, including flags the
+	// command rejects. Only the overview and completion omit those flags.
+	var names, unsupported []string
 	seen := map[string]bool{}
 	for _, flag := range flags {
+		supported := SuggestFlag(command, flag)
 		for _, name := range flag.Names() {
 			if name == "" || seen[name] {
 				continue
@@ -490,17 +529,36 @@ func globalFlagIndex(flags []cli.Flag, width int) string {
 			if len(name) == 1 {
 				prefix = "-"
 			}
-			names = append(names, prefix+name)
+			if supported {
+				names = append(names, prefix+name)
+			} else {
+				unsupported = append(unsupported, prefix+name)
+			}
 		}
 	}
-	return wrapPlainDescription(strings.Join(names, ", "), "  ", width)
+	index := wrapPlainDescription(strings.Join(names, ", "), "  ", width)
+	if len(unsupported) == 0 {
+		return index
+	}
+	var out strings.Builder
+	out.WriteString(index)
+	if index != "" {
+		out.WriteByte('\n')
+	}
+	style := commandHelpStyle(command)
+	out.WriteString(style.render(style.section, wrapPlainDescription("Unsupported for this command", "  ", width)))
+	writeFlagLabels(&out, unsupported, "    ", width)
+	return out.String()
 }
 
 var examples = map[string][]Example{
 	"org": {
 		{"List projects", "admin org projects list"},
+		{"Show API spending by project for last month (UTC)", "org costs report --period last-month"},
+		{"Show API usage by project for last month (UTC)", "org usage report --period last-month"},
 		{"Compare spending by project", "org costs report --since 30d --compare previous"},
 		{"Check project access, keys, and spend alerts", "org audit --health"},
+		{"Audit stale project API keys (replace the example UTC cutoff)", "org audit --unused-before 2026-09-01"},
 	},
 	"org projects": {
 		{"List projects", "admin org projects list"},
@@ -510,6 +568,10 @@ var examples = map[string][]Example{
 	"org keys": {
 		{"List keys by project name", "org keys list --project Reports"},
 		{"See how to preview stale keys", "org keys cleanup --help"},
+	},
+	"org usage": {
+		{"Show API usage by model for last month (UTC)", "org usage report --period last-month --group-by model"},
+		{"Show API usage by user for last month (UTC)", "org usage report --period last-month --group-by user"},
 	},
 	"admin": {
 		{"Show the active organization and project:", "auth status"},
@@ -522,8 +584,11 @@ var examples = map[string][]Example{
 		{"Return complete JSON:", "models list --format json"},
 		{"Print model IDs for a script:", "models list --transform id --raw-output"},
 	},
-	"models retrieve":   {{"Inspect a model:", "models retrieve --model gpt-5.5"}},
-	"responses create":  {{"Create a text response:", `responses create --input "Say hello"`}},
+	"models retrieve": {{"Inspect a model:", "models retrieve --model gpt-5.5"}},
+	"responses create": {
+		{"Create a text response:", `responses create --input "Say hello"`},
+		{"Extract structured data with a request file containing a JSON schema:", "responses create --request-file extract.json --answer-only"},
+	},
 	"files create":      {{"Upload an existing file:", `files create --file ./example.txt --purpose assistants`}},
 	"files upload":      {{"Upload an existing file:", `files upload --file ./example.txt --purpose assistants`}},
 	"skills create":     {{"Upload a skill from a folder containing SKILL.md:", "skills create --files ./demo-skill"}},
@@ -531,6 +596,14 @@ var examples = map[string][]Example{
 	"images inline":     {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline on":  {{"Turn automatic image previews on:", "images inline on"}},
 	"images inline off": {{"Turn automatic image previews off:", "images inline off"}},
+
+	"embeddings create":          {{"Embed two texts:", `embeddings create --model text-embedding-3-small --input-structured "[hi, bye]"`}},
+	"moderations create":         {{"Check two texts:", `moderations create --input-structured "[hi, bye]"`}},
+	"conversations create":       {{"Start with a user message:", `conversations create --item "{role: user, content: Hi}"`}},
+	"conversations items create": {{"Add a user message:", `conversations items create conv_1 --item "{role: user, content: Hi}"`}},
+	"uploads complete":           {{"Supply part IDs in file order:", "uploads complete upload_abc123 --part-id part_a --part-id part_b"}},
+	"vector-stores files create": {{"Attach an uploaded file:", "vector-stores files create vs_abc123 --file-id file-abc123"}},
+	"vector-stores search":       {{"Search for two terms:", `vector-stores search vs_abc123 --query-structured "[fees, taxes]"`}},
 }
 
 func isRequired(flag cli.Flag) bool {

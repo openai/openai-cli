@@ -48,7 +48,10 @@ type UsageAccumulator struct {
 }
 
 func NewUsageAccumulator(object, dimension string, metrics []UsageMetric, start, end int64) *UsageAccumulator {
-	fields := []string{"object", dimension}
+	fields := []string{"object"}
+	if dimension != "" {
+		fields = append(fields, dimension)
+	}
 	for _, metric := range metrics {
 		fields = append(fields, metricField(metric))
 	}
@@ -67,8 +70,11 @@ func metricField(metric UsageMetric) string {
 
 // AddPage adds validated records and returns the API continuation information.
 func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, string, error) {
-	page, err := usageObject(ctx, raw, "data", "has_more", "next_page")
+	page, err := usageObject(ctx, raw, "object", "error", "data", "has_more", "next_page")
 	if err != nil {
+		return false, "", err
+	}
+	if err := validateReportEnvelope("page", page["object"], page["error"]); err != nil {
 		return false, "", err
 	}
 	var more *bool
@@ -86,8 +92,11 @@ func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, strin
 		}
 	}
 	for _, rawBucket := range data {
-		bucket, err := usageObject(ctx, rawBucket, "results", "start_time", "end_time")
+		bucket, err := usageObject(ctx, rawBucket, "object", "error", "results", "start_time", "end_time")
 		if err != nil {
+			return false, "", err
+		}
+		if err := validateReportEnvelope("bucket", bucket["object"], bucket["error"]); err != nil {
 			return false, "", err
 		}
 		if err := a.window.validateBucket(bucket["start_time"], bucket["end_time"]); err != nil {
@@ -196,6 +205,42 @@ func (a *UsageAccumulator) Rows(ctx context.Context) ([]UsageRow, bool, error) {
 		rows = append(rows, row)
 	}
 	return rows, partial, ctx.Err()
+}
+
+// UsageTotals combines additive counts within one activity. Separate project
+// peaks can occur on different days and cannot establish an organization peak.
+func UsageTotals(ctx context.Context, rows []UsageRow, metrics []UsageMetric) (map[string]*string, error) {
+	if len(rows) < 2 {
+		return nil, nil
+	}
+	totals := make(map[string]*string, len(metrics))
+	for _, metric := range metrics {
+		if metric.Maximum {
+			return nil, nil
+		}
+		var sum, count big.Int
+		known := true
+		totals[metric.Name] = nil
+		for _, row := range rows {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			value := row.Metrics[metric.Name]
+			if value == nil {
+				known = false
+				break
+			}
+			if _, ok := count.SetString(*value, 10); !ok {
+				return nil, errors.New("invalid usage count")
+			}
+			sum.Add(&sum, &count)
+		}
+		if known {
+			value := sum.String()
+			totals[metric.Name] = &value
+		}
+	}
+	return totals, nil
 }
 
 // Decode only report fields and reject duplicate spellings for those fields.

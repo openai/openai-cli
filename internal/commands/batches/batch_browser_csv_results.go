@@ -74,7 +74,8 @@ func openBatchBrowserCSVRows(ctx context.Context, client openai.Client, options 
 }
 
 func browseBatchCSVResults(ctx context.Context, client openai.Client, options []option.RequestOption, batch gjson.Result, source string, actions *batchBrowserScreen, show func(context.Context, *batchBrowserScreen) error) (err error) {
-	if err := validateBatchCSVResults(batch); err != nil {
+	files, err := batchCSVFiles(batch)
+	if err != nil {
 		return err
 	}
 	document, err := newBatchBrowserDocument(ctx)
@@ -89,7 +90,7 @@ func browseBatchCSVResults(ctx context.Context, client openai.Client, options []
 	csvRows := &batchBrowserCSVRows{document: document}
 	// Navigation and saving share one verified join. No user file is created until requested.
 	if _, err := batchBrowserWork(ctx, "Reading CSV results", show, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, writeBatchCSVResults(ctx, client, options, batch, source, sheet, csvRows)
+		return struct{}{}, writeBatchCSVResults(ctx, client, options, files, source, sheet, csvRows)
 	}); err != nil {
 		return err
 	}

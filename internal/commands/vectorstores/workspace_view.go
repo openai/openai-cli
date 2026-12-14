@@ -206,6 +206,8 @@ func (m *workspace) reflow() {
 func (m *workspace) layoutEditor() {
 	label := managementForms[m.page]
 	switch m.page {
+	case "duplicate":
+		label = "New store name"
 	case "create":
 		label = "Store name"
 	case "upload":
@@ -241,20 +243,25 @@ func (m *workspace) layoutEditor() {
 }
 
 func (m *workspace) listRows(items []string, selected, count int, active bool, width int) []string {
-	if len(items) == 0 {
+	return m.visibleRows(len(items), selected, count, active, width, func(i int) string { return items[i] })
+}
+
+// Format only visible paths, even when a folder contains thousands of files.
+func (m *workspace) visibleRows(total, selected, count int, active bool, width int, item func(int) string) []string {
+	if total == 0 {
 		return []string{m.muted().Render("  No items yet.")}
 	}
 	count = max(1, count)
-	if len(items) > count && count > 1 {
+	if total > count && count > 1 {
 		count-- // Keep the range indicator inside the list's row budget.
 	}
-	first := max(0, min(selected-count+1, len(items)-count))
+	first := max(0, min(selected-count+1, total-count))
 	rows := make([]string, 0, count+1)
-	for i := first; i < min(len(items), first+count); i++ {
-		rows = append(rows, m.rowWidth(items[i], active && selected == i, width))
+	for i := first; i < min(total, first+count); i++ {
+		rows = append(rows, m.rowWidth(item(i), active && selected == i, width))
 	}
-	if len(items) > count && count > 1 {
-		rows = append(rows, m.muted().Render(fmt.Sprintf("  %d–%d of %d", first+1, min(len(items), first+count), len(items))))
+	if total > count && count > 1 {
+		rows = append(rows, m.muted().Render(fmt.Sprintf("  %d–%d of %d", first+1, min(total, first+count), total)))
 	}
 	return rows
 }
@@ -325,6 +332,11 @@ func (m *workspace) View() tea.View {
 	switch m.page {
 	case "stores", "filter":
 		lines = m.storeLines(lines, footer)
+	case "duplicate":
+		lines = append(lines, m.heading("Duplicate store"))
+		lines = append(lines, m.editorLines("New store name")...)
+		lines = append(lines, m.muted().Render("Reindexing may add storage costs."))
+		footer = "Enter review · Esc cancel"
 	case "create":
 		lines = append(lines, m.editorLines("Store name")...)
 		lines = append(lines, m.divider())
@@ -340,6 +352,10 @@ func (m *workspace) View() tea.View {
 		lines, footer = m.uploadLines(lines)
 	case "files", "batchfiles":
 		lines, footer = m.fileListLines(lines)
+	case "upload-batches":
+		lines, footer = m.uploadBatchLines(lines)
+	case "upload-review":
+		lines, footer = m.uploadReviewLines(lines)
 	case "browse":
 		lines, footer = m.browserLines(lines)
 	case "passage":
@@ -359,7 +375,7 @@ func (m *workspace) View() tea.View {
 		count := m.passageRows()
 		offset := min(m.offset, max(0, len(m.passageLines)-count))
 		lines = append(lines, m.passageLines[offset:min(len(m.passageLines), offset+count)]...)
-		footer = passageFooter
+		footer = m.documentFooter()
 	default:
 		body, hint := m.managementLines()
 		lines = append(lines, body...)
@@ -367,11 +383,11 @@ func (m *workspace) View() tea.View {
 			footer = hint
 		}
 	}
-	if m.note != "" {
+	if m.note != "" || m.clipboard.notice != "" {
 		note := m.feedbackLines()
 		for i := range note {
 			style := m.muted()
-			if i == 0 && m.lastErr != nil {
+			if i == 0 && m.lastErr != nil && m.clipboard.notice == "" {
 				style = m.statusStyle("failed")
 			}
 			note[i] = style.Render(note[i])
@@ -383,6 +399,9 @@ func (m *workspace) View() tea.View {
 
 func (m *workspace) feedbackLines() []string {
 	message, _ := m.storeFeedback()
+	if m.clipboard.notice != "" {
+		message = m.clipboard.notice
+	}
 	if message == "" {
 		return nil
 	}
@@ -408,7 +427,7 @@ func (m *workspace) feedbackLines() []string {
 
 func (m *workspace) passageRows() int {
 	if m.page == "document" {
-		return max(1, m.contentRows(passageFooter)-3-len(m.feedbackLines()))
+		return max(1, m.contentRows(m.documentFooter())-3-len(m.feedbackLines()))
 	}
 	return max(1, m.contentRows(searchPassageFooter)-4-len(m.feedbackLines()))
 }

@@ -31,7 +31,7 @@ func TestBatchBrowserRecordNavigationReusesSnapshotAndPreservesSelection(t *test
 	step := 0
 	command.Action = func(ctx context.Context, cmd *cli.Command) error {
 		client := openai.NewClient(w.options.DefaultRequestOptions(cmd)...)
-		return w.browseBatchRecords(ctx, cmd, client, nil, gjson.Parse(`{"id":"batch_one","input_file_id":"file_input"}`), "input", newBatchBrowserActions("batch_one"), func(ctx context.Context, screen *batchBrowserScreen) error {
+		return w.browseBatchRecords(ctx, cmd, client, nil, gjson.Parse(`{"id":"batch_one","input_file_id":"file_input"}`), "input", "file_input", newBatchBrowserActions("batch_one"), func(ctx context.Context, screen *batchBrowserScreen) error {
 			var content bytes.Buffer
 			if screen.document != nil {
 				require.NoError(t, screen.document.writeTo(ctx, &content))
@@ -116,7 +116,7 @@ func TestBatchBrowserRecordPreviewJoinsReaderBeforeFullOrExit(t *testing.T) {
 			command.Action = func(ctx context.Context, cmd *cli.Command) error {
 				client := openai.NewClient(w.options.DefaultRequestOptions(cmd)...)
 				first := true
-				return w.browseBatchRecords(ctx, cmd, client, nil, gjson.Parse(`{"id":"batch_one","input_file_id":"input"}`), "input", newBatchBrowserActions("batch_one"), func(_ context.Context, m *batchBrowserScreen) error {
+				return w.browseBatchRecords(ctx, cmd, client, nil, gjson.Parse(`{"id":"batch_one","input_file_id":"input"}`), "input", "input", newBatchBrowserActions("batch_one"), func(_ context.Context, m *batchBrowserScreen) error {
 					if !first {
 						m.chosen = "back"
 						return nil

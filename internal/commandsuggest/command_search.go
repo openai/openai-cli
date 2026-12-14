@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Search returns declared candidates in the same order as the interactive picker.
+// Search ranks typed queries and returns the alphabetical catalog for empty input.
 func Search(candidates []Candidate, query string) []Candidate {
 	indices := newSearchIndex(candidates).search(query)
 	matches := make([]Candidate, 0, len(indices))
@@ -24,6 +24,7 @@ type searchIndex struct {
 	candidates []Candidate
 	entries    []searchEntry
 	browse     []int
+	workflows  []int
 	catalog    bool
 	help       *helpIndex
 	optionHelp *helpIndex
@@ -61,6 +62,9 @@ func newSearchIndex(candidates []Candidate) *searchIndex {
 			routeWords: strings.FieldsFunc(candidate.path, func(r rune) bool { return !searchWordRune(r) }),
 			length:     utf8.RuneCountInString(command),
 		}
+		if candidate.Workflow != nil {
+			index.workflows = append(index.workflows, i)
+		}
 		if cmd := candidate.definition; cmd != nil {
 			if index.verbs == nil {
 				index.verbs = make(map[string]bool)
@@ -85,6 +89,9 @@ func newSearchIndex(candidates []Candidate) *searchIndex {
 			index.entries[i].phrases = append(index.entries[i].phrases, phrase.indexed())
 		}
 	}
+	slices.SortFunc(index.workflows, func(a, b int) int {
+		return cmp.Compare(candidates[a].Workflow.Order, candidates[b].Workflow.Order)
+	})
 	return index
 }
 
@@ -156,12 +163,20 @@ func (index *searchIndex) search(query string) []int {
 		}
 		return slices.Compare(a.rank[:], b.rank[:])
 	})
-	if len(matches) == 0 {
-		return nil
+	var result []int
+	if len(matches) > 0 {
+		result = make([]int, len(matches))
+		for i, match := range matches {
+			result[i] = match.index
+		}
 	}
-	result := make([]int, len(matches))
-	for i, match := range matches {
-		result[i] = match.index
+	// Partial workflow titles must not prevent natural queries, typo
+	// recovery or help matches. Add them after those results.
+	for _, i := range index.workflows {
+		title := searchEntry{prose: searchableProse(index.candidates[i].Workflow.Title)}
+		if len(words) > 0 && title.rankWords(query, words, &[6]int{}) && !slices.Contains(result, i) {
+			result = append(result, i)
+		}
 	}
 	return result
 }
@@ -211,6 +226,8 @@ func (index *searchIndex) literalMatches(query string, words []string, direction
 		match := searchMatch{index: i}
 		if candidate.path != "" && candidate.path == route {
 			match.task = literalRoute
+		} else if candidate.Workflow != nil && strings.EqualFold(candidate.Workflow.Title, query) {
+			match.task = exactTask
 		} else if len(words) > 1 {
 			for _, phrase := range entry.phrases {
 				match.task = max(match.task, phrase.match(query, words))
@@ -293,16 +310,20 @@ func pluralPair(a, b string) bool {
 // Relax conversational wording only when the literal search found nothing.
 // Retain directions such as "to" and never reinterpret flags or shell syntax.
 func taskQuery(query string) string {
-	for _, r := range query {
-		if !searchWordRune(r) && r != ' ' && r != '-' && r != '?' {
-			return query
-		}
-	}
 	if strings.HasPrefix(query, "-") || strings.Contains(query, " -") {
 		return query
 	}
+	// Match possessives such as "last month's spending" only after a literal miss.
+	original := query
+	query = strings.ReplaceAll(query, "'s ", " ")
+	query = strings.ReplaceAll(query, "’s ", " ")
+	for _, r := range query {
+		if !searchWordRune(r) && r != ' ' && r != '-' && r != '?' {
+			return original
+		}
+	}
 	query = strings.TrimSuffix(query, "?")
-	for _, prefix := range []string{"how do i ", "how can i ", "i want to ", "please "} {
+	for _, prefix := range []string{"how do i ", "how can i ", "i want to ", "please ", "what was my ", "what was our "} {
 		query = strings.TrimPrefix(query, prefix)
 	}
 	words := strings.Fields(strings.ReplaceAll(query, "-", " "))

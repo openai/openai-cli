@@ -70,27 +70,19 @@ func (w workflow) handleBatchResults(ctx context.Context, command *cli.Command) 
 
 // showBatchRecords shares the stored-record workflow with the interactive browser.
 func (w workflow) showBatchRecords(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption, batchID, selection, filter string, match bool) (err error) {
-	batch, err := client.Batches.Get(ctx, batchID, options...)
+	batch, fileID, err := getBatchFile(ctx, client, options, batchID, selection)
 	if err != nil {
 		return err
 	}
-	if batch == nil {
-		return batchError("The API returned no batch object. Retrieve the batch again to check its file IDs.")
-	}
-	fileID := batch.OutputFileID
-	if selection == "input" {
-		fileID = batch.InputFileID
-	} else if selection == "error" {
-		fileID = batch.ErrorFileID
-	}
-	if fileID == "" {
-		return batchError("The batch has no selected file available. Retrieve the batch to check its status and file IDs.")
-	}
-	if match && batch.InputFileID == "" {
-		return batchError("The batch has no input file available for matching. Omit --match-input to inspect results alone.")
-	}
 	if !match {
-		return w.showStreamedBatchRecords(ctx, command, client, options, batch.ID, fileID, selection, filter)
+		return w.showStreamedBatchRecords(ctx, command, client, options, batchID, fileID, selection, filter)
+	}
+	inputID, err := batchFileID(batch, "input")
+	if err != nil {
+		return err
+	}
+	if inputID == "" {
+		return batchError("The batch has no input file available for matching. Omit --match-input to inspect results alone.")
 	}
 	store, err := newBatchRecordStore(ctx)
 	if err != nil {
@@ -100,15 +92,13 @@ func (w workflow) showBatchRecords(ctx context.Context, command *cli.Command, cl
 	if err := readBatchRecordsFile(ctx, client, options, fileID, selection, filter, false, match, store); err != nil {
 		return err
 	}
-	if match {
-		if err := readBatchRecordsFile(ctx, client, options, batch.InputFileID, "input", filter, true, true, store); err != nil {
-			return err
-		}
+	if err := readBatchRecordsFile(ctx, client, options, inputID, "input", filter, true, true, store); err != nil {
+		return err
 	}
 	return w.presentBatchRecords(ctx, command, RecordOutput{
-		WriteJSON:     func(writer io.Writer) error { return store.writeJSON(writer, batch.ID, selection, fileID, match) },
+		WriteJSON:     func(writer io.Writer) error { return store.writeJSON(writer, batchID, selection, fileID, match) },
 		TemporaryFile: store.temporaryFile,
-		BatchID:       batch.ID, File: selection, FileID: fileID,
+		BatchID:       batchID, File: selection, FileID: fileID,
 		Visit: func(visit func(RecordItem) error) error { return store.visitRecords(selection, match, visit) },
 	})
 }

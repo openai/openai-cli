@@ -230,9 +230,6 @@ func TestMainUsageReportRejectsAmbiguousCounts(t *testing.T) {
 }
 
 func TestMainUsageReportInterruptCancelsPaging(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("os.Process.Signal cannot send os.Interrupt on Windows")
-	}
 	ready := make(chan struct{})
 	canceled := make(chan struct{})
 	server, requests := usageReportFixture(t, "completions", "project_id", func(w http.ResponseWriter, r *http.Request) {
@@ -244,11 +241,20 @@ func TestMainUsageReportInterruptCancelsPaging(t *testing.T) {
 		<-r.Context().Done()
 		close(canceled)
 	})
+	checkUsageInterrupt(t, server, ready, canceled, usageReportArgs("--activity", "completions", "--format", "json"))
+	require.EqualValues(t, 2, requests.Load())
+}
+
+func checkUsageInterrupt(t *testing.T, server *httptest.Server, ready, canceled <-chan struct{}, command []string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("os.Process.Signal cannot send os.Interrupt on Windows")
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	binary, err := os.Executable()
 	require.NoError(t, err)
-	args := append([]string{"-test.run=^TestMainDispatchProcess$", "--"}, usageReportArgs("--activity", "completions", "--format", "json")...)
+	args := append([]string{"-test.run=^TestMainDispatchProcess$", "--"}, command...)
 	child := exec.CommandContext(ctx, binary, args...)
 	child.Env = append(usageReportEnv(server), "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1")
 	var stdout, stderr bytes.Buffer
@@ -279,7 +285,6 @@ func TestMainUsageReportInterruptCancelsPaging(t *testing.T) {
 	require.ErrorAs(t, err, &exit)
 	require.Equal(t, 130, exit.ExitCode(), "stderr=%q", stderr.String())
 	require.Empty(t, stdout.String())
-	require.EqualValues(t, 2, requests.Load())
 	select {
 	case <-canceled:
 	case <-ctx.Done():

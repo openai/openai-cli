@@ -159,6 +159,7 @@ func TestMainShellBinaryStdinAndLiteralPaths(t *testing.T) {
 		field string
 	}{
 		{"files", []string{"files", "create", "--purpose", "user_data"}, "file"},
+		{"upload part", []string{"uploads", "parts", "create", "upload-test"}, "data"},
 		{"transcription", []string{"audio", "transcriptions", "create", "--model", "whisper-1"}, "file"},
 		{"translation", []string{"audio", "translations", "create", "--model", "whisper-1"}, "file"},
 	} {

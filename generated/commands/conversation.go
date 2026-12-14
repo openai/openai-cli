@@ -20,10 +20,11 @@ var conversationsCreate = cli.Command{
 	Usage:   "Create a conversation.",
 	Suggest: true,
 	Flags: []cli.Flag{
-		&requestflag.Flag[any]{
-			Name:     "item",
-			Usage:    "Initial items to include in the conversation context. You may add up to 20 items at a time.",
-			BodyPath: "items",
+		&requestflag.Flag[[]map[string]any]{
+			Name:                "item",
+			Usage:               "Initial items to include in the conversation context. You may add up to 20 items at a time.",
+			BodyPath:            "items",
+			NullableObjectArray: true,
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",

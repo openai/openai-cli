@@ -47,7 +47,7 @@ func TestMainStartupHelpReturnsWithoutInput(t *testing.T) {
 				if !found || !strings.Contains(examples, "openai admin") {
 					t.Fatalf("missing startup examples: %q", plain)
 				}
-				for _, command := range []string{"openai models list", "openai help piping"} {
+				for _, command := range []string{"openai auth status", "openai models list", "openai help piping"} {
 					if strings.Contains(examples, command) != test.usage {
 						t.Errorf("example %q visibility must be %t: %q", command, test.usage, examples)
 					}

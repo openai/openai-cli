@@ -26,6 +26,7 @@ import (
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -53,12 +54,13 @@ func ReportCommand(options Options) *cli.Command {
 			"help-content": clihelp.Content{
 				Description: "Requires an organization Admin API key and reads every page. Defaults to all usage activities " +
 					"for the last 30 complete UTC days, grouped by project. Select one with --activity. " +
-					"Missing measures remain unknown. " +
+					"Terminal project reports look up names when permitted. Redirect for IDs. " +
 					"Use --format json or --export csv for machine-readable output.",
 				Examples: []clihelp.Example{{Description: "Report the last 30 complete UTC days:", Command: "admin usage report --since 30d --group-by project"}},
 			},
 		},
 		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "period", Usage: "Use last-month for the previous UTC calendar month", OnlyOnce: true},
 			&cli.StringFlag{Name: "since", Usage: "Relative range of complete UTC days, such as 30d (default)", OnlyOnce: true},
 			&cli.StringFlag{Name: "from", Usage: "Inclusive UTC start date (YYYY-MM-DD)", OnlyOnce: true},
 			&cli.StringFlag{Name: "to", Usage: "Exclusive UTC end date (YYYY-MM-DD)", OnlyOnce: true},
@@ -71,14 +73,15 @@ func ReportCommand(options Options) *cli.Command {
 }
 
 type report struct {
-	From       string           `json:"from"`
-	To         string           `json:"to"`
-	Timezone   string           `json:"timezone"`
-	StartTime  int64            `json:"start_time"`
-	EndTime    int64            `json:"end_time"`
-	GroupBy    string           `json:"group_by"`
-	Partial    bool             `json:"partial"`
-	Activities []activityReport `json:"activities"`
+	From         string           `json:"from"`
+	To           string           `json:"to"`
+	Timezone     string           `json:"timezone"`
+	StartTime    int64            `json:"start_time"`
+	EndTime      int64            `json:"end_time"`
+	GroupBy      string           `json:"group_by"`
+	Partial      bool             `json:"partial"`
+	Activities   []activityReport `json:"activities"`
+	projectNames map[string]string
 }
 
 type activityReport struct {
@@ -110,18 +113,9 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 	if activityName != "all" && !activity.supportsGroup(group) {
 		return &commands.LocalError{Message: fmt.Sprintf("%s usage supports --group-by %s", activityName, strings.ReplaceAll(activity.groupings, " ", ", "))}
 	}
-	from, to, since := command.String("from"), command.String("to"), command.String("since")
-	for _, name := range []string{"from", "to", "since"} {
-		if command.IsSet(name) && command.String(name) == "" {
-			return &commands.LocalError{Message: "--" + name + " requires a value"}
-		}
-	}
-	if from == "" && to == "" && since == "" {
-		since = "30d"
-	}
-	from, to, err = reporting.ResolveDates(from, to, since, time.Now())
+	from, to, err := reportDates(command)
 	if err != nil {
-		return &commands.LocalError{Message: err.Error(), Cause: err}
+		return err
 	}
 	start, err := time.Parse(time.DateOnly, from)
 	if err != nil {
@@ -142,6 +136,66 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 		From: from, To: to, Timezone: "UTC", StartTime: start.Unix(), EndTime: end.Unix(),
 		GroupBy: group,
 	}
+	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
+	names := activityNames
+	if activityName != "all" {
+		names = []string{activityName}
+	}
+	err = withReportInterrupts(parent, func(ctx context.Context) error {
+		if err := collectActivities(ctx, client, options, names, dimension, &result); err != nil {
+			return err
+		}
+		secrets := request.ConfiguredCredentials(root, os.LookupEnv)
+		var ids map[string]bool
+		if format == "text" && dimension == "project_id" && terminal.IsWriterTerminal(root.Writer) {
+			ids = make(map[string]bool)
+		}
+		for _, section := range result.Activities {
+			for _, row := range section.Rows {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				id := valueOr(row.GroupID, "")
+				if request.ReflectsCredential(id, secrets) {
+					return &commands.LocalError{Message: "The Usage API returned an invalid report label. The CLI wrote no report. " +
+						"Check any --base-url or OPENAI_BASE_URL override before retrying."}
+				}
+				if ids != nil && id != "" {
+					ids[id] = true
+				}
+			}
+		}
+		if len(ids) > 0 {
+			result.projectNames = admin.ReportProjectNames(ctx, command, client.Admin.Organization.Projects, options, ids)
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		return err
+	}
+	if err := writeReport(parent, root.Writer, format, dimension, result); err != nil {
+		return &commands.LocalError{Message: "Could not write the usage report. Check the output file or pipe.", Cause: err}
+	}
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	for _, summary := range result.Activities {
+		if summary.Status != "unavailable" {
+			return nil
+		}
+	}
+	return &commands.LocalError{Message: "No usage activities were available. Check the selected organization, Admin key permissions, and grouping."}
+}
+
+func reportDates(command *cli.Command) (string, string, error) {
+	from, to, err := reporting.ResolveDates(command, "30d")
+	if err != nil {
+		return "", "", &commands.LocalError{Message: err.Error(), Cause: err}
+	}
+	return from, to, nil
+}
+
+func withReportInterrupts(parent context.Context, collect func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	interrupts := make(chan os.Signal, 1)
@@ -159,12 +213,7 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 		<-drained
 	})
 	defer stop()
-	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
-	names := activityNames
-	if activityName != "all" {
-		names = []string{activityName}
-	}
-	err = collectActivities(ctx, client, options, names, dimension, &result)
+	err := collect(ctx)
 	// Drain delivered interrupts and restore normal handling before writing to stdout.
 	stop()
 	if err == nil {
@@ -174,21 +223,7 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 	if interrupted && errors.Is(err, context.Canceled) {
 		return &reportInterrupt{err}
 	}
-	if err != nil {
-		return err
-	}
-	if err := writeReport(parent, root.Writer, format, dimension, result); err != nil {
-		return &commands.LocalError{Message: "Could not write the usage report. Check the output file or pipe.", Cause: err}
-	}
-	if err := parent.Err(); err != nil {
-		return err
-	}
-	for _, summary := range result.Activities {
-		if summary.Status != "unavailable" {
-			return nil
-		}
-	}
-	return &commands.LocalError{Message: "No usage activities were available. Check the selected organization, Admin key permissions, and grouping."}
+	return err
 }
 
 type reportInterrupt struct{ error }
@@ -228,7 +263,7 @@ func collectActivities(ctx context.Context, client openai.Client, options []opti
 			if err != nil {
 				reason := activityUnavailable(err)
 				if len(names) == 1 || reason == "" {
-					return usageReadFailure(name, err)
+					return reportReadFailure(name+" usage", err)
 				}
 				summary.Status, summary.Reason = "unavailable", reason
 			} else {
@@ -260,12 +295,12 @@ func activityUnavailable(err error) string {
 	return ""
 }
 
-func usageReadFailure(activity string, err error) error {
+func reportReadFailure(source string, err error) error {
 	var apiError *openai.Error
 	if !errors.As(err, &apiError) {
 		return err
 	}
-	message := fmt.Sprintf("Could not read %s usage (HTTP %d). No report was written.", activity, apiError.StatusCode)
+	message := fmt.Sprintf("Could not read %s (HTTP %d). No report was written.", source, apiError.StatusCode)
 	switch apiError.StatusCode {
 	case http.StatusUnauthorized:
 		message += " Check the Admin API key and any explicit Authorization header."
@@ -282,8 +317,10 @@ func readUsage(ctx context.Context, client openai.Client, options []option.Reque
 		option.WithQuery("end_time", strconv.FormatInt(end, 10)),
 		option.WithQuery("bucket_width", "1d"),
 		option.WithQuery("limit", "31"),
-		option.WithQuery("group_by[]", dimension),
 	)
+	if dimension != "" {
+		request = append(request, option.WithQuery("group_by[]", dimension))
+	}
 	accumulator := transform.NewUsageAccumulator(activity.object, dimension, activity.metrics, start, end)
 	seen := map[string]bool{}
 	cursor := ""
@@ -292,12 +329,16 @@ func readUsage(ctx context.Context, client openai.Client, options []option.Reque
 			return nil, false, err
 		}
 		var raw []byte
+		var response *http.Response
 		pageOptions := append([]option.RequestOption{}, request...)
-		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw))
+		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 		if cursor != "" {
 			pageOptions = append(pageOptions, option.WithQuery("page", cursor))
 		}
 		if err := activity.request(&client.Admin.Organization.Usage, ctx, pageOptions...); err != nil {
+			return nil, false, err
+		}
+		if err := reporting.CheckPageStatus("Usage", response); err != nil {
 			return nil, false, err
 		}
 		more, next, err := accumulator.AddPage(ctx, raw)
@@ -326,7 +367,12 @@ func writeReport(ctx context.Context, destination io.Writer, format, dimension s
 	case "csv":
 		return writeCSV(ctx, out, terminal.IsWriterTerminal(destination), dimension, result.Activities)
 	}
-	if _, err := fmt.Fprintf(out, "Period: %s to %s UTC (end exclusive)\n", result.From, result.To); err != nil {
+	tty := terminal.IsWriterTerminal(destination)
+	period := result.From + " to " + result.To + " UTC (end exclusive)"
+	if tty {
+		period = reporting.DateRange(result.StartTime, result.EndTime, "UTC")
+	}
+	if _, err := fmt.Fprintln(out, "Period:", period); err != nil {
 		return err
 	}
 	if result.Partial {
@@ -335,14 +381,14 @@ func writeReport(ctx context.Context, destination io.Writer, format, dimension s
 		}
 	}
 	for _, summary := range result.Activities {
-		if err := writeActivity(ctx, out, dimension, summary); err != nil {
+		if err := writeActivity(ctx, out, dimension, summary, tty, result.projectNames); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeActivity(ctx context.Context, out io.Writer, dimension string, summary activityReport) error {
+func writeActivity(ctx context.Context, out io.Writer, dimension string, summary activityReport, tty bool, projectNames map[string]string) error {
 	if _, err := fmt.Fprintf(out, "\nUsage: %s\n", summary.Activity); err != nil {
 		return err
 	}
@@ -356,11 +402,27 @@ func writeActivity(ctx context.Context, out io.Writer, dimension string, summary
 	}
 	activity := activities[summary.Activity]
 	table := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	if tty && dimension == "project_id" {
+		dimension = "project"
+	}
 	header := []string{strings.ToUpper(strings.ReplaceAll(dimension, "_", " "))}
 	for _, metric := range activity.metrics {
 		header = append(header, strings.ToUpper(strings.ReplaceAll(metric.Name, "_", " ")))
 	}
 	if _, err := fmt.Fprintln(table, strings.Join(header, "\t")); err != nil {
+		return err
+	}
+	writeRow := func(group string, counts map[string]*string) error {
+		record := []string{group}
+		for _, metric := range activity.metrics {
+			value := counts[metric.Name]
+			if tty && value != nil {
+				record = append(record, reporting.Digits(*value))
+			} else {
+				record = append(record, valueOr(value, "unknown"))
+			}
+		}
+		_, err := fmt.Fprintln(table, strings.Join(record, "\t"))
 		return err
 	}
 	for _, row := range summary.Rows {
@@ -369,17 +431,31 @@ func writeActivity(ctx context.Context, out io.Writer, dimension string, summary
 		}
 		group := "(unattributed)"
 		if row.GroupID != nil {
-			group = safeCell(*row.GroupID)
+			group = *row.GroupID
+			if name := projectNames[group]; name != "" {
+				group = name
+			}
+			if tty {
+				group = reporting.GroupLabel(group)
+			}
+			group = safeCell(group)
 			if group == "" {
 				group = "(empty ID)"
 			}
 		}
-		record := []string{group}
-		for _, metric := range activity.metrics {
-			record = append(record, valueOr(row.Metrics[metric.Name], "unknown"))
-		}
-		if _, err := fmt.Fprintln(table, strings.Join(record, "\t")); err != nil {
+		if err := writeRow(group, row.Metrics); err != nil {
 			return err
+		}
+	}
+	if tty {
+		totals, err := transform.UsageTotals(ctx, summary.Rows, activity.metrics)
+		if err != nil {
+			return err
+		}
+		if totals != nil {
+			if err := writeRow("Total", totals); err != nil {
+				return err
+			}
 		}
 	}
 	return table.Flush()

@@ -118,7 +118,7 @@ func TestMainHelpForOneFlag(t *testing.T) {
 	for _, tc := range []struct{ help, flag, want string }{
 		{"-h", "--model", "Model ID."},
 		{"--help", "--stream", "Default: false"},
-		{"-h", "--input", "Text, image, or file inputs"},
+		{"-h", "--input", "Text, image, file, audio, or video inputs"},
 	} {
 		t.Run(tc.flag, func(t *testing.T) {
 			got := runMainDispatch(t, "bash", "openai", "responses", "create", tc.help, tc.flag)
@@ -322,8 +322,8 @@ func TestMainBriefFlagDescriptionsFollowCommandAliases(t *testing.T) {
 	for _, tc := range []struct{ route, flag, brief, detail string }{
 		{"chat completions create", "--stream", "Stream the reply as it is generated.", "server-sent events"},
 		{"chat:completions create", "--stream", "Stream the reply as it is generated.", "server-sent events"},
-		{"beta responses create", "--input", "Text, image, or file input.", "inputs to the model, used to generate a response."},
-		{"beta:responses create", "--input", "Text, image, or file input.", "inputs to the model, used to generate a response."},
+		{"beta responses create", "--input", "Text, images, files, audio, or video references.", "Audio parts are accepted only in a user message's content array."},
+		{"beta:responses create", "--input", "Text, images, files, audio, or video references.", "Audio parts are accepted only in a user message's content array."},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
 			path := append([]string{"openai"}, strings.Fields(tc.route)...)

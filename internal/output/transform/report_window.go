@@ -10,6 +10,19 @@ type reportWindow struct {
 	start, end int64
 }
 
+// Older responses can omit the discriminator. An explicit error or a different
+// object type is never evidence of an empty page or bucket.
+func validateReportEnvelope(want string, object, failure json.RawMessage) error {
+	if failure != nil && !bytes.Equal(failure, []byte("null")) {
+		return errors.New("report contains an API error")
+	}
+	var kind string
+	if object != nil && (json.Unmarshal(object, &kind) != nil || kind != want) {
+		return errors.New("unexpected report object type")
+	}
+	return nil
+}
+
 // Some responses omit bucket metadata. Check each boundary the API supplies.
 func (w reportWindow) validateBucket(start, end json.RawMessage) error {
 	var from, to int64

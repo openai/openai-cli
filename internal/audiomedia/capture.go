@@ -53,7 +53,8 @@ func captureArguments(platform, device string) ([]string, error) {
 			device = "default"
 		}
 		// The empty video selector before the colon requests audio only.
-		args = append(args, "-f", "avfoundation", "-i", ":"+device)
+		// AVFoundation describes its PCM stream in the header. Limit the extra probe.
+		args = append(args, "-f", "avfoundation", "-probesize", "32", "-i", ":"+device)
 	case "linux":
 		if device == "" {
 			device = "default"

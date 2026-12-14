@@ -4,9 +4,58 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/commands/auth"
+	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
+
+func TestSchemaSkipsFirstRunSetup(t *testing.T) {
+	root := audioFirstRunTestRoot()
+	root.Version = "1.0"
+	schema.Register(root, schema.Options{})
+	for _, args := range [][]string{
+		{"openai", "schema", "generate"},
+		{"openai", "--format", "json", "schema", "check"},
+		{"openai", "--version=false", "schema", "check"},
+		{"openai", "-v=false", "schema", "generate"},
+		{"openai", "help", "schema", "check"},
+	} {
+		require.True(t, skipFirstRunSetup(root, args), "%q", args)
+	}
+	require.False(t, skipFirstRunSetup(root, []string{"openai", "--project", "schema", "models", "list"}))
+	root.HideVersion = true
+	require.False(t, skipFirstRunSetup(root, []string{"openai", "--version=false", "schema", "check"}))
+	root.HideVersion = false
+	root.Flags = append(root.Flags, &cli.StringFlag{Name: "version"})
+	require.False(t, skipFirstRunSetup(root, []string{"openai", "-v=false", "schema", "check"}))
+}
+
+func TestDoctorSkipsFirstRunSetup(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := audioFirstRunTestRoot()
+	auth.RegisterDoctor(root, GetDefaultRequestOptions)
+	for _, tc := range []struct {
+		args []string
+		skip bool
+	}{
+		{[]string{"openai", "doctor"}, true},
+		{[]string{"openai", "--format", "json", "doctor", "--network"}, true},
+		{[]string{"openai", "--project", "synthetic", "doctor", "extra"}, true},
+		{[]string{"openai", "doctor", "--unknown"}, true},
+		{[]string{"openai", "doctor", "--help"}, true},
+		{[]string{"openai", "doctor", "-h", "--network"}, true},
+		{[]string{"openai", "--project", "synthetic", "help", "doctor"}, true},
+		{[]string{"openai", "help", "--all", "doctor"}, true},
+		{[]string{"openai", "--all", "--help", "doctor"}, true},
+		{[]string{"openai", "--project", "doctor", "models", "list"}, false},
+		{[]string{"openai", "--project=doctor", "help", "models", "list"}, false},
+		{[]string{"openai", "--help", "--", "doctor"}, false},
+	} {
+		_, _, err := ConfigureHelp(root, tc.args)
+		require.NoError(t, err)
+		require.Equal(t, tc.skip, skipFirstRunSetup(root, tc.args), "%q", tc.args)
+	}
+}
 
 func TestAuthStatusSkipsFirstRunSetupByDeclaredCommand(t *testing.T) {
 	root := audioFirstRunTestRoot()

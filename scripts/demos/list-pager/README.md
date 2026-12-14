@@ -131,3 +131,23 @@ The previous default printed all 30 records. The new default shows ten rows, the
 Space requests the second API page. Back returns to the first ten rows from the cache.
 The GIF also shows `--browse=false` printing all 30 rows without waiting.
 The title bar labels each capture. The terminal contents and footer come from the CLI.
+
+## Copy an ID from an interactive list
+
+Use a test project with at least two vector stores.
+
+1. Run `openai vector-stores list --pager`.
+2. Press Down to move the `>` marker to the second store.
+3. Press `c` to copy its full ID.
+4. Press `q` to return to the shell.
+
+The demo uses three synthetic stores in a 91×7 terminal.
+It shows “Copy requested” because the terminal cannot confirm the clipboard write.
+A successful local macOS clipboard write shows “ID copied”.
+
+Run the same selection check with a local fixture on macOS or Linux.
+The test captures the clipboard request without changing your clipboard.
+
+```sh
+go test ./cmd/openai -count=1 -run '^TestMainListCommandsOpenPager$/^vector-stores_list$' -v
+```
