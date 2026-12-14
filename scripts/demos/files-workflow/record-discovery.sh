@@ -18,7 +18,7 @@ cp "$record_source/discovery-scene.sh" "$demo_runtime/scene.sh"
   echo "candidate / after commit: $demo_after_sha"
   echo 'capture: isolated Bash PTYs; offline command help; zero API requests'
   echo 'scope: asciinema/agg replay; no graphical terminal validation'
-  echo 'render: 110 columns x 54 rows; Menlo 18px; asciinema theme'
+  echo 'render: 110 columns x 34 rows; Menlo 18px; asciinema theme'
   demo_capture_metadata
   shasum -a 256 "$record_source/discovery-scene.sh" "$record_source/record-discovery.sh"
   go version -m "$demo_before"
@@ -27,13 +27,13 @@ cp "$record_source/discovery-scene.sh" "$demo_runtime/scene.sh"
 if [ -n "${DEMO_SOURCE_MANIFEST:-}" ]; then
   cp "$DEMO_SOURCE_MANIFEST" "$demo_output/source-manifest.txt"
 fi
-demo_window_size=110x54
+demo_window_size=110x34
 demo_render_options=(--renderer resvg --font-family Menlo --font-size 18 --line-height 1.2 \
   --theme asciinema --fps-cap 20 --last-frame-duration 3)
 for demo_scene in before after; do
   mkdir -p "$demo_runtime/$demo_scene-home"
-  demo_label='BEFORE: files help'
-  if [ "$demo_scene" = after ]; then demo_label='AFTER: discover upload, get, and download'; fi
+  demo_label='Before'
+  if [ "$demo_scene" = after ]; then demo_label='After'; fi
   demo_capture_scene "$demo_scene" 0 "$demo_runtime/$demo_scene" "$demo_api_url" "$demo_label" \
     "HOME=$demo_runtime/$demo_scene-home" NO_COLOR=1 FORCE_COLOR=0 GOMAXPROCS=2
 done
@@ -43,7 +43,7 @@ python3 - "$demo_output" <<'PY'
 from pathlib import Path
 import sys
 root=Path(sys.argv[1]); after=(root/'after.txt').read_text()
-required=['Upload, inspect, and download files.', 'upload', 'get', 'download', 'files upload "upload space.txt" --purpose user_data', 'files get file-example', 'files download file-example --output "downloaded copy.txt"']
+required=['Upload, inspect, and download files.', 'upload', 'get', 'download', 'files upload "sample file.jsonl" --purpose batch', 'files get file-example', 'files download file-example --output "downloaded copy.txt"']
 for value in required:
  if value not in after: raise SystemExit('Missing discovery output: '+value)
 if 'Existing create, retrieve, and content commands remain available.' not in ' '.join(after.split()):
