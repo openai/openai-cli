@@ -469,6 +469,9 @@ func (m *workspace) completeManagement(msg workMessage) (tea.Cmd, bool) {
 	switch msg.kind {
 	case "update-store":
 		m.setStore(msg.store)
+		if m.renameFromList {
+			return m.returnToStoreList("Store updated."), true
+		}
 		return m.enterWithNote("manage", "Store updated."), true
 	case "delete-store":
 		id := m.store.ID

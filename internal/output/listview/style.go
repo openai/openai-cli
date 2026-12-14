@@ -1,10 +1,14 @@
 package listview
 
 import (
+	"io"
+	"os"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/term"
+	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/terminal"
 )
 
@@ -13,17 +17,19 @@ type Style struct {
 	profile colorprofile.Profile
 	accent  lipgloss.Style
 	muted   lipgloss.Style
+	warning string
 }
 
 // NewStyle uses the same normal-weight blue and secondary colors as command help.
 func NewStyle(profile colorprofile.Profile, dark bool) Style {
-	accent, muted := "#3159BC", "#657087"
+	accent, muted, warning := "#3159BC", "#657087", "#885B14"
 	if dark {
-		accent, muted = "#8AA8FF", "#A4ACC2"
+		accent, muted, warning = "#8AA8FF", "#A4ACC2", "#E2BC79"
 	}
 	return Style{profile: profile,
-		accent: lipgloss.NewStyle().Foreground(lipgloss.Color(accent)),
-		muted:  lipgloss.NewStyle().Foreground(lipgloss.Color(muted)),
+		accent:  lipgloss.NewStyle().Foreground(lipgloss.Color(accent)),
+		muted:   lipgloss.NewStyle().Foreground(lipgloss.Color(muted)),
+		warning: warning,
 	}
 }
 
@@ -45,6 +51,15 @@ func NewHeadingStyle(profile colorprofile.Profile, hint string) Style {
 	return style
 }
 
+// ReportStyle applies the help palette only at the final terminal sink.
+func ReportStyle(dst io.Writer) Style {
+	fd, ok := dst.(interface{ Fd() uintptr })
+	if !ok || !term.IsTerminal(fd.Fd()) || !output.UseColors(true) || os.Getenv("TERM") == "dumb" || os.Getenv("CLICOLOR") == "0" {
+		return Style{}
+	}
+	return NewHeadingStyle(colorprofile.Env(os.Environ()), os.Getenv("COLORFGBG"))
+}
+
 // Table colors only the header of a nonempty table, preserving every data row.
 func (s Style) Table(content string) string {
 	header, rest, found := strings.Cut(content, "\n")
@@ -60,6 +75,15 @@ func (s Style) Label(label string) string { return s.render(s.accent, label) }
 // Note colors secondary text without changing its whitespace.
 func (s Style) Note(content string) string {
 	return s.render(s.muted, content)
+}
+
+// Warning uses the terminal's own yellow when its background is unknown.
+func (s Style) Warning(content string) string {
+	color := s.warning
+	if color == "" || s.profile == colorprofile.ANSI {
+		color = "3"
+	}
+	return s.render(lipgloss.NewStyle().Foreground(lipgloss.Color(color)), content)
 }
 
 // controls receives only fixed UI hints, already truncated to the terminal width.
