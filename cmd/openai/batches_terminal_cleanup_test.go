@@ -142,9 +142,17 @@ for number in [signal.SIGINT, signal.SIGTERM]:
 // Python supplies only PTY plumbing. Every child invokes production main.
 // The controller outlives the CLI; macOS session teardown can wait on unread output.
 // A separate open of the owned slave fills output without changing child fd flags.
-const batchesTerminalCleanupPTY = `
+// Share only terminal observations with schema. Batches retains its own
+// launch, signal, wait and cleanup policy.
+const batchesTerminalCleanupPTY = batchesTerminalLaunch + terminalCleanupFrame +
+	batchesTerminalInput + terminalCleanupEscape + batchesTerminalReap +
+	terminalCleanupAttributes + terminalCleanupDrainAndReport + batchesTerminalClose
+
+const batchesTerminalLaunch = `
 import errno, fcntl, json, os, pathlib, pty, re, select, signal, struct, sys, termios, time
 mode, entered, argv = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3:]
+frame_text = os.environ.pop("OPENAI_CLI_TEST_PTY_FRAME", "batch_synthetic").encode()
+pending_escape = os.environ.pop("OPENAI_CLI_TEST_PTY_ESCAPE", "") == "1"
 if os.getsid(0) != os.getpid():
     os.setsid()
 signal.signal(signal.SIGTTOU, signal.SIG_IGN)
@@ -193,7 +201,9 @@ phases = []
 try:
     controller_channel.sendall(b"R\n")
     while time.monotonic() - started < 2.5:
-        if not stop_drain:
+`
+
+const terminalCleanupFrame = `        if not stop_drain:
             ready, _, _ = select.select([master], [], [], .01)
             if ready:
                 try:
@@ -204,8 +214,10 @@ try:
         else:
             time.sleep(.01)
         hidden = b"\x1b[?25l" in output
-        frame = b"synthetic denial" in output if mode == "error_api_quit" else b"batch_synthetic" in output
-        browser_ready = (mode.startswith("browser_interrupt_") and hidden
+        frame = b"synthetic denial" in output if mode == "error_api_quit" else frame_text in output
+`
+
+const batchesTerminalInput = `        browser_ready = (mode.startswith("browser_interrupt_") and hidden
                          and b"\x1b[?2004h" in output)
         if not sent:
             if mode in ["result_quit", "error_api_quit"] and hidden and frame:
@@ -215,7 +227,21 @@ try:
                 if mode == "result_interrupt_download":
                     saved_before_signal = entered.with_name("output.jsonl").read_bytes().hex()
                 number = signal.SIGTERM if mode == "result_terminate_wait" else signal.SIGINT
-                os.kill(pid, number)
+`
+
+const terminalCleanupEscape = `                if pending_escape:
+                    # Signal as soon as the reader takes the ambiguous Escape.
+                    written = os.write(master, b"\x1b")
+                    assert written == 1
+                    limit = time.monotonic() + .5
+                    time.sleep(.001)
+                    while struct.unpack("i", fcntl.ioctl(slave, termios.FIONREAD, struct.pack("i", 0)))[0]:
+                        assert time.monotonic() < limit, "Escape stayed in the PTY input queue"
+                        time.sleep(.001)
+                    phases.append(["escape_read", time.monotonic() - started])
+`
+
+const batchesTerminalReap = `                os.kill(pid, number)
                 phases.append(["signal_sent", int(number), time.monotonic() - started])
                 sent = True
             elif mode == "error_interrupt" and entered.exists():
@@ -269,7 +295,9 @@ try:
                 except OSError:
                     pass
         assert status is not None, "killed fixture could not be reaped"
-    elapsed = time.monotonic() - started
+`
+
+const terminalCleanupAttributes = `    elapsed = time.monotonic() - started
     after = termios.tcgetattr(slave)
     # BSD may mark pending canonical input after restoring raw mode.
     adjusted = list(after)
@@ -279,7 +307,9 @@ try:
     restored = before == after or before == adjusted
     os.set_blocking(master, False)
     while True:
-        try:
+`
+
+const terminalCleanupDrainAndReport = `        try:
             data = os.read(master, 65536)
         except (BlockingIOError, OSError):
             break
@@ -293,7 +323,9 @@ try:
         "controller_pid": os.getpid(), "cli_pid": pid, "foreground_child": True,
         "output": output.decode(errors="replace"), "filled": filled, "stop_drain": stop_drain,
         "sent": sent, "phases": phases, "saved_before_signal": saved_before_signal}))
-finally:
+`
+
+const batchesTerminalClose = `finally:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     permission_error, cleanup_error = None, None
