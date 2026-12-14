@@ -29,8 +29,14 @@ func removeTrainingHelp(command *cli.Command, path string) {
 		for _, flag := range child.Flags {
 			switch typed := flag.(type) {
 			case *requestflag.Flag[string]:
-				if typed.Name == "purpose" && (childPath == "files:create" || childPath == "files:upload" || childPath == "uploads:create") {
+				if typed.Name != "purpose" {
+					continue
+				}
+				switch childPath {
+				case "files:create", "files:upload":
 					typed.Usage = "The intended purpose of the uploaded file: assistants, batch, vision, user_data, or evals. Use vision for image inputs."
+				case "uploads:create":
+					typed.Usage = "The intended purpose of the uploaded file: assistants, batch, or vision. Use vision for image inputs."
 				}
 			case *requestflag.Flag[*bool]:
 				if typed.Name == "store" && childPath == "chat:completions:create" {

@@ -83,17 +83,18 @@ func TestMainCompletionValuesProtocols(t *testing.T) {
 			{"codex error formats", []string{"codex", "--format-error", ""}, []string{"auto", "text", "explore", "json", "jsonl", "pretty", "raw", "yaml"}},
 			{"tokenizer editor error formats", []string{"tokenizer", "--format-error", ""}, []string{"auto", "text", "explore", "json", "jsonl", "pretty", "raw", "yaml"}},
 			{"tokenizer child error format", []string{"tokenizer", "count", "--format-error=j"}, []string{"json", "jsonl"}},
-			{"upload purposes", []string{"files", "upload", "--purpose", ""}, []string{"assistants", "batch", "evals", "fine-tune", "user_data", "vision"}},
+			{"upload purposes", []string{"files", "upload", "--purpose", ""}, []string{"assistants", "batch", "evals", "user_data", "vision"}},
+			{"multipart purposes", []string{"uploads", "create", "--purpose", ""}, []string{"assistants", "batch", "vision"}},
 			{"speech formats", []string{"audio", "speech", "create", "--response-format", ""}, []string{"mp3", "opus", "aac", "flac", "wav", "pcm"}},
 			{"speech stream formats", []string{"speak", "--stream-format="}, []string{"sse", "audio"}},
 			{"transcription formats", []string{"transcribe", "--response-format", ""}, []string{"json", "text", "srt", "verbose_json", "vtt", "diarized_json"}},
 			{"translation formats", []string{"audio:translations", "create", "--response-format", ""}, []string{"json", "text", "srt", "verbose_json", "vtt"}},
 			{"embedding encodings", []string{"embeddings", "create", "--encoding-format", ""}, []string{"float", "base64"}},
 			{"assigned embedding encoding", []string{"embeddings", "create", "--encoding-format=b"}, []string{"base64"}},
-			{"legacy create purposes", []string{"files", "create", "--purpose", ""}, []string{"assistants", "batch", "evals", "fine-tune", "user_data", "vision"}},
+			{"legacy create purposes", []string{"files", "create", "--purpose", ""}, []string{"assistants", "batch", "evals", "user_data", "vision"}},
 			{"assigned purpose", []string{"files", "upload", "--purpose=u"}, []string{"user_data"}},
-			{"empty assigned purpose", []string{"files", "upload", "--purpose="}, []string{"assistants", "batch", "evals", "fine-tune", "user_data", "vision"}},
-			{"list purposes", []string{"files", "list", "--purpose", ""}, []string{"assistants", "assistants_output", "batch", "batch_output", "evals", "fine-tune", "fine-tune-results", "user_data", "vision"}},
+			{"empty assigned purpose", []string{"files", "upload", "--purpose="}, []string{"assistants", "batch", "evals", "user_data", "vision"}},
+			{"list purposes", []string{"files", "list", "--purpose", ""}, []string{"assistants", "assistants_output", "batch", "batch_output", "evals", "user_data", "vision"}},
 			{"list output purpose", []string{"files", "list", "--purpose=batch_"}, []string{"batch_output"}},
 			{"file list order", []string{"files", "list", "--order="}, []string{"asc", "desc"}},
 			{"stored export order", []string{"chat", "completions", "export", "--order", ""}, []string{"asc", "desc"}},
@@ -129,10 +130,8 @@ func TestMainFilePurposeCompletionDescriptions(t *testing.T) {
 		{"assistants_output", "Assistants API output"},
 		batchInput, batchOutput,
 		{"evals", "Evaluation datasets"},
-		{"fine-tune", "Fine-tuning data"},
-		{"fine-tune-results", "Fine-tuning results"},
 		{"user_data", "General-purpose file"},
-		{"vision", "Vision fine-tuning images"},
+		{"vision", "Image inputs"},
 	}
 	env := []string{
 		"OPENAI_CLI_COMPLETION_STATIC_VALUES=1",
@@ -145,6 +144,7 @@ func TestMainFilePurposeCompletionDescriptions(t *testing.T) {
 			purposes []purpose
 		}{
 			{[]string{"files", "list", "--purpose", ""}, allPurposes},
+			{[]string{"uploads", "create", "--purpose", "b"}, []purpose{batchInput}},
 			{[]string{"files", "list", "--purpose=b"}, []purpose{batchInput, batchOutput}},
 			{[]string{"files", "create", "--purpose", "b"}, []purpose{batchInput}},
 			{[]string{"files", "upload", "sample.jsonl", "--purpose=b"}, []purpose{batchInput}},
@@ -625,7 +625,7 @@ func TestMainCompletionValuesQuotedArguments(t *testing.T) {
 					{nil, "--format", "j", "json\njsonl\n"},
 					{nil, "--format", "", "auto\ntext\nexplore\njson\njsonl\npretty\nraw\nyaml\n"},
 					{[]string{"files", "upload"}, "--purpose", "u", "user_data\n"},
-					{[]string{"files", "upload"}, "--purpose", "", "assistants\nbatch\nevals\nfine-tune\nuser_data\nvision\n"},
+					{[]string{"files", "upload"}, "--purpose", "", "assistants\nbatch\nevals\nuser_data\nvision\n"},
 				} {
 					for _, form := range []string{"separated", "assigned", "whole assignment"} {
 						args := append([]string(nil), tc.path...)

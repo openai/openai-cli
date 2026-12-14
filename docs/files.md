@@ -58,6 +58,8 @@ Use `openai files list --browse=false` to print the table directly to the termin
 
 Use `--limit` to set the number of files requested per API page.
 Use `--max-items` to cap the total number of files listed across pages.
+For scripts, `--format json` returns one array of those files and `--format jsonl` prints one file per line.
+An empty list produces `[]` in JSON and no lines in JSONL.
 
 ```sh
 openai files list --limit 10 --max-items 25
@@ -121,6 +123,42 @@ Provide an explicit purpose through `--purpose` or supported JSON/YAML input. Th
 The upload examples in this section use `user_data`. Select the purpose required by your API workflow.
 The API applies purpose, file type, and size requirements.
 See the [Files upload reference](https://developers.openai.com/api/reference/resources/files/methods/create) for current requirements.
+
+## Upload a file in parts
+
+Use `uploads create` when you already have separate parts of one file.
+Supply the final filename, MIME type, purpose, and total byte count.
+Keep the upload ID and each part ID until you finish.
+The [Uploads API](https://developers.openai.com/api/reference/resources/uploads/methods/create) gives you one hour to complete the upload.
+
+This Bash or Zsh example uses two existing files, `first.jsonl` and `second.jsonl`.
+Their concatenation must form a valid Batch input file.
+End the first file with a newline. These commands do not start a Batch job.
+
+```sh
+bytes=$(wc -c < first.jsonl) &&
+  more=$(wc -c < second.jsonl) &&
+  upload=$(openai uploads create --filename requests.jsonl --purpose batch \
+    --mime-type text/jsonl --bytes "$((bytes + more))" --transform id --raw-output) &&
+  test -n "$upload" &&
+  first=$(openai uploads parts create "$upload" --data first.jsonl --transform id --raw-output) &&
+  test -n "$first" &&
+  second=$(openai uploads parts create "$upload" --data - --transform id --raw-output < second.jsonl) &&
+  test -n "$second" &&
+  openai uploads complete "$upload" --part-id "$first" --part-id "$second" --format json
+```
+
+Each `--data` takes one path or `-` for stdin.
+An empty path fails locally. A zero-byte file still supplies a file.
+The order of the repeated `--part-id` flags determines the order of the bytes.
+You can add `--md5` with the checksum of the complete file.
+Use the returned `file.id` for `files get` and `files download`.
+
+If you stop between parts, keep the confirmed IDs and send only the remaining parts before expiration.
+The CLI does not discover missing part IDs or automatically resume an interrupted transfer.
+To discard a pending upload, run `openai uploads cancel "$upload"` with its ID.
+See [part limits](https://developers.openai.com/api/reference/resources/uploads/subresources/parts/methods/create)
+and [completion requirements](https://developers.openai.com/api/reference/resources/uploads/methods/complete).
 
 ## Upload receipt and metadata
 

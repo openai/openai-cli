@@ -40,15 +40,20 @@ func TestFineTuningRetirementPreservesVisionHelp(t *testing.T) {
 				}
 				commands.RemoveFineTuningCommands(root)
 				require.NoError(t, root.Run(t.Context(), args))
-				for _, allowed := range []string{"assistants", "batch", "vision", "user_data", "evals"} {
+				for _, allowed := range []string{"assistants", "batch", "vision"} {
 					require.Contains(t, output.String(), allowed)
 				}
 				require.NotContains(t, output.String(), "fine-tun")
 				require.Equal(t, "purpose", purpose.BodyPath)
 				require.True(t, purpose.Required)
 				if route[0] == "uploads" {
+					require.NotContains(t, output.String(), "user_data")
+					require.NotContains(t, output.String(), "evals")
 					require.Equal(t, mimeUsage, mime.Usage)
 					require.Contains(t, strings.Join(strings.Fields(output.String()), " "), mimeUsage)
+				} else {
+					require.Contains(t, output.String(), "user_data")
+					require.Contains(t, output.String(), "evals")
 				}
 			})
 		}
