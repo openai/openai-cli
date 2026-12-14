@@ -17,10 +17,21 @@ import (
 	"golang.org/x/text/transform"
 )
 
+// Some responses include an optional project_id. An explicit contradiction
+// cannot establish either a finding or an empty list for the requested project.
+func auditProjectMatches(projectID string, fields map[string]respjson.Field) bool {
+	raw := fields["project_id"].Raw()
+	if projectID == "" || raw == respjson.Omitted {
+		return true
+	}
+	var id string
+	return json.Unmarshal([]byte(raw), &id) == nil && id == projectID
+}
+
 // Empty data must come from a list, even if the server returns HTTP 200.
 // Earlier responses omitted object. An explicit error cannot prove absence.
-func validAuditList(more respjson.Field, fields map[string]respjson.Field) bool {
-	if !auditBool(more) {
+func validAuditList(projectID string, more respjson.Field, fields map[string]respjson.Field) bool {
+	if !auditBool(more) || !auditProjectMatches(projectID, fields) {
 		return false
 	}
 	if raw := fields["error"].Raw(); raw != respjson.Omitted && raw != respjson.Null {
@@ -31,16 +42,18 @@ func validAuditList(more respjson.Field, fields map[string]respjson.Field) bool 
 	return raw == respjson.Omitted || json.Unmarshal([]byte(raw), &kind) == nil && kind == "list"
 }
 
-func validAuditCursorPage[T any](page *pagination.ConversationCursorPage[T]) bool {
-	if page == nil || !page.JSON.Data.Valid() || !validAuditList(page.JSON.HasMore, page.JSON.ExtraFields) {
+func validAuditCursorPage[T any](projectID string, page *pagination.ConversationCursorPage[T]) bool {
+	if page == nil || !page.JSON.Data.Valid() || !validAuditList(projectID, page.JSON.HasMore, page.JSON.ExtraFields) {
 		return false
 	}
 	// A completed empty list cannot contain a record ID or continuation.
-	if len(page.Data) == 0 && !page.HasMore {
-		for _, field := range []respjson.Field{page.JSON.LastID, page.JSON.ExtraFields["first_id"], page.JSON.ExtraFields["next"]} {
-			if raw := field.Raw(); raw != respjson.Omitted && raw != respjson.Null {
-				return false
-			}
+	return len(page.Data) > 0 || page.HasMore || noAuditCursors(page.JSON.LastID, page.JSON.ExtraFields["first_id"], page.JSON.ExtraFields["next"])
+}
+
+func noAuditCursors(fields ...respjson.Field) bool {
+	for _, field := range fields {
+		if raw := field.Raw(); raw != respjson.Omitted && raw != respjson.Null {
+			return false
 		}
 	}
 	return true

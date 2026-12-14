@@ -55,7 +55,7 @@ func TestMainOrganizationAuditAdditionalOwners(t *testing.T) {
 				case "/organization/groups/group_custom/roles":
 					result = `{"data":[{"id":"role_custom","name":"Owner","predefined_role":false,"resource_type":"api.organization"}],"has_more":false}`
 				case "/organization/groups/group_shared/roles":
-					result = `{"data":[{"id":"role-api-organization-owner__api-organization__org_fixture","predefined_role":true,"resource_type":"api.organization"}],"has_more":false}`
+					result = `{"data":[{"id":"role-api-organization-reader__api-organization__org_fixture","predefined_role":true,"resource_type":"api.organization"},{"id":"role-api-organization-owner__api-organization__org_fixture","predefined_role":true,"resource_type":"api.organization"}],"has_more":false}`
 				case "/organization/projects/proj_example/groups":
 					result = `{"data":[{"group_id":"group_shared","project_id":"proj_example","object":"project.group"}],"has_more":false}`
 				case "/projects/proj_example/groups/group_shared/roles":

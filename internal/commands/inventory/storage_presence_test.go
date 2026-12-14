@@ -101,7 +101,7 @@ func TestCheckStorageBoundaries(t *testing.T) {
 					t.Fatal("unexpected storage request")
 				}
 				return response, nil
-			}, "--api-key=synthetic-override")
+			}, "--api-key=synthetic-override", "--debug=false")
 			expectedHTTP := tc.code
 			if tc.code == 200 {
 				expectedHTTP = 0

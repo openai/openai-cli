@@ -79,3 +79,20 @@ func IsRouteOverrideHeader(name string) bool {
 	}
 	return false
 }
+
+// AppendPrivateHeaderValues conservatively protects user-supplied header values
+// from being reflected in projected identifiers. Project context is explicit.
+func AppendPrivateHeaderValues(secrets, headers []string, inherited string) []string {
+	lines := append([]string(nil), headers...)
+	lines = append(lines, strings.Split(inherited, "\n")...)
+	for _, line := range lines {
+		name, value, ok := strings.Cut(line, ":")
+		if !ok || strings.EqualFold(strings.TrimSpace(name), "OpenAI-Project") {
+			continue
+		}
+		if value = strings.TrimSpace(value); value != "" {
+			secrets = append(secrets, value)
+		}
+	}
+	return secrets
+}

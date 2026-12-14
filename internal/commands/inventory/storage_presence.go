@@ -75,7 +75,7 @@ func storageCollector(cmd *cli.Command, policy Options, projectID string) (colle
 			}
 		}
 	}
-	secrets := inventoryHeaderValues(request.ConfiguredCredentials(root, os.LookupEnv), root.StringSlice("header"), inherited)
+	secrets := request.AppendPrivateHeaderValues(request.ConfiguredCredentials(root, os.LookupEnv), root.StringSlice("header"), inherited)
 	if !strings.HasPrefix(projectID, "proj_") || !safeToken(projectID, secrets) {
 		return collector{}, "unsupported_context"
 	}

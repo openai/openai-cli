@@ -307,14 +307,14 @@ func (plan keyCleanupPlan) scope() string {
 
 func (plan *keyCleanupPlan) listProjectKeys(ctx context.Context, keys openai.AdminOrganizationProjectAPIKeyService, cutoff, now int64, validID func(string) bool, opts ...option.RequestOption) {
 	reviews := map[string]keyUsageReview{}
-	ids, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
+	ids, gap := collectAuditIDs(ctx, plan.ProjectID, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
 		params := openai.AdminOrganizationProjectAPIKeyListParams{OwnerProjectAccess: openai.AdminOrganizationProjectAPIKeyListParamsOwnerProjectAccessAny, Limit: openai.Int(100)}
 		if after != "" {
 			params.After = openai.String(after)
 		}
 		return keys.List(ctx, plan.ProjectID, params, opts...)
 	}, func(key openai.ProjectAPIKey) (string, bool) {
-		if !auditString(key.JSON.ID) || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
+		if !auditProjectMatches(plan.ProjectID, key.JSON.ExtraFields) || !auditString(key.JSON.ID) || !key.JSON.Object.Valid() || key.Object != "organization.project.api_key" {
 			return key.ID, false
 		}
 		reviews[key.ID] = reviewKeyUsage(key.ID, key.JSON.CreatedAt.Raw(), key.JSON.LastUsedAt.Raw(), cutoff, now)

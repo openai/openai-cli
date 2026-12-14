@@ -246,3 +246,44 @@ func TestMainOrganizationAuditPermissionReflectedToken(t *testing.T) {
 	require.Equal(t, 1, got.code)
 	assert.Contains(t, got.stdout, "project_user_permissions")
 }
+
+func TestMainOrganizationAuditPrivateIdentifiers(t *testing.T) {
+	for _, setting := range []string{"OPENAI_CUSTOM_HEADERS=X-Internal-Key: private-marker", "OPENAI_ORG_ID=private-marker", "OPENAI_CUSTOM_HEADERS=X-Auth-Token: private-marker"} {
+		t.Run(strings.Split(setting, ":")[0], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/organization/projects", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"data":[{"object":"organization.project","id":"private-marker","status":"active"}],"has_more":false}`)
+			}))
+			defer server.Close()
+			for _, format := range []string{"text", "json"} {
+				got := runMainDispatchWithEnv(t, "bash", append(keyInventoryEnv(server), setting), "openai", "org", "audit", "--format="+format)
+				assert.Equal(t, 1, got.code)
+				assert.NotContains(t, got.stdout+got.stderr, "private-marker")
+			}
+		})
+	}
+	for _, flag := range []string{"--header=X-Internal-Key: private-marker", "--organization=private-marker"} {
+		pages := auditPermissionPages()
+		pages[auditProjectPath+"users"] = strings.ReplaceAll(pages[auditProjectPath+"users"], "user_a", "private-marker")
+		delete(pages, auditUserRoles)
+		got := runAuditPermissionReview(t, "org", pages, flag, "--review-permission=files.write")
+		require.Equal(t, 1, got.code)
+		assert.NotContains(t, got.stdout, "--user-id=")
+	}
+}
+
+func TestMainOrganizationAuditContradictoryRoleEvidence(t *testing.T) {
+	for _, page := range []string{
+		`{"data":[],"has_more":false,"last_id":"role_user"}`,
+		`{"project_id":"proj_other","data":[` + auditUserRole + `],"has_more":false}`,
+		`{"data":[` + strings.Replace(auditUserRole, "{", `{"project_id":"proj_other",`, 1) + `],"has_more":false}`,
+	} {
+		pages := auditPermissionPages()
+		pages[auditUserRoles] = page
+		got := runAuditPermissionReview(t, "org", pages, "--review-permission=files.write", "--format=json")
+		require.Equal(t, 1, got.code)
+		assert.Contains(t, got.stdout, "project_user_permissions")
+		assert.NotContains(t, got.stdout, "role_user")
+	}
+}

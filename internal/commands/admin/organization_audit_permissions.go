@@ -29,8 +29,8 @@ func (report *organizationAudit) checkProjectRoles(ctx context.Context, projects
 	matches := make(map[string][]string)
 	checkOwner := health.inherited && principal.Type == "group"
 	incomplete, ownerIncomplete := false, false
-	check := func(id, resource string, idField, predefined, permissions respjson.Field) (string, bool) {
-		if !auditString(idField) || resource != "api.project" ||
+	check := func(id, resource string, fields map[string]respjson.Field, idField, predefined, permissions respjson.Field) (string, bool) {
+		if !auditProjectMatches(projectID, fields) || !auditString(idField) || resource != "api.project" ||
 			!validRoleScope(id, "project", projectID, predefined.Raw() == "true") {
 			return id, false
 		}
@@ -50,16 +50,16 @@ func (report *organizationAudit) checkProjectRoles(ctx context.Context, projects
 	var roles []string
 	var gap *organizationAuditGap
 	if principal.Type == "user" {
-		roles, gap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.AdminOrganizationProjectUserRoleListResponse], error) {
+		roles, gap = collectNextAuditIDs(ctx, projectID, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.AdminOrganizationProjectUserRoleListResponse], error) {
 			return listProjectUserRoles(ctx, projects, projectID, principal.ID, after, opts...)
 		}, func(r openai.AdminOrganizationProjectUserRoleListResponse) (string, bool) {
-			return check(r.ID, r.ResourceType, r.JSON.ID, r.JSON.PredefinedRole, r.JSON.Permissions)
+			return check(r.ID, r.ResourceType, r.JSON.ExtraFields, r.JSON.ID, r.JSON.PredefinedRole, r.JSON.Permissions)
 		})
 	} else {
-		roles, gap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.AdminOrganizationProjectGroupRoleListResponse], error) {
+		roles, gap = collectNextAuditIDs(ctx, projectID, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.AdminOrganizationProjectGroupRoleListResponse], error) {
 			return listProjectGroupRoles(ctx, projects, projectID, principal.ID, after, opts...)
 		}, func(r openai.AdminOrganizationProjectGroupRoleListResponse) (string, bool) {
-			return check(r.ID, r.ResourceType, r.JSON.ID, r.JSON.PredefinedRole, r.JSON.Permissions)
+			return check(r.ID, r.ResourceType, r.JSON.ExtraFields, r.JSON.ID, r.JSON.PredefinedRole, r.JSON.Permissions)
 		})
 	}
 	if checkOwner {

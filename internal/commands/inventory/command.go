@@ -100,7 +100,7 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 		return localError("Inventory accepts at most 128 custom header entries and 32768 bytes.")
 	}
 	secrets := request.ConfiguredCredentials(root, os.LookupEnv)
-	secrets = inventoryHeaderValues(secrets, root.StringSlice("header"), os.Getenv("OPENAI_CUSTOM_HEADERS"))
+	secrets = request.AppendPrivateHeaderValues(secrets, root.StringSlice("header"), os.Getenv("OPENAI_CUSTOM_HEADERS"))
 	targets, err := selectProjects(cmd, secrets)
 	if err != nil {
 		return err
@@ -139,7 +139,12 @@ func run(parent context.Context, cmd *cli.Command, policy Options, export bool) 
 
 func unsupportedInventoryInput(cmd *cli.Command) bool {
 	root := cmd.Root()
-	for _, name := range []string{"debug", "debug-body", "debug-sse", "debug-event-timing", "debug-max-bytes", "debug-max-events", "transform", "raw-output", "request-file"} {
+	for _, name := range []string{"debug", "debug-body", "debug-sse", "debug-event-timing"} {
+		if root.Bool(name) || cmd.Bool(name) {
+			return true
+		}
+	}
+	for _, name := range []string{"debug-max-bytes", "debug-max-events", "transform", "raw-output", "request-file"} {
 		if root.IsSet(name) || cmd.IsSet(name) {
 			return true
 		}
@@ -218,7 +223,6 @@ func inventoryPageReader(cmd *cli.Command, policy Options, headers http.Header, 
 			return response, err
 		}
 	}
-
 }
 
 // inventoryInterruptContext limits the SIGINT handler to collection.
@@ -254,23 +258,6 @@ func inventoryInterruptContext(parent context.Context) (context.Context, func(),
 		cancel()
 	}
 	return ctx, finish, cleanup
-}
-
-// inventoryHeaderValues conservatively protects user-supplied header values
-// from being reflected in projected identifiers. Project context is explicit.
-func inventoryHeaderValues(secrets, headers []string, inherited string) []string {
-	lines := append([]string(nil), headers...)
-	lines = append(lines, strings.Split(inherited, "\n")...)
-	for _, line := range lines {
-		name, value, ok := strings.Cut(line, ":")
-		if !ok || strings.EqualFold(strings.TrimSpace(name), "OpenAI-Project") {
-			continue
-		}
-		if value = strings.TrimSpace(value); value != "" {
-			secrets = append(secrets, value)
-		}
-	}
-	return secrets
 }
 
 // inventoryHeadersWithinBudget bounds the custom values used in identifier checks.

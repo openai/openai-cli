@@ -40,8 +40,8 @@ func auditProjectHealth(ctx context.Context, report *organizationAudit, projects
 		return access
 	}
 	page, err := projects.SpendAlerts.List(ctx, id, openai.AdminOrganizationProjectSpendAlertListParams{Limit: openai.Int(1)}, opts...)
-	present, gap := cursorPresence(page, err, func(a openai.ProjectSpendAlert) bool {
-		return auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "project.spend_alert"
+	present, gap := cursorPresence(id, page, err, func(a openai.ProjectSpendAlert) bool {
+		return auditProjectMatches(id, a.JSON.ExtraFields) && auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "project.spend_alert"
 	})
 	status := "missing"
 	if gap != nil {
@@ -71,8 +71,8 @@ func auditProjectAccess(ctx context.Context, report *organizationAudit, projects
 		report.addAccessGap(userGap, stage, id, "")
 	} else {
 		page, err := projects.Users.List(ctx, id, openai.AdminOrganizationProjectUserListParams{Limit: openai.Int(1)}, opts...)
-		users, userGap = cursorPresence(page, err, func(u openai.ProjectUser) bool {
-			return validProjectUser(u, validID)
+		users, userGap = cursorPresence(id, page, err, func(u openai.ProjectUser) bool {
+			return validProjectUser(id, u, validID)
 		})
 	}
 
@@ -81,7 +81,7 @@ func auditProjectAccess(ctx context.Context, report *organizationAudit, projects
 	}
 	var groups []string
 	if allGroups && ctx.Err() == nil {
-		groups, groupGap = collectNextAuditIDs(ctx, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.ProjectGroup], error) {
+		groups, groupGap = collectNextAuditIDs(ctx, id, validID, func(after param.Opt[string]) (*pagination.NextCursorPage[openai.ProjectGroup], error) {
 			return projects.Groups.List(ctx, id, openai.AdminOrganizationProjectGroupListParams{After: after, Limit: openai.Int(100)}, opts...)
 		}, func(g openai.ProjectGroup) (string, bool) { return g.GroupID, validGroup(g) })
 		report.addAccessGap(groupGap, "project_groups", id, "")
@@ -105,8 +105,8 @@ func auditProjectAccess(ctx context.Context, report *organizationAudit, projects
 	}
 
 	page, err := projects.ServiceAccounts.List(ctx, id, openai.AdminOrganizationProjectServiceAccountListParams{Limit: openai.Int(1)}, opts...)
-	accounts, accountGap := cursorPresence(page, err, func(a openai.ProjectServiceAccount) bool {
-		return auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "organization.project.service_account"
+	accounts, accountGap := cursorPresence(id, page, err, func(a openai.ProjectServiceAccount) bool {
+		return auditProjectMatches(id, a.JSON.ExtraFields) && auditString(a.JSON.ID) && validID(a.ID) && a.JSON.Object.Valid() && a.Object == "organization.project.service_account"
 	})
 	if accounts {
 		return "present"
@@ -115,7 +115,7 @@ func auditProjectAccess(ctx context.Context, report *organizationAudit, projects
 		groups, err := projects.Groups.List(ctx, id, openai.AdminOrganizationProjectGroupListParams{Limit: openai.Int(1)}, opts...)
 		if err != nil {
 			groupGap = auditRequestFailure(err)
-		} else if !validAuditNextPage(groups) {
+		} else if !validAuditNextPage(id, groups) {
 			groupGap = &organizationAuditGap{Reason: "invalid_page"}
 		} else {
 			var present bool
@@ -140,11 +140,11 @@ func auditProjectAccess(ctx context.Context, report *organizationAudit, projects
 	return "unknown"
 }
 
-func cursorPresence[T any](page *pagination.ConversationCursorPage[T], err error, valid func(T) bool) (bool, *organizationAuditGap) {
+func cursorPresence[T any](projectID string, page *pagination.ConversationCursorPage[T], err error, valid func(T) bool) (bool, *organizationAuditGap) {
 	if err != nil {
 		return false, auditRequestFailure(err)
 	}
-	if !validAuditCursorPage(page) {
+	if !validAuditCursorPage(projectID, page) {
 		return false, &organizationAuditGap{Reason: "invalid_page"}
 	}
 	return listPresence(page.Data, page.HasMore, valid)
@@ -162,22 +162,22 @@ func listPresence[T any](records []T, hasMore bool, valid func(T) bool) (bool, *
 	return false, nil
 }
 
-func validProjectUser(u openai.ProjectUser, validID func(string) bool) bool {
-	return auditString(u.JSON.ID) && validID(u.ID) && u.JSON.Object.Valid() && u.Object == "organization.project.user"
+func validProjectUser(projectID string, u openai.ProjectUser, validID func(string) bool) bool {
+	return auditProjectMatches(projectID, u.JSON.ExtraFields) && auditString(u.JSON.ID) && validID(u.ID) && u.JSON.Object.Valid() && u.Object == "organization.project.user"
 }
 
 func auditProjectUsers(ctx context.Context, report *organizationAudit, projects openai.AdminOrganizationProjectService, projectID string, health auditHealthOptions, validID func(string) bool, opts []option.RequestOption) (bool, *organizationAuditGap) {
 	owners := make(map[string]bool)
 	present := false
 	unknownRole := false
-	ids, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectUser], error) {
+	ids, gap := collectAuditIDs(ctx, projectID, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectUser], error) {
 		params := openai.AdminOrganizationProjectUserListParams{Limit: openai.Int(100)}
 		if after != "" {
 			params.After = openai.String(after)
 		}
 		return projects.Users.List(ctx, projectID, params, opts...)
 	}, func(user openai.ProjectUser) (string, bool) {
-		if !validProjectUser(user, validID) {
+		if !validProjectUser(projectID, user, validID) {
 			return user.ID, false
 		}
 		present = true

@@ -161,6 +161,7 @@ func TestMainOrganizationAuditResourceEvidence(t *testing.T) {
 		{"no project credential", owner, "", "", empty, "unknown", "unknown", "missing", "unknown", 1},
 		{"files denied", empty, "denied", empty, empty, "unknown", "missing", "missing", "unknown", 1},
 		{"invalid store page", empty, file, `{"data":[]}`, empty, "present", "unknown", "missing", "present", 1},
+		{"keys for another project", owner, empty, empty, `{"data":[],"has_more":false,"project_id":"proj_other"}`, "missing", "missing", "unknown", "unknown", 1},
 		{"orphan key cursor", owner, empty, empty, `{"data":[],"has_more":false,"last_id":"orphan"}`, "missing", "missing", "unknown", "unknown", 1},
 		{"keys denied", owner, empty, empty, "denied", "missing", "missing", "unknown", "unknown", 1},
 	} {

@@ -78,14 +78,17 @@ func RegisterOrganizationAudit(root *cli.Command, defaultRequestOptions func(*cl
 				return &localcommands.LocalError{Message: "Admin audit supports --format text or json without --transform or --raw-output."}
 			}
 			secrets := request.ConfiguredCredentials(root, os.LookupEnv)
-			// A gateway can reflect a custom token as a syntactically valid role ID.
-			if command.IsSet("review-permission") || command.Bool("empty-projects") {
-				lines := append([]string(nil), root.StringSlice("header")...)
-				for _, line := range append(lines, strings.Split(os.Getenv("OPENAI_CUSTOM_HEADERS"), "\n")...) {
-					name, value, _ := strings.Cut(line, ":")
-					if request.IsGatewayCredentialHeader(name) {
-						secrets = append(secrets, strings.Fields(value)...)
-					}
+			// Check both inherited and overridden values before using IDs in requests
+			// or printing them in a follow-up command.
+			lines := root.StringSlice("header")
+			inherited := os.Getenv("OPENAI_CUSTOM_HEADERS")
+			secrets = request.AppendPrivateHeaderValues(secrets, lines, inherited)
+			selection, _ := request.ConfiguredProjectContext(root)
+			secrets = append(secrets, selection.Organization.Value)
+			for _, line := range append(slices.Clone(lines), strings.Split(inherited, "\n")...) {
+				name, value, _ := strings.Cut(line, ":")
+				if request.IsGatewayCredentialHeader(name) {
+					secrets = append(secrets, strings.Fields(value)...)
 				}
 			}
 			validID := func(id string) bool {
@@ -260,7 +263,7 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 		report.Scope, report.ProjectID = "selected_project", target
 	} else {
 		var gap *organizationAuditGap
-		projectIDs, gap = collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.Project], error) {
+		projectIDs, gap = collectAuditIDs(ctx, "", validID, func(after string) (*pagination.ConversationCursorPage[openai.Project], error) {
 			params := openai.AdminOrganizationProjectListParams{IncludeArchived: openai.Bool(false), Limit: openai.Int(100)}
 			if after != "" {
 				params.After = openai.String(after)
@@ -292,7 +295,7 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 				report.Unknown = append(report.Unknown, *plan.Gap)
 			}
 		}
-		keys, gap := collectAuditIDs(ctx, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
+		keys, gap := collectAuditIDs(ctx, projectID, validID, func(after string) (*pagination.ConversationCursorPage[openai.ProjectAPIKey], error) {
 			params := openai.AdminOrganizationProjectAPIKeyListParams{
 				OwnerProjectAccess: openai.AdminOrganizationProjectAPIKeyListParamsOwnerProjectAccessInactive,
 				Limit:              openai.Int(100),
@@ -305,7 +308,7 @@ func auditProjectKeys(ctx context.Context, projects openai.AdminOrganizationProj
 			// Require the record to agree with the requested filter. The key's
 			// credential status is independent of the owner's project access.
 			validType := key.JSON.Object.Raw() == respjson.Omitted || key.JSON.Object.Valid() && key.Object == "organization.project.api_key"
-			return key.ID, validType && auditString(key.JSON.ID) && key.JSON.OwnerProjectAccess.Valid() && key.OwnerProjectAccess == openai.ProjectAPIKeyOwnerProjectAccessInactive
+			return key.ID, validType && auditProjectMatches(projectID, key.JSON.ExtraFields) && auditString(key.JSON.ID) && key.JSON.OwnerProjectAccess.Valid() && key.OwnerProjectAccess == openai.ProjectAPIKeyOwnerProjectAccessInactive
 		})
 		for _, keyID := range keys {
 			report.Findings = append(report.Findings, organizationAuditKey{ProjectID: projectID, KeyID: keyID})
@@ -339,8 +342,8 @@ func (report *organizationAudit) checkProjectKeyPresence(ctx context.Context, ke
 		OwnerProjectAccess: openai.AdminOrganizationProjectAPIKeyListParamsOwnerProjectAccessAny,
 		Limit:              openai.Int(1),
 	}, opts...)
-	present, gap := cursorPresence(page, err, func(key openai.ProjectAPIKey) bool {
-		return auditString(key.JSON.ID) && validID(key.ID) && key.JSON.Object.Valid() && key.Object == "organization.project.api_key"
+	present, gap := cursorPresence(id, page, err, func(key openai.ProjectAPIKey) bool {
+		return auditProjectMatches(id, key.JSON.ExtraFields) && auditString(key.JSON.ID) && validID(key.ID) && key.JSON.Object.Valid() && key.Object == "organization.project.api_key"
 	})
 	if gap != nil {
 		gap.Stage, gap.ProjectID = "project_key_inventory", id
@@ -368,13 +371,13 @@ func auditProjectRecord(project openai.Project) (string, bool) {
 	}
 }
 
-func collectAuditIDs[T any](ctx context.Context, validID func(string) bool, fetch func(after string) (*pagination.ConversationCursorPage[T], error), checkRecord func(T) (string, bool)) ([]string, *organizationAuditGap) {
+func collectAuditIDs[T any](ctx context.Context, projectID string, validID func(string) bool, fetch func(after string) (*pagination.ConversationCursorPage[T], error), checkRecord func(T) (string, bool)) ([]string, *organizationAuditGap) {
 	return collectAuditPages(ctx, validID, func(after string) auditPage[T] {
 		page, err := fetch(after)
 		if err != nil {
 			return auditPage[T]{gap: auditRequestFailure(err)}
 		}
-		if !validAuditCursorPage(page) {
+		if !validAuditCursorPage(projectID, page) {
 			return auditPage[T]{gap: &organizationAuditGap{Reason: "invalid_page"}}
 		}
 		cursor := ""
