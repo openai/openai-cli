@@ -175,7 +175,7 @@ func newAudioWorkbench(ctx context.Context, command *cli.Command, next cli.Actio
 	return m
 }
 
-func (m *audioWorkbench) Init() tea.Cmd { return tea.RequestBackgroundColor }
+func (m *audioWorkbench) Init() tea.Cmd { return nil } // The inline frame requests the background color.
 func audioTick() tea.Cmd {
 	return tea.Tick(200*time.Millisecond, func(t time.Time) tea.Msg { return audioWorkTick(t) })
 }
@@ -423,13 +423,16 @@ func (m *audioWorkbench) Update(message tea.Msg) (model tea.Model, command tea.C
 			m.waveformFocused = false
 			m.focusSection(4)
 			if msg.kind == "open" {
-				m.settings = msg.result.entry.Settings
+				m.settings = audioDraftSettings(msg.result.entry.Settings)
 				m.input.SetValue(audioEditorText(m.settings.Input))
 				m.instructions.SetValue(audioEditorText(m.settings.Instructions))
 			}
 			if msg.err == nil {
 				m.lastErr = nil
 				m.note = "Audio retained. Space plays the recording. S opens Save."
+				if msg.kind == "open" && m.settings.Model != msg.result.entry.Settings.Model {
+					m.note = "Original audio retained. Review Realtime settings before generating."
+				}
 			}
 			if msg.err == nil && (msg.result.entry.Settings.Preview || msg.kind == "open" && m.historyAutoplay) {
 				return m, m.togglePlayback()

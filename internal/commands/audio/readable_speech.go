@@ -48,18 +48,24 @@ func ConfigureSpeech(root *cli.Command, presentation func(context.Context, *cli.
 		case *requestflag.Flag[string]:
 			switch f.Name {
 			case "model":
-				f.Usage = "The composer defaults to " + realtimeSpeechModel + " through the Realtime API. Choose a Speech API ID such as gpt-4o-mini-tts, tts-1, or tts-1-hd to use the Speech endpoint."
+				f.Usage = "Use " + realtimeSpeechModel + " for Realtime speech. The composer uses this model by default."
 			case "input":
-				f.Usage = "Text to read aloud. Speech API models accept up to 4096 characters."
+				f.Usage = "Text to read aloud."
+			case "instructions":
+				f.Usage = "Describe how to read the text, such as the tone or accent."
 			case "response-format":
-				f.Usage = "Realtime supports wav (default) and pcm. Speech API models support mp3 (default), opus, aac, flac, wav, and pcm."
+				f.Usage = "Realtime supports wav (default) and pcm. Convert the recording locally for other formats."
 				f.HideDefault = true
 			case "stream-format":
-				f.Usage = "Use audio (default) for a finite recording. Speech API models also accept sse, except for tts-1 and tts-1-hd."
+				f.Usage = "Use audio (default) for a finite Realtime recording."
+			}
+		case *requestflag.Flag[any]:
+			if f.Name == "voice" {
+				f.Usage = "Realtime voices include " + strings.Join(audioModelVoices(realtimeSpeechModel), ", ") + "."
 			}
 		case *requestflag.Flag[float64]:
 			if f.Name == "speed" {
-				f.Usage = "Set the speech speed. Realtime supports 0.25 to 1.5. Speech API models support 0.25 to 4."
+				f.Usage = "Set the Realtime speech speed from 0.25 to 1.5. The default is 1."
 			}
 		}
 	}

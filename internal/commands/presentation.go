@@ -21,7 +21,7 @@ var commandGroupDescriptions = map[string]string{
 	"images":                                  "Generate, edit, save, and preview images.",
 	"audio":                                   "Generate speech, transcribe audio, translate live, and create voices.",
 	"audio transcriptions":                    "Convert audio to text.",
-	"audio translations":                      "Translate supported audio to English text.",
+	"audio translations":                      "Translate a saved recording.",
 	"audio speech":                            "Generate spoken audio from text.",
 	"audio voices":                            "Create voices from descriptions or audio samples.",
 	"audio voice-consents":                    "Upload and manage voice consent recordings.",

@@ -28,8 +28,8 @@ printf '%s\n\n' "$DEMO_SCENE_LABEL"
 if [ "$DEMO_SCENE" = before ]; then
   demo_text=$'Hello from the audio workbench.\nThis clip is synthetic.'
   demo_instructions=$'Read clearly. Keep @literal and \\@literal unchanged.'
-  printf '%s\n' '$ openai audio speak --model gpt-4o-mini-tts-2025-12-15 --voice ash --response-format wav --speed 1.25 --input "$text" --instructions "$instructions" --output result.wav'
-  if openai audio speak --model gpt-4o-mini-tts-2025-12-15 --voice ash \
+  printf '%s\n' '$ openai audio speak --model gpt-realtime-2.1-mini --voice ash --response-format wav --speed 1.25 --input "$text" --instructions "$instructions" --output result.wav'
+  if openai audio speak --model gpt-realtime-2.1-mini --voice ash \
     --response-format wav --speed 1.25 --input "$demo_text" \
     --instructions "$demo_instructions" --output result.wav; then
     demo_status=0

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,15 +19,17 @@ import (
 )
 
 type terminalTranslationOptions struct {
-	Config        audiolive.Config
-	Device        string
-	File          *os.File
-	Listen        bool
-	Connect       func(context.Context, audiolive.Config) (audiolive.Session, error)
-	Capture       func(context.Context, string, func([]byte) error) error
-	Play          func(context.Context, io.ReadCloser, int, int) error
-	DrainTimeout  time.Duration
-	AppendTimeout time.Duration
+	Config         audiolive.Config
+	Device         string
+	File           *os.File
+	Listen         bool
+	Connect        func(context.Context, audiolive.Config) (audiolive.Session, error)
+	Capture        func(context.Context, string, func([]byte) error) error
+	Play           func(context.Context, io.ReadCloser, int, int, func(time.Duration)) error
+	DrainTimeout   time.Duration
+	AppendTimeout  time.Duration
+	MeasureTiming  bool
+	TranscriptOnly io.Writer // Collect translated text privately instead of staging a playable recording.
 }
 
 // Caption fields are bounded display tails. The result's files retain complete captions.
@@ -40,18 +43,23 @@ type terminalTranslationUpdate struct {
 	Latency                   time.Duration
 	HasLatency                bool
 	Peaks                     []float64
+	SilenceOnly               bool
 	Warning                   string
 }
 
-// The audio file uses signed little-endian PCM16 without a WAV header.
+// AudioPath contains signed little-endian PCM16 without a WAV header.
 // Ownership transfers to the caller only after every worker and writer has stopped.
 type terminalTranslationResult struct {
 	Directory, AudioPath, OriginalPath, TranslationPath string
 	SampleRate, Channels                                int
 	AudioBytes                                          int64
+	ReplayStart, SoundEnd                               time.Duration
 	Complete                                            bool
+	SpeechAfterStop                                     bool
+	FirstSoundAfterStop                                 bool
 	Err                                                 error
 	Warning                                             string
+	Timing                                              *terminalTranslationTiming
 	stage                                               *terminalTranslationStage
 }
 
@@ -177,19 +185,18 @@ func (s *terminalTranslationStage) close() error {
 }
 
 type terminalTranslationReceived struct {
-	event audiolive.Event
-	err   error
+	event      audiolive.Event
+	err        error
+	receivedAt time.Time
 }
 
 type terminalTranslationCaptured struct {
 	err, appendErr error
 }
 
-// runTerminalTranslation starts only when called. Stop silences playback and
-// flushes capture. The session still receives final output for replay and saving.
-// Context cancellation aborts it. Injected helpers must honor cancellation
-// and join their children before returning. notify runs serially, at most twenty times
-// per second except state transitions, and must return promptly without blocking.
+// Microphone Stop releases capture and lets the final translation play.
+// File Stop also cancels playback. Injected helpers must honor cancellation
+// and join their children before returning. notify runs serially and must return promptly.
 func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options terminalTranslationOptions, notify func(terminalTranslationUpdate)) (result terminalTranslationResult) {
 	if ctx.Err() != nil {
 		result.Err = ctx.Err()
@@ -200,13 +207,68 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 		return result
 	default:
 	}
+	if options.MeasureTiming {
+		result.Timing = &terminalTranslationTiming{start: time.Now()}
+	}
+	timing := result.Timing
 	update := terminalTranslationUpdate{State: "connecting"}
 	var wave audiomedia.PCM16Envelope
+	var lastSound, trimmedBytes int64
+	var microphoneStopped bool
+	var stopRequested time.Time
+	const audioInterval = 50 * time.Millisecond
+	const captionInterval = 16 * time.Millisecond
+	var lastUpdate time.Time
+	var refreshTimer *time.Timer
+	var refresh <-chan time.Time
+	var scheduledInterval time.Duration
+	captionPending := false
+	dirty := false
 	publish := func() {
+		if refresh != nil {
+			refreshTimer.Stop()
+			refresh = nil
+		}
+		dirty, captionPending = false, false
 		if notify != nil && ctx.Err() == nil {
-			update.Peaks = wave.Peaks()
+			// Leave the waveform still while the mic is off. Publish the
+			// retained waveform once late audio and the final duration agree.
+			if update.State != "finalizing" {
+				update.Peaks = wave.Peaks()
+			}
+			if trimmedBytes > 0 {
+				// The envelope bins cover equal intervals of the original stream.
+				fraction := float64(update.AudioBytes) / float64(update.AudioBytes+trimmedBytes)
+				update.Peaks = update.Peaks[:int(math.Ceil(fraction*float64(len(update.Peaks))))]
+			}
+			lastUpdate = time.Now()
 			notify(update)
 		}
+	}
+	// A caption can advance a pending waveform refresh. Later events in the
+	// same burst share its deadline, so continuous audio cannot postpone text.
+	queueUpdate := func() {
+		if !dirty || notify == nil {
+			return
+		}
+		interval := audioInterval
+		if captionPending {
+			interval = captionInterval
+		}
+		if refresh != nil && scheduledInterval <= interval {
+			return
+		}
+		remaining := interval - time.Since(lastUpdate)
+		if remaining <= 0 {
+			publish()
+			return
+		}
+		if refreshTimer == nil {
+			refreshTimer = time.NewTimer(remaining)
+		} else {
+			refreshTimer.Reset(remaining)
+		}
+		refresh, scheduledInterval = refreshTimer.C, interval
 	}
 	publish()
 	captureAudio, source := options.Capture, options.Device
@@ -244,6 +306,9 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 		cancel()
 		<-opened
 	}
+	if timing != nil {
+		timing.setupEnd = time.Now()
+	}
 	if session != nil {
 		defer session.Abort()
 	}
@@ -260,23 +325,37 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 		result.Err = terminalTranslationFailure("Could not start live translation. Check the API connection and try again.", openErr)
 		return result
 	}
-	stage, err := newTerminalTranslationStage()
-	if err != nil {
-		result.Err = audioFailure("Could not prepare translation files. Check temporary-folder access.", err)
-		return result
+	if timing != nil {
+		timing.setupSucceeded = true
 	}
-	result.stage, result.Directory = stage, stage.directory
-	result.AudioPath = filepath.Join(stage.directory, stage.names[0])
-	result.OriginalPath = filepath.Join(stage.directory, stage.names[1])
-	result.TranslationPath = filepath.Join(stage.directory, stage.names[2])
-	original := newTerminalInputCaptions(stage.files[3])
-	var firstInput, firstOutput terminalCaptionTime
+	var stage *terminalTranslationStage
+	var original *terminalInputCaptions
+	if options.TranscriptOnly == nil {
+		var err error
+		stage, err = newTerminalTranslationStage()
+		if err != nil {
+			result.Err = audioFailure("Could not prepare translation files. Check temporary-folder access.", err)
+			return result
+		}
+		result.stage, result.Directory = stage, stage.directory
+		result.AudioPath = filepath.Join(stage.directory, stage.names[0])
+		result.OriginalPath = filepath.Join(stage.directory, stage.names[1])
+		result.TranslationPath = filepath.Join(stage.directory, stage.names[2])
+		original = newTerminalInputCaptions(stage.files[3])
+	}
+	var sawInputCaption, sawOutputCaption bool
 
 	captureCtx, cancelCapture := context.WithCancel(work)
 	defer cancelCapture()
 	captured := make(chan terminalTranslationCaptured, 1)
+	captureReady := make(chan struct{})
 	go func() {
 		var appendErr error
+		var marker terminalTranslationSignalMarker
+		started := false
+		if timing != nil {
+			timing.captureStart = time.Now()
+		}
 		err := captureAudio(captureCtx, source, func(data []byte) error {
 			if appendErr != nil {
 				return appendErr
@@ -288,12 +367,49 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 			if len(data) == 0 {
 				return nil
 			}
+			signalFrame := false
+			if timing != nil {
+				ready := time.Now()
+				timing.input.recordFrame(ready)
+				if timing.firstCaptureFrame.IsZero() {
+					timing.firstCaptureFrame = ready
+				}
+				if !marker.found {
+					marker.scan(data)
+					if marker.found {
+						signalFrame = true
+						timing.inputSignalFrame = ready
+						timing.inputSignalOffset = terminalTranslationDuration(marker.bytes, 24000, 1)
+					}
+				}
+			}
+			if !started {
+				started = true
+				close(captureReady)
+			}
 			// Capture cancellation permits its final complete samples to reach Append.
 			appendCtx, cancelAppend := context.WithTimeout(work, options.AppendTimeout)
+			var writeStart time.Time
+			if timing != nil {
+				writeStart = time.Now()
+				if signalFrame {
+					timing.inputWriteStart = writeStart
+				}
+			}
 			appendErr = session.Append(appendCtx, data)
+			if timing != nil {
+				writeEnd := time.Now()
+				timing.input.recordWrite(writeStart, writeEnd)
+				if signalFrame && appendErr == nil {
+					timing.inputWriteComplete = writeEnd
+				}
+			}
 			cancelAppend()
 			return appendErr
 		})
+		if timing != nil {
+			timing.captureEnd = time.Now()
+		}
 		captured <- terminalTranslationCaptured{err: err, appendErr: appendErr}
 	}()
 	received := make(chan terminalTranslationReceived, 1)
@@ -302,8 +418,13 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 		defer close(receiverDone)
 		for {
 			event, err := session.Receive(work)
+			item := terminalTranslationReceived{event: event, err: err, receivedAt: time.Now()}
+			if timing != nil && err == nil && timing.translated.at.IsZero() && event.Type == "session.output_transcript.delta" && strings.TrimSpace(event.Delta) != "" {
+				item.receivedAt = timing.input.stop()
+				timing.translated = terminalTranslationTimedEvent(item)
+			}
 			select {
-			case received <- terminalTranslationReceived{event, err}:
+			case received <- item:
 			case <-work.Done():
 				return
 			}
@@ -318,11 +439,14 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 	var playing <-chan error
 	var playDone chan error
 	var cancelPlayback context.CancelFunc
+	var drainingPlayback bool
+	var stoppedDuringPlayback bool
 	var deadline <-chan time.Time
 	var timer *time.Timer
 	stopping, closed, captureJoined := false, false, false
+	// A clean session close can acknowledge only part of a stopped recording.
+	fileComplete := options.File == nil
 	listen := options.Listen
-	dirty := false
 	setError := func(message string, err error) {
 		result.Err = errors.Join(result.Err, terminalTranslationFailure(message, err))
 	}
@@ -356,6 +480,9 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 		if timer != nil {
 			timer.Stop()
 		}
+		if refreshTimer != nil {
+			refreshTimer.Stop()
+		}
 		cancelCapture()
 		cancel()
 		session.Abort()
@@ -370,49 +497,83 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 			stopPlayback()
 			<-playDone
 		}
+		if stage == nil {
+			result.Complete = closed && fileComplete && result.Err == nil
+			return
+		}
 		if err := original.writeTo(ctx, stage.files[1]); err != nil {
 			setError("Could not finish the original transcript.", err)
 		}
+		// Only shorten the microphone recording after the player has released it.
+		// Keep every interior pause and all speech received during shutdown.
+		if microphoneStopped && result.Err == nil && ctx.Err() == nil {
+			end := translationRecordingEnd(update, lastSound)
+			if end < update.AudioBytes {
+				if err := stage.files[0].Truncate(end); err != nil {
+					setError("Could not remove trailing silence from the translation.", err)
+				} else {
+					trimmedBytes, update.AudioBytes = update.AudioBytes-end, end
+				}
+			}
+		}
 		if err := stage.finish(); err != nil {
-			setError("Could not finish writing the translation files. Received files remain available.", err)
+			setError("Could not finish writing the translation files.", err)
 		}
 		result.AudioBytes, result.SampleRate, result.Channels = update.AudioBytes, update.SampleRate, update.Channels
+		if options.File == nil && lastSound > 0 {
+			frame := int64(update.Channels * 2)
+			result.SoundEnd = terminalTranslationDuration((lastSound+frame-1)/frame*frame, update.SampleRate, update.Channels)
+		}
 		result.Warning = update.Warning
-		result.Complete = closed && result.Err == nil
+		result.Complete = closed && fileComplete && result.Err == nil
 		update.State = "failed"
 		if result.Complete {
 			update.State = "complete"
+		} else if result.Err == nil {
+			update.State = "stopped"
 		}
 		publish()
 	}()
 
-	update.State = "listening"
+	update.State = "opening capture"
 	publish()
-	tick := time.NewTicker(50 * time.Millisecond)
-	defer tick.Stop()
+	captureStarted := captureReady
 	for {
 		select {
 		case <-ctx.Done():
 			result.Err = errors.Join(result.Err, ctx.Err())
 			return result
 		case <-stop:
+			stopRequested = time.Now()
+			if timing != nil {
+				timing.stopRequested = stopRequested
+			}
 			stop = nil
-			stopPlayback()
+			microphoneStopped = options.File == nil && !stopping
 			stopCapture()
+			if !microphoneStopped {
+				stoppedDuringPlayback = listen
+				stopPlayback()
+			}
+		case <-captureStarted:
+			captureStarted = nil
+			if !stopping {
+				update.State = "listening"
+				publish()
+			}
 		case <-deadline:
-			if closed && captureJoined && finishing == nil {
-				if listen {
-					disablePlayback("Live playback did not finish before the stop timeout. Play the saved audio after stopping.")
-				}
+			if drainingPlayback {
+				disablePlayback("Playback stalled. Check your sound output and replay the translation.")
 				return result
 			}
-			setError("Translation did not finish before the stop timeout. Received audio and captions remain available.", context.DeadlineExceeded)
+			setError("Translation did not finish before the stop timeout.", context.DeadlineExceeded)
 			return result
 		case capture := <-captured:
 			captureJoined = true
+			fileComplete = options.File == nil || capture.err == nil
 			captured = nil
 			if capture.appendErr != nil {
-				setError("Could not send input audio. Received audio and captions remain available.", capture.appendErr)
+				setError("Could not send input audio.", capture.appendErr)
 				return result
 			}
 			if capture.err != nil && !(stopping && errors.Is(capture.err, context.Canceled)) {
@@ -427,22 +588,41 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 				result.Err = errors.Join(result.Err, err)
 				return result
 			}
+			if microphoneStopped {
+				update.State = "finalizing"
+				publish()
+			}
 			finishDone = make(chan error, 1)
 			finishing = finishDone
 			go func() { finishDone <- session.FinishInput(work) }()
 		case err := <-finishing:
 			finishing = nil
 			if err != nil {
-				setError("Could not finish sending input audio. Received audio and captions remain available.", err)
+				setError("Could not finish sending input audio.", err)
 				return result
 			}
 		case item := <-received:
 			if item.err != nil {
-				setError("The translation connection stopped before completion. Received audio and captions remain available.", item.err)
+				setError("The translation connection stopped before completion.", item.err)
 				return result
 			}
 			event := item.event
+			if options.TranscriptOnly != nil {
+				switch event.Type {
+				case "session.output_transcript.delta":
+					if _, err := io.WriteString(options.TranscriptOnly, event.Delta); err != nil {
+						setError("Could not collect translated text.", err)
+						return result
+					}
+					continue
+				case "session.closed", "error":
+					// Both modes require a clean end after the entire file.
+				default:
+					continue
+				}
+			}
 			dirty = true
+			firstCaption := false
 			if event.Tokens > 0 {
 				update.Tokens = event.Tokens
 			}
@@ -454,81 +634,148 @@ func runTerminalTranslation(ctx context.Context, stop <-chan struct{}, options t
 			}
 			switch event.Type {
 			case "error":
-				setError("The service stopped translation. Received audio and captions remain available.", audiolive.Failure(event.Message))
+				setError("The service stopped translation.", audiolive.Failure(event.Message))
 				return result
 			case "session.closed":
+				if options.File != nil && !captureJoined && !stopping {
+					setError("Translation ended before the entire audio file was sent.", nil)
+					return result
+				}
 				closed = true
 				received = nil
 				stopCapture()
 			case "session.input_transcript.delta", "session.input_transcript.completed":
-				tail, err := original.receive(event)
+				tail, fragment, err := original.receive(event)
 				if err != nil {
 					setError("Could not save the original transcript.", err)
 					return result
 				}
+				captionPending = captionPending || tail != update.Original
 				update.Original = tail
-				if tail != "" {
-					firstInput.observe(event)
+				if !sawInputCaption && strings.TrimSpace(fragment) != "" {
+					sawInputCaption = true
+					if timing != nil {
+						timing.original = terminalTranslationTimedEvent(item)
+					}
+					firstCaption = true
 				}
 			case "session.output_transcript.delta":
 				if err := terminalTranslationCopy(work, stage.files[2], strings.NewReader(event.Delta)); err != nil {
-					setError("Could not save translation captions. Received files remain available.", err)
+					setError("Could not save translation captions.", err)
 					return result
 				}
+				captionPending = captionPending || event.Delta != ""
 				update.Translation = terminalTranslationTail(update.Translation, event.Delta)
-				if event.Delta != "" {
-					firstOutput.observe(event)
+				if !sawOutputCaption && strings.TrimSpace(event.Delta) != "" {
+					sawOutputCaption = true
+					firstCaption = true
 				}
 			case "session.output_audio.delta":
 				rate, channels, err := terminalTranslationAudioMetadata(event, update)
 				if err != nil {
-					setError("The service returned unsupported or inconsistent PCM16 audio. Earlier received files remain available.", err)
+					setError("The service returned unsupported or inconsistent PCM16 audio.", err)
 					return result
 				}
 				counter := &terminalTranslationCount{}
+				if (timing != nil && timing.firstSignal.at.IsZero()) || (stoppedDuringPlayback && !result.SpeechAfterStop) {
+					counter.marker = &terminalTranslationSignalMarker{}
+				}
 				if err := terminalTranslationCopy(work, counter, base64.NewDecoder(base64.StdEncoding, strings.NewReader(event.Delta))); err != nil || counter.bytes%int64(channels*2) != 0 {
-					setError("The service returned incomplete audio. Earlier received files remain available.", err)
+					setError("The service returned incomplete audio.", err)
 					return result
 				}
 				if counter.bytes == 0 {
+					queueUpdate()
 					continue
 				}
+				if timing != nil {
+					if timing.firstPCM.at.IsZero() {
+						timing.firstPCM = terminalTranslationTimedEvent(item)
+						timing.rate, timing.channels = rate, channels
+					}
+					if marker := counter.marker; timing.firstSignal.at.IsZero() && marker != nil && marker.found {
+						timing.firstSignal = terminalTranslationTimedEvent(item)
+						timing.outputSignalOffset = terminalTranslationDuration(update.AudioBytes+marker.bytes, rate, channels)
+					}
+				}
 				update.SampleRate, update.Channels = rate, channels
-				if listen && playback == nil {
-					playback = newTerminalTranslationPCMReader(stage.files[0])
+				start := update.AudioBytes
+				if counter.lastSound > 0 {
+					if options.File == nil && lastSound == 0 {
+						result.FirstSoundAfterStop = microphoneStopped && item.receivedAt.After(stopRequested)
+						// The service can send silence while it processes the first
+						// phrase. Keep the original timeline for saving and seeking.
+						onset := terminalTranslationDuration(start+counter.firstSound-2, rate, channels)
+						if onset >= time.Second {
+							result.ReplayStart = onset - 100*time.Millisecond
+						}
+					}
+					lastSound = start + counter.lastSound
+				}
+				update.SilenceOnly = lastSound == 0
+				if listen && playback == nil && (!microphoneStopped || counter.lastSound > 0) {
+					playback = newTerminalTranslationPCMReader(stage.files[0], rate, channels)
 					playCtx, stopPlayback := context.WithCancel(work)
 					cancelPlayback = stopPlayback
 					playDone = make(chan error, 1)
 					playing = playDone
 					go func() {
-						err := options.Play(playCtx, playback, rate, channels)
+						var source io.ReadCloser = playback
+						var report func(time.Duration)
+						if timing != nil {
+							timed := &timedTranslationPlayerInput{ReadCloser: playback, timing: timing, rate: rate, channels: channels}
+							source, report = timed, timed.progress
+						}
+						err := options.Play(playCtx, source, rate, channels, report)
+						if timing != nil {
+							timing.playerEnded = time.Now()
+						}
 						_ = playback.Close()
 						playDone <- err
 					}()
 				}
-				writer := terminalTranslationAudioWriter{file: stage.files[0], update: &update, wave: &wave, playback: playback}
+				writer := terminalTranslationAudioWriter{file: stage.files[0], update: &update, wave: &wave}
 				if err := terminalTranslationCopy(work, &writer, base64.NewDecoder(base64.StdEncoding, strings.NewReader(event.Delta))); err != nil {
-					setError("Could not save translated audio. Received files remain available.", err)
+					setError("Could not save translated audio.", err)
 					return result
 				}
+				if listen && playback != nil {
+					end := update.AudioBytes
+					if options.File == nil {
+						start, end = counter.liveRange(update, lastSound, microphoneStopped)
+					}
+					if end <= start && !stopping && options.File == nil && counter.lastSound == 0 {
+						playback.publishQuiet(start, update.AudioBytes)
+					} else {
+						playback.publishRange(start, end)
+					}
+				}
+				if stoppedDuringPlayback && counter.marker != nil && counter.marker.found {
+					result.SpeechAfterStop = true
+				}
 			}
-			update.Latency, update.HasLatency = firstInput.delayUntil(firstOutput)
+			if firstCaption {
+				publish()
+			}
 		case err := <-playing:
 			playing = nil
 			if listen && (!playback.drained() || err != nil) {
 				disablePlayback("Live playback stopped. Recording continues; play the saved audio after stopping.")
 			}
-		case <-tick.C:
-			if dirty {
-				publish()
-				dirty = false
-			}
+		case <-refresh:
+			publish()
 		}
+		queueUpdate()
 		if closed && captureJoined && finishing == nil {
 			if playing == nil || !listen {
 				return result
 			}
-			playback.finish()
+			if !drainingPlayback {
+				drainingPlayback = true
+				queuedThrough := playback.finish()
+				// Give the player its remaining audio time, plus the normal stall allowance.
+				timer.Reset(time.Until(queuedThrough.Add(options.DrainTimeout)))
+			}
 		}
 	}
 }
@@ -580,26 +827,70 @@ func terminalTranslationCopy(ctx context.Context, dst io.Writer, src io.Reader) 
 	}
 }
 
-type terminalTranslationCount struct{ bytes int64 }
+type terminalTranslationCount struct {
+	bytes, firstSound, lastSound int64
+	low                          byte
+	marker                       *terminalTranslationSignalMarker
+}
 
 func (w *terminalTranslationCount) Write(data []byte) (int, error) {
-	w.bytes += int64(len(data))
+	// Use a much lower threshold than the speech indicator (about -60 dBFS).
+	// The decoder can split a sample across writes.
+	for _, b := range data {
+		w.bytes++
+		if w.bytes%2 != 0 {
+			w.low = b
+			continue
+		}
+		if sample := int16(uint16(w.low) | uint16(b)<<8); sample > 32 || sample < -32 {
+			if w.firstSound == 0 {
+				w.firstSound = w.bytes
+			}
+			w.lastSound = w.bytes
+		}
+	}
+	if w.marker != nil {
+		w.marker.scan(data)
+	}
 	return len(data), nil
 }
 
+// Keep the complete timeline on disk. Limit live silence before it reaches
+// the player so a late word never sits behind seconds of queued silence.
+func (w *terminalTranslationCount) liveRange(update terminalTranslationUpdate, lastSound int64, stopped bool) (int64, int64) {
+	start := update.AudioBytes - w.bytes
+	frame := int64(2 * update.Channels)
+	rate := int64(update.SampleRate)
+	if w.firstSound > 0 && (stopped || w.firstSound > rate/4*frame) {
+		// Keep a short lead-in for quiet consonants.
+		start += max(0, (w.firstSound-1)/frame-rate/10) * frame
+	}
+	end := ((lastSound+frame-1)/frame + rate/4) * frame
+	return start, min(update.AudioBytes, end)
+}
+
+// Ignore short rests. Leave a quarter second for soft consonants and fades.
+func translationRecordingEnd(update terminalTranslationUpdate, lastSound int64) int64 {
+	if lastSound == 0 || update.SampleRate <= 0 || update.Channels <= 0 {
+		return update.AudioBytes
+	}
+	frame := int64(2 * update.Channels)
+	end := (lastSound + frame - 1) / frame * frame
+	if update.AudioBytes-end < int64(update.SampleRate)*frame {
+		return update.AudioBytes
+	}
+	return end + int64(update.SampleRate/4)*frame
+}
+
 type terminalTranslationAudioWriter struct {
-	file     *os.File
-	update   *terminalTranslationUpdate
-	wave     *audiomedia.PCM16Envelope
-	playback *terminalTranslationPCMReader
+	file   *os.File
+	update *terminalTranslationUpdate
+	wave   *audiomedia.PCM16Envelope
 }
 
 func (w *terminalTranslationAudioWriter) Write(data []byte) (int, error) {
 	n, err := w.file.Write(data)
 	w.update.AudioBytes += int64(n)
-	if n > 0 && w.playback != nil {
-		w.playback.publish(w.update.AudioBytes)
-	}
 	w.wave.Add(data[:n], w.update.Channels)
 	return n, err
 }

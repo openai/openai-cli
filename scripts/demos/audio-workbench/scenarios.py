@@ -42,7 +42,7 @@ def failure_case(ctx):
     def main_form(*required, target=terminal):
         return visible_failure(required,
                                absent=(summary, protocol_summary, "HTTP status:", "Request ID:",
-                                       "Setup: openai", "Command preview", "F1 details"), target=target)
+                                       "Setup: openai", "Command preview"), target=target)
 
     terminal.send(b"\t")
     ctx.wait(terminal, ("╭ Instructions ", "› Instructions"))
@@ -58,9 +58,7 @@ def failure_case(ctx):
                     absent=("1. Check the credential", "API setup", "Back to form", protocol_summary, "HTTP status:", ctx.fixture.FAILURE_REQUEST_ID))
     ctx.mark(terminal, "failure-details", result)
     assert len(server.records) == 1 and server.records[0].get("response_status") == 401
-    failed_request = server.records[0]["body"]
-    assert failed_request["input"] == ctx.fixture.TEXT
-    assert failed_request["instructions"] == ctx.fixture.DEFAULT_INSTRUCTIONS, "New draft omitted its actual Instructions example"
+    assert "body" not in server.records[0], "Rejected upgrade received a draft"
     assert json.loads(public(["--format", "json", "audio", "history"])) == [], "Failed speech entered History"
 
     # Details are immediate. Removed menu controls must not start an action.
@@ -74,9 +72,9 @@ def failure_case(ctx):
     ctx.mark(terminal, "failure-returned-form", result)
 
     terminal.send(ctx.picker.HOME + ctx.picker.DOWN + b"\r\r")
-    ctx.wait(terminal, "gpt-4o-mini-tts-2025-03-20")
+    ctx.wait(terminal, "Realtime speech")
     terminal.send(ctx.picker.DOWN + ctx.picker.UP + b"\r")
-    main_form("› Model", "gpt-4o-mini-tts")
+    main_form("› Model", ctx.fixture.MODEL)
     terminal.send(ctx.picker.END + b"\r" + ctx.picker.END + b"\r")
     visible_failure((summary, "Error details", "Esc back"))  # More -> Last error.
     terminal.send(b"\x1b")
@@ -93,9 +91,10 @@ def failure_case(ctx):
                     absent=(summary, protocol_summary, "HTTP status:", ctx.fixture.FAILURE_REQUEST_ID))
     ctx.mark(terminal, "failure-recovered-result", result)
     assert len(server.records) == 2, "Explicit retry did not produce exactly one new request"
-    assert server.records[1]["body"] == failed_request, "Recovery changed the retained draft or settings"
-    assert server.records[1].get("response_status", 200) == 200
-    assert server.records[1]["response_sha256"] == hashlib.sha256(ctx.fixture.WAV).hexdigest()
+    retry = server.records[1]["body"]
+    assert retry == {"input": ctx.fixture.TEXT, "instructions": ctx.fixture.DEFAULT_INSTRUCTIONS,
+                     "model": ctx.fixture.MODEL, "voice": "coral", "speed": 1}
+    assert server.records[1]["response_sha256"] == hashlib.sha256(ctx.fixture.PCM).hexdigest()
     entries = json.loads(public(["--format", "json", "audio", "history"]))
     assert len(entries) == 1 and not entries[0]["settings"].get("preview", False)
     entry = entries[0]
@@ -108,7 +107,7 @@ def failure_case(ctx):
     (ctx.args.output / "failure-inspection.json").write_text(json.dumps(inspection, indent=2) + "\n")
     (ctx.args.output / "failure-recovered.wav").write_bytes(original)
     terminal.send(b"\x1b")
-    main_form("Text to speech", "Tab Instructions")
+    main_form("› Text to speech")
     terminal.send(b"\t\t" + ctx.picker.END + b"\r")
     visible_failure(("More actions", "› History", "Esc back"), absent=("Last error",))
     terminal.send(b"\x1b")
@@ -128,47 +127,24 @@ def failure_case(ctx):
     safe_screen()
     assert len(server.records) == 2, "Cancellation retried speech"
 
-    # A second session proves legacy Instructions omission and the two-step
-    # recovery/form Escape path without adding a fourth request.
+    # A second rejected upgrade checks Escape and terminal restoration without a retry.
     server.queue_auth_failure()
     failed_terminal = None
     try:
         width, height = terminal.initial_size
-        disabled_instructions = {
-            40: "Instructions Not used by this mod…",
-            90: "Instructions Not used by this model",
-        }[width]
         failed_terminal = ctx.new_terminal(str(ctx.args.binary), ["audio", "speak"], env, width=width, height=height)
         ctx.wait(failed_terminal, "Text to speech")
-        ctx.select_speech_fixture_model(failed_terminal)
         failed_terminal.send(b"\t")
         ctx.wait(failed_terminal, ("╭ Instructions ", "› Instructions"))
         visible_failure((ctx.fixture.DEFAULT_INSTRUCTIONS,), target=failed_terminal)
         failed_terminal.send(b"\x1b[Z")
         ctx.paste(failed_terminal, ctx.fixture.TEXT)
-        failed_terminal.send(b"\t\t" + ctx.picker.DOWN + b"\r\r" + ctx.picker.DOWN * 3 + b"\r")
-        visible_failure(("tts-1", disabled_instructions), target=failed_terminal)
-        failed_terminal.send(ctx.picker.HOME + b"\r")
-        visible_failure(("› coral",), target=failed_terminal)
-        failed_terminal.send(ctx.picker.UP * 2)
-        visible_failure(("› alloy",), target=failed_terminal)
-        failed_terminal.send(b"\r")
-        visible_failure(("› Voice Alloy",), target=failed_terminal)
-        failed_terminal.send(ctx.picker.DOWN * 2 + b"\r" + ctx.picker.UP * 3 + b"\r")
-        failed_terminal.send(b"\x1b[Z")
-        ctx.wait(failed_terminal, ("╭ Instructions ", "› Instructions"))
-        visible_failure((ctx.fixture.DEFAULT_INSTRUCTIONS,), target=failed_terminal)
-        failed_terminal.send(b"\t\r" + ctx.picker.DOWN * 3 + b"\r")
-        visible_failure((disabled_instructions, "Alloy"), target=failed_terminal)
-        assert len(server.records) == 2, "Legacy model selection submitted speech"
-        ctx.mark(failed_terminal, "failure-legacy-ready", result)
+        assert len(server.records) == 2, "Editing the draft submitted speech"
         failed_terminal.send(b"\x07")
         visible_failure((summary, "Error details", "Esc back"), absent=("API setup", "Back to form"), target=failed_terminal)
         ctx.mark(failed_terminal, "failure-error-exit-recovery", result)
         assert len(server.records) == 3 and server.records[2].get("response_status") == 401
-        legacy = server.records[2]["body"]
-        assert legacy["model"] == "tts-1" and legacy["voice"] == "alloy"
-        assert legacy["input"] == ctx.fixture.TEXT and "instructions" not in legacy
+        assert "body" not in server.records[2]
         failed_terminal.send(b"\x1b")
         main_form("› More actions…", target=failed_terminal)
         assert failed_terminal.child.poll() is None, "First Escape bypassed the recovery return"
@@ -201,7 +177,7 @@ def failure_case(ctx):
         assert json.loads(public(["--format", "json", "audio", "history"])) == entries
         result["failure_error_exit"] = {
             "exit_status": failed_terminal.child.returncode, "request_count": 1,
-            "legacy_instructions_omitted": True, "instruction_draft_restored_on_supported_model": True,
+            "rejected_before_draft_submission": True,
             "recovery_escape_returned_before_exit": True,
             "safe_summary_after_terminal_restoration": True, "owned_form_rows_cleared": True,
             "final_diagnostic_allowed": True, "untrusted_message_canaries_absent": True,
@@ -228,7 +204,7 @@ def navigation_case(ctx):
     previous_action, next_action = (b"\x1b[D", b"\x1b[C") if wide else (up, ss3_down)
     shortcuts = "  "
     chooser_hint = shortcuts.join(("Enter select", "Esc back"))
-    focus = {"text": "Tab Instructions", "instructions": "› Instructions", "voice": "› Voice", "model": "› Model",
+    focus = {"text": "› Text to speech", "instructions": "› Instructions", "voice": "› Voice", "model": "› Model",
              "settings": "› Settings", "empty-audio": "Ctrl+G Generate",
              "more": "› More actions…", "generate": "› Generate speech", "history": "› History",
              "play": "› Play audio", "save": "› Save audio…", "command": "Bash/zsh"}
@@ -712,11 +688,11 @@ def workflow_case(ctx):
     ctx.paste(terminal, ctx.fixture.INSTRUCTIONS)
     ctx.mark(terminal, "instructions-editor", result)
     terminal.send(b"\t" + ctx.picker.DOWN + b"\r\r")
-    ctx.wait(terminal, "gpt-4o-mini-tts-2025-12-15")
+    ctx.wait(terminal, "Realtime speech")
     terminal.send(ctx.picker.DOWN * 2)
     ctx.mark(terminal, "model-choices", result)
     terminal.send(b"\r")
-    visible = field("Model", "gpt-4o-mini-tts-2025-12-15")
+    visible = field("Model", ctx.fixture.MODEL)
     assert "╭" in visible and "╰" in visible, "Settings replaced the primary input box"
     ctx.mark(terminal, "settings-form", result)
     terminal.send(ctx.picker.HOME + b"\r")
@@ -748,8 +724,8 @@ def workflow_case(ctx):
     assert len(server.records) == 1, "Generation request count changed"
     request = server.records[0]["body"]
     assert request["input"] == ctx.fixture.TEXT and request["instructions"] == ctx.fixture.INSTRUCTIONS
-    assert (request["model"], request["voice"], request["response_format"], request["speed"]) == (
-        "gpt-4o-mini-tts-2025-12-15", "ash", "wav", 1.25)
+    assert (request["model"], request["voice"], request["speed"]) == (
+        ctx.fixture.MODEL, "ash", 1.25)
     entries = json.loads(public(["--format", "json", "audio", "history"]))
     assert len(entries) == 1 and not entries[0]["settings"].get("preview", False)
     entry = entries[0]
@@ -846,20 +822,20 @@ def workflow_case(ctx):
     saved_file(private / "chosen-folder.wav")
     assert (private / "chosen-folder.wav").read_bytes() == ctx.fixture.WAV
     terminal.send(b"\x1b")
-    ctx.wait(terminal, "Tab Instructions")
+    ctx.wait(terminal, "› Text to speech")
     terminal.send(b"\x13")
     ctx.wait(terminal, "Filename")
     terminal.send(b"\x1b")
     ctx.wait(terminal, "› Save audio…")
     terminal.send(b"\x1b")
-    ctx.wait(terminal, "Tab Instructions")
+    ctx.wait(terminal, "› Text to speech")
     played_before_listen = len(playback.read_text().splitlines())
     terminal.send(b"\x0f")
     ctx.wait(terminal, "Play audio")
     assert len(playback.read_text().splitlines()) == played_before_listen, "Listen shortcut started playback"
     ctx.mark(terminal, "listen-shortcut", result)
     terminal.send(b"\x1b")
-    ctx.wait(terminal, "Tab Instructions")
+    ctx.wait(terminal, "› Text to speech")
     terminal.send(b"\t\t" + ctx.picker.END + b"\x1b[D")
     ctx.wait(terminal, "› History")
     terminal.send(b"\r")
@@ -882,7 +858,7 @@ def workflow_case(ctx):
         terminal.resize(90, 34)
         ctx.wait(terminal, "00:00.000 / 00:02.000")
     terminal.send(b"\x1b")
-    ctx.wait(terminal, "Tab Instructions")
+    ctx.wait(terminal, "› Text to speech")
     terminal.send(b"\t\t" + ctx.picker.HOME + b"\r")
     ctx.wait(terminal, "Enter select  Esc back")
     terminal.send(ctx.picker.DOWN + b"\r")
@@ -896,11 +872,11 @@ def workflow_case(ctx):
     assert len(server.records) == 2 and server.records[1]["body"]["input"] == ctx.fixture.AUDITION
     assert json.loads(public(["--format", "json", "audio", "history"])) == entries
     terminal.send(b"\x1b")
-    ctx.wait(terminal, "Tab Instructions")
+    ctx.wait(terminal, "› Text to speech")
     terminal.send(b"\t\t\t")
     ctx.wait(terminal, "Ash  WAV")
     terminal.send(b"\x1b")
-    ctx.wait(terminal, "Tab Instructions")
+    ctx.wait(terminal, "› Text to speech")
     terminal.send(b"\t\t" + ctx.picker.END + b"\r")
     ctx.wait(terminal, "› History")
     terminal.send(ctx.picker.DOWN * 2)
@@ -929,8 +905,8 @@ def compact_case(ctx):
     assert len(server.records) == 1, "Compact generation request count changed"
     request = server.records[0]["body"]
     assert request["input"] == ctx.fixture.TEXT and request.get("instructions", "") == ctx.fixture.DEFAULT_INSTRUCTIONS
-    assert (request["model"], request["voice"], request["response_format"], request.get("speed", 1)) == (
-        "gpt-4o-mini-tts", "coral", "wav", 1)
+    assert (request["model"], request["voice"], request.get("speed", 1)) == (
+        ctx.fixture.MODEL, "coral", 1)
     entries = json.loads(public(["--format", "json", "audio", "history"]))
     assert len(entries) == 1 and not entries[0]["settings"].get("preview", False)
     entry = entries[0]

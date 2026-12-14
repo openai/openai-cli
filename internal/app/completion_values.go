@@ -88,20 +88,15 @@ func configureCompletionValues(root *cli.Command) {
 	bindCreate("embeddings", "model", openai.EmbeddingModelTextEmbedding3Large, openai.EmbeddingModelTextEmbedding3Small)
 	bindCreate("moderations", "model", openai.ModerationModelOmniModerationLatest)
 	bindCreate("audio:transcriptions", "model", openai.AudioModelGPTTranscribe)
-	bindCreate("audio:speech", "model", modeldefaults.Speech, openai.SpeechModelGPT4oMiniTTS)
+	bindCreate("audio:translations", "model", modeldefaults.Translation)
+	bindCreate("audio:speech", "model", modeldefaults.Speech)
 	bindCreate("embeddings", "encoding-format",
 		string(openai.EmbeddingNewParamsEncodingFormatFloat), string(openai.EmbeddingNewParamsEncodingFormatBase64))
 	bindCreate("audio:speech", "response-format", audio.SpeechFormats()...)
-	bindCreate("audio:speech", "stream-format",
-		string(openai.AudioSpeechNewParamsStreamFormatSSE), string(openai.AudioSpeechNewParamsStreamFormatAudio))
-	bindCreate("audio:transcriptions", "response-format",
-		string(openai.AudioResponseFormatJSON), string(openai.AudioResponseFormatText),
-		string(openai.AudioResponseFormatSRT), string(openai.AudioResponseFormatVerboseJSON),
-		string(openai.AudioResponseFormatVTT), string(openai.AudioResponseFormatDiarizedJSON))
+	bindCreate("audio:speech", "stream-format", string(openai.AudioSpeechNewParamsStreamFormatAudio))
+	bindCreate("audio:transcriptions", "response-format", string(openai.AudioResponseFormatJSON))
 	bindCreate("audio:translations", "response-format",
-		string(openai.AudioTranslationNewParamsResponseFormatJSON), string(openai.AudioTranslationNewParamsResponseFormatText),
-		string(openai.AudioTranslationNewParamsResponseFormatSRT), string(openai.AudioTranslationNewParamsResponseFormatVerboseJSON),
-		string(openai.AudioTranslationNewParamsResponseFormatVTT))
+		string(openai.AudioTranslationNewParamsResponseFormatJSON), string(openai.AudioTranslationNewParamsResponseFormatText))
 	// Local command format contracts are narrower than API output formats.
 	formats := func(command *cli.Command, choices ...string) {
 		if command == nil {

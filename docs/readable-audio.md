@@ -22,21 +22,27 @@ For multilingual audio, repeat `--languages` to supply language hints to `gpt-tr
 For example, `--languages en --languages es` sends two entries in `languages[]`.
 Models that accept a single input language use `--language`, which sends the separate `language` field.
 
-Use `whisper-1` with `verbose_json` for word and segment timestamps.
-Use `gpt-4o-transcribe-diarize` with `diarized_json` for speaker labels and segment timestamps.
-These options use different model contracts. The translation endpoint returns English text.
-The [deprecation notice](https://developers.openai.com/api/docs/deprecations#2026-08-26-transcription-models)
-schedules `whisper-1` and `gpt-4o-transcribe-diarize` for removal on February 26, 2027.
+## Translate a recording
+
+Use [Realtime translation](audio-workbench.md#translate-a-recording-in-a-script) with FFmpeg and a named recording.
+The CLI waits for the last translated caption before writing the result.
+A failed session exits unsuccessfully and leaves stdout empty.
 
 ```sh
-openai audio transcribe --file sample.wav --model whisper-1 --response-format verbose_json --timestamp-granularity segment --timestamp-granularity word
-openai audio transcribe --file sample.wav --model gpt-4o-transcribe-diarize --response-format diarized_json --chunking-strategy auto
-openai audio translate --file sample.wav --model whisper-1 --response-format verbose_json
+openai audio translate --file sample.wav --model gpt-realtime-translate
+openai --format json audio translate --file sample.wav --model gpt-realtime-translate --target-language fr
 ```
 
-Readable segment groups keep each speaker, timestamp, text, and additional field together.
-Timestamps include readable times and original seconds. Word details remain available below the transcript.
-Explicit `--format json` preserves the complete response structure.
+The default target language is English. The JSON result contains a single `text` field.
+Realtime translation provides no timestamps or subtitle files.
+
+## Timestamps and subtitles
+
+Keep the recordings, timed JSON and subtitle files from existing workflows.
+[Preserve existing captions](transcript-output.md#preserve-existing-captions) before the February 26, 2027 shutdown.
+For scripts that pipe audio, [stage the recording before translation](audio-workbench.md#translate-audio-from-stdin).
+
+## Streamed transcripts and text output
 
 Streamed transcript deltas appear immediately. A matching final text snapshot
 does not repeat the transcript. Revised final text is labeled as an update.
@@ -49,10 +55,18 @@ and adds a final newline when needed. Use `--format raw` to retain the exact
 subtitle bytes, including CRLF line endings. JSON formats encode native text as
 a JSON string.
 
+## Speech output
+
+Use [Realtime speech](audio-workbench.md) for new WAV or PCM recordings.
+
 ```sh
-openai --format raw audio:transcriptions create --file sample.wav --model whisper-1 --response-format srt > captions.srt
+openai audio speak --model gpt-realtime-2.1-mini --voice coral --input 'Hello' --response-format wav --output speech.wav
 ```
 
+The [speech guide](https://developers.openai.com/api/docs/guides/text-to-speech) lists January 6, 2027 as the shutdown date for the legacy speech models.
+For MP3, [convert the completed WAV recording locally](audio-workbench.md).
+
+## Existing Speech API streams
 Speech SSE shows an audio-size summary and retains usage and other metadata.
 No audio is played automatically. Explicit JSON, JSONL, YAML, pretty and explore
 formats retain event payloads; `--transform` retains extraction behavior.
@@ -60,17 +74,10 @@ formats retain event payloads; `--transform` retains extraction behavior.
 original SSE bytes. Binary speech and other downloads keep their existing
 stdout and file behavior regardless of the presentation format.
 
-```sh
-openai audio:speech create --model gpt-4o-mini-tts --voice coral --input 'Hello' --stream-format sse
-openai --format jsonl audio:speech create --model gpt-4o-mini-tts --voice coral --input 'Hello' --stream-format sse
-openai audio:speech create --model gpt-4o-mini-tts --voice coral --input 'Hello' --output speech.mp3
-```
-
 Failures and interrupted streams retain already written output and exit
 unsuccessfully. A stream that starts recognized audio events but ends before
 its final event is incomplete. Unknown events remain visible. Raw speech SSE
 is checked for failures while its bytes are copied; a saved partial file is
 not reported as a successful download.
 
-These examples use existing commands and flags. Model and response-format
-support still depends on the API. There are no image features or new credentials.
+Model and response format support depend on the API.

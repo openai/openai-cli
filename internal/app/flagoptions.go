@@ -137,9 +137,26 @@ func flagOptionsWithStdin(
 			return embedSkillZIP(cmd, body, stdin)
 		}
 	}
+	var translation audio.FileTranslation
+	fileTranslation := bodyType == MultipartFormEncoded && localcommands.ResourceName(cmd) == "audio:translations" && (cmd.Name == "create" || cmd.Name == "translate")
+	if fileTranslation {
+		hooks.EmbedMultipart = func(body map[string]any, stdin *requestconfig.OnceStdinReader) (map[string]any, error) {
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			return translation.Embed(ctx, cmd, body, stdin)
+		}
+	}
 	var speechBody []byte
+	var speechModelFile bool
 	speechRequest := bodyType == ApplicationJSON && audio.IsSpeechRequest(cmd)
 	if speechRequest {
+		// Check the winning value after stdin policy, before shared file expansion.
+		hooks.SelectBodyType = func(_ *cli.Command, body map[string]any) (BodyContentType, error) {
+			model, _ := body["model"].(string)
+			speechModelFile = strings.HasPrefix(model, "@")
+			return bodyType, nil
+		}
 		hooks.Encoding.ObserveJSON = append([]func([]byte){func(body []byte) { speechBody = body }}, observeJSON...)
 	}
 	ignoreStdin = ignoreStdin || localcommands.IsAsk(cmd)
@@ -147,8 +164,14 @@ func flagOptionsWithStdin(
 	if err != nil {
 		return nil, err
 	}
+	if fileTranslation {
+		return translation.Options(cmd, audio.TranslationOptions{
+			DefaultRequestOptions:  GetDefaultRequestOptions,
+			AuthenticationGuidance: translationAuthenticationGuidance,
+		}, options), nil
+	}
 	if speechRequest {
-		return audio.SpeechModelOptions(speechBody, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
+		return audio.SpeechModelOptions(speechBody, speechModelFile, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
 	}
 	if bodyType == EmptyBody && cmd.Metadata[listPagerMetadata] == true {
 		// Scope the automatic size to requests that use the owning command's flags.

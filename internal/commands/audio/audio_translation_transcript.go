@@ -25,7 +25,17 @@ func (m *terminalTranslationModel) openTranscript(original bool) {
 	if original {
 		name = "original.txt"
 	}
-	reader, err := m.result.stage.reader(name)
+	var reader *io.SectionReader
+	var err error
+	if m.history != nil {
+		reader, err = m.history.recording.Reader(name)
+		if err != nil {
+			m.history.note = "Could not read this saved transcript."
+			return
+		}
+	} else {
+		reader, err = m.result.stage.reader(name)
+	}
 	if err != nil {
 		m.lastErr, m.note = err, err.Error()
 		m.transcript = nil
@@ -39,7 +49,12 @@ func (m *terminalTranslationModel) readTranscript() {
 	p := m.transcript
 	start := p.starts[len(p.starts)-1]
 	layout := m.translationLayout()
-	rows := max(1, min(100, layout.height-3-len(layout.transcriptFooter())))
+	// Reserve paging controls before the reader knows where this page ends.
+	room := layout.height - 2 - len(m.transcriptFooter(layout, true))
+	if m.history != nil {
+		room--
+	}
+	rows := max(1, min(100, room))
 	reader := bufio.NewReader(io.NewSectionReader(p.reader, start, p.reader.Size()-start))
 	p.rows, p.next = nil, start
 	var row strings.Builder
@@ -47,6 +62,11 @@ func (m *terminalTranslationModel) readTranscript() {
 	for len(p.rows) < rows && p.next < p.reader.Size() {
 		r, n, err := reader.ReadRune()
 		if err != nil {
+			if m.history != nil {
+				m.history.note = "Could not read this saved transcript page."
+				p.next = p.reader.Size()
+				return
+			}
 			m.note = "Could not read this transcript page."
 			m.lastErr = audioFailure(m.note, err)
 			m.transcript = nil
@@ -81,11 +101,22 @@ func (m *terminalTranslationModel) readTranscript() {
 	}
 }
 
-func (m *terminalTranslationModel) transcriptKey(key string) {
+func (m *terminalTranslationModel) transcriptKey(key string) tea.Cmd {
 	p := m.transcript
 	switch key {
 	case "esc", "t", "q":
-		m.transcript = nil
+		if m.history == nil {
+			m.transcript = nil
+		} else if m.replayDone != nil {
+			m.history.backAfterReplay = true
+			m.cancelReplay()
+		} else {
+			_ = m.closeTranslationHistoryRecording()
+		}
+	case "p":
+		if m.history != nil && m.translationUsable() {
+			return m.playTranslationHistory()
+		}
 	case "tab", "shift+tab", "left", "right":
 		m.openTranscript(!p.original)
 	case "down", "pgdown", "space":
@@ -99,6 +130,7 @@ func (m *terminalTranslationModel) transcriptKey(key string) {
 			m.readTranscript()
 		}
 	}
+	return nil
 }
 
 func (m *terminalTranslationModel) transcriptView(l translationLayout) tea.View {
@@ -107,15 +139,48 @@ func (m *terminalTranslationModel) transcriptView(l translationLayout) tea.View 
 	if p.original {
 		name = "Original"
 	}
-	header := l.heading(l.title.Render(name), l.muted.Render(fmt.Sprintf("Page %d", len(p.starts))))
-	rows := []string{header, l.divider, ""}
+	canPage := len(p.starts) > 1 || p.next < p.reader.Size()
+	header := l.title.Render(name)
+	if canPage {
+		header = l.heading(header, l.muted.Render(fmt.Sprintf("Page %d", len(p.starts))))
+	}
+	rows := []string{header, l.divider}
 	if p.reader.Size() == 0 {
 		rows = append(rows, l.muted.Render("No captions for this track."))
 	}
 	rows = append(rows, p.rows...)
-	return l.panel(rows, l.transcriptFooter(), nil)
+	if m.history != nil && m.history.note != "" {
+		rows = append(rows, l.muted.Render(m.history.note))
+	}
+	return l.panel(rows, m.transcriptFooter(l, canPage), nil)
 }
 
-func (l translationLayout) transcriptFooter() []string {
-	return l.footer([2]string{"↑↓", "page"}, [2]string{"Tab", "switch track"}, [2]string{"Esc", "back"})
+func (m *terminalTranslationModel) transcriptFooter(l translationLayout, canPage bool) []string {
+	var keys [][2]string
+	if m.history != nil && m.history.recording.Item.AudioAvailable {
+		action := "play"
+		if m.replayDone != nil {
+			action = "stop"
+		}
+		keys = append(keys, [2]string{"P", action})
+	}
+	if canPage {
+		keys = append(keys, [2]string{"↑↓", "page"})
+	}
+	canSwitch := true
+	if m.history != nil {
+		item := m.history.recording.Item
+		canSwitch = item.HasOriginal
+		if m.transcript.original {
+			canSwitch = item.HasTranslation
+		}
+	}
+	if canSwitch {
+		keys = append(keys, [2]string{"Tab", "switch track"})
+	}
+	back := [2]string{"Esc", "result"}
+	if m.history != nil {
+		back[1] = "history"
+	}
+	return m.shortcuts(l, 2, append(keys, back)...)
 }
