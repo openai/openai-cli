@@ -43,6 +43,7 @@ func ConfigureCommand(root *cli.Command) {
 	requestflag.ConfigureUnannotatedCommands(root, legacyTextUnionFields)
 	root.Flags = append(root.Flags, debugCaptureFlags()...)
 	configureCertificateCompatibility(root)
+	configureCertificateResults(root)
 	configureAudioVoices(root)
 	configureVectorStoreSearch(root)
 	configureVectorStoreNames(root)
