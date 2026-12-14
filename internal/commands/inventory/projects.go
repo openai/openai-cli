@@ -121,9 +121,9 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 	var d discovery
 	var style listview.Style
 	var invocation string
-	var width int
+	var layout summaryLayout
 	if format == "text" {
-		style, width = listview.ReportStyle(root.Writer), summaryWidth(root.Writer)
+		style, layout = listview.ReportStyle(root.Writer), layoutFor(root.Writer)
 		invocation = clihelp.DisplayInvocation(root)
 	}
 	if targets.multi() {
@@ -145,7 +145,7 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 			}
 		default:
 			if complete {
-				table = newProjectTable(targets.projects, selected, width)
+				table = newProjectTable(targets.projects, selected, layout.width)
 			}
 			if table != nil {
 				_, err = w.WriteString(style.Label(table.header))
@@ -178,7 +178,7 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 				_, err = w.WriteString("\n")
 			}
 			if err == nil {
-				_, err = w.WriteString(renderSummary(r, invocation, style, width < 62))
+				_, err = w.WriteString(layout.renderSummary(r, invocation, style))
 			}
 		case targets.multi() && format == "yaml":
 			err = encodeReport(w, format, []report{r})
@@ -202,10 +202,10 @@ func writeReports(parent context.Context, root *cli.Command, targets projectSele
 		case "text":
 			if written > 0 && !stopped && parent.Err() == nil {
 				if table != nil {
-					_, err = w.WriteString("\n" + table.totals(d, style, width))
+					_, err = w.WriteString("\n" + table.totals(d, style, layout.width))
 				}
 				if err == nil {
-					_, err = w.WriteString(exportHint(invocation, targets.exportSelection(), selected, style))
+					_, err = w.WriteString(layout.exportHint(invocation, targets.exportSelection(), selected, style))
 				}
 			}
 		case "json":

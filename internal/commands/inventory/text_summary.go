@@ -20,13 +20,21 @@ var familyLabels = map[string]string{
 	"health_alert_rules": "Health alert rules", "rate_limits": "Rate limits",
 }
 
-func summaryWidth(dst io.Writer) int {
+// Layout follows the output device, independently of the user's color settings.
+type summaryLayout struct {
+	width    int
+	terminal bool
+}
+
+func layoutFor(dst io.Writer) summaryLayout {
+	layout := summaryLayout{width: 80}
 	if fd, ok := dst.(interface{ Fd() uintptr }); ok && term.IsTerminal(fd.Fd()) {
+		layout.terminal = true
 		if width, _, err := term.GetSize(fd.Fd()); err == nil && width > 0 {
-			return width
+			layout.width = width
 		}
 	}
-	return 80
+	return layout
 }
 
 func discoverySummary(d discovery, style listview.Style) string {
@@ -63,19 +71,25 @@ func projectStatus(f familyResult) string {
 	return "Unknown"
 }
 
-func renderSummary(r report, invocation string, style listview.Style, compact bool) string {
+func (layout summaryLayout) renderSummary(r report, invocation string, style listview.Style) string {
 	var b strings.Builder
+	compact := layout.width < 62
 	complete := make(map[string]familyResult)
 	var failed []familyResult
+	largest := 0
 	for _, f := range r.Families {
 		if !f.Selected {
 			continue
 		}
 		if f.Complete {
 			complete[f.Name] = f
+			largest = max(largest, len(f.Items))
 		} else {
 			failed = append(failed, f)
 		}
+	}
+	if layout.terminal {
+		b.WriteString(style.Note("Project") + "  ")
 	}
 	b.WriteString(style.Label(r.Scope.ProjectID))
 	if project, ok := complete["project"]; ok {
@@ -85,19 +99,26 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 		}
 		b.WriteString("  ·  " + status)
 	}
+	// A completed read needs no progress counter. Keep the original text for pipes.
 	total := len(complete) + len(failed)
-	checks := "checks"
-	if total == 1 {
-		checks = "check"
+	if !layout.terminal {
+		checks := "checks"
+		if total == 1 {
+			checks = "check"
+		}
+		fmt.Fprintf(&b, "  ·  %d of %d %s complete", len(complete), total, checks)
+	} else if len(failed) > 0 {
+		warning := "Incomplete inventory"
+		if total > 1 {
+			warning = fmt.Sprintf("%d of %d checks incomplete", len(failed), total)
+		}
+		b.WriteString("\n" + style.Warning(warning))
 	}
-	if compact {
-		b.WriteByte('\n')
-	} else {
-		b.WriteString("  ·  ")
-	}
-	fmt.Fprintf(&b, "%d of %d %s complete\n", len(complete), total, checks)
+	b.WriteByte('\n')
 	writeIncomplete(&b, failed, style, compact, false)
 
+	// Right-align counts across Storage and Access before applying color.
+	countWidth := len(itemCount(largest))
 	section := func(title string, names ...string) {
 		var rows []string
 		for _, name := range names {
@@ -112,6 +133,8 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 				} else {
 					rows = append(rows, fmt.Sprintf("%-23s%s", familyLabels[name], value))
 				}
+			} else if layout.terminal {
+				rows = append(rows, layout.countRow(f, countWidth, style))
 			} else {
 				width := 18
 				if title == "Access" && !compact && len(rows)%2 == 1 {
@@ -129,6 +152,10 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 		}
 		fmt.Fprintf(&b, "\n%s\n", style.Label(title))
 		for row := range slices.Chunk(rows, columns) {
+			if layout.terminal && len(row) == 2 {
+				// Only access rows use two columns. Their labels are plain ASCII.
+				row[0] = fmt.Sprintf("%-*s", countWidth+2+len("Service accounts"), row[0])
+			}
 			fmt.Fprintf(&b, "  %s\n", strings.Join(row, "      "))
 		}
 	}
@@ -137,14 +164,35 @@ func renderSummary(r report, invocation string, style listview.Style, compact bo
 	section("Settings", "hosted_tools", "model_permissions", "data_retention", "spend_limit", "spend_alerts", "health_alert_rules", "rate_limits")
 
 	if r.Scope.ProjectContext == "explicit_project_id" {
-		b.WriteString(exportHint(invocation, "--project-id "+r.Scope.ProjectID, r.Filters, style))
+		b.WriteString(layout.exportHint(invocation, "--project-id "+r.Scope.ProjectID, r.Filters, style))
 	}
 	return b.String()
 }
 
-func exportHint(invocation, selection string, filters []string, style listview.Style) string {
+func (layout summaryLayout) countRow(f familyResult, width int, style listview.Style) string {
+	label, note := familyLabels[f.Name], ""
+	switch f.Name {
+	case "files":
+		label = "Uploaded files"
+	case "vector_stores":
+		note = "  (file search)"
+	case "vector_store_files":
+		label, note = "File attachments", "  (across stores)"
+	}
+	row := fmt.Sprintf("%*s  %s", width, itemCount(len(f.Items)), label)
+	if note != "" && 2+len(row)+len(note) <= layout.width {
+		row += style.Note(note)
+	}
+	return row
+}
+
+func (layout summaryLayout) exportHint(invocation, selection string, filters []string, style listview.Style) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n%s\n  %s inventory export %s", style.Note("For records and coverage, run"), invocation, selection)
+	label := "For records and coverage, run"
+	if layout.terminal {
+		label = "Export details as JSON"
+	}
+	fmt.Fprintf(&b, "\n%s\n  %s inventory export %s", style.Note(label), invocation, selection)
 	if len(filters) != len(families) || slices.Contains(filters, vectorFilesFamily.name) {
 		names := make([]string, len(filters))
 		for i, name := range filters {
