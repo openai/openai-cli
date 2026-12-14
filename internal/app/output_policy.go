@@ -222,7 +222,19 @@ func finishOutputPolicy(ctx context.Context, command *cli.Command, label string,
 	if !slices.Contains(OutputFormats, format) {
 		format = "unknown"
 	}
-	diagnosticErr := writeVerboseResult(os.Stderr, label, format, err, elapsed)
+	var diagnosticErr error
+	if schemaSelected(root) {
+		diagnosticCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		diagnosticErr = withSchemaWriter(diagnosticCtx, os.Stderr, func(out io.Writer) error {
+			return writeVerboseResult(out, label, format, err, elapsed)
+		})
+		if diagnosticErr != nil && err == nil && label == "schema generate" {
+			return clioutput.NewDownloadSaveError("The schema was saved, but the command details could not be written.", diagnosticErr)
+		}
+	} else {
+		diagnosticErr = writeVerboseResult(os.Stderr, label, format, err, elapsed)
+	}
 	if diagnosticErr != nil {
 		diagnosticErr = &clioutput.DiagnosticError{Err: diagnosticErr}
 	}

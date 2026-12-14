@@ -11,6 +11,7 @@ import (
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
+	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -81,7 +82,9 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 		if errors.As(err, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		}
-		if showErr := ShowCommandError(app, err, os.Stderr); showErr != nil {
+		if schemaSelected(app) {
+			showSchemaFailure(app, err)
+		} else if showErr := ShowCommandError(app, err, os.Stderr); showErr != nil {
 			_ = ShowCommandErrorFallback(err, showErr, os.Stderr)
 		}
 		return exitCode
@@ -147,5 +150,6 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		}
 	}()
+	ctx = schema.WithHelpIntent(ctx, args)
 	return app.Run(admin.WithRemovalPreviewIntent(ctx, args), args)
 }

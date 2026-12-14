@@ -16,18 +16,18 @@ func skipFirstRunSetup(root *cli.Command, args []string) bool {
 		return false
 	}
 	auth, audio, profile := root.Command("auth"), root.Command("audio"), root.Command("profile")
-	doctor := root.Command("doctor")
+	doctor, schema := root.Command("doctor"), root.Command("schema")
 	// Help normalization resolves legacy switches and operands after "--".
 	// Use its selected command for local help and keep the ordinary audio policy.
 	if selected, ok := root.Metadata["help-selected-command"].(*cli.Command); ok {
-		for _, group := range []*cli.Command{auth, profile, doctor} {
+		for _, group := range []*cli.Command{auth, profile, doctor, schema} {
 			if group != nil && selected != nil && (selected == group || group.Command(selected.Name) == selected) {
 				return true
 			}
 		}
-		auth, profile, doctor = nil, nil, nil
+		auth, profile, doctor, schema = nil, nil, nil, nil
 	}
-	if auth == nil && audio == nil && profile == nil && doctor == nil {
+	if auth == nil && audio == nil && profile == nil && doctor == nil && schema == nil {
 		return false
 	}
 	current := root
@@ -83,7 +83,7 @@ func skipFirstRunSetup(root *cli.Command, args []string) bool {
 			return false
 		}
 		// Skip setup even when a boolean flag has an invalid value.
-		if current == root && (child == auth || child == profile || child == doctor) {
+		if current == root && (child == auth || child == profile || child == doctor || child == schema) {
 			return true
 		}
 		if invalidBool || (current == root && child != audio) {

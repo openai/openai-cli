@@ -258,6 +258,7 @@ In PowerShell, press Enter after `openai images generate` to open the picker.
 | Inventory project resources and export redacted metadata | [Project inventory](docs/resource-inventory.md) |
 | Validate, preview and apply managed resources | [Project configuration](docs/project-configuration.md) |
 | Generate, edit, save, and preview images | [Images](docs/image-generation-saving.md) |
+| Generate a JSON schema or check one offline | [Schema helper](docs/schema.md) |
 | Upload and download files | [Files](docs/files.md) |
 | Submit batches and collect results | [Batches](docs/batches.md) |
 | Create vector stores, upload files, and search | [Vector stores](docs/vector-store-workspace.md) |

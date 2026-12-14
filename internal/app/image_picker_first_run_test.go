@@ -4,9 +4,23 @@ import (
 	"testing"
 
 	"github.com/openai/openai-cli/internal/commands/auth"
+	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
+
+func TestSchemaSkipsFirstRunSetup(t *testing.T) {
+	root := audioFirstRunTestRoot()
+	schema.Register(root, schema.Options{})
+	for _, args := range [][]string{
+		{"openai", "schema", "generate"},
+		{"openai", "--format", "json", "schema", "check"},
+		{"openai", "help", "schema", "check"},
+	} {
+		require.True(t, skipFirstRunSetup(root, args), "%q", args)
+	}
+	require.False(t, skipFirstRunSetup(root, []string{"openai", "--project", "schema", "models", "list"}))
+}
 
 func TestDoctorSkipsFirstRunSetup(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
