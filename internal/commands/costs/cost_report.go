@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -215,9 +216,13 @@ func ReadPeriod(ctx context.Context, command *cli.Command, client *openai.Client
 			return nil, err
 		}
 		var raw []byte
+		var response *http.Response
 		requestOptions := append([]option.RequestOption{}, options...)
-		requestOptions = append(requestOptions, option.WithResponseBodyInto(&raw))
+		requestOptions = append(requestOptions, option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 		if _, err := client.Admin.Organization.Usage.Costs(ctx, params, requestOptions...); err != nil {
+			return nil, err
+		}
+		if err := reporting.CheckPageStatus("Costs", response); err != nil {
 			return nil, err
 		}
 		more, cursor, err := accumulator.AddPage(ctx, raw)

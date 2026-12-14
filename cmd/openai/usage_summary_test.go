@@ -330,6 +330,32 @@ func TestMainUsageSummaryLateCostFailure(t *testing.T) {
 	}
 }
 
+func TestMainUsageSummaryRejectsIncompleteHTTPPages(t *testing.T) {
+	for _, path := range []string{summaryUsagePath, summaryCostsPath} {
+		for _, status := range []int{http.StatusAccepted, http.StatusPartialContent} {
+			t.Run(strings.TrimPrefix(path, "/organization/")+"/"+http.StatusText(status), func(t *testing.T) {
+				server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != path {
+						_, _ = io.WriteString(w, usageReportPage("", "", false))
+						return
+					}
+					if r.URL.Query().Get("page") == "" {
+						_, _ = io.WriteString(w, usageReportPage("", "next", true))
+						return
+					}
+					// A valid final JSON page does not establish a complete response.
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, usageReportPage("", "", false))
+				})
+				got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), "openai", "usage", "summary", "--format", "json")
+				require.Equal(t, 1, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "HTTP "+strconv.Itoa(status))
+			})
+		}
+	}
+}
+
 func TestMainUsageSummaryRejectsFalseEmptyPages(t *testing.T) {
 	for _, path := range []string{summaryUsagePath, summaryCostsPath} {
 		for name, page := range map[string]string{

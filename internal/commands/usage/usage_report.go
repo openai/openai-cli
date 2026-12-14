@@ -309,12 +309,16 @@ func readUsage(ctx context.Context, client openai.Client, options []option.Reque
 			return nil, false, err
 		}
 		var raw []byte
+		var response *http.Response
 		pageOptions := append([]option.RequestOption{}, request...)
-		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw))
+		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 		if cursor != "" {
 			pageOptions = append(pageOptions, option.WithQuery("page", cursor))
 		}
 		if err := activity.request(&client.Admin.Organization.Usage, ctx, pageOptions...); err != nil {
+			return nil, false, err
+		}
+		if err := reporting.CheckPageStatus("Usage", response); err != nil {
 			return nil, false, err
 		}
 		more, next, err := accumulator.AddPage(ctx, raw)

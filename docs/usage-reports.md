@@ -28,6 +28,8 @@ The default timezone is UTC. Both local midnights must coincide with UTC midnigh
 ### Interpret the summary
 
 The CLI follows every page before printing totals. JSON uses decimal strings for exact counts and amounts.
+The summary and individual reports require HTTP 200 for each data page.
+HTTP 202 and 206 cannot establish complete totals, even when the response contains valid JSON.
 Check `partial`, `completions.status`, and `costs.status` before using the results.
 
 | Status | Meaning |
