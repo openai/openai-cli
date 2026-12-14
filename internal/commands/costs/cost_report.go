@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -74,8 +75,8 @@ func Register(root *cli.Command, options Options) {
 }
 
 type costReport struct {
-	costReportRange
-	ComparisonPeriod *costReportRange       `json:"comparison_period,omitempty"`
+	ReportRange
+	ComparisonPeriod *ReportRange           `json:"comparison_period,omitempty"`
 	GroupBy          transform.CostGrouping `json:"group_by"`
 	Rows             []transform.CostRow    `json:"rows"`
 }
@@ -117,11 +118,11 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	if err != nil {
 		return &localcommands.LocalError{Message: err.Error(), Cause: err}
 	}
-	period, err := parseCostReportRange(from, to, command.String("timezone"))
+	period, err := ParseReportRange(from, to, command.String("timezone"))
 	if err != nil {
 		return &localcommands.LocalError{Message: err.Error(), Cause: err}
 	}
-	var comparison *costReportRange
+	var comparison *ReportRange
 	if command.IsSet("compare") {
 		baseline, err := parseComparisonRange(command.String("compare"), period)
 		if err != nil {
@@ -158,13 +159,13 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 		}
 	}()
 	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
-	current, err := readCostPeriod(ctx, command, &client, options, group, period)
+	current, err := ReadPeriod(ctx, command, &client, options, command.StringSlice("project-id"), group, period)
 	if err != nil {
 		return err
 	}
 	var baseline *transform.CostAccumulator
 	if comparison != nil {
-		baseline, err = readCostPeriod(ctx, command, &client, options, group, *comparison)
+		baseline, err = ReadPeriod(ctx, command, &client, options, command.StringSlice("project-id"), group, *comparison)
 		if err != nil {
 			return err
 		}
@@ -191,18 +192,22 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	report := costReport{costReportRange: period, ComparisonPeriod: comparison, GroupBy: group, Rows: rows}
+	report := costReport{ReportRange: period, ComparisonPeriod: comparison, GroupBy: group, Rows: rows}
 	if err := writeCostReport(parent, root.Writer, format, report); err != nil {
 		return &localcommands.LocalError{Message: "Could not write the cost report. Output may be incomplete; check the output file or pipe.", Cause: err}
 	}
 	return parent.Err()
 }
 
-func readCostPeriod(ctx context.Context, command *cli.Command, client *openai.Client, options []option.RequestOption, group transform.CostGrouping, period costReportRange) (*transform.CostAccumulator, error) {
+// ReadPeriod collects all Costs pages for the selected projects before exposing any totals.
+func ReadPeriod(ctx context.Context, command *cli.Command, client *openai.Client, options []option.RequestOption, projects []string, group transform.CostGrouping, period ReportRange) (*transform.CostAccumulator, error) {
 	params := openai.AdminOrganizationUsageCostsParams{
 		StartTime: period.StartTime, EndTime: openai.Int(period.EndTime), Limit: openai.Int(180),
 		BucketWidth: openai.AdminOrganizationUsageCostsParamsBucketWidth1d,
-		GroupBy:     []string{group.APIField()}, ProjectIDs: command.StringSlice("project-id"),
+		ProjectIDs:  projects,
+	}
+	if group.APIField() != "" {
+		params.GroupBy = []string{group.APIField()}
 	}
 	accumulator := transform.NewCostAccumulator(group, period.StartTime, period.EndTime)
 	seen := map[string]bool{}
@@ -211,20 +216,28 @@ func readCostPeriod(ctx context.Context, command *cli.Command, client *openai.Cl
 			return nil, err
 		}
 		var raw []byte
+		var response *http.Response
 		requestOptions := append([]option.RequestOption{}, options...)
-		requestOptions = append(requestOptions, option.WithResponseBodyInto(&raw))
+		requestOptions = append(requestOptions, option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 		if _, err := client.Admin.Organization.Usage.Costs(ctx, params, requestOptions...); err != nil {
+			return nil, err
+		}
+		if err := reporting.CheckPageStatus("Costs", response); err != nil {
 			return nil, err
 		}
 		more, cursor, err := accumulator.AddPage(ctx, raw)
 		if err != nil {
 			if errors.Is(err, transform.ErrProjectCostExpansion) {
+				groupFlag := ""
+				if group.APIField() != "" {
+					groupFlag = " --group-by " + group.APIField()
+				}
 				return nil, &localcommands.LocalError{
 					Message: fmt.Sprintf("Exact aggregation needs too many additional decimal digits. No report was written.\n"+
 						"Inspect raw Costs options:\n%s admin organization usage costs --help\n"+
-						"For raw records, use --start-time %d --end-time %d --group-by %s --format raw.\n"+
+						"For raw records, use --start-time %d --end-time %d%s --format raw.\n"+
 						"Reapply the same project filters and request settings. Each request returns one page; "+
-						"pass next_page as --page while has_more is true.", clihelp.DisplayInvocation(command.Root()), period.StartTime, period.EndTime, group.APIField()),
+						"pass next_page as --page while has_more is true.", clihelp.DisplayInvocation(command.Root()), period.StartTime, period.EndTime, groupFlag),
 					Cause: err,
 				}
 			}

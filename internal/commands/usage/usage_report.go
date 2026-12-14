@@ -110,18 +110,9 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 	if activityName != "all" && !activity.supportsGroup(group) {
 		return &commands.LocalError{Message: fmt.Sprintf("%s usage supports --group-by %s", activityName, strings.ReplaceAll(activity.groupings, " ", ", "))}
 	}
-	from, to, since := command.String("from"), command.String("to"), command.String("since")
-	for _, name := range []string{"from", "to", "since"} {
-		if command.IsSet(name) && command.String(name) == "" {
-			return &commands.LocalError{Message: "--" + name + " requires a value"}
-		}
-	}
-	if from == "" && to == "" && since == "" {
-		since = "30d"
-	}
-	from, to, err = reporting.ResolveDates(from, to, since, time.Now())
+	from, to, err := reportDates(command)
 	if err != nil {
-		return &commands.LocalError{Message: err.Error(), Cause: err}
+		return err
 	}
 	start, err := time.Parse(time.DateOnly, from)
 	if err != nil {
@@ -142,6 +133,49 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 		From: from, To: to, Timezone: "UTC", StartTime: start.Unix(), EndTime: end.Unix(),
 		GroupBy: group,
 	}
+	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
+	names := activityNames
+	if activityName != "all" {
+		names = []string{activityName}
+	}
+	err = withReportInterrupts(parent, func(ctx context.Context) error {
+		return collectActivities(ctx, client, options, names, dimension, &result)
+	})
+	if err != nil {
+		return err
+	}
+	if err := writeReport(parent, root.Writer, format, dimension, result); err != nil {
+		return &commands.LocalError{Message: "Could not write the usage report. Check the output file or pipe.", Cause: err}
+	}
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	for _, summary := range result.Activities {
+		if summary.Status != "unavailable" {
+			return nil
+		}
+	}
+	return &commands.LocalError{Message: "No usage activities were available. Check the selected organization, Admin key permissions, and grouping."}
+}
+
+func reportDates(command *cli.Command) (string, string, error) {
+	from, to, since := command.String("from"), command.String("to"), command.String("since")
+	for _, name := range []string{"from", "to", "since"} {
+		if command.IsSet(name) && command.String(name) == "" {
+			return "", "", &commands.LocalError{Message: "--" + name + " requires a value"}
+		}
+	}
+	if from == "" && to == "" && since == "" {
+		since = "30d"
+	}
+	from, to, err := reporting.ResolveDates(from, to, since, time.Now())
+	if err != nil {
+		return "", "", &commands.LocalError{Message: err.Error(), Cause: err}
+	}
+	return from, to, nil
+}
+
+func withReportInterrupts(parent context.Context, collect func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	interrupts := make(chan os.Signal, 1)
@@ -159,12 +193,7 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 		<-drained
 	})
 	defer stop()
-	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
-	names := activityNames
-	if activityName != "all" {
-		names = []string{activityName}
-	}
-	err = collectActivities(ctx, client, options, names, dimension, &result)
+	err := collect(ctx)
 	// Drain delivered interrupts and restore normal handling before writing to stdout.
 	stop()
 	if err == nil {
@@ -174,21 +203,7 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 	if interrupted && errors.Is(err, context.Canceled) {
 		return &reportInterrupt{err}
 	}
-	if err != nil {
-		return err
-	}
-	if err := writeReport(parent, root.Writer, format, dimension, result); err != nil {
-		return &commands.LocalError{Message: "Could not write the usage report. Check the output file or pipe.", Cause: err}
-	}
-	if err := parent.Err(); err != nil {
-		return err
-	}
-	for _, summary := range result.Activities {
-		if summary.Status != "unavailable" {
-			return nil
-		}
-	}
-	return &commands.LocalError{Message: "No usage activities were available. Check the selected organization, Admin key permissions, and grouping."}
+	return err
 }
 
 type reportInterrupt struct{ error }
@@ -228,7 +243,7 @@ func collectActivities(ctx context.Context, client openai.Client, options []opti
 			if err != nil {
 				reason := activityUnavailable(err)
 				if len(names) == 1 || reason == "" {
-					return usageReadFailure(name, err)
+					return reportReadFailure(name+" usage", err)
 				}
 				summary.Status, summary.Reason = "unavailable", reason
 			} else {
@@ -260,12 +275,12 @@ func activityUnavailable(err error) string {
 	return ""
 }
 
-func usageReadFailure(activity string, err error) error {
+func reportReadFailure(source string, err error) error {
 	var apiError *openai.Error
 	if !errors.As(err, &apiError) {
 		return err
 	}
-	message := fmt.Sprintf("Could not read %s usage (HTTP %d). No report was written.", activity, apiError.StatusCode)
+	message := fmt.Sprintf("Could not read %s (HTTP %d). No report was written.", source, apiError.StatusCode)
 	switch apiError.StatusCode {
 	case http.StatusUnauthorized:
 		message += " Check the Admin API key and any explicit Authorization header."
@@ -282,8 +297,10 @@ func readUsage(ctx context.Context, client openai.Client, options []option.Reque
 		option.WithQuery("end_time", strconv.FormatInt(end, 10)),
 		option.WithQuery("bucket_width", "1d"),
 		option.WithQuery("limit", "31"),
-		option.WithQuery("group_by[]", dimension),
 	)
+	if dimension != "" {
+		request = append(request, option.WithQuery("group_by[]", dimension))
+	}
 	accumulator := transform.NewUsageAccumulator(activity.object, dimension, activity.metrics, start, end)
 	seen := map[string]bool{}
 	cursor := ""
@@ -292,12 +309,16 @@ func readUsage(ctx context.Context, client openai.Client, options []option.Reque
 			return nil, false, err
 		}
 		var raw []byte
+		var response *http.Response
 		pageOptions := append([]option.RequestOption{}, request...)
-		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw))
+		pageOptions = append(pageOptions, option.WithResponseBodyInto(&raw), option.WithResponseInto(&response))
 		if cursor != "" {
 			pageOptions = append(pageOptions, option.WithQuery("page", cursor))
 		}
 		if err := activity.request(&client.Admin.Organization.Usage, ctx, pageOptions...); err != nil {
+			return nil, false, err
+		}
+		if err := reporting.CheckPageStatus("Usage", response); err != nil {
 			return nil, false, err
 		}
 		more, next, err := accumulator.AddPage(ctx, raw)

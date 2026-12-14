@@ -46,6 +46,7 @@ The CLI uses public API paths. Replace each placeholder with the corresponding r
 | Check organization alerts | `openai org audit` | `GET /v1/organization/spend_alerts` | Add `--organization-alerts`. Project alerts use a separate endpoint. |
 | Review audit events | `openai admin audit-logs list` | `GET /v1/organization/audit_logs` | Organization event history differs from a configuration audit. |
 | Compare costs | `openai org costs report` | `GET /v1/organization/costs` | Group by project or line item. Keep currencies separate. |
+| Summarize activity | `openai usage summary` | `GET /v1/organization/usage/completions` | Also reads `GET /v1/organization/costs` for [all activity in the same scope](usage-reports.md#review-usage-and-costs-together). |
 | Review usage | `openai org usage report` | `GET /v1/organization/usage/completions` | Each [activity](usage-reports.md) has a separate endpoint and supported groupings. |
 | Check hard limits | `openai admin projects spend-limit retrieve` | `GET /v1/organization/projects/{project_id}/spend_limit` | [Limits](limits-workspace.md) explains gaps for soft budgets and tier changes. |
 | Review model access | `openai admin projects model-permissions retrieve` | `GET /v1/organization/projects/{project_id}/model_permissions` | Allow and deny lists have different meanings. |

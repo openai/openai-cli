@@ -79,11 +79,10 @@ func ConfigureCommand(root *cli.Command) {
 		DefaultRequestOptions: GetDefaultRequestOptions,
 		PrepareRequest:        prepareAdminRead,
 	})
+	usageOptions := usage.Options{DefaultRequestOptions: GetDefaultRequestOptions, PrepareRequest: prepareAdminRead}
+	root.Commands = append(root.Commands, usage.SummaryGroup(usageOptions))
 	if group := root.Command("admin:organization:usage"); group != nil && group.Command("report") == nil {
-		group.Commands = append(group.Commands, usage.ReportCommand(usage.Options{
-			DefaultRequestOptions: GetDefaultRequestOptions,
-			PrepareRequest:        prepareAdminRead,
-		}))
+		group.Commands = append(group.Commands, usage.ReportCommand(usageOptions))
 	}
 	adminPolicy := registerAdminWorkflows(root)
 	admin.ConfigureProjectLifecycle(root, adminPolicy)

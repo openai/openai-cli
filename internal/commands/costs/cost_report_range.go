@@ -7,7 +7,8 @@ import (
 	_ "time/tzdata" // Keep IANA date boundaries available on supported platforms.
 )
 
-type costReportRange struct {
+// ReportRange identifies the same whole UTC days for costs and usage.
+type ReportRange struct {
 	From      string `json:"from"`
 	To        string `json:"to"`
 	Timezone  string `json:"timezone"`
@@ -15,8 +16,9 @@ type costReportRange struct {
 	EndTime   int64  `json:"end_time"`
 }
 
-func parseCostReportRange(from, to, timezone string) (costReportRange, error) {
-	period := costReportRange{From: from, To: to, Timezone: timezone}
+// ParseReportRange checks that both local date boundaries coincide with UTC midnight.
+func ParseReportRange(from, to, timezone string) (ReportRange, error) {
+	period := ReportRange{From: from, To: to, Timezone: timezone}
 	// Local depends on the execution host, so require a named, reproducible zone.
 	if timezone == "" || timezone == "Local" {
 		return period, fmt.Errorf("cost reports require UTC or an IANA timezone name")
@@ -76,7 +78,7 @@ func costReportMidnight(value string, zone *time.Location) (time.Time, error) {
 	return local, nil
 }
 
-func parseComparisonRange(value string, period costReportRange) (costReportRange, error) {
+func parseComparisonRange(value string, period ReportRange) (ReportRange, error) {
 	var from, to string
 	if value == "previous" {
 		start := period.StartTime - (period.EndTime - period.StartTime)
@@ -86,12 +88,12 @@ func parseComparisonRange(value string, period costReportRange) (costReportRange
 		var ok bool
 		from, to, ok = strings.Cut(value, "..")
 		if !ok {
-			return costReportRange{}, fmt.Errorf("--compare requires previous or YYYY-MM-DD..YYYY-MM-DD")
+			return ReportRange{}, fmt.Errorf("--compare requires previous or YYYY-MM-DD..YYYY-MM-DD")
 		}
 	}
-	comparison, err := parseCostReportRange(from, to, period.Timezone)
+	comparison, err := ParseReportRange(from, to, period.Timezone)
 	if err != nil {
-		return costReportRange{}, fmt.Errorf("--compare: %w", err)
+		return ReportRange{}, fmt.Errorf("--compare: %w", err)
 	}
 	return comparison, nil
 }

@@ -124,7 +124,8 @@ Each generated Costs request returns one page.
 Pass its `next_page` value as `--page` while `has_more` is true.
 Do not treat one raw page as a complete report.
 
-No report reaches stdout until every page succeeds.
+The CLI requires HTTP 200 for every Costs API page before it prints a report.
+An accepted or partial response cannot establish a complete total.
 Any request, parsing, or pagination failure exits nonzero without a partial total.
 Ctrl+C cancels requests and aggregation, then exits with status 130.
 Output failures also exit nonzero; a redirected file can contain incomplete output.
