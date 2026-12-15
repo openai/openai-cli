@@ -104,8 +104,8 @@ Use a model supported by your account and the selected endpoint.
 This example uses two synthetic requests:
 
 ```jsonl
-{"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-4.1-mini","input":"Return the word blue."}}
-{"custom_id":"example-2","method":"POST","url":"/v1/responses","body":{"model":"gpt-4.1-mini","input":"Return the word green."}}
+{"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-6-luna","input":"Return the word blue."}}
+{"custom_id":"example-2","method":"POST","url":"/v1/responses","body":{"model":"gpt-6-luna","input":"Return the word green."}}
 ```
 
 Save these lines as `requests.jsonl`.

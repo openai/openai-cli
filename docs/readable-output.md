@@ -57,7 +57,7 @@ Save this example as `extract.json`. Use a model that supports structured output
 
 ```json
 {
-  "model": "gpt-4.1-mini",
+  "model": "gpt-6-luna",
   "input": "Extract the item and quantity from: 3 notebooks.",
   "store": false,
   "text": {

@@ -10,7 +10,7 @@ See [Files permissions](https://developers.openai.com/api/docs/guides/rbac).
 Save this line as `sample file.jsonl`.
 
 ```jsonl
-{"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-4.1-mini","input":"Return the word blue."}}
+{"custom_id":"example-1","method":"POST","url":"/v1/responses","body":{"model":"gpt-6-luna","input":"Return the word blue."}}
 ```
 
 Upload the Batch input file, inspect its metadata, and download the same file two ways.

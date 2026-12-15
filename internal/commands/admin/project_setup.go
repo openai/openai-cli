@@ -60,7 +60,7 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 				Description: "Use --email for an existing member. With --name, --invite sends an invitation. With --project-id, --invite checks for an invitation or membership. Add --send-first-invite only if the earlier setup stopped before sending. Use --group-id and --group-role-id to grant group access. Setup applies and verifies requested settings before granting access. " + setupRateLimitHelp + " Hosted tools include code_interpreter, file_search, image_generation, mcp, and web_search.",
 				Notes:       "Preview with --dry-run. Scripts require --yes to apply. If an invitation may have been sent, omit --send-first-invite when resuming. The recipient must accept the invitation.",
 				Examples: []clihelp.Example{
-					{Description: "Preview project settings:", Command: "projects setup --name Demo --monthly-spend-limit-cents 2500 --model-permission-mode allow_list --model-id gpt-4.1 --disable-tool web_search --dry-run"},
+					{Description: "Preview project settings:", Command: "projects setup --name Demo --monthly-spend-limit-cents 2500 --model-permission-mode allow_list --model-id gpt-6-luna --disable-tool web_search --dry-run"},
 					{Description: "Set up a project interactively:", Command: "projects setup"},
 					{Description: "Create a project and verify a member in a script:", Command: "projects setup --name Demo --email alex@example.com --role member --yes --format json"},
 				},

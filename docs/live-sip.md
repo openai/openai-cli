@@ -7,7 +7,7 @@ incoming call.
 ```sh
 openai live:sessions accept --session-id "$SESSION_ID" \
   --session.type live \
-  --session.model gpt-live-1 \
+  --session.model gpt-live-1.1 \
   --session.instructions 'Help the caller with their question.'
 ```
 
@@ -19,7 +19,7 @@ cat <<'JSON' | openai live:sessions accept --session-id "$SESSION_ID"
 {
   "session": {
     "type": "live",
-    "model": "gpt-live-1",
+    "model": "gpt-live-1.1",
     "instructions": "Help the caller with their question.",
     "input": [
       {

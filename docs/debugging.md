@@ -27,7 +27,7 @@ Limits alone do not enable body or SSE inspection.
 
 ```sh
 openai --debug --debug-body responses create \
-  --model gpt-4.1-mini --input 'Explain HTTP caching.' --format json
+  --model gpt-6-luna --input 'Explain HTTP caching.' --format json
 ```
 
 Body previews show permitted JSON structure and safe control fields.
@@ -51,7 +51,7 @@ Previews can also be omitted when their escaped representation exceeds the rende
 
 ```sh
 openai --debug --debug-sse --debug-event-timing responses create \
-  --model gpt-4.1-mini --input 'Explain HTTP caching.' --stream true --format jsonl
+  --model gpt-6-luna --input 'Explain HTTP caching.' --stream true --format jsonl
 ```
 
 `--debug-sse` shows observed SSE line and frame structure using escaped text.
@@ -80,7 +80,7 @@ Use smaller diagnostic limits when inspecting a long stream:
 ```sh
 openai --debug --debug-sse --debug-event-timing \
   --debug-max-bytes 4096 --debug-max-events 8 \
-  responses create --model gpt-4.1-mini --input 'Explain HTTP caching.' --stream true --format jsonl
+  responses create --model gpt-6-luna --input 'Explain HTTP caching.' --stream true --format jsonl
 ```
 
 `--raw-output` retains its existing string-formatting behavior. It never enables SSE diagnostics.

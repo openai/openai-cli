@@ -148,7 +148,7 @@ kind: agent
 ownership: create
 fields:
   name: Writer
-  model: gpt-4.1
+  model: gpt-6.2-sol
 ---
 Summarize the supplied report.
 ```
