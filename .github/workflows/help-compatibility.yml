@@ -102,6 +102,7 @@ jobs:
             shells: bash,zsh
             bash-prefixes: true
           - os: windows-latest
+            shard: contracts
             image-state: true
             image-models: true
             native-commands: true
@@ -157,8 +158,13 @@ jobs:
             runner-arch: ARM64
             shells: cmd,powershell,pwsh
             environment: true
-          # Separate subprocess-heavy dispatch from the remaining contracts on
-          # the two slowest runners. Keep the other four platforms unsharded.
+          # Run subprocess-heavy dispatch alongside contracts on Windows and Intel Mac.
+          - os: windows-latest
+            shard: dispatch
+            goos: windows
+            goarch: amd64
+            runner-arch: X64
+            shells: cmd,powershell,pwsh
           - os: macos-15-intel
             shard: dispatch
             goos: darwin

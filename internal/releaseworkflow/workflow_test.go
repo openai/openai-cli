@@ -43,7 +43,9 @@ type workflowJob struct {
 	Strategy        struct {
 		FailFast *bool `yaml:"fail-fast"`
 		Matrix   struct {
-			Shard []int `yaml:"shard"`
+			Shard   []int               `yaml:"shard"`
+			Suite   []string            `yaml:"suite"`
+			Include []map[string]string `yaml:"include"`
 		} `yaml:"matrix"`
 	} `yaml:"strategy"`
 	Env         map[string]string `yaml:"env"`
@@ -1143,6 +1145,13 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		}
 	}
 	linux := jobs["test-linux"]
+	if linux.Strategy.FailFast == nil || *linux.Strategy.FailFast || !reflect.DeepEqual(linux.Strategy.Matrix.Suite, []string{"cli", "other", "mock"}) {
+		t.Fatal("Linux tests must run both package sets and mock security independently")
+	}
+	_, mock := requireStep(t, linux, "Verify mock tooling security")
+	if mock.If != "matrix.suite == 'mock'" || mock.ContinueOnError || mock.Run != "node scripts/mock-tools/security.test.js" {
+		t.Fatal("mock tooling security must remain mandatory on its own runner")
+	}
 	if linux.Timeout != "30" {
 		t.Fatalf("Linux test job timeout = %s minutes, want 30", linux.Timeout)
 	}
@@ -1150,13 +1159,13 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 	bashIndex, bash := requireStep(t, linux, "Check native Bash executable suggestions")
 	launcherIndex, launcher := requireStep(t, linux, "Check test launcher failure handling")
 	testsIndex, tests := requireStep(t, linux, "Run tests")
-	if launcherIndex >= testsIndex || launcher.If != "" || launcher.ContinueOnError || launcher.Run != "go test ./scripts -run '^TestTestRunner$' -count=1" {
+	if launcherIndex >= testsIndex || launcher.If != "matrix.suite != 'mock'" || launcher.ContinueOnError || launcher.Run != "go test ./scripts -run '^TestTestRunner$' -count=1" {
 		t.Fatal("Linux tests must check launcher failures independently before running the launcher")
 	}
-	if validator.Run != "python3 scripts/test-error-audit.py" || validator.If != "" || validator.ContinueOnError {
+	if validator.Run != "python3 scripts/test-error-audit.py" || validator.If != "matrix.suite == 'other'" || validator.ContinueOnError {
 		t.Fatal("Linux tests must retain the mandatory audit validator")
 	}
-	if bashIndex >= testsIndex || bash.If != "" || bash.ContinueOnError || bash.Env["GOMAXPROCS"] != "2" || bash.Env["OPENAI_CLI_REQUIRE_NATIVE_SHELLS"] != "bash" || bash.Run != "go test -p 1 ./internal/autocomplete -run '^TestShellSuggestionsBash' -count=1 -timeout=5m -v" {
+	if bashIndex >= testsIndex || bash.If != "matrix.suite == 'other'" || bash.ContinueOnError || bash.Env["GOMAXPROCS"] != "2" || bash.Env["OPENAI_CLI_REQUIRE_NATIVE_SHELLS"] != "bash" || bash.Run != "go test -p 1 ./internal/autocomplete -run '^TestShellSuggestionsBash' -count=1 -timeout=5m -v" {
 		t.Fatal("Linux tests must run mandatory native Bash suggestion checks before the full suite")
 	}
 	_, workflowRequirement := ci.Env["OPENAI_CLI_REQUIRE_NATIVE_SHELLS"]
@@ -1166,7 +1175,7 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		t.Fatal("required native shells must be scoped to the dedicated Bash step")
 	}
 	_, suiteCPUOverride := tests.Env["GOMAXPROCS"]
-	if linux.If != "" || linux.ContinueOnError || tests.If != "" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != "./scripts/test -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'" {
+	if linux.If != "" || linux.ContinueOnError || tests.If != "matrix.suite != 'mock'" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != `./scripts/test --ci-shard "${{ matrix.suite }}" -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'` {
 		t.Fatalf("Linux tests must exclude only the dedicated Bash roots and preserve Windows compile separation: %+v", tests)
 	}
 	windows := jobs["test-windows-compile"]
@@ -1223,5 +1232,70 @@ func TestHelpCompatibilityTimeouts(t *testing.T) {
 	}
 	if !strings.Contains(step.Run, "-timeout=5m") || step.ContinueOnError {
 		t.Fatal("native command tests must retain their runtime deadline and remain required")
+	}
+}
+
+func TestWindowsHelpShards(t *testing.T) {
+	job := readWorkflow(t, "help-compatibility.yml").Jobs["help"]
+	if job.ContinueOnError || job.Strategy.FailFast == nil || *job.Strategy.FailFast {
+		t.Fatal("each Windows help shard must run independently and remain mandatory")
+	}
+	var shards []string
+	for _, row := range job.Strategy.Matrix.Include {
+		if row["os"] != "windows-latest" {
+			continue
+		}
+		shards = append(shards, row["shard"])
+		if row["goarch"] != "amd64" || row["runner-arch"] != "X64" || row["goos"] != "windows" || row["shells"] != "cmd,powershell,pwsh" {
+			t.Fatalf("unexpected Windows x64 platform: %v", row)
+		}
+		for _, feature := range []string{"image-state", "image-models", "native-commands", "image-order", "list-helpers", "environment"} {
+			if (row[feature] == "true") != (row["shard"] == "contracts") {
+				t.Fatalf("wrong shard for %s: %v", feature, row)
+			}
+		}
+	}
+	if !reflect.DeepEqual(shards, []string{"contracts", "dispatch"}) {
+		t.Fatalf("Windows x64 shards: %v", shards)
+	}
+	_, dispatch := requireStep(t, job, "Test Windows command dispatch and native shells")
+	_, verify := requireStep(t, job, "Verify selected compatibility test execution")
+	if dispatch.If != "runner.os == 'Windows' && matrix.shard != 'contracts'" || dispatch.ContinueOnError ||
+		!strings.Contains(dispatch.Run, `-run '^(TestMainHelp|TestMainDispatch|TestMainNativeShell)' -skip '^TestMainHelpFullReferencePreservesEveryFlag$'`) ||
+		verify.If != "" || verify.ContinueOnError || verify.Env["COMPATIBILITY_SHARD"] != "${{ matrix.shard || 'all' }}" {
+		t.Fatal("both Windows shards must validate their selected tests")
+	}
+}
+
+func TestWindowsARM64CacheBaseline(t *testing.T) {
+	data, err := os.ReadFile("../../.github/actions/setup-compatibility-go/action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var action struct {
+		Runs    workflowJob `yaml:"runs"`
+		Outputs map[string]struct {
+			Value string `yaml:"value"`
+		} `yaml:"outputs"`
+	}
+	if err := yaml.Unmarshal(data, &action); err != nil {
+		t.Fatal(err)
+	}
+	_, restore := requireStep(t, action.Runs, "Restore Windows ARM64 Go cache")
+	if restore.If != "inputs.cache-compilation == 'true' && runner.os == 'Windows' && runner.arch == 'ARM64'" ||
+		!strings.HasPrefix(restore.Uses, "actions/cache/restore@") || restore.With["restore-keys"] != nil ||
+		restore.With["key"] != "native-compat-v2-Windows-ARM64-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}" {
+		t.Fatal("Windows ARM64 must restore only an exact, dependency-scoped baseline")
+	}
+	for name, key := range map[string]string{"cache-hit": "cache-hit", "cache-key": "cache-primary-key"} {
+		if restore.ID == "" || !strings.Contains(action.Outputs[name].Value, "steps."+restore.ID+".outputs."+key) {
+			t.Fatalf("missing ARM64 %s", name)
+		}
+	}
+	warmer := readWorkflow(t, "help-compatibility.yml").Jobs["warm-native-cache"]
+	_, save := requireStep(t, warmer, "Save native compatibility compilation")
+	if warmer.If != "github.event_name == 'push' && github.ref == 'refs/heads/main'" || !strings.Contains(save.If, "steps.go-cache.outputs.cache-hit != 'true'") ||
+		save.With["key"] != "${{ steps.go-cache.outputs.cache-key }}" || restore.With["path"] != "${{ steps.paths.outputs.build }}\n${{ steps.paths.outputs.modules }}\n" || save.With["path"] != "${{ steps.go-cache.outputs.build-cache }}\n${{ steps.go-cache.outputs.module-cache }}\n" {
+		t.Fatal("only the main warmer should save a matching cache on a miss")
 	}
 }

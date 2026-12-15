@@ -366,8 +366,29 @@ try {
     Write-ZipFailure "Standard-user ZIP stage=$extractionStage" $_
     throw 'The ordinary user could not qualify the extracted Windows ZIP.'
 } finally {
-    foreach ($file in $text,$early,$nonzero,$handled,$thrown) {[IO.File]::Delete($file)}
-    if ($created) {[IO.Directory]::Delete($work,$true)}
+    # A console process can briefly retain a handle after the probes pass.
+    # Retry only sharing/lock violations on the fixture we created.
+    $stage = 'delete-probe-files'
+    try {
+        foreach ($file in $text,$early,$nonzero,$handled,$thrown) {[IO.File]::Delete($file)}
+        $stage = 'delete-download-directory'
+        if ($created) {
+            for ($attempt = 1; ; $attempt++) {
+                try {
+                    [IO.Directory]::Delete($work,$true)
+                    break
+                } catch {
+                    $cause = $_.Exception.GetBaseException()
+                    if ($attempt -ge 5 -or $cause.HResult -notin -2147024864,-2147024863) {throw}
+                    Add-Content -LiteralPath $log -Value "Sharing violation during cleanup, attempt=$attempt"
+                    Start-Sleep -Milliseconds 250
+                }
+            }
+        }
+    } catch {
+        Write-ZipFailure "Standard-user ZIP stage=$stage" $_
+        throw
+    }
 }
 if ($failed) {exit 1}
 exit 0
@@ -407,7 +428,7 @@ exit 0
         $log = Get-Content -LiteralPath $logPath -Raw
         Write-Output $log
         if ($child.ExitCode -ne 0 -or !$log.Contains('--- PASS: ' + $expected)) {
-            throw 'The standard-user entrypoint qualification did not pass.'
+            throw "The standard-user entrypoint qualification did not pass (exit $($child.ExitCode), expected=$expected, passed=$($log.Contains('--- PASS: ' + $expected)))."
         }
         if ($checkLauncher -and ($null -eq $r -or $r.Exit -ne 0 -or !$r.StatusOrder -or $r.Starts -ne 1 -or
             $r.Finishes -ne 1 -or ($PrivateVerifier -and $r.Downloads -ne 1))) {

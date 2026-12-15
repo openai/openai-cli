@@ -4,6 +4,34 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+packages=(./...)
+if [[ ${1:-} == --ci-shard ]]; then
+  # Discover the complement dynamically so new packages always run. Capture
+  # go list separately so a partial listing cannot hide a failed command.
+  case "${2:-}" in
+    cli) packages=(./cmd/openai) ;;
+    other)
+      cli=$(go list ./cmd/openai)
+      all=$(go list ./...)
+      packages=()
+      found=0
+      while IFS= read -r package; do
+        if [[ $package == "$cli" ]]; then
+          found=$((found + 1))
+        else
+          packages+=("$package")
+        fi
+      done <<< "$all"
+      if [[ -z $cli || $found != 1 || ${#packages[@]} == 0 ]]; then
+        echo "Cannot partition Go packages for CI" >&2
+        exit 1
+      fi
+      ;;
+    *) echo "Expected --ci-shard cli or other" >&2; exit 2 ;;
+  esac
+  shift 2
+fi
+
 GREEN='\033[0;32m'
 NC='\033[0m' # No Color
 
@@ -23,7 +51,7 @@ fi
 echo
 
 echo "==> Running tests"
-go test ./... "$@"
+go test "${packages[@]}" "$@"
 
 # CI compiles Windows tests in a parallel job; local runs still check both.
 if [[ "${SKIP_WINDOWS_TEST_COMPILE:-0}" != "1" ]]; then
