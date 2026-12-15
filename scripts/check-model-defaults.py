@@ -26,7 +26,7 @@ MODEL_ID = r"[a-z0-9][a-z0-9.-]*"
 # Review changes to model advice even if the source retains an older recommendation.
 REVIEWED_GUIDANCE = {
     RESPONSES: "52444c7fb6d06d31d6e73a64ee2851c48d78eaaeee9cc58c1e70a52522456650",
-    SPEECH: "22cd93a44ab56571fc2b9460d6416e83ffd508a2b219a00602cf3378addef2da",
+    SPEECH: "d325938e67ee854a9798ba6375b07560179dca91d39bf380122d561527fb2e1a",
     IMAGE: "d52d5e31e18f3073a672fae8ab85deb4c7838c836bdcc3b0e0c51d1b83c121b9",
     TRANSLATION: "a139f93d7288dc45500a848eed01866a707c91423f069488fcdde90c0ca7ccb5",
     CAPTIONS: "ac7e0c6762d96fcb434779e9cfd4c7a702d39657bed7e7677a445984eee7c7dc",
