@@ -24,7 +24,7 @@ jobs:
     permissions: {}
     name: Warm compatibility cache on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.os == 'macos-15-intel' && 30 || 15 }}
     concurrency:
       group: native-cache-${{ github.workflow }}-${{ matrix.os }}
       cancel-in-progress: false
