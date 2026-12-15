@@ -80,10 +80,10 @@ func configureStoredCompletions(root *cli.Command) {
 	const formatHelp = "Export accepts --format auto or jsonl. Use chat completions list for other formats or field extraction."
 	setCompleteHelpContent(export, clihelp.Content{
 		Summary: "Export all matching stored Chat Completions as JSONL.",
-		Description: "Only completions created with store=true are available. The API filters by model and metadata. " +
+		Description: "Export includes completions stored with store=true or by default through the project's API call logging setting. The API filters by model and metadata. " +
 			"The CLI checks dates, text and tool calls locally on every page. Text searches ignore case. All filters must match. " +
 			"Each line preserves the returned choices, metadata and other fields. Input messages stay separate. A failed export can leave partial stdout.",
-		CompactNote:       "Export saves all replies in each matching record (store=true). Input messages stay separate. Use --order desc for newest first.",
+		CompactNote:       "Export saves all replies in each matching record, including completions stored by default. Input messages stay separate. Use --order desc for newest first.",
 		SearchFilters:     filters,
 		InheritedFlagHelp: map[string]string{"format": formatHelp, "transform": formatHelp, "raw-output": formatHelp},
 		Examples: []clihelp.Example{

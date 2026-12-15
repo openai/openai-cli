@@ -290,6 +290,20 @@ func TestStoredCompletionLatePageFailure(t *testing.T) {
 	}
 }
 
+func TestChatCompletionStoreHelp(t *testing.T) {
+	for _, route := range []string{"chat completions", "chat:completions"} {
+		got := runMainDispatch(t, "bash", strings.Fields("openai help --all "+route+" create")...)
+		require.Zero(t, got.code, "%+v", got)
+		_, rest, found := strings.Cut(got.stdout, "--store=BOOLEAN")
+		require.True(t, found)
+		usage, _, _ := strings.Cut(rest, "\n\n")
+		usage = strings.Join(strings.Fields(usage), " ")
+		require.Contains(t, usage, "API call logging setting")
+		require.Contains(t, usage, "--store=false")
+		require.NotContains(t, usage, "Default: false")
+	}
+}
+
 func TestStoredCompletionHelp(t *testing.T) {
 	for _, route := range []string{"chat completions", "chat:completions"} {
 		short := runMainDispatch(t, "bash", strings.Fields("openai "+route+" export --help")...)
@@ -297,6 +311,7 @@ func TestStoredCompletionHelp(t *testing.T) {
 		require.Empty(t, short.stderr)
 		overview := strings.Join(strings.Fields(short.stdout), " ")
 		require.Contains(t, overview, "all replies in each matching record")
+		require.Contains(t, overview, "stored by default")
 		require.Contains(t, overview, "Input messages stay separate.")
 		common := helpSection(short.stdout, "COMMON FLAGS", "SEARCH FILTERS")
 		require.Contains(t, common, "--output, -o")
@@ -316,6 +331,7 @@ func TestStoredCompletionHelp(t *testing.T) {
 
 		got := runMainDispatch(t, "bash", strings.Fields("openai help --all "+route+" export")...)
 		require.Zero(t, got.code, "%+v", got)
+		require.Contains(t, strings.Join(strings.Fields(got.stdout), " "), "stored with store=true or by default")
 		for _, flag := range []string{"--output=PATH", "--model", "--metadata=JSON", "--order", "--limit", "--after", "store=true"} {
 			require.Contains(t, got.stdout, flag)
 		}
