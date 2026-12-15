@@ -16,6 +16,7 @@ import (
 // Run independently of scripts/test in CI: the launcher must not hide a failed
 // Go process, including failures from these tests themselves.
 func TestTestRunner(t *testing.T) {
+	t.Run("CI shards", testCIShards)
 	launcher, err := os.ReadFile("test")
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +112,65 @@ exit "$TEST_RUNNER_NATIVE_STATUS"
 			}
 			if string(calls) != strings.Join(want, "\x00")+"\x00" {
 				t.Errorf("Go invocations = %q, want %q", calls, want)
+			}
+		})
+	}
+}
+
+// The two CI invocations must cover the same packages as ./..., including
+// future packages and subpackages below cmd/openai.
+func testCIShards(t *testing.T) {
+	bin := t.TempDir()
+	const fake = `#!/bin/bash
+set -eu
+case "$1 $2" in
+  "list ./cmd/openai") echo example.org/cli/cmd/openai ;;
+  "list ./...")
+    echo example.org/cli/new
+    if [[ $SCENARIO != missing ]]; then echo example.org/cli/cmd/openai; fi
+    echo example.org/cli/cmd/openai/extra
+    if [[ $SCENARIO == partial ]]; then exit 42; fi ;;
+  test\ *) echo "invoked $*"; exit "$TEST_STATUS" ;;
+  *) exit 98 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		shard, scenario, want string
+		status                int
+	}{
+		{"cli", "", "./cmd/openai", 0},
+		{"other", "", "example.org/cli/new example.org/cli/cmd/openai/extra", 0},
+		{"other", "missing", "", 1},
+		{"other", "partial", "", 42},
+		{"invalid", "", "", 2},
+		{"cli", "failed", "./cmd/openai", 23},
+		{"other", "failed", "example.org/cli/new example.org/cli/cmd/openai/extra", 23},
+	} {
+		t.Run(tc.shard+"-"+tc.scenario, func(t *testing.T) {
+			cmd := exec.Command("bash", "test", "--ci-shard", tc.shard, "-p", "1", "-timeout=15m", "-skip", "^TestShellSuggestionsBash")
+			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "TEST_API_BASE_URL=http://127.0.0.1:1", "SKIP_WINDOWS_TEST_COMPILE=1", "SCENARIO=" + tc.scenario, "TEST_STATUS=0"}
+			if tc.scenario == "failed" {
+				cmd.Env = append(cmd.Env, "TEST_STATUS=23")
+			}
+			output, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.status {
+				t.Fatalf("want exit %d, got %v: %s", tc.status, err, output)
+			}
+			var got []string
+			for _, line := range strings.Split(string(output), "\n") {
+				if strings.HasPrefix(line, "invoked ") {
+					got = append(got, line)
+				}
+			}
+			want := ""
+			if tc.want != "" {
+				want = "invoked test " + tc.want + " -p 1 -timeout=15m -skip ^TestShellSuggestionsBash"
+			}
+			if strings.Join(got, "\n") != want {
+				t.Fatalf("got calls %q, want %q", got, want)
 			}
 		})
 	}

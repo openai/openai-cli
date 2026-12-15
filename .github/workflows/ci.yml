@@ -1203,10 +1203,15 @@ jobs:
 
   test-linux:
     timeout-minutes: 30
-    name: Linux tests
+    name: Linux tests (${{ matrix.suite }})
     needs: source
     permissions: {}
     runs-on: ubuntu-latest
+    # The test gate requires the entire matrix, including mock security.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [cli, other, mock]
     steps:
       - name: Download prepared source
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1219,27 +1224,33 @@ jobs:
         run: tar -xzf - < "$RUNNER_TEMP/ci-inputs/ci-source.tar.gz"
 
       - uses: ./.github/actions/setup-go
+        if: matrix.suite != 'mock'
 
       - name: Verify mock tooling security
+        if: matrix.suite == 'mock'
         run: node scripts/mock-tools/security.test.js
 
       - name: Check error audit validator
+        if: matrix.suite == 'other'
         run: python3 scripts/test-error-audit.py
 
       - name: Check test launcher failure handling
+        if: matrix.suite != 'mock'
         # Run outside the launcher so it cannot hide a regression in its own exit status.
         run: go test ./scripts -run '^TestTestRunner$' -count=1
 
       - name: Check native Bash executable suggestions
+        if: matrix.suite == 'other'
         run: go test -p 1 ./internal/autocomplete -run '^TestShellSuggestionsBash' -count=1 -timeout=5m -v
         env:
           GOMAXPROCS: '2'
           OPENAI_CLI_REQUIRE_NATIVE_SHELLS: bash
 
       - name: Run tests
+        if: matrix.suite != 'mock'
         # Keep large-payload tests serial. Go applies the timeout to a whole
         # package, including all executable tests in cmd/openai.
-        run: ./scripts/test -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'
+        run: ./scripts/test --ci-shard "${{ matrix.suite }}" -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'
         env:
           SKIP_WINDOWS_TEST_COMPILE: '1'
 

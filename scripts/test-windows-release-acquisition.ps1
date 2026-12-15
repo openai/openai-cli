@@ -486,9 +486,20 @@ function global:PSConsoleHostReadLine {
                 $originalHash = (Get-FileHash -LiteralPath $zoneFile).Hash
                 $env:OPENAI_CLI_ZONE_FIXTURE = $zoneFile
                 $exe = (Get-Command $shell -CommandType Application).Path | Select-Object -First 1
+                # The driver writes .verified after the metadata, zone and PATH
+                # controls. Their startup cost used to consume the paste deadline.
+                $timer = [Diagnostics.Stopwatch]::StartNew()
                 $child = Start-Process $exe -ArgumentList ("-NoLogo -NoProfile -NoExit -File `""+$driver+"`"") -WindowStyle Hidden -PassThru
                 try {
+                    while (![IO.File]::Exists($zoneFile + '.verified') -and !$child.WaitForExit(200)) {
+                        if ($timer.ElapsedMilliseconds -ge 30000) {
+                            $child.Kill()
+                            throw "Acquisition controls timed out in $shell before interactive paste."
+                        }
+                    }
+                    $controlsMs = $timer.ElapsedMilliseconds
                     if (!$child.WaitForExit(20000)) { $child.Kill(); throw "Interactive paste timed out in $shell." }
+                    Write-Output "$shell controlsMs=$controlsMs pasteMs=$($timer.ElapsedMilliseconds - $controlsMs)"
                     if ($child.ExitCode -ne 0) { throw "The acquisition controls failed in $shell (exit $($child.ExitCode))." }
                 } finally { $child.Dispose() }
                 if (![IO.File]::Exists($zoneFile + '.verified') -or [IO.File]::ReadAllText($zoneFile + '.verified') -cne 'exact markers, rejected corrupt markers, preserved restricted copy, selected managed executable') {
