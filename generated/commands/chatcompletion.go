@@ -160,8 +160,7 @@ var chatCompletionsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*bool]{
 			Name:     "store",
-			Usage:    "Whether or not to store the output of this chat completion request for\nuse in our [model distillation](https://developers.openai.com/api/docs/guides/supervised-fine-tuning#distilling-from-a-larger-model) or\n[evals](https://developers.openai.com/api/docs/guides/evals) products.\n\nSupports text and image inputs. Note: image inputs over 8MB will be dropped.\n",
-			Default:  requestflag.Ptr[bool](false),
+			Usage:    "Whether to store this chat completion for later retrieval,\n[model distillation](https://developers.openai.com/api/docs/guides/supervised-fine-tuning#distilling-from-a-larger-model),\nor [evals](https://developers.openai.com/api/docs/guides/evals).\n\nIf you omit `store`, the API uses your project's\n[API call logging setting](https://developers.openai.com/api/docs/guides/your-data#v1chatcompletions).\nNew organizations start with **Enabled per call**, so omitting `store`\nhas the same effect as setting it to `false`. If logging is enabled by\ndefault for your project, omitting `store` has the same effect as setting\nit to `true`. Set `store` to `false` to opt out for this request.\n\nSupports text and image inputs. Note: image inputs over 8MB will be dropped.\n",
 			BodyPath: "store",
 		},
 		&requestflag.Flag[*bool]{
@@ -319,7 +318,7 @@ var chatCompletionsCreate = requestflag.WithInnerFlags(cli.Command{
 
 var chatCompletionsRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Get a stored chat completion. Only Chat Completions that have been created with\nthe `store` parameter set to `true` will be returned.",
+	Usage:   "Get a chat completion stored with `store: true` or by default through your\nproject's\n[API call logging setting](https://developers.openai.com/api/docs/guides/your-data#v1chatcompletions).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -334,7 +333,7 @@ var chatCompletionsRetrieve = cli.Command{
 
 var chatCompletionsUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Modify a stored chat completion. Only Chat Completions that have been created\nwith the `store` parameter set to `true` can be modified. Currently, the only\nsupported modification is to update the `metadata` field.",
+	Usage:   "Update the `metadata` field of a stored chat completion. This is the only field\nyou can modify.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -355,7 +354,7 @@ var chatCompletionsUpdate = cli.Command{
 
 var chatCompletionsList = cli.Command{
 	Name:    "list",
-	Usage:   "List stored Chat Completions. Only Chat Completions that have been stored with\nthe `store` parameter set to `true` will be returned.",
+	Usage:   "List chat completions stored with `store: true` or by default through your\nproject's\n[API call logging setting](https://developers.openai.com/api/docs/guides/your-data#v1chatcompletions).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -396,7 +395,7 @@ var chatCompletionsList = cli.Command{
 
 var chatCompletionsDelete = cli.Command{
 	Name:    "delete",
-	Usage:   "Delete a stored chat completion. Only Chat Completions that have been created\nwith the `store` parameter set to `true` can be deleted.",
+	Usage:   "Delete a stored chat completion.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

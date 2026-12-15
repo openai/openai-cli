@@ -16,7 +16,7 @@ import (
 
 var chatCompletionsMessagesList = cli.Command{
 	Name:    "list",
-	Usage:   "Get the messages in a stored chat completion. Only Chat Completions that have\nbeen created with the `store` parameter set to `true` will be returned.",
+	Usage:   "Get the messages in a stored chat completion.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

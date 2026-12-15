@@ -1,7 +1,8 @@
 # Export stored Chat Completions
 
 Use `chat completions export` to save every matching stored Chat Completion to a new JSONL file.
-The [list API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/list) returns only completions that used `store=true`.
+The [list API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/list) returns completions stored with `store=true` or by default through your project's [API call logging setting](https://developers.openai.com/api/docs/guides/your-data#v1chatcompletions).
+When creating a chat completion, pass `--store=false` to opt out for that request.
 
 ```sh
 openai chat completions export --model model-demo --output ./completions.jsonl
