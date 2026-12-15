@@ -1209,12 +1209,13 @@ func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
 	}
 }
 
-func TestIntelHelpCompilationBudgets(t *testing.T) {
+func TestHelpCompatibilityTimeouts(t *testing.T) {
 	jobs := readWorkflow(t, "help-compatibility.yml").Jobs
-	for _, name := range []string{"help", "warm-native-cache"} {
-		if timeout := jobs[name].Timeout; timeout != "${{ matrix.os == 'macos-15-intel' && 30 || 15 }}" {
-			t.Errorf("unexpected %s job timeout: %q", name, timeout)
-		}
+	if timeout := jobs["help"].Timeout; timeout != "${{ (matrix.os == 'macos-15-intel' || matrix.os == 'windows-latest') && 30 || 15 }}" {
+		t.Errorf("unexpected help job timeout: %q", timeout)
+	}
+	if timeout := jobs["warm-native-cache"].Timeout; timeout != "${{ matrix.os == 'macos-15-intel' && 30 || 15 }}" {
+		t.Errorf("unexpected warm-native-cache job timeout: %q", timeout)
 	}
 	_, step := requireStep(t, jobs["help"], "Test native portable command contracts")
 	if step.Timeout != "${{ matrix.os == 'macos-15-intel' && 20 || 10 }}" {
