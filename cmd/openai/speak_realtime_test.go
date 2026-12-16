@@ -404,3 +404,16 @@ func TestMainSpeakPreservesExplicitModelValues(t *testing.T) {
 		})
 	}
 }
+
+func TestSpeechHelpWarnsAboutLegacyShutdown(t *testing.T) {
+	for _, route := range [][]string{{"audio", "speech", "create"}, {"audio", "speak"}, {"speak"}} {
+		for _, prefix := range [][]string{{"openai", "help"}, {"openai", "help", "--all"}} {
+			args := append(prefix, route...)
+			got := runMainDispatch(t, "bash", args...)
+			text := strings.Join(strings.Fields(got.stdout), " ")
+			if got.code != 0 || !strings.Contains(text, "Speech API models are deprecated and scheduled to shut down on January 6, 2027.") || !strings.Contains(text, realtimeSpeechModel) {
+				t.Errorf("%v missing shutdown date or Realtime alternative: %s %s", args, text, got.stderr)
+			}
+		}
+	}
+}

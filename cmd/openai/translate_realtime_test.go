@@ -185,4 +185,7 @@ func TestMainTranslateHelpExplainsModelDifferences(t *testing.T) {
 	help := strings.Join(strings.Fields(got.stdout), " ")
 	require.Contains(t, help, "For gpt-transcribe, repeat --languages")
 	require.Contains(t, help, "--transform text --raw-output")
+	require.Contains(t, help, "Whisper supports verbose_json for timestamps")
+	require.Contains(t, help, "GPT-4o Transcribe Diarize supports diarized_json for speaker labels")
+	require.Contains(t, help, "February 26, 2027")
 }

@@ -104,7 +104,7 @@ func TestMainHelpCommandRoutes(t *testing.T) {
 						}
 					}
 				}
-				for _, text := range []string{"-n=INTEGER", "--count=INTEGER", "Default: auto", "Default: 1", "Default: png", "Default: 100", "Default: 0", "32000 characters", "Legacy response format parameter for retired image models", "base64-encoded images", "divisible by 16"} {
+				for _, text := range []string{"-n=INTEGER", "--count=INTEGER", "Default: auto", "Default: 1", "Default: png", "Default: 100", "Default: 0", "32000 characters", "Legacy response format parameter for retired image models", "base64-encoded images", "Both edges must be multiples of 16"} {
 					if !strings.Contains(strings.Join(strings.Fields(full.stdout), " "), text) {
 						t.Errorf("full reference lost detail %q", text)
 					}

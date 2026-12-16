@@ -16,7 +16,7 @@ func TestModerationsCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"moderations", "create",
 			"--input", `"...text to classify goes here..."`,
-			"--model", "omni-moderation-2024-09-26",
+			"--model", "omni-moderation-latest",
 		)
 	})
 
@@ -24,7 +24,7 @@ func TestModerationsCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"input: ...text to classify goes here...\n" +
-			"model: omni-moderation-2024-09-26\n")
+			"model: omni-moderation-latest\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--api-key", "string",

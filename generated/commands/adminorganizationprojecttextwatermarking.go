@@ -31,7 +31,7 @@ var adminOrganizationProjectsTextWatermarkingRetrieve = cli.Command{
 
 var adminOrganizationProjectsTextWatermarkingUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Replace a project's text watermarking selection or restore the organization\ndefault. Available only to organizations enabled for text watermarking.\nOtherwise, returns HTTP 403 with code text_watermarking_unavailable, even with a\nvalid Admin API key.",
+	Usage:   "Replace a project's text watermarking selection or restore the organization\ndefault. The bare model ID covers every `service_tier` except `ultrafast`,\nincluding `default`, `flex`, `fast`, and `priority`. For `auto`, the resolved\ntier determines the selection. To enable both regular and ultrafast requests\nwhere supported, send\n`{\"enabled_model_ids\": [\"gpt-6.2-sol\", \"gpt-6.2-sol (ultrafast)\"]}`. Use the\nsuffix only in watermarking settings. Keep the bare model ID in generation\nrequests. An empty object reads the current settings without changing them. If\nthe project cannot see all selected fine-tuned models, the read fails with HTTP\n409 and `error.code` set to `text_watermarking_selection_incomplete`. Restore\naccess to read the full list. The saved selection stays intact. A concurrent\nwrite can also return HTTP 409 with a null error code. In that case, read the\nlatest settings and retry. Available only to organizations enabled for text\nwatermarking. Otherwise, returns HTTP 403 with code\ntext_watermarking_unavailable, even with a valid Admin API key.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

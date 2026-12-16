@@ -54,6 +54,7 @@ func ConfigureSaving(root *cli.Command, opts SavingOptions) {
 		} else {
 			command.Description = imageEditSavingHelp
 			if name == "create-variation" {
+				command.Usage = "Image variations are retired and no longer available. Use images edit instead."
 				command.Description = imageVariationSavingHelp
 			}
 			command.CustomHelpTemplate = imageUploadQuickHelp

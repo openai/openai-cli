@@ -46,11 +46,11 @@ func configureTranscriptionHelp(command *cli.Command) {
 		case *requestflag.Flag[string]:
 			switch f.Name {
 			case "model":
-				f.Usage = "Use gpt-transcribe for saved recordings."
+				f.Usage = "Use gpt-transcribe for saved recordings. Legacy Whisper and GPT-4o Transcribe Diarize are scheduled to shut down on February 26, 2027."
 			case "language":
 				f.Usage = "Set one input language for models that accept it. For gpt-transcribe, repeat --languages for language hints."
 			case "response-format":
-				f.Usage = "For gpt-transcribe, use json and extract text with --transform text --raw-output."
+				f.Usage = "Use json with gpt-transcribe. To print just the transcript, use --transform text --raw-output. Legacy Whisper supports verbose_json for timestamps. GPT-4o Transcribe Diarize supports diarized_json for speaker labels."
 			case "prompt":
 				f.Usage = "Guide models that accept prompts. For gpt-transcribe, repeat --keyword for words or phrases."
 			}

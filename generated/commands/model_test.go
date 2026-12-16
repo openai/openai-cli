@@ -39,7 +39,7 @@ func TestModelsDelete(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"models", "delete",
-			"--model", "ft:gpt-4o-mini:acemeco:suffix:abc123",
+			"--model", "YOUR_FINE_TUNED_MODEL_ID",
 		)
 	})
 }

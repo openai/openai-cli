@@ -16,12 +16,12 @@ import (
 
 var fineTuningJobsCreate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "create",
-	Usage:   "Creates a fine-tuning job which begins the process of creating a new model from\na given dataset.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "The name of the model to fine-tune. You can select one of the\n[supported models](https://developers.openai.com/api/docs/guides/model-optimization#fine-tuning-methods).\n",
+			Usage:    "The base model of a historical or restricted-access fine-tuning job.\nSelf-serve training ended on December 15, 2026. See the [fine-tuning timeline](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).\n",
 			Required: true,
 			BodyPath: "model",
 		},
@@ -128,7 +128,7 @@ var fineTuningJobsCreate = requestflag.WithInnerFlags(cli.Command{
 
 var fineTuningJobsRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Get info about a fine-tuning job.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -143,7 +143,7 @@ var fineTuningJobsRetrieve = cli.Command{
 
 var fineTuningJobsList = cli.Command{
 	Name:    "list",
-	Usage:   "List your organization's fine-tuning jobs",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -173,7 +173,7 @@ var fineTuningJobsList = cli.Command{
 
 var fineTuningJobsCancel = cli.Command{
 	Name:    "cancel",
-	Usage:   "Immediately cancel a fine-tune job.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -188,7 +188,7 @@ var fineTuningJobsCancel = cli.Command{
 
 var fineTuningJobsListEvents = cli.Command{
 	Name:    "list-events",
-	Usage:   "Get status updates for a fine-tuning job.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -218,7 +218,7 @@ var fineTuningJobsListEvents = cli.Command{
 
 var fineTuningJobsPause = cli.Command{
 	Name:    "pause",
-	Usage:   "Pause a fine-tune job.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -233,7 +233,7 @@ var fineTuningJobsPause = cli.Command{
 
 var fineTuningJobsResume = cli.Command{
 	Name:    "resume",
-	Usage:   "Resume a fine-tune job.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

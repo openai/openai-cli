@@ -16,7 +16,7 @@ import (
 
 var fineTuningAlphaGradersRun = cli.Command{
 	Name:    "run",
-	Usage:   "Run a grader.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[map[string]any]{
@@ -43,7 +43,7 @@ var fineTuningAlphaGradersRun = cli.Command{
 
 var fineTuningAlphaGradersValidate = cli.Command{
 	Name:    "validate",
-	Usage:   "Validate a grader.",
+	Usage:   "This operation shut down for self-serve fine-tuning on December 15, 2026.\nExisting fine-tuned models can serve requests until their base model shuts down.\nSee the\n[fine-tuning deprecation notice](https://developers.openai.com/api/docs/deprecations#update-to-openais-self-serve-fine-tuning).",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[map[string]any]{

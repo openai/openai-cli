@@ -16,7 +16,7 @@ func TestAudioSpeechCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"audio:speech", "create",
 			"--input", "input",
-			"--model", "tts-1",
+			"--model", "gpt-4o-mini-tts",
 			"--voice", "ash",
 			"--instructions", "instructions",
 			"--response-format", "mp3",
@@ -30,7 +30,7 @@ func TestAudioSpeechCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"input: input\n" +
-			"model: tts-1\n" +
+			"model: gpt-4o-mini-tts\n" +
 			"voice: ash\n" +
 			"instructions: instructions\n" +
 			"response_format: mp3\n" +

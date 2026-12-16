@@ -16,7 +16,7 @@ import (
 
 var imagesCreateVariation = cli.Command{
 	Name:    "create-variation",
-	Usage:   "This endpoint is retired and no longer available. Use the image edits endpoint\nwith a GPT Image model and a prompt to create a variation of an image. The\nrequest and response schemas below describe the legacy contract.",
+	Usage:   "Image variations retired on May 12, 2026. Requests return HTTP 410. Use\n[image edits](https://developers.openai.com/api/reference/resources/images/methods/edit)\nwith `gpt-image-2.6-flare`, a source image and a prompt describing the\nvariation. Decode `data[0].b64_json` to save the image. The schemas below\ndescribe the historical contract.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -66,7 +66,7 @@ var imagesEdit = cli.Command{
 	Flags: []cli.Flag{
 		&requestflag.Flag[[]string]{
 			Name:      "image",
-			Usage:     "The image(s) to edit. Must be a supported image file or an array of images.\n\nFor the GPT image models (`gpt-image-1-mini`, `gpt-image-1.5`,\n`gpt-image-2`, `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,\n`gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`, and\n`gpt-image-2.5-flare-2026-09-08`), each image should be a `png`, `webp`, or `jpg`\nfile less than 50MB. You can provide up to 16 images. `chatgpt-image-latest`\nfollows the same input constraints as GPT image models.\n",
+			Usage:     "Supply up to 16 input images. Each must be a PNG, WebP, or JPEG file smaller than 50 MB.\n",
 			Required:  true,
 			BodyPath:  "image",
 			FileInput: true,
@@ -100,12 +100,12 @@ var imagesEdit = cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "input-fidelity",
-			Usage:    "Control how much effort the model will exert to match the style and features, especially facial features, of input images. Supports `high` and `low` on `gpt-image-1.5`; `gpt-image-1-mini` supports only `low`. For `gpt-image-2`, omit this parameter. Defaults to `low` on supported models.",
+			Usage:    "Legacy control for matching the style and features of input images. Omit this parameter for GPT Image 2 and later.",
 			BodyPath: "input_fidelity",
 		},
 		&requestflag.Flag[string]{
 			Name:      "markup",
-			Usage:     "A transparent PNG overlaid on the first image to guide the edit. Must match that image's dimensions after orientation and contain transparent pixels. Supports GPT Image 2.5 and 2.6. Cannot be combined with mask.",
+			Usage:     "A transparent PNG overlaid on the first image to guide the edit. Must match that image's dimensions after orientation and contain transparent pixels. Supported by GPT Image 2.5 and 2.6. Cannot be combined with `mask`.",
 			BodyPath:  "markup",
 			FileInput: true,
 		},
@@ -117,7 +117,7 @@ var imagesEdit = cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "model",
-			Usage:    "The GPT image model to use for image editing\n(`gpt-image-1-mini`, `gpt-image-1.5`, `gpt-image-2`,\n`gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,\n`gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,\n`gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`,\nor `chatgpt-image-latest`).\n\n`gpt-image-1` was shut down on October 23, 2026. Use\n`gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.\n",
+			Usage:    "Use `gpt-image-2.6-flare` for quick iterations or `gpt-image-2.6-sunburst` for fine detail.\nSpecify the model explicitly.\n",
 			BodyPath: "model",
 		},
 		&requestflag.Flag[*int64]{
@@ -146,7 +146,7 @@ var imagesEdit = cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "quality",
-			Usage:    "The quality of the image that will be generated for GPT image models. The GPT image models support `low`, `medium`, and `high`. `gpt-image-2.5-sunburst` and `gpt-image-2.5-flare`, including their `2026-09-08` snapshots, also support `xhigh` and `max`. Defaults to `auto`.\n",
+			Usage:    "Output quality defaults to `auto`. Choose `low`, `medium`, or `high`.\nGPT Image 2.6 and 2.5 Sunburst and Flare also support `xhigh` and `max`.\n",
 			Default:  requestflag.Ptr[string]("auto"),
 			BodyPath: "quality",
 		},
@@ -162,7 +162,7 @@ var imagesEdit = cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "size",
-			Usage:    "The size of the generated images. Defaults to `auto`. For `gpt-image-2`, `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`, and `gpt-image-2.5-flare-2026-09-08`, arbitrary resolutions are supported as `WIDTHxHEIGHT` strings, for example `1536x864`. Width and height must both be divisible by 16 and the requested aspect ratio must be between 1:3 and 3:1. Resolutions above `2560x1440` are experimental, and the maximum supported resolution is `3840x2160`. The requested size must also satisfy the model's current pixel and edge limits. The standard sizes `1024x1024`, `1536x1024`, and `1024x1536` are supported by the GPT image models; `auto` is supported for models that allow automatic sizing.",
+			Usage:    "Use `auto` (default) or a standard size such as `1024x1024`, `1536x1024` or `1024x1536`.\nSunburst and Flare also support custom `WIDTHxHEIGHT` sizes such as `1536x864`.\nThe deprecated `gpt-image-2` and `gpt-image-2-2026-04-21` models support custom sizes\nuntil their scheduled shutdown on February 10, 2027.\nBoth edges must be multiples of 16 and at most 3840 pixels. The aspect ratio must be\nbetween 1:3 and 3:1, with 655,360 to 8,294,400 pixels in total. For GPT Image 2.5,\nresolutions above `2560x1440` are experimental.\n",
 			BodyPath: "size",
 		},
 		&requestflag.Flag[*bool]{
@@ -219,7 +219,7 @@ var imagesGenerate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "model",
-			Usage:    "The GPT image model to use for image generation. Specify a model explicitly.\nSupported models include `gpt-image-1-mini`, `gpt-image-1.5`, `gpt-image-2`,\n`gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`,\n`gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`,\n`gpt-image-2.5-flare-2026-09-08`, `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`,\nand `chatgpt-image-latest`.\n\n`gpt-image-1` was shut down on October 23, 2026. Use\n`gpt-image-2.5-sunburst` or `gpt-image-2.5-flare` instead.\n",
+			Usage:    "Use `gpt-image-2.6-flare` for quick iterations or `gpt-image-2.6-sunburst` for fine detail.\nSpecify the model explicitly.\n",
 			BodyPath: "model",
 		},
 		&requestflag.Flag[*string]{
@@ -254,7 +254,7 @@ var imagesGenerate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "quality",
-			Usage:    "The quality of the image that will be generated.\n\n- `auto` (default value) will automatically select the best quality for the given\n  model.\n- `high`, `medium` and `low` are supported for the GPT image models.\n- `gpt-image-2.5-sunburst` and `gpt-image-2.5-flare`, including their `2026-09-08`\n  snapshots, also support `xhigh` and `max`.\n",
+			Usage:    "Output quality defaults to `auto`. Choose `low`, `medium`, or `high`.\nGPT Image 2.6 and 2.5 Sunburst and Flare also support `xhigh` and `max`.\n",
 			Default:  requestflag.Ptr[string]("auto"),
 			BodyPath: "quality",
 		},
@@ -270,7 +270,7 @@ var imagesGenerate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "size",
-			Usage:    "The size of the generated images. For `gpt-image-2`, `gpt-image-2-2026-04-21`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-sunburst-2026-09-08`, `gpt-image-2.5-flare`, and `gpt-image-2.5-flare-2026-09-08`, arbitrary resolutions are supported as `WIDTHxHEIGHT` strings, for example `1536x864`. Width and height must both be divisible by 16 and the requested aspect ratio must be between 1:3 and 3:1. Resolutions above `2560x1440` are experimental, and the maximum supported resolution is `3840x2160`. The requested size must also satisfy the model's current pixel and edge limits. The standard sizes `1024x1024`, `1536x1024`, and `1024x1536` are supported by the GPT image models; `auto` is supported for models that allow automatic sizing.",
+			Usage:    "Use `auto` (default) or a standard size such as `1024x1024`, `1536x1024` or `1024x1536`.\nSunburst and Flare also support custom `WIDTHxHEIGHT` sizes such as `1536x864`.\nThe deprecated `gpt-image-2` and `gpt-image-2-2026-04-21` models support custom sizes\nuntil their scheduled shutdown on February 10, 2027.\nBoth edges must be multiples of 16 and at most 3840 pixels. The aspect ratio must be\nbetween 1:3 and 3:1, with 655,360 to 8,294,400 pixels in total. For GPT Image 2.5,\nresolutions above `2560x1440` are experimental.\n",
 			BodyPath: "size",
 		},
 		&requestflag.Flag[*bool]{

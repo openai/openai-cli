@@ -27,7 +27,7 @@ var moderationsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "The content moderation model you would like to use. Learn more in\n[the moderation guide](https://developers.openai.com/api/docs/guides/moderation), and learn about\navailable models [here](https://developers.openai.com/api/docs/guides/moderation).\n",
+			Usage:    "Use `omni-moderation-latest` for [text and image moderation](https://developers.openai.com/api/docs/guides/moderation).\nApproved organizations can use `omni-moderation-csam-latest` with a single `image_url` input.\n",
 			BodyPath: "model",
 		},
 	},

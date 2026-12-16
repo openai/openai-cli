@@ -16,7 +16,7 @@ import (
 
 var audioTranscriptionsCreate = cli.Command{
 	Name:    "create",
-	Usage:   "Transcribes audio into the input language.",
+	Usage:   "Transcribes audio into the input language. Use `gpt-transcribe` for files. The\nlegacy models used for diarization and timestamp examples are scheduled to\n[shut down on February 26, 2027](https://developers.openai.com/api/docs/deprecations).\nThese formats require the indicated legacy models.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -28,7 +28,7 @@ var audioTranscriptionsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "ID of the model to use. The options are `gpt-transcribe`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, `gpt-4o-mini-transcribe-2025-12-15`, `whisper-1` (which is powered by our open source Whisper V2 model), and `gpt-4o-transcribe-diarize`.\n",
+			Usage:    "Use `gpt-transcribe` for [file transcription](https://developers.openai.com/api/docs/guides/transcription).\nFor speaker labels, `gpt-4o-transcribe-diarize` requires `diarized_json`.\nFor word or segment timestamps, `whisper-1` requires `verbose_json`.\nBoth legacy models are scheduled to shut down on February 26, 2027.\n",
 			Required: true,
 			BodyPath: "model",
 		},
@@ -39,7 +39,7 @@ var audioTranscriptionsCreate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:     "include",
-			Usage:    "Additional information to include in the transcription response.\n`logprobs` will return the log probabilities of the tokens in the\nresponse to understand the model's confidence in the transcription.\n`logprobs` only works with response_format set to `json` and only with\nthe models `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, and `gpt-4o-mini-transcribe-2025-12-15`. This field is not supported when using `gpt-4o-transcribe-diarize`.\n",
+			Usage:    "Include `logprobs` to return token log probabilities with `response_format=json`.\nSupported by `gpt-transcribe` and the legacy `gpt-4o-transcribe` and\n`gpt-4o-mini-transcribe` models, including `gpt-4o-mini-transcribe-2025-12-15`.\nDiarization does not support this option.\n",
 			BodyPath: "include",
 		},
 		&requestflag.Flag[[]string]{
@@ -59,7 +59,7 @@ var audioTranscriptionsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "language",
-			Usage:    "The language of the input audio. Supplying the input language in [ISO-639-1](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes) (e.g. `en`) format will improve accuracy and latency.\n",
+			Usage:    "The language of the input audio in [ISO-639-1](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes)\nformat for models that accept a single language hint. For `gpt-transcribe`,\nuse `languages` instead. Do not send both fields.\n",
 			BodyPath: "language",
 		},
 		&requestflag.Flag[[]string]{
@@ -74,7 +74,7 @@ var audioTranscriptionsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "response-format",
-			Usage:    "The format of the output, in one of these options: `json`, `text`, `srt`, `verbose_json`, `vtt`, or `diarized_json`. For `gpt-4o-transcribe` and `gpt-4o-mini-transcribe`, the only supported format is `json`. For `gpt-4o-transcribe-diarize`, the supported formats are `json`, `text`, and `diarized_json`, with `diarized_json` required to receive speaker annotations.\n",
+			Usage:    "Use `json` with `gpt-transcribe`. This model does not support\n`verbose_json` or `diarized_json`. Legacy `whisper-1` also supports `text`, `srt`,\n`verbose_json` and `vtt`. The legacy `gpt-4o-transcribe` and `gpt-4o-mini-transcribe`\nmodels support `json`. For `gpt-4o-transcribe-diarize`, use `json`, `text`, or\n`diarized_json`. Only `diarized_json` returns speaker annotations.\n",
 			Default:  "json",
 			BodyPath: "response_format",
 		},

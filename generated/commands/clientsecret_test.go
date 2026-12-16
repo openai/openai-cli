@@ -17,7 +17,7 @@ func TestRealtimeClientSecretsCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"realtime:client-secrets", "create",
 			"--expires-after", "{anchor: created_at, seconds: 10}",
-			"--session", "{type: realtime, audio: {input: {format: {rate: 24000, type: audio/pcm}, noise_reduction: {type: near_field}, transcription: {delay: minimal, keywords: [string], language: language, languages: [string], model: whisper-1, prompt: prompt}, turn_detection: {type: server_vad, create_response: true, idle_timeout_ms: 5000, interrupt_response: true, prefix_padding_ms: 0, silence_duration_ms: 0, threshold: 0}}, output: {format: {rate: 24000, type: audio/pcm}, speed: 0.25, voice: alloy}}, include: [item.input_audio_transcription.logprobs], instructions: instructions, max_output_tokens: inf, model: gpt-realtime, output_modalities: [text], parallel_tool_calls: true, reasoning: {effort: minimal}, tool_choice: none, tools: [{description: description, name: name, parameters: {}, type: function}], tracing: auto, truncation: auto}",
+			"--session", "{type: realtime, audio: {input: {format: {rate: 24000, type: audio/pcm}, noise_reduction: {type: near_field}, transcription: {delay: minimal, keywords: [string], language: language, languages: [en], model: gpt-live-transcribe, prompt: prompt}, turn_detection: null}, output: {format: {rate: 24000, type: audio/pcm}, speed: 0.25, voice: alloy}}, include: [], instructions: instructions, max_output_tokens: inf, model: gpt-realtime-2.1, output_modalities: [text], parallel_tool_calls: true, reasoning: {effort: minimal}, tool_choice: none, tools: [{description: description, name: name, parameters: {}, type: function}], tracing: auto, truncation: auto}",
 		)
 	})
 
@@ -33,7 +33,7 @@ func TestRealtimeClientSecretsCreate(t *testing.T) {
 			"realtime:client-secrets", "create",
 			"--expires-after.anchor", "created_at",
 			"--expires-after.seconds", "10",
-			"--session", "{type: realtime, audio: {input: {format: {rate: 24000, type: audio/pcm}, noise_reduction: {type: near_field}, transcription: {delay: minimal, keywords: [string], language: language, languages: [string], model: whisper-1, prompt: prompt}, turn_detection: {type: server_vad, create_response: true, idle_timeout_ms: 5000, interrupt_response: true, prefix_padding_ms: 0, silence_duration_ms: 0, threshold: 0}}, output: {format: {rate: 24000, type: audio/pcm}, speed: 0.25, voice: alloy}}, include: [item.input_audio_transcription.logprobs], instructions: instructions, max_output_tokens: inf, model: gpt-realtime, output_modalities: [text], parallel_tool_calls: true, reasoning: {effort: minimal}, tool_choice: none, tools: [{description: description, name: name, parameters: {}, type: function}], tracing: auto, truncation: auto}",
+			"--session", "{type: realtime, audio: {input: {format: {rate: 24000, type: audio/pcm}, noise_reduction: {type: near_field}, transcription: {delay: minimal, keywords: [string], language: language, languages: [en], model: gpt-live-transcribe, prompt: prompt}, turn_detection: null}, output: {format: {rate: 24000, type: audio/pcm}, speed: 0.25, voice: alloy}}, include: [], instructions: instructions, max_output_tokens: inf, model: gpt-realtime-2.1, output_modalities: [text], parallel_tool_calls: true, reasoning: {effort: minimal}, tool_choice: none, tools: [{description: description, name: name, parameters: {}, type: function}], tracing: auto, truncation: auto}",
 		)
 	})
 
@@ -58,28 +58,20 @@ func TestRealtimeClientSecretsCreate(t *testing.T) {
 			"          - string\n" +
 			"        language: language\n" +
 			"        languages:\n" +
-			"          - string\n" +
-			"        model: whisper-1\n" +
+			"          - en\n" +
+			"        model: gpt-live-transcribe\n" +
 			"        prompt: prompt\n" +
-			"      turn_detection:\n" +
-			"        type: server_vad\n" +
-			"        create_response: true\n" +
-			"        idle_timeout_ms: 5000\n" +
-			"        interrupt_response: true\n" +
-			"        prefix_padding_ms: 0\n" +
-			"        silence_duration_ms: 0\n" +
-			"        threshold: 0\n" +
+			"      turn_detection: null\n" +
 			"    output:\n" +
 			"      format:\n" +
 			"        rate: 24000\n" +
 			"        type: audio/pcm\n" +
 			"      speed: 0.25\n" +
 			"      voice: alloy\n" +
-			"  include:\n" +
-			"    - item.input_audio_transcription.logprobs\n" +
+			"  include: []\n" +
 			"  instructions: instructions\n" +
 			"  max_output_tokens: inf\n" +
-			"  model: gpt-realtime\n" +
+			"  model: gpt-realtime-2.1\n" +
 			"  output_modalities:\n" +
 			"    - text\n" +
 			"  parallel_tool_calls: true\n" +

@@ -37,7 +37,7 @@ var realtimeCallsAccept = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:     "include",
-			Usage:    "Additional fields to include in server outputs.\n\n`item.input_audio_transcription.logprobs`: Include logprobs for input audio transcription.\n",
+			Usage:    "Additional fields to include in server outputs.\n\n`item.input_audio_transcription.logprobs`: Include logprobs for input audio transcription on supported models. Omit this option with `gpt-live-transcribe`.\n",
 			BodyPath: "include",
 		},
 		&requestflag.Flag[string]{
@@ -63,12 +63,12 @@ var realtimeCallsAccept = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[bool]{
 			Name:     "parallel-tool-calls",
-			Usage:    "Whether the model may call multiple tools in parallel. Only supported by\nreasoning Realtime models such as `gpt-realtime-2`.\n",
+			Usage:    "Whether the model may call multiple tools in parallel. Only supported by\nreasoning Realtime models such as `gpt-realtime-2.1`.\n",
 			BodyPath: "parallel_tool_calls",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "reasoning",
-			Usage:    "Configuration for reasoning-capable Realtime models such as `gpt-realtime-2`.\n",
+			Usage:    "Configuration for reasoning-capable Realtime models such as `gpt-realtime-2.1`.\n",
 			BodyPath: "reasoning",
 		},
 		&requestflag.Flag[any]{
@@ -99,6 +99,7 @@ var realtimeCallsAccept = requestflag.WithInnerFlags(cli.Command{
 	"audio": {
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "audio.input",
+			Usage:      "Leave turn detection at its default for automatic replies. The example uses manual\nturns for live transcription. Send `input_audio_buffer.commit` after each turn,\nthen `response.create` to trigger a reply.\n",
 			InnerField: "input",
 		},
 		&requestflag.InnerFlag[map[string]any]{
@@ -109,7 +110,7 @@ var realtimeCallsAccept = requestflag.WithInnerFlags(cli.Command{
 	"reasoning": {
 		&requestflag.InnerFlag[string]{
 			Name:       "reasoning.effort",
-			Usage:      "Constrains effort on reasoning for reasoning-capable Realtime models such as\n`gpt-realtime-2`.\n",
+			Usage:      "Constrains effort on reasoning for reasoning-capable Realtime models such as\n`gpt-realtime-2.1`.\n",
 			InnerField: "effort",
 		},
 	},
