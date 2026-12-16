@@ -253,6 +253,8 @@ func listTableFixture(path, id string) (record, heading string) {
 		return fmt.Sprintf(`{"id":%q,"object":"organization.project","name":"Fixture","status":"active"}`, id), "STATUS"
 	case "/v1/models":
 		return fmt.Sprintf(`{"id":%q,"object":"model","owned_by":"Fixture","created":1}`, id), "OWNER"
+	case "/v1/organization/webhook_endpoints":
+		return fmt.Sprintf(`{"id":%q,"object":"webhook_endpoint","name":"Fixture","event_types":["safety.warning_issued"],"url":"https://example.invalid/receiver","signing_secret_hint":null,"updated_at":null,"created_at":1700000000}`, id), "EVENTS"
 	case "/v1/webhook_endpoints":
 		return fmt.Sprintf(`{"id":%q,"object":"webhook_endpoint","name":"Fixture","event_types":["batch.failed"]}`, id), "EVENTS"
 	case "/v1/skills":
@@ -306,7 +308,10 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/webhook_event_types" {
+		if r.URL.Path == "/v1/organization/webhook_event_types" {
+			heading.Store("CATEGORY")
+			io.WriteString(w, `{"object":"list","data":["safety.warning_issued","safety.future_one","safety.future_two","safety.future_three","safety.future_four","safety.future_five","safety.future_six"]}`)
+		} else if r.URL.Path == "/v1/webhook_event_types" {
 			heading.Store("CATEGORY")
 			io.WriteString(w, `{"object":"list","data":["batch.failed","batch.completed","response.completed","response.failed","response.incomplete","batch.cancelled","batch.expired","response.cancelled"]}`)
 		} else if action == "discover" {
@@ -343,7 +348,9 @@ func testListPresentation(t *testing.T, args []string, action string, status, re
 		} else {
 			require.Contains(t, screen, "Space: browse")
 		}
-		if strings.Contains(strings.Join(args, " "), "event-types") {
+		if command := strings.Join(args, " "); strings.Contains(command, "event-types") && strings.Contains(command, "admin") {
+			require.Contains(t, screen, "safety.warning_issued")
+		} else if strings.Contains(command, "event-types") {
 			require.Contains(t, screen, "batch.failed")
 			require.Contains(t, screen, "response.completed")
 		} else {

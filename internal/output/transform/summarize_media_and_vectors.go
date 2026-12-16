@@ -17,7 +17,8 @@ func selectReadableTransformer(route Route) Transformer {
 	var fields func(gjson.Result) []gjson.Result
 	vectors := false
 	switch route {
-	case Route{"(resource) webhooks > (method) test", OutputResponse}:
+	case Route{"(resource) webhooks > (method) test", OutputResponse},
+		Route{"(resource) admin.organization.webhooks > (method) test", OutputResponse}:
 		return ProjectWebhookTestResult
 	case Route{"(resource) images > (method) generate", OutputResponse},
 		Route{"(resource) images > (method) edit", OutputResponse},

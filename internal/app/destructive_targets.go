@@ -61,6 +61,8 @@ var destructiveActions = map[string]destructiveAction{
 	"vector-stores:file-batches/cancel":                  {"Cancel", "file batch $batch-id in vector store $vector-store-id", "cancelled", "vector_store.files_batch"},
 	"webhooks/delete":                                    {"Delete", "webhook endpoint $webhook-endpoint-id", "", "webhook_endpoint.deleted"},
 	"webhooks/rotate-secret":                             {"Rotate", "signing secret for webhook endpoint $webhook-endpoint-id", "rotation", ""},
+	adminResource + "webhooks/delete":                    {"Delete", "organization webhook endpoint $webhook-endpoint-id", "", "webhook_endpoint.deleted"},
+	adminResource + "webhooks/rotate-secret":             {"Rotate", "signing secret for organization webhook endpoint $webhook-endpoint-id", "rotation", ""},
 	adminResource + "admin-api-keys/delete":              {"Revoke", "admin API key $key-id", "", "organization.admin_api_key.deleted"},
 	adminResource + "certificates/delete":                {"Delete", "organization certificate $certificate-id", "certificate.deleted", ""},
 	adminResource + "certificates/deactivate":            {"Deactivate", "organization certificates $certificate_ids", "certificates", ""},

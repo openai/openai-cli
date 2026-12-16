@@ -32,6 +32,7 @@ func TestMainRegisteredListPageSizes(t *testing.T) {
 		{"admin groups list --pager", "organization/groups", "limit=1000", 1004},
 		{"projects groups list proj_example --pager", "organization/projects/proj_example/groups", "limit=100", 150},
 		{"projects rate-limits list-rate-limits proj_example --pager", "organization/projects/proj_example/rate_limits", "limit=1000", 1004},
+		{"admin:organization:webhooks list --pager", "organization/webhook_endpoints", "limit=100", 150},
 		{"admin:organization:roles list --pager", "organization/roles", "limit=148", 150},
 		{"skills list --pager --limit 4", "skills", "limit=4", 19},
 		{"skills list --pager --max-items 3", "skills", "limit=3", 19},

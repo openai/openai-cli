@@ -69,7 +69,7 @@ func listPageMaximum(resource string) int {
 		"admin organization projects", "admin organization projects api-keys", "admin organization projects certificates",
 		"admin organization projects groups", "admin organization projects service-accounts",
 		"admin organization projects spend-alerts", "admin organization projects users",
-		"admin organization spend-alerts", "admin organization users":
+		"admin organization spend-alerts", "admin organization users", "admin organization webhooks":
 		return 100
 	default:
 		return 0

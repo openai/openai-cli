@@ -52,6 +52,18 @@ func TestRegisteredWebhookEventCatalog(t *testing.T) {
 	}
 }
 
+func TestRegisteredOrganizationWebhookEventCatalog(t *testing.T) {
+	const operation = "(resource) admin.organization.webhooks.event_types > (method) list"
+	page := collectedResponse(t, operation, `{"object":"list","data":["safety.warning_issued","fine_tuning.future.event"]}`)
+	require.Len(t, page.Items, 2)
+	require.Equal(t, "fine_tuning.future.event", page.Items[0].Get("event").Str)
+	require.Equal(t, "safety.warning_issued", page.Items[1].Get("event").Str)
+	require.Equal(t, "safety", page.Items[1].Get("category").Str)
+	empty := collectedResponse(t, operation, `{"object":"list","data":[]}`)
+	require.Empty(t, empty.Items)
+	require.Equal(t, "No webhook events are available for this organization.", empty.Notice)
+}
+
 func TestRegisteredSingleResponseUnwrapsOnlyCompleteLists(t *testing.T) {
 	const op = "(resource) widgets > (method) list"
 	for _, raw := range []string{
