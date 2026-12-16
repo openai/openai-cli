@@ -38,6 +38,7 @@ type helpDraftInput struct {
 	spill          []byte
 	pasteInterrupt bool
 	lastRead       time.Time
+	probeSuffixAt  time.Time
 	cursorQueries  int
 	cursorMatched  int
 	probeEscape    probeEscapeState
@@ -294,8 +295,14 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 			r.probeEscape = escapeSeparate
 		}
 		// Bracketed paste is still disabled. Frame only the admission reply.
-		for _, b := range buf[:n] {
+		for i, b := range buf[:n] {
+			queries := r.cursorQueries
 			framed = r.forwardByte(framed, b)
+			if !r.waiting && queries > r.cursorQueries && i+1 < n {
+				// The decoder will deliver the report before the trailing
+				// keys, even though both arrived in this read.
+				r.probeSuffixAt = now
+			}
 		}
 	} else {
 		framed = r.frame(buf[:n])
@@ -375,6 +382,12 @@ func (r *helpDraftInput) receivedReply() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.replied
+}
+
+func (r *helpDraftInput) hasTimelySuffix(lastKey time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.probeSuffixAt.IsZero() && r.probeSuffixAt.Sub(lastKey) < probeInputIdle
 }
 
 func (r *helpDraftInput) takePaste(fallback string) string {
@@ -475,6 +488,11 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		// Keep the probe tick alive for both prefixes and complete shortcuts.
 		d.shortcutPending = true
+		if d.input.hasTimelySuffix(d.probeInput) {
+			// Give the decoder time to deliver bytes already read with the
+			// report. Scheduling delay is not a pause between keystrokes.
+			d.probeInput = time.Now()
+		}
 		if time.Since(d.probeInput) < probeInputIdle {
 			return true, nil
 		}
@@ -539,7 +557,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			return true, tea.Batch(previous, next)
 		}
 		d.probeInput = now
-		editing := d.burst == commandText
+		prefix := d.burst == navigationPrefix
 		d.burst = m.extendBurst(msg)
 		d.early = append(d.early, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok {
@@ -553,16 +571,15 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			case "ctrl+c":
 				m.interrupted = true
 				return true, m.replayDraftInput(false)
-			case "esc", "end":
-				if !editing {
+			case "esc":
+				if prefix {
 					return true, m.replayDraftInput(false)
 				}
-				// Keep the edit in order for collectDraft. If the terminal
-				// never replies, navigation replay would treat it as a quit
-				// and stage only the suffix. Reject that partial draft too.
-				d.invalid = true
 			}
 		}
+		// Edits such as End stay in the burst. Only collectDraft can
+		// invalidate an admitted draft. Navigation discards its own
+		// suffix without poisoning the next shell edit.
 		if d.shortcutPending && d.burst == commandText {
 			return true, m.replayDraftInput(true)
 		}

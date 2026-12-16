@@ -250,6 +250,7 @@ func TestHelpDraftUnconfirmedBurstNeverStagesSuffix(t *testing.T) {
 func TestHelpDraftBurstAcrossNavigationDeadline(t *testing.T) {
 	for _, tc := range []struct{ before, after string }{
 		{"jq", " . response.json"},
+		{"jq<End>", " . response.json"},
 		{"", "jq . response.json"},
 		{"G", "IT_TRACE=1 git status"},
 		{"", "query --help"},
@@ -266,11 +267,20 @@ func TestHelpDraftBurstAcrossNavigationDeadline(t *testing.T) {
 					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 				}
 			}
-			keys(tc.before)
+			if tc.before == "jq<End>" {
+				keys("jq")
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+			} else {
+				keys(tc.before)
+			}
+			// The first keys arrived at 1.90 s. The probe ends at 2.00 s.
+			d.probeInput = time.Now().Add(-100 * time.Millisecond)
 			m.Update(draftProbeExpired{})
 			if !d.probeDone || m.quitting {
 				t.Fatal("deadline must end admission without splitting the burst")
 			}
+			// The rest arrives at 2.05 s, still inside the same burst.
+			d.probeInput = time.Now().Add(-150 * time.Millisecond)
 			keys(tc.after)
 			m.Update(tea.CursorPositionMsg{})
 			m.Update(navigationIdle{})
@@ -350,6 +360,45 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 	}
 }
 
+func TestHelpDraftReplyAndSuffixInSameRead(t *testing.T) {
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	defer write.Close()
+	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+	input := &helpDraftInput{File: read, output: io.Discard}
+	d := &helpDraft{input: input, probeStart: time.Now()}
+	m.draft = d
+	if err := m.draw(); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+	if _, err := io.WriteString(write, draftCursorReply+"IT"); err != nil {
+		t.Fatal(err)
+	}
+	var buf [128]byte
+	n, err := input.Read(buf[:])
+	if err != nil || string(buf[:n]) != decodedCursorReply+"IT" {
+		t.Fatalf("read %q: %v", buf[:n], err)
+	}
+	if !input.hasTimelySuffix(d.probeInput) || input.hasTimelySuffix(input.probeSuffixAt.Add(-probeInputIdle)) {
+		t.Fatal("suffix did not respect the typing window")
+	}
+	// The read was timely, but Tea delivers its events after a scheduling delay.
+	d.probeInput = time.Now().Add(-time.Second)
+	input.probeSuffixAt = d.probeInput.Add(50 * time.Millisecond)
+	m.Update(tea.CursorPositionMsg{})
+	m.Update(draftProbeExpired{})
+	for _, r := range "IT" {
+		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if !d.enabled || string(d.text) != "GIT" {
+		t.Fatalf("split a single read into separate commands: %q", d.text)
+	}
+}
+
 func TestHelpDraftUnknownEditBeforeReply(t *testing.T) {
 	for _, edit := range []tea.Msg{uv.UnknownEvent("x"), uv.UnknownCsiEvent("\x1b[99~"), uv.UnknownSs3Event("\x1bO?")} {
 		m := newHelpPager("one\ntwo\nthree\n", 80, 2)
@@ -389,8 +438,16 @@ func TestHelpDraftQuitKeyInsideCommand(t *testing.T) {
 				d.probeInput = time.Now().Add(-probeInputIdle)
 				m.Update(draftProbeExpired{})
 			}
-			if !m.quitting || !d.invalid || d.enabled != reply {
+			if !m.quitting || d.invalid != reply || d.enabled != reply {
 				t.Fatalf("key %d, reply=%v: quitting=%v invalid=%v enabled=%v", code, reply, m.quitting, d.invalid, d.enabled)
+			}
+			if !reply {
+				for _, r := range "pwd" {
+					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+				}
+				if d.invalid || string(d.text) != "pwd" {
+					t.Fatalf("discarded edit affected subsequent command: invalid=%v text=%q", d.invalid, d.text)
+				}
 			}
 		}
 	}

@@ -59,7 +59,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         answered_cursor = 0
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
-                                "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst")
+                                "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
+                                "edit-after-rejection")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -108,10 +109,17 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 time.sleep(gap)
                 os.write(fd, edit_before_reply)
                 if edit_after_reply:
-                    time.sleep(.15)
+                    # Leave scheduler headroom inside the 200 ms typing window.
+                    # The model test also covers a 150 ms gap without sleeping.
+                    time.sleep(.08)
                     os.write(fd, edit_after_reply)
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b""
+            elif kind == "edit-after-rejection":
+                os.write(fd, b"echo\x1b[F")
+                read_until(lambda: raw.count(cursor) > queries)
+                expected = b"pwd"
+                os.write(fd, expected)
             elif kind == "scroll-navigation":
                 time.sleep(.5)
                 os.write(fd, b"g")
@@ -341,8 +349,10 @@ elif group == "navigation":
     check("probe-deadline")
     check("late-navigation")
     check("split-navigation")
-    check("expired-burst", b"jq", gap=1.9, edit_after_reply=b" . response.json")
+    check("expired-burst", b"jq", gap=1.96, edit_after_reply=b" . response.json")
     check("expired-burst", b"jq . response.json", gap=2.05)
+    check("expired-burst", b"jq\x1b[F", gap=1.96, edit_after_reply=b" . response.json")
+    check("edit-after-rejection")
 elif group == "editing":
     for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1), (b"g status", 2)):
         check("early-burst", command, expected_edit=command)
@@ -352,6 +362,7 @@ elif group == "editing":
     check("early-burst", b"echo bad\x1b[99~pwd", gap=.5)
     check("early-burst", b"echo\x1b[F pwd")
     check("early-burst", b"echo\x1b[27u pwd")
+    check("early-burst", b"jq\x1b[F . response.json")
     check("split-shortcut")
     check("split-shortcut", gap=.35)
     check("idle-shortcut")
