@@ -56,11 +56,17 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             deadline = time.monotonic() + 5
             while not predicate():
                 if time.monotonic() >= deadline:
-                    raise AssertionError(f"{kind}: expected terminal state did not arrive")
+                    raise AssertionError(f"{kind}: expected terminal state did not arrive "
+                                         f"(prompts={raw.count(prompt)}, queries={raw.count(cursor)}, "
+                                         f"replies={answered_cursor})")
                 if select.select([fd], [], [], .025)[0]:
                     raw.extend(os.read(fd, 65536))
                 while auto_cursor and answered_cursor < raw.count(cursor):
-                    if kind == "split-admission" and answered_cursor == 0:
+                    if kind == "type" and answered_cursor == 0:
+                        # A whole reply can arrive after the first 200ms tick.
+                        time.sleep(.32)
+                        os.write(fd, position)
+                    elif kind == "split-admission" and answered_cursor == 0:
                         os.write(fd, position[:1])
                         time.sleep(.4)
                         os.write(fd, position[1:])

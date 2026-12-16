@@ -209,7 +209,10 @@ foreach ($mode in $modes) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, pwsh, "-NoLogo", "-NoProfile", "-NonInteractive", "-File", path)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "OPENAI_CLI_SCHEMA_ARGV_BINARY="+binary, "OPENAI_CLI_SCHEMA_ARGV_HELPER=1",
+	// Keep PowerShell startup files and module caches in this fixture.
+	cmd.Env = append(os.Environ(), "HOME="+dir, "USERPROFILE="+dir,
+		"XDG_CONFIG_HOME="+filepath.Join(dir, "config"), "XDG_CACHE_HOME="+filepath.Join(dir, "cache"),
+		"XDG_DATA_HOME="+filepath.Join(dir, "data"), "OPENAI_CLI_SCHEMA_ARGV_BINARY="+binary, "OPENAI_CLI_SCHEMA_ARGV_HELPER=1",
 		"OPENAI_CLI_SCHEMA_ARGV_RECORD="+filepath.Join(dir, "backend-args.json"))
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))

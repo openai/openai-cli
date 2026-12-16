@@ -23,12 +23,22 @@ func pickerInstallFixture(t *testing.T, shell CompletionStyle) PickerInstallatio
 	return PickerInstallation{Shell: shell, Directory: filepath.Join(home, "settings with ' quotes", "shell"), Profile: filepath.Join(home, "profile")}
 }
 
+// A restrictive umask would otherwise turn the metadata-preservation
+// checks into tests of the default private mode.
+func writeGroupReadableProfile(t *testing.T, path string, original []byte) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, original, 0600))
+	if runtime.GOOS != "windows" {
+		require.NoError(t, os.Chmod(path, 0640))
+	}
+}
+
 func TestPickerInstallRoundTrip(t *testing.T) {
 	for _, shell := range []CompletionStyle{CompletionStyleBash, CompletionStyleZsh, CompletionStyleFish} {
 		for _, original := range []string{"", "# personal setting", "# personal setting\n", "\xef\xbb\xbf# Windows setting\r\n"} {
 			t.Run(string(shell)+"/"+original, func(t *testing.T) {
 				options := pickerInstallFixture(t, shell)
-				require.NoError(t, os.WriteFile(options.Profile, []byte(original), 0640))
+				writeGroupReadableProfile(t, options.Profile, []byte(original))
 				installed, err := IsPickerInstalled(context.Background(), options)
 				require.NoError(t, err)
 				require.False(t, installed)

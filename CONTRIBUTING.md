@@ -287,6 +287,17 @@ Windows. Additional arguments are forwarded to `go test`:
 ./scripts/test -run '^TestResponsesCreate$'
 ```
 
+To reproduce a Linux test job, set `SKIP_WINDOWS_TEST_COMPILE=1` and run
+`./scripts/test --ci-shard cli-a -count=1 -timeout=15m`. Substitute `cli-b` for
+the complementary group or `other` for the remaining packages. Both CLI groups
+use local fixtures. The `other` job starts the mock server if needed and runs
+`tests/largepayload` separately, after all other packages finish. CI runs
+the Bash suggestions and mock tooling checks separately with
+`OPENAI_CLI_REQUIRE_NATIVE_SHELLS=bash go test ./internal/autocomplete -run '^TestShellSuggestionsBash' -count=1`
+and `node scripts/mock-tools/security.test.js`. The `cli-a` job also runs
+`python3 -I -B scripts/ci/check_image_terminals.py` to exercise image previews
+under a pseudo-terminal. Windows test compilation has its own job.
+
 Normal tests inspect every command declaration and run representative error-recovery cases.
 CI also runs every generated recovery case across four balanced shards.
 Each shard validates its Go JSON results, including every selected case and the classification guards.

@@ -9,6 +9,12 @@ on:
 
 permissions: {}
 
+# Only a fresh PR event supersedes a previous run. Preserve reruns, main
+# and merge queue checks even if a newer head is pushed during verification.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+
 jobs:
   source:
     uses: ./.github/workflows/prepare-ci-source.yml
@@ -53,8 +59,8 @@ jobs:
           GOMAXPROCS: '2'
         run: |
           set -euo pipefail
-          go test -p 1 ./cmd/openai ./internal/... ./tests/largepayload -run '^$'
-          go build -p 1 -o "$RUNNER_TEMP/openai.exe" ./cmd/openai
+          go test -p 2 ./cmd/openai ./internal/... ./tests/largepayload -run '^$'
+          go build -p 2 -o "$RUNNER_TEMP/openai.exe" ./cmd/openai
           go mod verify
       - name: Save native compatibility compilation
         if: steps.go-cache.outputs.cache-hit != 'true' && !(runner.os == 'Windows' && runner.arch == 'X64')

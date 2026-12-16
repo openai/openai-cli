@@ -131,11 +131,12 @@ class DownloadTest(unittest.TestCase):
         self.assert_no_partial_files()
 
     def test_all_archives_share_one_deadline(self):
-        with patch.object(download_shells.sys, "argv", ["download_minimum_shells.py", str(self.directory)]):
+        for flags, archives in [([], download_shells.ARCHIVES), (["--powershell"], download_shells.POWERSHELL_ARCHIVES)]:
+            self.clock = 0
             with patch.object(download_shells, "download", side_effect=lambda *args: self.advance_clock(30)) as download:
-                download_shells.main()
-        self.assertEqual([call.args for call in download.call_args_list],
-                         [(self.directory, *archive, 180) for archive in download_shells.ARCHIVES])
+                download_shells.main([str(self.directory), *flags])
+            self.assertEqual([call.args for call in download.call_args_list],
+                             [(self.directory, *archive, 180) for archive in archives])
 
 
 if __name__ == "__main__":

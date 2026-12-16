@@ -117,7 +117,7 @@ exit "$TEST_RUNNER_NATIVE_STATUS"
 	}
 }
 
-// The two CI invocations must cover the same packages as ./..., including
+// The CI invocations must cover the same packages as ./..., including
 // future packages and subpackages below cmd/openai.
 func testCIShards(t *testing.T) {
 	bin := t.TempDir()
@@ -125,35 +125,56 @@ func testCIShards(t *testing.T) {
 set -eu
 case "$1 $2" in
   "list ./cmd/openai") echo example.org/cli/cmd/openai ;;
+  "list ./tests/largepayload") echo example.org/cli/tests/largepayload ;;
   "list ./...")
     echo example.org/cli/new
+    if [[ $SCENARIO != missing-large ]]; then echo example.org/cli/tests/largepayload; fi
+    if [[ $SCENARIO == duplicate ]]; then echo example.org/cli/tests/largepayload; fi
     if [[ $SCENARIO != missing ]]; then echo example.org/cli/cmd/openai; fi
     echo example.org/cli/cmd/openai/extra
     if [[ $SCENARIO == partial ]]; then exit 42; fi ;;
-  test\ *) echo "invoked $*"; exit "$TEST_STATUS" ;;
+  test\ *)
+    echo "invoked $*"
+    if [[ $SCENARIO == failed || ( $SCENARIO == failed-large && $2 == */largepayload ) ]]; then exit 23; fi ;;
   *) exit 98 ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// A CLI shard must never even probe the mock server. Simulate a timeout
+	// so a regression fails locally without contacting a real server.
+	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte("#!/bin/sh\nexit 28\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const flags = " -count=1 -timeout=15m"
+	const other = "invoked test example.org/cli/new example.org/cli/cmd/openai/extra -p 2 -skip ^TestShellSuggestionsBash" + flags
+	const large = "invoked test example.org/cli/tests/largepayload -p 1" + flags
+	const first = "invoked test ./cmd/openai -run ^TestMain[A-H]" + flags
+	const rest = "invoked test ./cmd/openai -skip ^TestMain[A-H]" + flags
 	for _, tc := range []struct {
 		shard, scenario, want string
 		status                int
 	}{
-		{"cli", "", "./cmd/openai", 0},
-		{"other", "", "example.org/cli/new example.org/cli/cmd/openai/extra", 0},
+		{"cli", "", "invoked test ./cmd/openai" + flags, 0},
+		{"cli-a", "", first, 0},
+		{"cli-b", "", rest, 0},
+		{"other", "", other + "\n" + large, 0},
 		{"other", "missing", "", 1},
+		{"other", "missing-large", "", 1},
+		{"other", "duplicate", "", 1},
 		{"other", "partial", "", 42},
 		{"invalid", "", "", 2},
-		{"cli", "failed", "./cmd/openai", 23},
-		{"other", "failed", "example.org/cli/new example.org/cli/cmd/openai/extra", 23},
+		{"cli-a", "failed", first, 23},
+		{"cli-b", "failed", rest, 23},
+		{"other", "failed", other, 23},
+		{"other", "failed-large", other + "\n" + large, 23},
 	} {
 		t.Run(tc.shard+"-"+tc.scenario, func(t *testing.T) {
-			cmd := exec.Command("bash", "test", "--ci-shard", tc.shard, "-p", "1", "-timeout=15m", "-skip", "^TestShellSuggestionsBash")
-			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "TEST_API_BASE_URL=http://127.0.0.1:1", "SKIP_WINDOWS_TEST_COMPILE=1", "SCENARIO=" + tc.scenario, "TEST_STATUS=0"}
-			if tc.scenario == "failed" {
-				cmd.Env = append(cmd.Env, "TEST_STATUS=23")
+			cmd := exec.Command("bash", "test", "--ci-shard", tc.shard, "-count=1", "-timeout=15m")
+			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "SKIP_WINDOWS_TEST_COMPILE=1", "SCENARIO=" + tc.scenario}
+			if tc.shard == "other" {
+				cmd.Env = append(cmd.Env, "TEST_API_BASE_URL=http://127.0.0.1:1")
 			}
 			output, err := cmd.CombinedOutput()
 			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.status {
@@ -165,12 +186,8 @@ esac
 					got = append(got, line)
 				}
 			}
-			want := ""
-			if tc.want != "" {
-				want = "invoked test " + tc.want + " -p 1 -timeout=15m -skip ^TestShellSuggestionsBash"
-			}
-			if strings.Join(got, "\n") != want {
-				t.Fatalf("got calls %q, want %q", got, want)
+			if strings.Join(got, "\n") != tc.want {
+				t.Fatalf("got calls %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -85,7 +85,21 @@ func TestMainAutomaticUpdateEligibilityAndConfirmation(t *testing.T) {
 		}
 		return data
 	}
-	environment := []string{"HOME=" + home, "PATH=" + toolsDirectory, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + filepath.Join(home, "cache"), "TERM=xterm-256color", "NO_COLOR=1", "FORCE_COLOR=0", "GOMAXPROCS=2", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=", "OPENAI_BASE_URL=http://127.0.0.1:1"}
+	cache := filepath.Join(home, "cache")
+	if runtime.GOOS == "darwin" {
+		cache = filepath.Join(home, "Library", "Caches")
+	} else if dir, err := os.MkdirTemp("/dev/shm", "openai-notice-"); err == nil {
+		// The optional notice syncs its cache within a 200 ms budget. Use
+		// tmpfs when available so a busy runner's disk cannot suppress the
+		// notice under test. Keep the actual updater and binary on disk.
+		t.Cleanup(func() {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Error(err)
+			}
+		})
+		cache = dir
+	}
+	environment := []string{"HOME=" + home, "PATH=" + toolsDirectory, "XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_CACHE_HOME=" + cache, "TERM=xterm-256color", "NO_COLOR=1", "FORCE_COLOR=0", "GOMAXPROCS=2", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=", "OPENAI_BASE_URL=http://127.0.0.1:1"}
 	runAt := func(executable, redirect string, extra []string, args ...string) mainDispatchResult {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -113,10 +127,7 @@ func TestMainAutomaticUpdateEligibilityAndConfirmation(t *testing.T) {
 		return runAt(binary, redirect, extra, args...)
 	}
 	message := "Updated to v" + app.Version + "."
-	noticeDirectory := filepath.Join(home, "cache", "openai-cli", "update-notice-archive-"+runtime.GOOS+"-"+runtime.GOARCH)
-	if runtime.GOOS == "darwin" {
-		noticeDirectory = filepath.Join(home, "Library", "Caches", "openai-cli", "update-notice-archive-"+runtime.GOOS+"-"+runtime.GOARCH)
-	}
+	noticeDirectory := filepath.Join(cache, "openai-cli", "update-notice-archive-"+runtime.GOOS+"-"+runtime.GOARCH)
 	if err := os.MkdirAll(noticeDirectory, 0700); err != nil {
 		t.Fatal(err)
 	}

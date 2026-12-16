@@ -348,7 +348,10 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		}
 	case draftProbeExpired:
 		expired := time.Since(d.probeStart) >= 2*time.Second
-		if !expired && len(d.early) > 0 && time.Since(d.probeInput) < 200*time.Millisecond {
+		// A slow first paint or terminal round trip can outlast the first
+		// tick. While idle, allow the full negotiation window. Once the
+		// user types, retain the short fallback for unresponsive terminals.
+		if !expired && (len(d.early) == 0 || time.Since(d.probeInput) < 200*time.Millisecond) {
 			return true, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return draftProbeExpired{} })
 		}
 		wait, escape := d.input.expireProbe(expired)

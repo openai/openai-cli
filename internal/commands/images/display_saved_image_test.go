@@ -519,6 +519,7 @@ func TestSavedImageFallbackResizeTerminal(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("CLICOLOR", "")
+	t.Setenv("FORCE_COLOR", "")
 	var diagnostic bytes.Buffer
 	notice := previewNoticeWriter(func(data []byte) (int, error) {
 		require.NoError(t, resize(80, 3))

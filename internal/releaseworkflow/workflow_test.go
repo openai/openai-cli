@@ -43,9 +43,10 @@ type workflowJob struct {
 	Strategy        struct {
 		FailFast *bool `yaml:"fail-fast"`
 		Matrix   struct {
-			Shard   []int               `yaml:"shard"`
-			Suite   []string            `yaml:"suite"`
-			Include []map[string]string `yaml:"include"`
+			Shard    []int               `yaml:"shard"`
+			Suite    []string            `yaml:"suite"`
+			Platform []string            `yaml:"platform"`
+			Include  []map[string]string `yaml:"include"`
 		} `yaml:"matrix"`
 	} `yaml:"strategy"`
 	Env         map[string]string `yaml:"env"`
@@ -117,7 +118,7 @@ func TestWorkflowPermissionsRemainLeastPrivileged(t *testing.T) {
 	}
 
 	ciJobs := readWorkflow(t, "ci.yml").Jobs
-	for _, name := range []string{"lint", "macos-uploads", "build-artifacts", "test", "test-linux", "test-windows-compile", "error-audit"} {
+	for _, name := range []string{"lint", "macos-uploads", "build-artifacts", "vulnerability-scan", "test", "test-linux", "test-windows-compile", "error-audit"} {
 		if ciJobs[name].Permissions == nil || len(ciJobs[name].Permissions) != 0 {
 			t.Errorf("CI job %s permissions changed: %v", name, ciJobs[name].Permissions)
 		}
@@ -795,24 +796,53 @@ func TestCISnapshotGeneratesInputsBeforeGoReleaser(t *testing.T) {
 	t.Parallel()
 
 	job := readWorkflow(t, "ci.yml").Jobs["build-artifacts"]
+	if job.If != "" || job.ContinueOnError || job.Strategy.FailFast == nil || *job.Strategy.FailFast ||
+		!reflect.DeepEqual(job.Strategy.Matrix.Platform, []string{"linux", "macos", "windows"}) {
+		t.Fatal("CI must run all three platform snapshots independently and require every result")
+	}
 	if job.Timeout != "45" {
 		t.Fatalf("CI artifact build timeout = %s minutes, want 45", job.Timeout)
 	}
 	generateIndex, generate := requireStep(t, job, "Generate release inputs")
-	installerTestIndex, _ := requireStep(t, job, "Test verified GoReleaser installer")
+	installerTestIndex, installerTest := requireStep(t, job, "Test verified GoReleaser installer")
 	verifiedBinaryIndex, verifiedBinary := requireStep(t, job, "Set up verified GoReleaser")
+	preflightIndex, preflight := requireStep(t, job, "Verify local and historical release preflight")
 	releaseIndex, release := requireStep(t, job, "Run GoReleaser")
+	for _, step := range []workflowStep{installerTest, preflight} {
+		if step.If != "matrix.platform == 'macos'" || step.ContinueOnError {
+			t.Fatalf("shared validation must run once on a required platform: %s", step.Name)
+		}
+	}
+	if !strings.Contains(preflight.Run, `"$GORELEASER_EXECUTABLE" check`) ||
+		!strings.Contains(preflight.Run, "Test((Local|Historical)ReleasePreflight|LinuxFishPickerPackageArtifacts)") {
+		t.Fatal("validate the full shipping configuration and preflight fixtures before splitting it")
+	}
+	for _, step := range []workflowStep{verifiedBinary, generate, release} {
+		if step.If != "" || step.ContinueOnError {
+			t.Fatalf("every platform must run %s", step.Name)
+		}
+	}
 	if verifiedBinary.Uses != "./.github/actions/setup-goreleaser" || verifiedBinary.ID != "goreleaser" {
 		t.Fatal("CI must expose the reviewed digest-verified GoReleaser executable")
 	}
-	if strings.TrimSpace(release.Run) != `"$GORELEASER_EXECUTABLE" release --snapshot --clean --skip=publish` || release.Env["GORELEASER_EXECUTABLE"] != "${{ steps.goreleaser.outputs.executable }}" {
-		t.Fatalf("CI must preserve the existing verified immutable snapshot invocation, got %#v", release)
+	const snapshot = `config="$RUNNER_TEMP/snapshot.yml"
+go run ./scripts/ci/snapshot "$PLATFORM" > "$config"
+"$GORELEASER_EXECUTABLE" release --config "$config" --snapshot --clean --skip=publish`
+	if strings.TrimSpace(release.Run) != snapshot || release.Env["GORELEASER_EXECUTABLE"] != "${{ steps.goreleaser.outputs.executable }}" ||
+		release.Env["PLATFORM"] != "${{ matrix.platform }}" {
+		t.Fatalf("CI must run the selected platform with the verified snapshot executable, got %#v", release)
 	}
-	if !(installerTestIndex < verifiedBinaryIndex && verifiedBinaryIndex < generateIndex && generateIndex < releaseIndex) {
+	if !(installerTestIndex < verifiedBinaryIndex && verifiedBinaryIndex < preflightIndex && preflightIndex < generateIndex && generateIndex < releaseIndex) {
 		t.Fatal("CI must test and verify GoReleaser, then generate inputs before packaging")
 	}
 	if len(generate.Env) != 0 || release.Env["GITHUB_TOKEN"] != nil {
 		t.Fatal("CI generation and snapshot packaging must not receive a repository token")
+	}
+	caskIndex, cask := requireStep(t, job, "Check Homebrew cask downloads")
+	if caskIndex <= releaseIndex || cask.If != "matrix.platform != 'windows'" || cask.ContinueOnError ||
+		cask.Env["PLATFORM"] != "${{ matrix.platform }}" || !strings.Contains(cask.Run, "for arch in amd64 arm64") ||
+		!strings.Contains(cask.Run, "sha256sum") || !strings.Contains(cask.Run, "dist/homebrew/Casks/openai.rb") {
+		t.Fatal("both Linux and macOS must check the cask against both platform archives")
 	}
 	for _, path := range releaseInputPaths[:3] {
 		if !strings.Contains(generate.Run, path) {
@@ -971,7 +1001,7 @@ assert link.existing_snapshot(api, context, 7) is False
 
 func TestCandidateJobsUseOnlySameRunSourceArtifacts(t *testing.T) {
 	for filename, names := range map[string][]string{
-		"ci.yml":                 {"lint", "test-linux", "test-windows-compile", "error-audit", "build-artifacts", "macos-uploads"},
+		"ci.yml":                 {"lint", "test-linux", "test-windows-compile", "error-audit", "build-artifacts", "vulnerability-scan", "macos-uploads"},
 		"help-compatibility.yml": {"help"}, "codeql.yml": {"analyze"},
 		"manual-installation.yml": {"first-use"},
 		"tokenizer-stress.yml":    {"windows"},
@@ -1091,6 +1121,39 @@ class GitHub:
 	}
 }
 
+func TestBuildRequiresSnapshotAndVulnerabilityScan(t *testing.T) {
+	jobs := readWorkflow(t, "ci.yml").Jobs
+	scan, gate := jobs["vulnerability-scan"], jobs["build"]
+	if scan.If != "" || scan.ContinueOnError || gate.ContinueOnError || gate.If != "always()" ||
+		fmt.Sprint(gate.Needs) != "[build-artifacts vulnerability-scan]" {
+		t.Fatal("the build gate must require both parallel jobs")
+	}
+	for name, command := range map[string]string{
+		"Test vulnerability scan coverage":                "./scripts/govulncheck-test",
+		"Check shipped CLI for reachable vulnerabilities": "./scripts/govulncheck",
+	} {
+		_, step := requireStep(t, scan, name)
+		if step.If != "" || step.ContinueOnError || step.Run != command {
+			t.Fatalf("missing mandatory %s", command)
+		}
+	}
+	_, step := requireStep(t, gate, "Require successful build")
+	if step.If != "" || step.ContinueOnError || step.Env["BUILD_RESULT"] != "${{ needs.build-artifacts.result }}" ||
+		step.Env["SCAN_RESULT"] != "${{ needs.vulnerability-scan.result }}" {
+		t.Fatal("the gate must check both job results")
+	}
+	results := []string{"success", "failure", "cancelled", "skipped", ""}
+	for _, build := range results {
+		for _, scan := range results {
+			cmd := exec.Command("bash", "-c", step.Run)
+			cmd.Env = append(os.Environ(), "BUILD_RESULT="+build, "SCAN_RESULT="+scan)
+			if err := cmd.Run(); (err == nil) != (build == "success" && scan == "success") {
+				t.Errorf("unexpected build gate result for build=%q scan=%q: %v", build, scan, err)
+			}
+		}
+	}
+}
+
 func TestParallelTestGateRequiresAllJobs(t *testing.T) {
 	job := readWorkflow(t, "ci.yml").Jobs["test"]
 	if got := fmt.Sprint(job.Needs); got != "[source test-linux test-windows-compile error-audit]" || job.If != "always()" || job.ContinueOnError {
@@ -1145,12 +1208,16 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		}
 	}
 	linux := jobs["test-linux"]
-	if linux.Strategy.FailFast == nil || *linux.Strategy.FailFast || !reflect.DeepEqual(linux.Strategy.Matrix.Suite, []string{"cli", "other", "mock"}) {
-		t.Fatal("Linux tests must run both package sets and mock security independently")
+	if linux.Strategy.FailFast == nil || *linux.Strategy.FailFast || !reflect.DeepEqual(linux.Strategy.Matrix.Suite, []string{"cli-a", "cli-b", "other", "mock"}) {
+		t.Fatal("Linux tests must run both CLI shards, remaining packages and mock security independently")
 	}
 	_, mock := requireStep(t, linux, "Verify mock tooling security")
 	if mock.If != "matrix.suite == 'mock'" || mock.ContinueOnError || mock.Run != "node scripts/mock-tools/security.test.js" {
 		t.Fatal("mock tooling security must remain mandatory on its own runner")
+	}
+	_, images := requireStep(t, linux, "Verify image previews in a terminal")
+	if images.If != "matrix.suite == 'cli-a'" || images.ContinueOnError || images.Run != "python3 -I -B scripts/ci/check_image_terminals.py" {
+		t.Fatal("the Linux CLI job must exercise the terminal-only image tests")
 	}
 	if linux.Timeout != "30" {
 		t.Fatalf("Linux test job timeout = %s minutes, want 30", linux.Timeout)
@@ -1175,20 +1242,20 @@ func TestErrorAuditShardsRemainRequired(t *testing.T) {
 		t.Fatal("required native shells must be scoped to the dedicated Bash step")
 	}
 	_, suiteCPUOverride := tests.Env["GOMAXPROCS"]
-	if linux.If != "" || linux.ContinueOnError || tests.If != "matrix.suite != 'mock'" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != `./scripts/test --ci-shard "${{ matrix.suite }}" -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'` {
-		t.Fatalf("Linux tests must exclude only the dedicated Bash roots and preserve Windows compile separation: %+v", tests)
+	if linux.If != "" || linux.ContinueOnError || tests.If != "matrix.suite != 'mock'" || tests.ContinueOnError || suiteCPUOverride || tests.Env["SKIP_WINDOWS_TEST_COMPILE"] != "1" || tests.Run != `./scripts/test --ci-shard "${{ matrix.suite }}" -count=1 -timeout=15m` {
+		t.Fatalf("Linux tests must run each full shard and preserve Windows compile separation: %+v", tests)
 	}
 	windows := jobs["test-windows-compile"]
 	_, compilation := requireStep(t, windows, "Compile all test packages for Windows")
-	if windows.ContinueOnError || compilation.ContinueOnError || !strings.Contains(compilation.Run, "GOARCH=amd64 GOOS=windows go test -exec=true ./... -p 1") {
+	if windows.ContinueOnError || compilation.ContinueOnError || !strings.Contains(compilation.Run, "GOARCH=amd64 GOOS=windows go test -exec=true ./... -p 2") {
 		t.Fatalf("Windows test compilation must remain mandatory: %+v", compilation)
 	}
 }
 
-func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
+func TestArtifactBuildCacheIsModuleOnlyAndDependencyScoped(t *testing.T) {
 	job := readWorkflow(t, "ci.yml").Jobs["build-artifacts"]
 	setupIndex, setup := requireStep(t, job, "Set up Go for artifact builds")
-	cacheIndex, cache := requireStep(t, job, "Cache artifact build dependencies")
+	cacheIndex, cache := requireStep(t, job, "Restore artifact build dependencies")
 	bootstrapIndex, _ := requireStep(t, job, "Bootstrap")
 	buildIndex, _ := requireStep(t, job, "Run GoReleaser")
 	if setup.Uses != setupGoAction || setup.With["cache"] != false {
@@ -1197,9 +1264,9 @@ func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
 	if !(setupIndex < cacheIndex && cacheIndex < bootstrapIndex && bootstrapIndex < buildIndex) {
 		t.Errorf("artifact setup/cache/bootstrap/build order=%v, want setup before restore before bootstrap before build", []int{setupIndex, cacheIndex, bootstrapIndex, buildIndex})
 	}
-	prefix := "artifact-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.artifact-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-"
-	if cache.With["key"] != prefix+"${{ github.sha }}" || strings.TrimSpace(fmt.Sprint(cache.With["restore-keys"])) != prefix {
-		t.Errorf("artifact cache inputs=%v, want revision-specific save and compatible artifact-only restore", cache.With)
+	key := "artifact-modules-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.artifact-go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}"
+	if cache.With["key"] != key || cache.With["restore-keys"] != nil {
+		t.Errorf("artifact cache inputs=%v, want one module cache per toolchain and dependency set", cache.With)
 	}
 	pathsIndex, paths := requireStep(t, job, "Locate Go module cache")
 	if pathsIndex <= setupIndex || pathsIndex >= cacheIndex || paths.Run != "echo \"modules=$(go env GOMODCACHE)\" >> \"$GITHUB_OUTPUT\"\n" {
@@ -1208,8 +1275,13 @@ func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
 	if cache.With["path"] != "${{ steps.artifact-cache-paths.outputs.modules }}" {
 		t.Errorf("artifact cache must retain only downloaded modules, not stale compiled archives: %v", cache.With["path"])
 	}
-	if cache.Uses != "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" {
-		t.Errorf("artifact cache action=%q, want reviewed cache action with success-only post-save", cache.Uses)
+	saveIndex, save := requireStep(t, job, "Save artifact build dependencies")
+	const pin = "@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+	if cache.Uses != "actions/cache/restore"+pin || cache.ID != "artifact-modules" || cache.If != "" ||
+		save.Uses != "actions/cache/save"+pin || saveIndex <= buildIndex ||
+		save.If != "matrix.platform == 'macos' && steps.artifact-modules.outputs.cache-hit != 'true'" ||
+		save.With["path"] != cache.With["path"] || save.With["key"] != "${{ steps.artifact-modules.outputs.cache-primary-key }}" {
+		t.Error("all platforms must restore modules and only one successful job may save the original key")
 	}
 	for _, step := range job.Steps {
 		if step.Uses == "./.github/actions/setup-go" {
@@ -1267,7 +1339,7 @@ func TestWindowsHelpShards(t *testing.T) {
 	}
 }
 
-func TestWindowsARM64CacheBaseline(t *testing.T) {
+func TestNativeCacheBaselines(t *testing.T) {
 	data, err := os.ReadFile("../../.github/actions/setup-compatibility-go/action.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -1281,21 +1353,22 @@ func TestWindowsARM64CacheBaseline(t *testing.T) {
 	if err := yaml.Unmarshal(data, &action); err != nil {
 		t.Fatal(err)
 	}
-	_, restore := requireStep(t, action.Runs, "Restore Windows ARM64 Go cache")
-	if restore.If != "inputs.cache-compilation == 'true' && runner.os == 'Windows' && runner.arch == 'ARM64'" ||
-		!strings.HasPrefix(restore.Uses, "actions/cache/restore@") || restore.With["restore-keys"] != nil ||
-		restore.With["key"] != "native-compat-v2-Windows-ARM64-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}" {
-		t.Fatal("Windows ARM64 must restore only an exact, dependency-scoped baseline")
-	}
-	for name, key := range map[string]string{"cache-hit": "cache-hit", "cache-key": "cache-primary-key"} {
-		if restore.ID == "" || !strings.Contains(action.Outputs[name].Value, "steps."+restore.ID+".outputs."+key) {
-			t.Fatalf("missing ARM64 %s", name)
-		}
-	}
 	warmer := readWorkflow(t, "help-compatibility.yml").Jobs["warm-native-cache"]
 	_, save := requireStep(t, warmer, "Save native compatibility compilation")
 	if warmer.If != "github.event_name == 'push' && github.ref == 'refs/heads/main'" || !strings.Contains(save.If, "steps.go-cache.outputs.cache-hit != 'true'") ||
-		save.With["key"] != "${{ steps.go-cache.outputs.cache-key }}" || restore.With["path"] != "${{ steps.paths.outputs.build }}\n${{ steps.paths.outputs.modules }}\n" || save.With["path"] != "${{ steps.go-cache.outputs.build-cache }}\n${{ steps.go-cache.outputs.module-cache }}\n" {
+		save.With["key"] != "${{ steps.go-cache.outputs.cache-key }}" || save.With["path"] != "${{ steps.go-cache.outputs.build-cache }}\n${{ steps.go-cache.outputs.module-cache }}\n" {
 		t.Fatal("only the main warmer should save a matching cache on a miss")
+	}
+	_, restore := requireStep(t, action.Runs, "Restore native compatibility compilation")
+	key := "native-compat-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}"
+	if restore.If != "inputs.cache-compilation == 'true' && (runner.os != 'Windows' || runner.arch == 'ARM64')" ||
+		!strings.HasPrefix(restore.Uses, "actions/cache/restore@") || restore.With["restore-keys"] != nil ||
+		restore.With["key"] != key || restore.With["path"] != "${{ steps.paths.outputs.build }}\n${{ steps.paths.outputs.modules }}\n" {
+		t.Fatal("Intel macOS and Windows ARM64 must restore only an exact, dependency-scoped baseline")
+	}
+	for name, output := range map[string]string{"cache-hit": "cache-hit", "cache-key": "cache-primary-key"} {
+		if restore.ID == "" || !strings.Contains(action.Outputs[name].Value, "steps."+restore.ID+".outputs."+output) {
+			t.Fatalf("missing native cache output %s", name)
+		}
 	}
 }

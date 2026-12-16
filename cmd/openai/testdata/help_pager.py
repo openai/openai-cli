@@ -15,6 +15,35 @@ import termios
 import time
 
 
+def write_all(master, data):
+    # Large bursts can exceed the PTY input queue. A short write must not
+    # truncate a report or lose the command after the status reply.
+    pending = memoryview(data)
+    while pending:
+        pending = pending[os.write(master, pending):]
+
+
+def check_typeahead(slave, expected):
+    # After returning to canonical mode, macOS can leave raw input pending
+    # reprocessing (PENDIN). Exercise an actual shell read rather than relying
+    # on select() to report a completed line before the first read.
+    flags = fcntl.fcntl(slave, fcntl.F_GETFL)
+    try:
+        os.set_blocking(slave, False)
+        deadline = time.monotonic() + .25
+        while True:
+            try:
+                line = os.read(slave, 4096)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("following shell input was consumed")
+                select.select([slave], [], [], .01)
+        assert line == expected, "reports leaked or shell input was damaged"
+    finally:
+        fcntl.fcntl(slave, fcntl.F_SETFL, flags)
+
+
 def answer_status_request(master, handoff, pending_command):
     if handoff == "no response":
         return
@@ -26,12 +55,10 @@ def answer_status_request(master, handoff, pending_command):
         report = b"\x1b[<65;75;28M"
         os.write(master, report[:5])
         time.sleep(.016)
-        backlog = memoryview(report[5:] + report * (10000 if handoff == "large" else 180))
-        while backlog:
-            backlog = backlog[os.write(master, backlog):]
+        write_all(master, report[5:] + report * (10000 if handoff == "large" else 180))
     if handoff in ("split", "large", "signal typeahead"):
         reply += pending_command
-    os.write(master, reply)
+    write_all(master, reply)
 
 
 def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width=100, height=24,
@@ -155,14 +182,11 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
                 elif action == "terminate":
                     child.send_signal(signal.SIGTERM)
                 else:
-                    os.write(master, action)
+                    write_all(master, action)
             read_until()
             assert child.wait(timeout=2) == code, (name, child.returncode, bytes(data))
             if mouse_handoff:
                 assert answered, (name, "missing handoff request")
-                if mouse_handoff in ("split", "large", "signal typeahead"):
-                    assert select.select([slave], [], [], .25)[0], "following shell input was consumed"
-                    assert os.read(slave, 4096) == pending_command, "reports leaked or shell input was damaged"
             restored = termios.tcgetattr(slave)
             # macOS sets PENDIN when tcsetattr restores canonical input, even in
             # an independent raw/restore control. It is pending work, not a mode.
@@ -172,6 +196,8 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
             assert restored == original, (name, "terminal mode was not restored", original, restored)
             restored_flags = fcntl.fcntl(slave, fcntl.F_GETFL) & status_flags
             assert restored_flags == original_flags, (name, "descriptor flags changed", original_flags, restored_flags)
+            if mouse_handoff in ("split", "large", "signal typeahead"):
+                check_typeahead(slave, pending_command)
             if action is not None:
                 assert b"\x1b[?1006l" in data and b"\x1b[?25h" in data, (name, "terminal cleanup missing")
                 if compare_scrollback:

@@ -5,10 +5,45 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 )
+
+func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		age, inputIdle time.Duration
+		wait           bool
+	}{
+		{"idle", 350 * time.Millisecond, 0, true},
+		{"typing", 350 * time.Millisecond, time.Millisecond, true},
+		{"silent terminal after typing", time.Second, 350 * time.Millisecond, false},
+		{"silent terminal while idle", 3 * time.Second, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-tc.age)}
+			m.draft = d
+			d.input.beginProbe()
+			if tc.inputIdle != 0 {
+				d.early = []tea.Msg{tea.KeyPressMsg{Text: "x", Code: 'x'}}
+				d.probeInput = time.Now().Add(-tc.inputIdle)
+			}
+			_, cmd := m.negotiateDraft(draftProbeExpired{})
+			if d.probeDone == tc.wait || tc.wait && cmd == nil {
+				t.Fatalf("probeDone=%v, want wait=%v", d.probeDone, tc.wait)
+			}
+			if tc.wait {
+				m.Update(tea.CursorPositionMsg{})
+				if !d.enabled || !d.probeDone {
+					t.Fatal("late cursor reply did not enable drafts")
+				}
+			}
+		})
+	}
+}
 
 // The terminal and user share the same input stream. The raw paste can contain
 // control-like text, and either paste delimiter can be split by the transport.

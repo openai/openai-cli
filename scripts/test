@@ -5,29 +5,35 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 packages=(./...)
+shard=
 if [[ ${1:-} == --ci-shard ]]; then
+  shard=${2:-}
   # Discover the complement dynamically so new packages always run. Capture
   # go list separately so a partial listing cannot hide a failed command.
-  case "${2:-}" in
-    cli) packages=(./cmd/openai) ;;
+  case "$shard" in
+    cli|cli-a|cli-b) packages=(./cmd/openai) ;;
     other)
       cli=$(go list ./cmd/openai)
+      large=$(go list ./tests/largepayload)
       all=$(go list ./...)
       packages=()
-      found=0
+      found_cli=0
+      found_large=0
       while IFS= read -r package; do
         if [[ $package == "$cli" ]]; then
-          found=$((found + 1))
+          found_cli=$((found_cli + 1))
+        elif [[ $package == "$large" ]]; then
+          found_large=$((found_large + 1))
         else
           packages+=("$package")
         fi
       done <<< "$all"
-      if [[ -z $cli || $found != 1 || ${#packages[@]} == 0 ]]; then
+      if [[ -z $cli || -z $large || $found_cli != 1 || $found_large != 1 || ${#packages[@]} == 0 ]]; then
         echo "Cannot partition Go packages for CI" >&2
         exit 1
       fi
       ;;
-    *) echo "Expected --ci-shard cli or other" >&2; exit 2 ;;
+    *) echo "Expected --ci-shard cli, cli-a, cli-b or other" >&2; exit 2 ;;
   esac
   shift 2
 fi
@@ -35,7 +41,11 @@ fi
 GREEN='\033[0;32m'
 NC='\033[0m' # No Color
 
-if [[ -n "${TEST_API_BASE_URL:-}" ]]; then
+if [[ $shard == cli* ]]; then
+  # Executable tests use their own local fixtures. Only the package suite
+  # needs the OpenAPI mock server and its downloaded runtime.
+  echo "==> Running CLI tests with local fixtures"
+elif [[ -n "${TEST_API_BASE_URL:-}" ]]; then
   echo -e "${GREEN}✔ Running tests against ${TEST_API_BASE_URL}${NC}"
 else
   health_status=0
@@ -51,7 +61,20 @@ fi
 echo
 
 echo "==> Running tests"
-go test "${packages[@]}" "$@"
+# One expression and its complement cover every top-level test, including
+# future tests, examples and fuzz seeds. Keep subtests with their parents.
+first_cli_group='^TestMain[A-H]'
+case "$shard" in
+  cli-a) go test "${packages[@]}" -run "$first_cli_group" "$@" ;;
+  cli-b) go test "${packages[@]}" -skip "$first_cli_group" "$@" ;;
+  other)
+    # The workflow runs the Bash suggestions separately with Bash required.
+    go test "${packages[@]}" -p 2 -skip '^TestShellSuggestionsBash' "$@"
+    go test "$large" -p 1 "$@"
+    packages+=("$large")
+    ;;
+  *) go test "${packages[@]}" "$@" ;;
+esac
 
 # CI compiles Windows tests in a parallel job; local runs still check both.
 if [[ "${SKIP_WINDOWS_TEST_COMPILE:-0}" != "1" ]]; then
