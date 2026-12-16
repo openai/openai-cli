@@ -98,7 +98,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 time.sleep(.1)
                 os.write(fd, edit_before_reply)
                 time.sleep(.05)
-                os.write(fd, position)
+                os.write(fd, position + edit_after_reply)
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
                 expected = expected_edit
@@ -296,8 +296,9 @@ elif group == "navigation":
     check("late-navigation")
     check("split-navigation")
 elif group == "editing":
-    for command in (b"jq . response.json", b"GIT_TRACE=1 git status"):
+    for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1)):
         check("early-burst", command, expected_edit=command)
+        check("early-burst", command[:cut], edit_after_reply=command[cut:], expected_edit=command)
     check("early-burst", b"gq")
     check("fallback-edit")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed

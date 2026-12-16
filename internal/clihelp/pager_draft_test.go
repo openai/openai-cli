@@ -213,19 +213,34 @@ func TestHelpDraftReplayKeepsPartialReply(t *testing.T) {
 }
 
 func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
-	for _, command := range []string{"git log -q", "jq . response.json", "GIT_TRACE=1 git status"} {
-		t.Run(command, func(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"git log -q", ""},
+		{"jq . response.json", ""},
+		{"GIT_TRACE=1 git status", ""},
+		{"jq", " . response.json"},
+		{"G", "IT_TRACE=1 git status"},
+	} {
+		t.Run(tc.before, func(t *testing.T) {
 			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
 			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
 			m.draft = d
 			if err := m.draw(); err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range command {
+			for _, r := range tc.before {
 				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
 			m.Update(tea.CursorPositionMsg{})
-			if !d.enabled || string(d.text) != command {
+			if tc.after != "" {
+				m.Update(draftProbeExpired{})
+				if !d.shortcutPending || m.quitting {
+					t.Fatal("cursor reply ended the typing window")
+				}
+			}
+			for _, r := range tc.after {
+				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+			if !d.enabled || string(d.text) != tc.before+tc.after {
 				t.Fatalf("lost queued text: %q", d.text)
 			}
 		})

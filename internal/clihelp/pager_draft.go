@@ -20,6 +20,7 @@ import (
 type helpDraft struct {
 	recovery                                      string
 	probeDone                                     bool
+	shortcutPending                               bool
 	probeStart, probeInput                        time.Time
 	early                                         []tea.Msg
 	input                                         *helpDraftInput
@@ -72,7 +73,10 @@ func (r *helpDraftInput) beginProbe() {
 
 // A lone ESC can start a fragmented position report. Allow a 400 ms split
 // plus a probe interval for scheduling before starting the shell handoff.
-const probeEscapeTimeout = 600 * time.Millisecond
+const (
+	probeEscapeTimeout = 600 * time.Millisecond
+	probeInputIdle     = 200 * time.Millisecond
+)
 
 // A delayed byte may start the rest of a cursor report. Keep the key decision
 // until the whole report matches or we must replay the prefix as literal text.
@@ -91,7 +95,7 @@ func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
 	// Allow the full negotiation window while idle. After typing, fall
 	// back to navigation promptly on a terminal that doesn't answer.
 	remaining := 2*time.Second - time.Since(d.probeStart)
-	waitForReply := len(d.early) == 0 || time.Since(d.probeInput) < 200*time.Millisecond
+	waitForReply := len(d.early) == 0 || time.Since(d.probeInput) < probeInputIdle
 	if d.probeDone {
 		// Navigation is already selected. Keep framing a late reply until
 		// it arrives, with the same independent deadline for a lone Escape.
@@ -419,8 +423,8 @@ func (d *helpDraft) appendText(text string) {
 type draftProbeExpired struct{}
 type checkDraftInput struct{}
 
-// Judge printable shortcuts only once the entire pre-reply burst is known.
 // "gq" ends navigation, while "jq ." and "GIT_TRACE=1 ..." are commands.
+// A cursor reply can arrive between any two characters of the burst.
 func (m *helpPager) queuedNavigationQuit() bool {
 	keys := m.viewport.KeyMap
 	for i, msg := range m.draft.early {
@@ -456,17 +460,19 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if m.queuedNavigationQuit() {
+			// Keep the existing probe tick alive. If typing continues,
+			// the tentative shortcut belongs to the command.
+			d.shortcutPending = true
+			return true, nil
+		}
+		return true, m.replayDraftInput(true)
+	case draftProbeExpired:
+		if d.shortcutPending {
+			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
+				return true, nextDraftProbe(left)
+			}
 			break
 		}
-		d.input.enableFraming()
-		d.enabled = true
-		if _, m.writeErr = io.WriteString(m.output, "\x1b[?2004h"); m.writeErr == nil {
-			m.writeErr = m.draw()
-		}
-		if m.writeErr != nil {
-			return true, m.leave()
-		}
-	case draftProbeExpired:
 		retry, escape := d.expireProbe()
 		if retry > 0 {
 			return true, nextDraftProbe(retry)
@@ -475,6 +481,10 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})
 		}
 	case tea.PasteMsg:
+		if d.shortcutPending {
+			d.early = append(d.early, v)
+			return true, m.replayDraftInput(time.Since(d.probeInput) < probeInputIdle)
+		}
 		d.probeInput = time.Now()
 		d.early = append(d.early, v)
 		return true, nil
@@ -482,8 +492,11 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if len(d.early) == 0 && !startsHelpDraft(v) {
 			return false, nil
 		}
-		d.probeInput = time.Now()
 		d.early = append(d.early, v)
+		if d.shortcutPending {
+			return true, m.replayDraftInput(literalDraftKey(v) && time.Since(d.probeInput) < probeInputIdle)
+		}
+		d.probeInput = time.Now()
 		switch v.String() {
 		case "esc", "ctrl+c", "end":
 			// These cannot be part of a literal command.
@@ -493,7 +506,23 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 	default:
 		return false, nil
 	}
+	return true, m.replayDraftInput(false)
+}
+
+func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
+	d := m.draft
 	d.probeDone = true
+	d.shortcutPending = false
+	if admit {
+		d.input.enableFraming()
+		d.enabled = true
+		if _, m.writeErr = io.WriteString(m.output, "\x1b[?2004h"); m.writeErr == nil {
+			m.writeErr = m.draw()
+		}
+		if m.writeErr != nil {
+			return m.leave()
+		}
+	}
 	var cmds []tea.Cmd
 	for _, early := range d.early {
 		if _, cmd := m.Update(early); cmd != nil {
@@ -504,7 +533,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 	if !d.enabled && !m.quitting {
 		cmds = append(cmds, nextDraftProbe(200*time.Millisecond))
 	}
-	return true, tea.Batch(cmds...)
+	return tea.Batch(cmds...)
 }
 
 func startsHelpDraft(key tea.KeyPressMsg) bool {
