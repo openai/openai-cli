@@ -39,6 +39,8 @@ var listSchemaCases = []struct {
 	{"admin.organization.spend_alerts", "/organization/spend_alerts", false},
 	{"admin.organization.users", "/organization/users", false},
 	{"admin.organization.users.roles", "/organization/users/{user_id}/roles", false},
+	{"admin.organization.webhooks", "/organization/webhook_endpoints", false},
+	{"admin.organization.webhooks.event_types", "/organization/webhook_event_types", false},
 	{"audio.voice_consents", "/audio/voice_consents", false},
 	{"beta.chatkit.threads", "/chatkit/threads", false},
 	{"containers", "/containers", false},
@@ -106,12 +108,13 @@ func TestListSchemaExamples(t *testing.T) {
 	// Some endpoints provide an empty example page or no example. Check
 	// every item, including these fixtures, against the response schema.
 	fixtures := map[string]string{
-		"ExternalKeyResource":     `{"object":"organization.external_key","id":"fixture_001","type":"aws","name":"Short","api_project_ids":[],"workspace_id":"sample","created_at":1700000000}`,
-		"HealthAlertRuleResource": `{"id":"fixture_001","object":"health.alert_rule","organization_id":"sample","name":"Short","enabled":true,"condition":{"type":"error_rate","threshold":0.4,"window_seconds":60,"status_class":"all","status_codes":null},"filters":{"project_ids":[],"models":[],"service_tiers":[],"observability_tags":[]},"notifications":{"webhook":{"enabled":true},"email":{"enabled":true,"org_owners":true,"project_owners":true,"addresses":[]}},"version":60,"created_at":1700000000,"updated_at":1700000000}`,
-		"SkillResource":           `{"id":"fixture_001","object":"skill","name":"Short","description":"sample","created_at":1700000000,"default_version":"1","latest_version":"1"}`,
-		"SkillVersionResource":    `{"object":"skill.version","id":"fixture_001","skill_id":"sample","version":"1","created_at":1700000000,"name":"Short","description":"sample"}`,
-		"VoiceConsentResource":    `{"object":"audio.voice_consent","id":"fixture_001","name":"Short","language":"en","created_at":1700000000}`,
-		"WebhookEndpointBody":     `{"id":"fixture_001","object":"webhook_endpoint","created_at":1700000000,"name":"Short","url":"https://example.invalid/demo","event_types":["batch.completed"],"signing_secret_hint":null}`,
+		"ExternalKeyResource":             `{"object":"organization.external_key","id":"fixture_001","type":"aws","name":"Short","api_project_ids":[],"workspace_id":"sample","created_at":1700000000}`,
+		"HealthAlertRuleResource":         `{"id":"fixture_001","object":"health.alert_rule","organization_id":"sample","name":"Short","enabled":true,"condition":{"type":"error_rate","threshold":0.4,"window_seconds":60,"status_class":"all","status_codes":null},"filters":{"project_ids":[],"models":[],"service_tiers":[],"observability_tags":[]},"notifications":{"webhook":{"enabled":true},"email":{"enabled":true,"org_owners":true,"project_owners":true,"addresses":[]}},"version":60,"created_at":1700000000,"updated_at":1700000000}`,
+		"SkillResource":                   `{"id":"fixture_001","object":"skill","name":"Short","description":"sample","created_at":1700000000,"default_version":"1","latest_version":"1"}`,
+		"SkillVersionResource":            `{"object":"skill.version","id":"fixture_001","skill_id":"sample","version":"1","created_at":1700000000,"name":"Short","description":"sample"}`,
+		"VoiceConsentResource":            `{"object":"audio.voice_consent","id":"fixture_001","name":"Short","language":"en","created_at":1700000000}`,
+		"OrganizationWebhookEndpointBody": `{"id":"fixture_001","object":"webhook_endpoint","created_at":1700000000,"updated_at":null,"name":"Short","url":"https://example.invalid/demo","event_types":["safety.warning_issued"],"signing_secret_hint":null}`,
+		"WebhookEndpointBody":             `{"id":"fixture_001","object":"webhook_endpoint","created_at":1700000000,"name":"Short","url":"https://example.invalid/demo","event_types":["batch.completed"],"signing_secret_hint":null}`,
 	}
 	for _, tc := range listSchemaCases {
 		t.Run(tc.resource, func(t *testing.T) {
@@ -122,11 +125,12 @@ func TestListSchemaExamples(t *testing.T) {
 			}
 			items := pageSchema.Properties.Data.Items
 			require.NotNil(t, items, "expected data.items at %s", tc.path)
-			if tc.resource == "webhooks.event_types" {
+			organizationCatalog := tc.resource == "admin.organization.webhooks.event_types"
+			if organizationCatalog || tc.resource == "webhooks.event_types" {
 				// The catalog contains strings, including newly introduced event names.
 				require.Equal(t, "string", items.Type.Value)
 				input := gjson.Parse(`{"object":"list","data":["batch.completed","future.added"]}`)
-				rows, _, full, err := transform.WebhookEventTypeRows(t.Context(), input)
+				rows, _, full, err := transform.WebhookEventTypeRows(t.Context(), input, organizationCatalog)
 				require.NoError(t, err)
 				require.False(t, full)
 				require.Len(t, rows, 2)

@@ -30,6 +30,10 @@ func TestDestructiveConfirmationTerminal(t *testing.T) {
 		name, answer, command, prompt, response, result string
 		status, requests, exit                          int
 	}{
+		{"cancel webhook deletion", "\n", "admin:organization:webhooks delete whe_demo", "Delete organization webhook endpoint whe_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
+		{"confirm webhook deletion", "y\n", "admin:organization:webhooks delete whe_demo", "Delete organization webhook endpoint whe_demo?", `{"object":"webhook_endpoint.deleted","id":"whe_demo","deleted":true}`, "Deleted organization webhook endpoint whe_demo.", 200, 1, 0},
+		{"cancel webhook rotation", "n\n", "admin:organization:webhooks rotate-secret whe_demo", "Rotate signing secret for organization webhook endpoint whe_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
+		{"confirm webhook rotation", "y\n", "admin:organization:webhooks rotate-secret whe_demo", "Rotate signing secret for organization webhook endpoint whe_demo?", `{"object":"webhook_endpoint","id":"whe_demo","signing_secret":"whsec_synthetic"}`, "whsec_synthetic", 200, 1, 0},
 		{"archive", "\n", "projects archive proj_demo", "Archive project proj_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"remove member", "\n", "projects users delete proj_demo user_demo", "Remove user user_demo from project proj_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
 		{"default", "\n", "skills delete skill_demo", "Delete skill skill_demo?", "", "Canceled. Nothing was deleted.", 200, 0, 0},
@@ -53,7 +57,7 @@ func TestDestructiveConfirmationTerminal(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				count.Add(1)
 				expectedMethod := http.MethodDelete
-				if strings.Contains(test.command, " cancel ") {
+				if strings.Contains(test.command, " cancel ") || strings.Contains(test.command, " rotate-secret ") {
 					expectedMethod = http.MethodPost
 				}
 				assert.Equal(t, expectedMethod, r.Method)
@@ -68,6 +72,7 @@ func TestDestructiveConfirmationTerminal(t *testing.T) {
 			process := exec.CommandContext(ctx, python, args...)
 			process.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "TERM=xterm", "NO_COLOR=1",
 				"OPENAI_CLI_NO_UPDATE_CHECK=1", "OPENAI_BASE_URL=" + server.URL + "/v1", "OPENAI_API_KEY=sk-fake-test", "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1"}
+			process.Env = append(process.Env, "OPENAI_ADMIN_KEY=synthetic-admin")
 			output, err := process.CombinedOutput()
 			require.NoError(t, err, "%s", output)
 			var result struct {

@@ -845,6 +845,28 @@ func init() {
 				},
 			},
 			{
+				Name:     "admin:organization:webhooks",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationWebhooksCreate,
+					&adminOrganizationWebhooksRetrieve,
+					&adminOrganizationWebhooksUpdate,
+					&adminOrganizationWebhooksList,
+					&adminOrganizationWebhooksDelete,
+					&adminOrganizationWebhooksRotateSecret,
+					&adminOrganizationWebhooksTest,
+				},
+			},
+			{
+				Name:     "admin:organization:webhooks:event-types",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationWebhooksEventTypesList,
+				},
+			},
+			{
 				Name:     "responses",
 				Category: "API RESOURCE",
 				Suggest:  true,
