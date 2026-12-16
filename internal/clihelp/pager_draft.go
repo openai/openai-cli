@@ -454,16 +454,6 @@ func nextDraftProbe(after time.Duration) tea.Cmd {
 	return tea.Tick(after, func(time.Time) tea.Msg { return draftProbeExpired{} })
 }
 
-// A trailing Space pages at idle. While the user is still typing it can
-// separate a command from its arguments, as in "g status".
-func (d *helpDraft) draftAfterIdle() bool {
-	if !d.shortcutPending || d.burst != navigationPrefix || len(d.early) == 0 {
-		return false
-	}
-	last, ok := d.early[len(d.early)-1].(tea.KeyPressMsg)
-	return ok && last.Text != " "
-}
-
 // Queue early text until the first cursor report selects the interactive mode.
 // A terminal without cursor reports keeps the ordinary navigation key bindings.
 func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
@@ -486,7 +476,9 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
 				return true, nextDraftProbe(left)
 			}
-			return true, m.replayDraftInput(d.draftAfterIdle())
+			// The burst still consists entirely of navigation keys. An
+			// idle prefix like "g" must not close help before the next key.
+			return true, m.replayDraftInput(false)
 		}
 		retry, escape := d.expireProbe()
 		if retry > 0 {
@@ -513,7 +505,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if len(d.early) > 0 && now.Sub(d.probeInput) >= probeInputIdle {
 			// A new key can beat the timer. Finish the previous burst first
 			// so a command following a quit goes to the shell unchanged.
-			previous := m.replayDraftInput(d.draftAfterIdle())
+			previous := m.replayDraftInput(false)
 			_, next := m.Update(msg)
 			return true, tea.Batch(previous, next)
 		}
@@ -530,6 +522,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			}
 			switch k.String() {
 			case "ctrl+c":
+				m.interrupted = true
 				return true, m.replayDraftInput(false)
 			case "esc", "end":
 				if !editing {
@@ -567,6 +560,12 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, early := range d.early {
+		// Navigation can consume only a prefix of an unconfirmed command
+		// (e.g. "jq" in "jq . response.json"). Never hand the remainder
+		// of that same burst to zsh. New input still goes to collectDraft.
+		if !admit && m.quitting {
+			break
+		}
 		if _, cmd := m.Update(early); cmd != nil {
 			cmds = append(cmds, cmd)
 		}

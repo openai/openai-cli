@@ -22,7 +22,7 @@ paste_begin = b"\x1b[200~"
 paste_end = b"\x1b[201~"
 
 
-def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b"", gap=None):
+def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b"", gap=None, reply_delay=.05):
     with tempfile.TemporaryDirectory(prefix="help-draft-") as tmp:
         home = Path(tmp)
         launcher = home / "openai"
@@ -99,7 +99,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             if kind == "early-burst":
                 time.sleep(.1 if gap is None else gap)
                 os.write(fd, edit_before_reply)
-                time.sleep(.05)
+                time.sleep(reply_delay)
                 os.write(fd, position + edit_after_reply)
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
@@ -121,7 +121,12 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 time.sleep(.5)
                 os.write(fd, b"g")
                 time.sleep(.05)
-                os.write(fd, position + b"q")
+                if gap is None:
+                    os.write(fd, position + b"q")
+                else:
+                    os.write(fd, position)
+                    time.sleep(gap)
+                    os.write(fd, b"q")
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
                 expected = b""
@@ -333,10 +338,12 @@ elif group == "editing":
         check("early-burst", command, expected_edit=command)
         check("early-burst", command[:cut], edit_after_reply=command[cut:], expected_edit=command)
     check("early-burst", b"gq")
+    check("early-burst", b"jq . response.json", reply_delay=.4)
     check("early-burst", b"echo bad\x1b[99~pwd", gap=.5)
     check("early-burst", b"echo\x1b[F pwd")
     check("early-burst", b"echo\x1b[27u pwd")
     check("split-shortcut")
+    check("split-shortcut", gap=.35)
     check("idle-shortcut")
     check("scroll-navigation", b"\x1b[B")
     check("scroll-navigation", b" ")

@@ -185,7 +185,7 @@ func TestHelpDraftNavigationHandoff(t *testing.T) {
 	}{
 		{"queued Escape", tea.KeyPressMsg{Code: tea.KeyEscape}, true},
 		{"queued End", tea.KeyPressMsg{Code: tea.KeyEnd}, true},
-		{"queued q", tea.KeyPressMsg{Code: 'q', Text: "q"}, true},
+		{"q after fallback", tea.KeyPressMsg{Code: 'q', Text: "q"}, false},
 		{"Escape after fallback", tea.KeyPressMsg{Code: tea.KeyEscape}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -215,6 +215,32 @@ func TestHelpDraftNavigationHandoff(t *testing.T) {
 			}
 			if !d.input.waiting || !d.input.probing || d.input.cursorQueries != 2 {
 				t.Fatal("lost the outstanding cursor query during handoff")
+			}
+		})
+	}
+}
+
+func TestHelpDraftUnconfirmedBurstNeverStagesSuffix(t *testing.T) {
+	for _, text := range []string{"jq . response.json", "GIT_TRACE=1 git status", "gqgit status", "echo -q file"} {
+		t.Run(text, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\nfour\nfive\nsix\n", 80, 3)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range text {
+				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+			d.probeInput = time.Now().Add(-probeInputIdle)
+			m.Update(draftProbeExpired{})
+			if !m.quitting || d.enabled || d.typed || len(d.text) != 0 {
+				t.Fatalf("quitting=%v enabled=%v typed=%v text=%q", m.quitting, d.enabled, d.typed, d.text)
+			}
+			// A distinct burst after quit still belongs to the shell.
+			m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+			if d.invalid || string(d.text) != "x" {
+				t.Fatalf("lost subsequent input: invalid=%v text=%q", d.invalid, d.text)
 			}
 		})
 	}
@@ -334,6 +360,8 @@ func TestHelpDraftShortcutAcrossReply(t *testing.T) {
 		{"reply between keys", "g", "q", true, true},
 		{"reply inside longer prefix", "g", "ggq", true, true},
 		{"reply after quit", "gq", "", true, true},
+		{"idle prefix then quit", "g", "", true, true},
+		{"quit beats idle tick", "g", "", true, false},
 		{"command beats tick after reply", "g", "q", true, false},
 		{"command beats tick before reply", "gq", "", false, false},
 	} {
@@ -361,9 +389,12 @@ func TestHelpDraftShortcutAcrossReply(t *testing.T) {
 			d.probeInput = time.Now().Add(-probeInputIdle)
 			if tc.tick {
 				m.Update(draftProbeExpired{})
-				if !m.quitting || len(d.text) != 0 {
+				if m.quitting != (tc.before+tc.after != "g") || len(d.text) != 0 {
 					t.Fatalf("shortcut left draft %q, quitting=%v", d.text, m.quitting)
 				}
+			}
+			if tc.before+tc.after == "g" {
+				typeKeys("q")
 			}
 			typeKeys("git status")
 			if !tc.reply {
