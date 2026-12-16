@@ -452,6 +452,24 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 	}
 }
 
+func TestHelpDraftWheelAndPendingKeys(t *testing.T) {
+	const wheel = "\x1b[<64;1;1M"
+	for i := 0; i <= len(wheel); i++ {
+		var input helpDraftInput
+		first := time.Now()
+		next := first.Add(time.Millisecond)
+		input.trackProbeKeys([]byte(wheel[:i]), first, false)
+		input.trackProbeKeys([]byte(wheel[i:]), next, true)
+		if !input.probeDataAt.IsZero() || !input.probeSuffixAt.IsZero() {
+			t.Fatalf("wheel split at %d extended typing", i)
+		}
+		input.trackProbeKeys([]byte(wheel+"x"), next, true)
+		if input.probeDataAt != next || input.probeSuffixAt != next {
+			t.Fatalf("lost key after wheel split at %d", i)
+		}
+	}
+}
+
 func TestHelpDraftReplyAndSuffixInSameRead(t *testing.T) {
 	read, write, err := os.Pipe()
 	if err != nil {

@@ -13,6 +13,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/parser"
 )
 
 // A cooperating zsh function owns the destination. Only the shell can safely
@@ -40,6 +42,7 @@ type helpDraftInput struct {
 	lastRead       time.Time
 	probeDataAt    time.Time
 	probeSuffixAt  time.Time
+	probeKeys      ansi.Parser
 	cursorQueries  int
 	cursorMatched  int
 	probeEscape    probeEscapeState
@@ -276,6 +279,28 @@ func (r *helpDraftInput) completeUTF8(data []byte) []byte {
 	return data
 }
 
+// Only a keyboard event can extend the typing window. Follow the SGR mouse
+// framing across reads without changing the bytes Tea receives. A key after
+// a wheel report in the same read must still count as pending input.
+func (r *helpDraftInput) trackProbeKeys(data []byte, now time.Time, afterReply bool) {
+	for _, b := range data {
+		switch r.probeKeys.Advance(b) {
+		case parser.DispatchAction:
+			cmd := ansi.Cmd(r.probeKeys.Command())
+			if cmd.Prefix() == '<' && (cmd.Final() == 'M' || cmd.Final() == 'm') {
+				continue
+			}
+		case parser.PrintAction, parser.ExecuteAction:
+		default:
+			continue
+		}
+		r.probeDataAt = now
+		if afterReply {
+			r.probeSuffixAt = now
+		}
+	}
+}
+
 func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, nil
@@ -313,17 +338,15 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 			r.probeEscape = escapeSeparate
 		}
 		// Bracketed paste is still disabled. Frame only the admission reply.
-		for i, b := range buf[:n] {
+		afterReply := false
+		for _, b := range buf[:n] {
 			queries, size := r.cursorQueries, len(framed)
 			framed = r.forwardByte(framed, b)
-			if queries == r.cursorQueries && len(framed) > size {
-				// A position report alone is not a new keystroke.
-				r.probeDataAt = now
-			}
-			if !r.waiting && queries > r.cursorQueries && i+1 < n {
-				// The decoder will deliver the report before the trailing
-				// keys, even though both arrived in this read.
-				r.probeSuffixAt = now
+			if queries > r.cursorQueries {
+				r.probeKeys.Reset()
+				afterReply = !r.waiting
+			} else {
+				r.trackProbeKeys(framed[size:], now, afterReply)
 			}
 		}
 	} else {
@@ -505,19 +528,24 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if d.probeDone || v.X != 0 || v.Y != 0 {
 			return true, nil
 		}
-		if len(d.early) == 0 || d.burst == commandText {
+		if len(d.early) == 0 {
 			return true, m.replayDraftInput(true)
 		}
-		// Keep the probe tick alive for both prefixes and complete shortcuts.
-		d.shortcutPending = true
 		if d.input.hasTimelySuffix(d.probeInput) {
 			// Give the decoder time to deliver bytes already read with the
 			// report. Scheduling delay is not a pause between keystrokes.
 			d.probeInput = time.Now()
 		}
-		if d.burstRemaining() > 0 {
-			return true, nil
+		if d.burstRemaining() <= 0 {
+			// A reply can beat the idle tick after the edit has expired.
+			return true, m.replayDraftInput(false)
 		}
+		if d.burst == commandText {
+			return true, m.replayDraftInput(true)
+		}
+		// Keep the probe tick alive for both prefixes and complete shortcuts.
+		d.shortcutPending = true
+		return true, nil
 	case navigationIdle:
 		if len(d.early) == 0 {
 			return true, nil

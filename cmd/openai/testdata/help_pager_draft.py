@@ -60,7 +60,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
-                                "edit-after-rejection", "end-handoff")
+                                "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -120,6 +120,27 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
+            elif kind in ("wheel-before-reply", "expired-edit"):
+                time.sleep(.1)
+                if kind == "wheel-before-reply":
+                    os.write(fd, b"gq")
+                    time.sleep(.05)
+                    os.write(fd, b"\x1b[<64;1;1M")
+                    time.sleep(.2)
+                    expected = b"pwd"
+                else:
+                    os.write(fd, b"echo\x1b[F")
+                    time.sleep(.25)
+                    expected = b"jq . response.json"
+                os.write(fd, position)
+                time.sleep(.1)
+                if kind == "wheel-before-reply":
+                    os.write(fd, expected)
+                    read_until(lambda: raw.count(cursor) > queries)
+                    os.write(fd, position)
+                else:
+                    os.write(fd, b"jq" + position + b" . response.json")
+                    read_until(lambda: raw.count(cursor) > queries)
             elif kind == "end-handoff":
                 os.write(fd, b"g\x1b[F")
                 time.sleep(.15)
@@ -359,7 +380,10 @@ elif group == "navigation":
     check("split-navigation")
     check("expired-burst", b"jq", gap=1.96, edit_after_reply=b" . response.json")
     check("expired-burst", b"jq . response.json", gap=2.05)
-    check("expired-burst", b"jq\x1b[F", gap=1.96, edit_after_reply=b" . response.json")
+    # Cross the probe deadline with jq pending. Deliver the edit and its
+    # suffix together so scheduler latency cannot separate those two events.
+    # The Go test also puts End before expiry and the suffix 150 ms later.
+    check("expired-burst", b"jq", gap=1.96, edit_after_reply=b"\x1b[F . response.json")
     check("edit-after-rejection")
 elif group == "editing":
     for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1), (b"g status", 2)):
@@ -375,6 +399,8 @@ elif group == "editing":
     check("split-shortcut", gap=.35)
     check("idle-shortcut")
     check("end-handoff")
+    check("wheel-before-reply")
+    check("expired-edit")
     check("scroll-navigation", b"\x1b[B")
     check("scroll-navigation", b" ")
     check("fallback-edit")
