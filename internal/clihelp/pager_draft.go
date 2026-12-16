@@ -37,7 +37,8 @@ type helpDraftInput struct {
 	lastRead       time.Time
 	cursorQueries  int
 	cursorMatched  int
-	expiredEscape  bool
+	probeEscape    probeEscapeState
+	stopped        bool
 	utf8Tail       []byte
 	paste          []byte
 	completed      []string
@@ -72,6 +73,16 @@ func (r *helpDraftInput) beginProbe() {
 // but leave room for the mouse handoff before the next shell command.
 const probeEscapeTimeout = 450 * time.Millisecond
 
+// A delayed byte may start the rest of a cursor report. Keep the key decision
+// until the whole report matches or we must replay the prefix as literal text.
+type probeEscapeState uint8
+
+const (
+	escapePending probeEscapeState = iota
+	escapeSeparate
+	escapeDelivered
+)
+
 func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool) (retry time.Duration, escape bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -91,10 +102,11 @@ func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool)
 	if escape {
 		// Quit now, but keep the report prefix through the handoff. If the
 		// terminal answers after we exit, zsh can resume it from marker r1.
-		r.expiredEscape = true
+		r.probeEscape = escapeDelivered
 		return 0, true
 	}
 	r.cursorMatched, r.cursorQueries = 0, 0
+	r.probeEscape = escapePending
 	r.probing = false
 	return 0, false
 }
@@ -187,13 +199,21 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 			return out
 		}
 		r.cursorMatched = 0
+		r.probeEscape = escapePending
 		r.cursorQueries--
 		r.replied = r.waiting && r.cursorQueries == 0
 		return append(out, decodedCursorReply...)
 	}
-	if r.cursorMatched == 1 && b == draftCursorReply[0] {
+	switch {
+	case r.probeEscape != escapePending:
+		if r.probeEscape == escapeSeparate {
+			out = append(out, encodedEscape...)
+		}
+		out = append(out, draftCursorReply[1:r.cursorMatched]...)
+		r.probeEscape = escapePending
+	case r.cursorMatched == 1 && b == draftCursorReply[0]:
 		out = append(out, encodedEscape...)
-	} else {
+	default:
 		out = append(out, draftCursorReply[:r.cursorMatched]...)
 	}
 	r.cursorMatched = 0
@@ -236,7 +256,7 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	if !r.enabled && !r.probing {
 		return r.File.Read(buf)
 	}
-	if r.replied {
+	if r.replied || r.stopped {
 		return 0, io.EOF
 	}
 	nread := max(1, (len(buf)-len(pasteOpener))/len(encodedEscape)) // reserve space for explicit Escape keys
@@ -252,16 +272,11 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	now := time.Now()
 	var framed []byte
 	if r.probing {
-		// A lone held ESC was the final byte of the previous read. A slow
-		// cursor report can still continue with '[', but a later unrelated
-		// key must not be decoded together with Escape as an Alt chord.
-		if r.cursorMatched == 1 && buf[0] != draftCursorReply[1] && (r.expiredEscape || now.Sub(r.lastRead) >= 200*time.Millisecond) {
-			if !r.expiredEscape {
-				framed = append(framed, encodedEscape...)
-			}
-			r.cursorMatched = 0
+		// Use the decoder's own Alt-key window. Even a delayed '[' can
+		// belong to either a cursor reply or the user's next command.
+		if r.cursorMatched == 1 && r.probeEscape == escapePending && now.Sub(r.lastRead) >= uv.DefaultEscTimeout {
+			r.probeEscape = escapeSeparate
 		}
-		r.expiredEscape = false
 		// Bracketed paste is still disabled. Frame only the admission reply.
 		for _, b := range buf[:n] {
 			framed = r.forwardByte(framed, b)
@@ -287,9 +302,26 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 func (r *helpDraftInput) pasteInProgress() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.partialInput()
+}
+
+func (r *helpDraftInput) partialInput() bool {
 	// Before admission, bracketed paste is off. A partial cursor report can
 	// be handed to zsh on idle without waiting indefinitely for its suffix.
 	return r.inPaste || len(r.pending) > 0 || len(r.utf8Tail) > 0 || !r.probing && r.cursorMatched > 0
+}
+
+// Tea may still be decoding the last read when the idle tick arrives. Check
+// the reader as well as the event stream and stop it before snapshotting the
+// recovery marker, so a later shell command stays in the tty.
+func (r *helpDraftInput) stopIfIdle() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.partialInput() || len(r.spill) != 0 || time.Since(r.lastRead) < 200*time.Millisecond {
+		return false
+	}
+	r.stopped = true
+	return true
 }
 
 // The shell can replay fixed terminal framing consumed before the handoff.
@@ -469,7 +501,7 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 			return tea.Quit
 		}
 	case checkDraftInput:
-		if !d.pasteActive && !d.input.pasteInProgress() && time.Since(d.lastInput) >= 200*time.Millisecond {
+		if !d.pasteActive && time.Since(d.lastInput) >= 200*time.Millisecond && d.input.stopIfIdle() {
 			d.recovery = d.input.recoveryTag()
 			d.settled = true
 			return tea.Quit

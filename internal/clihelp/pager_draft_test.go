@@ -16,6 +16,8 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 		name, next, want string
 	}{
 		{"separate quit keys", "q", encodedEscape + "q"},
+		{"shell conditional", "[[ -d .git ]]", encodedEscape + "[[ -d .git ]]"},
+		{"almost a cursor report", "[1;1x", encodedEscape + "[1;1x"},
 		{"split cursor report", draftCursorReply[1:], decodedCursorReply},
 		{"second Escape starts a report", draftCursorReply, encodedEscape + decodedCursorReply},
 	} {
@@ -46,11 +48,58 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			if got := read("\x1b"); got != "" {
 				t.Fatalf("prematurely forwarded %q", got)
 			}
-			input.lastRead = input.lastRead.Add(-700 * time.Millisecond)
+			input.lastRead = input.lastRead.Add(-120 * time.Millisecond)
 			if got := read(tc.next); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestHelpDraftProbeReplaysPartialReportOnce(t *testing.T) {
+	for _, state := range []probeEscapeState{escapeSeparate, escapeDelivered} {
+		for end := 1; end < len(draftCursorReply); end++ {
+			input := &helpDraftInput{probing: true, cursorQueries: 1, cursorMatched: 1, probeEscape: state}
+			text := draftCursorReply[1:end] + "x"
+			var got []byte
+			for _, b := range []byte(text) {
+				got = input.forwardByte(got, b)
+			}
+			want := text
+			if state == escapeSeparate {
+				want = encodedEscape + want
+			}
+			if string(got) != want || input.cursorMatched != 0 || input.probeEscape != escapePending {
+				t.Fatalf("state %d prefix %d: got %q, want %q", state, end, got, want)
+			}
+		}
+	}
+}
+
+func TestHelpDraftIdleHandoffLeavesNextReadForShell(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	input := &helpDraftInput{File: reader, probing: true, waiting: true, lastRead: time.Now()}
+	if input.stopIfIdle() {
+		t.Fatal("stopped before Tea could decode the last read")
+	}
+	input.lastRead = time.Now().Add(-time.Second)
+	if !input.stopIfIdle() {
+		t.Fatal("idle reader did not stop")
+	}
+	if _, err := io.WriteString(writer, "q"); err != nil {
+		t.Fatal(err)
+	}
+	var buf [1]byte
+	if n, err := input.Read(buf[:]); n != 0 || err != io.EOF {
+		t.Fatalf("pager still reading after handoff: n=%d err=%v", n, err)
+	}
+	if _, err := io.ReadFull(reader, buf[:]); err != nil || buf[0] != 'q' {
+		t.Fatalf("shell read %q, err=%v", buf, err)
 	}
 }
 

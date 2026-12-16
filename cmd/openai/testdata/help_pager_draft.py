@@ -182,7 +182,12 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             os.write(fd, b"\x1d")
             record = home / "recorded"
             read_until((home / "ready").exists)
-            assert record.read_bytes() == expected, f"{kind}: changed editable draft"
+            actual = record.read_bytes()
+            first = next((i for i, pair in enumerate(zip(actual, expected)) if pair[0] != pair[1]),
+                         min(len(actual), len(expected)))
+            assert actual == expected, (f"{kind} gap={gap}: changed editable draft at byte {first}, "
+                                        f"got {len(actual)} bytes, expected {len(expected)}, "
+                                        f"queries={raw.count(cursor)}")
             assert (home / "submitted").read_text().splitlines() == ["openai"], f"{kind}: draft was submitted"
             if kind.startswith("cancel-shared-"):
                 os.write(fd, b'bindkey -l > "$HOME/maps-after"; : > "$HOME/maps-ready"\r')
@@ -218,9 +223,12 @@ if group == "draft":
                  "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
         check(case)
 elif group == "handoff":
+    check("silent-escape", gap=.12, edit_after_reply=b"q")
     check("silent-escape", gap=.7, edit_after_reply=b"q")
     for gap in (.35, .55, .7):
         check("silent-escape", gap=gap, edit_after_reply=b"git status")
+    for gap in (.35, .55):
+        check("silent-escape", gap=gap, edit_after_reply=b"[[ -d .git ]] && git status")
     check("late-admission", gap=.9)
     check("late-admission")
 elif group == "editing":
