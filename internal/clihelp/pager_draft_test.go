@@ -198,6 +198,7 @@ func TestHelpDraftNavigationHandoff(t *testing.T) {
 			m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
 			quitAndType := func() {
 				m.Update(tc.quit)
+				d.probeInput = time.Now().Add(-probeInputIdle)
 				for _, r := range "git status" {
 					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 				}
@@ -241,6 +242,49 @@ func TestHelpDraftUnconfirmedBurstNeverStagesSuffix(t *testing.T) {
 			m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 			if d.invalid || string(d.text) != "x" {
 				t.Fatalf("lost subsequent input: invalid=%v text=%q", d.invalid, d.text)
+			}
+		})
+	}
+}
+
+func TestHelpDraftBurstAcrossNavigationDeadline(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"jq", " . response.json"},
+		{"", "jq . response.json"},
+		{"G", "IT_TRACE=1 git status"},
+		{"", "query --help"},
+	} {
+		t.Run(tc.before+"|"+tc.after, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\nfour\nfive\nsix\n", 80, 3)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-2 * time.Second)}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			keys := func(text string) {
+				for _, r := range text {
+					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+				}
+			}
+			keys(tc.before)
+			m.Update(draftProbeExpired{})
+			if !d.probeDone || m.quitting {
+				t.Fatal("deadline must end admission without splitting the burst")
+			}
+			keys(tc.after)
+			m.Update(tea.CursorPositionMsg{})
+			m.Update(navigationIdle{})
+			if d.enabled || m.quitting {
+				t.Fatal("late reply or premature timer ended burst")
+			}
+			d.probeInput = time.Now().Add(-probeInputIdle)
+			m.Update(navigationIdle{})
+			if !m.quitting || d.typed || len(d.text) != 0 {
+				t.Fatalf("quitting=%v typed=%v text=%q", m.quitting, d.typed, d.text)
+			}
+			keys("pwd")
+			if d.invalid || string(d.text) != "pwd" {
+				t.Fatalf("lost the next edit: invalid=%v text=%q", d.invalid, d.text)
 			}
 		})
 	}
@@ -395,6 +439,7 @@ func TestHelpDraftShortcutAcrossReply(t *testing.T) {
 			}
 			if tc.before+tc.after == "g" {
 				typeKeys("q")
+				d.probeInput = time.Now().Add(-probeInputIdle)
 			}
 			typeKeys("git status")
 			if !tc.reply {
@@ -445,6 +490,8 @@ func TestHelpDraftNavigationAfterPrintablePrefix(t *testing.T) {
 				t.Fatal("navigation did not scroll the open pager")
 			}
 			m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+			d.probeInput = time.Now().Add(-probeInputIdle)
+			m.Update(navigationIdle{})
 			if !m.quitting || d.enabled || d.invalid || len(d.text) != 0 {
 				t.Fatalf("quitting=%v invalid=%v text=%q", m.quitting, d.invalid, d.text)
 			}

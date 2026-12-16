@@ -419,6 +419,7 @@ func (d *helpDraft) appendText(text string) {
 }
 
 type draftProbeExpired struct{}
+type navigationIdle struct{}
 type checkDraftInput struct{}
 
 // A cursor reply can fall anywhere in a burst. Track its classification
@@ -454,13 +455,19 @@ func nextDraftProbe(after time.Duration) tea.Cmd {
 	return tea.Tick(after, func(time.Time) tea.Msg { return draftProbeExpired{} })
 }
 
+// Once admission ends, printable input still needs a burst boundary. This
+// timer is independent of the reader watching for a late cursor report.
+func nextNavigationIdle(after time.Duration) tea.Cmd {
+	return tea.Tick(after, func(time.Time) tea.Msg { return navigationIdle{} })
+}
+
 // Queue early text until the first cursor report selects the interactive mode.
 // A terminal without cursor reports keeps the ordinary navigation key bindings.
 func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 	d := m.draft
 	switch v := msg.(type) {
 	case tea.CursorPositionMsg:
-		if v.X != 0 || v.Y != 0 {
+		if d.probeDone || v.X != 0 || v.Y != 0 {
 			return true, nil
 		}
 		if len(d.early) == 0 || d.burst == commandText {
@@ -471,7 +478,18 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if time.Since(d.probeInput) < probeInputIdle {
 			return true, nil
 		}
+	case navigationIdle:
+		if len(d.early) == 0 {
+			return true, nil
+		}
+		if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
+			return true, nextNavigationIdle(left)
+		}
+		return true, m.replayDraftInput(false)
 	case draftProbeExpired:
+		if d.probeDone {
+			return false, nil
+		}
 		if d.shortcutPending {
 			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
 				return true, nextDraftProbe(left)
@@ -486,6 +504,11 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		if escape {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})
+		} else if left := probeInputIdle - time.Since(d.probeInput); len(d.early) > 0 && left > 0 {
+			// The two-second deadline ends admission, not a keystroke burst
+			// in progress. Keep its suffix out of the shell handoff.
+			d.probeDone = true
+			return true, tea.Batch(nextDraftProbe(probeInputIdle), nextNavigationIdle(left))
 		}
 	case tea.MouseWheelMsg:
 		if len(d.early) == 0 || d.burst != navigationPrefix {
@@ -497,8 +520,14 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		// Keep unknown edits between text fragments in order. collectDraft
 		// must see them to reject a command we cannot reproduce faithfully.
 		if _, paste := msg.(tea.PasteMsg); len(d.early) == 0 && !paste {
-			if k, ok := msg.(tea.KeyPressMsg); !ok || !startsHelpDraft(k) {
+			k, ok := msg.(tea.KeyPressMsg)
+			if !ok || !literalDraftKey(k) {
 				return false, nil
+			}
+			// Initial q, Q and Space always select navigation. Still group
+			// their printable suffix until idle, just like any other shortcut.
+			if !startsHelpDraft(k) {
+				d.probeDone = true
 			}
 		}
 		now := time.Now()
@@ -537,6 +566,9 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if d.shortcutPending && d.burst == commandText {
 			return true, m.replayDraftInput(true)
 		}
+		if d.probeDone && len(d.early) == 1 {
+			return true, nextNavigationIdle(probeInputIdle)
+		}
 		return true, nil
 	default:
 		return false, nil
@@ -546,6 +578,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 
 func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 	d := m.draft
+	first := !d.probeDone
 	d.probeDone = true
 	d.shortcutPending = false
 	if admit {
@@ -559,6 +592,10 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 		}
 	}
 	var cmds []tea.Cmd
+	replay := m.navigate
+	if admit {
+		replay = m.Update
+	}
 	for _, early := range d.early {
 		// Navigation can consume only a prefix of an unconfirmed command
 		// (e.g. "jq" in "jq . response.json"). Never hand the remainder
@@ -566,13 +603,14 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 		if !admit && m.quitting {
 			break
 		}
-		if _, cmd := m.Update(early); cmd != nil {
+		if _, cmd := replay(early); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
 	d.early = nil
-	if !d.enabled && !m.quitting {
-		cmds = append(cmds, nextDraftProbe(200*time.Millisecond))
+	d.burst = navigationPrefix
+	if first && !d.enabled && !m.quitting {
+		cmds = append(cmds, nextDraftProbe(probeInputIdle))
 	}
 	return tea.Batch(cmds...)
 }

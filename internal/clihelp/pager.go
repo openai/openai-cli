@@ -333,7 +333,7 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.draft != nil && !m.draft.probeDone {
+	if m.draft != nil && !m.draft.enabled {
 		if handled, cmd := m.negotiateDraft(message); handled {
 			return m, cmd
 		}
@@ -345,6 +345,10 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.startDraft(text)
 		}
 	}
+	return m.navigate(message)
+}
+
+func (m *helpPager) navigate(message tea.Msg) (tea.Model, tea.Cmd) {
 	down := false
 	switch msg := message.(type) {
 	case draftProbeExpired:
