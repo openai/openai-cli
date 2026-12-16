@@ -388,8 +388,9 @@ func (list *registeredList) collectResponse(value gjson.Result, opts ShowJSONOpt
 	if !list.beginOutput() {
 		return context.Canceled
 	}
-	if opts.Operation == "(resource) webhooks.event_types > (method) list" {
-		rows, notice, full, err := transformers.WebhookEventTypeRows(opts.Context, value)
+	organizationCatalog := opts.Operation == "(resource) admin.organization.webhooks.event_types > (method) list"
+	if organizationCatalog || opts.Operation == "(resource) webhooks.event_types > (method) list" {
+		rows, notice, full, err := transformers.WebhookEventTypeRows(opts.Context, value, organizationCatalog)
 		list.rows = append(list.rows, rows...)
 		list.notice, list.fullLabels = notice, full
 		list.unknownTotal = list.unknownTotal || full

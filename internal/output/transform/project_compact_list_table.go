@@ -22,7 +22,7 @@ func projectCompactListTable(ctx context.Context, operation string, items []gjso
 	var fields, headers []string
 	omitted := []string{"object", "created_at", "updated_at"}
 	switch operation {
-	case "(resource) webhooks > (method) list":
+	case "(resource) webhooks > (method) list", "(resource) admin.organization.webhooks > (method) list":
 		object = "webhook_endpoint"
 		fields = []string{"id", "name", "event_types"}
 		headers = []string{"ID", "NAME", "EVENTS"}

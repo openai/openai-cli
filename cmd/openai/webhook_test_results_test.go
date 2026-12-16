@@ -306,3 +306,53 @@ func TestMainWebhookTestAPIFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestMainOrganizationWebhookTestResult(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		outcome string
+	}{{204, "accepted"}, {500, "failed"}} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
+			response := fmt.Sprintf(`{"object":"webhook_endpoint.test","webhook_endpoint_id":"whe_demo","event_type":"safety.warning_issued","status_code":%d,"success":true}`, tc.status)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/organization/webhook_endpoints/whe_demo/test" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+				if r.Header.Get("Authorization") != "Bearer synthetic-admin" {
+					t.Error("expected Admin authentication")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, response)
+			}))
+			defer server.Close()
+
+			for _, format := range []string{"text", "json", "raw"} {
+				got := runMainDispatchWithEnv(t, "bash", []string{
+					"OPENAI_BASE_URL=" + server.URL,
+					"OPENAI_API_KEY=synthetic-project",
+					"OPENAI_ADMIN_KEY=synthetic-admin",
+					"FORCE_COLOR=0",
+				}, "openai", "--format", format, "admin:organization:webhooks", "test", "whe_demo", "--event-type", "safety.warning_issued")
+				if got.code != 0 || got.stderr != "" {
+					t.Fatalf("unexpected %s result: %+v", format, got)
+				}
+				switch format {
+				case "text":
+					want := fmt.Sprintf("Delivery %s: endpoint returned HTTP %d.", tc.outcome, tc.status)
+					if !strings.Contains(got.stdout, want) || strings.Contains(got.stdout, "Success: true") {
+						t.Fatalf("got %q, want %q", got.stdout, want)
+					}
+				case "json":
+					var compact bytes.Buffer
+					if err := json.Compact(&compact, []byte(got.stdout)); err != nil || compact.String() != response {
+						t.Fatalf("JSON response changed: %q, error %v", got.stdout, err)
+					}
+				case "raw":
+					if got.stdout != response+"\n" {
+						t.Fatalf("raw response changed: %q", got.stdout)
+					}
+				}
+			}
+		})
+	}
+}
