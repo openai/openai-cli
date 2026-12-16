@@ -299,6 +299,48 @@ func TestHelpDraftShortcutAcrossReply(t *testing.T) {
 	}
 }
 
+func TestHelpDraftNavigationAfterPrintablePrefix(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		move             tea.Msg
+		replyFirst, tick bool
+	}{
+		{"Down then reply and tick", tea.KeyPressMsg{Code: tea.KeyDown}, false, true},
+		{"Down then reply and quit", tea.KeyPressMsg{Code: tea.KeyDown}, false, false},
+		{"reply then Down", tea.KeyPressMsg{Code: tea.KeyDown}, true, false},
+		{"reply then page down", tea.KeyPressMsg{Code: tea.KeyPgDown}, true, true},
+		{"wheel then reply", tea.MouseWheelMsg{Button: tea.MouseWheelDown}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n", 80, 3)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
+			if tc.replyFirst {
+				m.Update(tea.CursorPositionMsg{})
+			}
+			m.Update(tc.move)
+			if !tc.replyFirst {
+				m.Update(tea.CursorPositionMsg{})
+			}
+			d.probeInput = time.Now().Add(-probeInputIdle)
+			if tc.tick {
+				m.Update(draftProbeExpired{})
+			}
+			if m.quitting || d.enabled || m.viewport.YOffset() == 0 {
+				t.Fatal("navigation did not scroll the open pager")
+			}
+			m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
+			if !m.quitting || d.invalid || len(d.text) != 0 {
+				t.Fatalf("quitting=%v invalid=%v text=%q", m.quitting, d.invalid, d.text)
+			}
+		})
+	}
+}
+
 func TestHelpDraftNavigationStillExpiresEscape(t *testing.T) {
 	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
 	d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-3 * time.Second)}

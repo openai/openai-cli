@@ -488,6 +488,12 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if escape {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})
 		}
+	case tea.MouseWheelMsg:
+		if len(d.early) == 0 || d.burst != navigationPrefix {
+			return false, nil
+		}
+		d.early = append(d.early, v)
+		return true, m.replayDraftInput(false)
 	case tea.PasteMsg, tea.KeyPressMsg:
 		if k, ok := msg.(tea.KeyPressMsg); ok && len(d.early) == 0 && !startsHelpDraft(k) {
 			return false, nil
@@ -504,6 +510,12 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		d.burst = m.extendBurst(msg)
 		d.early = append(d.early, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok {
+			// A nonprinting navigation key resolves a printable prefix.
+			// Replay both now, before either a timer or more input can
+			// mistake the prefix for the beginning of a command.
+			if d.burst == navigationPrefix && !literalDraftKey(k) {
+				return true, m.replayDraftInput(false)
+			}
 			switch k.String() {
 			case "esc", "ctrl+c", "end":
 				return true, m.replayDraftInput(false)

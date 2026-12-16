@@ -58,7 +58,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         answered_cursor = 0
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
-                                "split-shortcut", "idle-shortcut")
+                                "split-shortcut", "idle-shortcut", "arrow-navigation")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -103,6 +103,19 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
                 expected = expected_edit
+            elif kind == "arrow-navigation":
+                time.sleep(.5)
+                os.write(fd, b"g")
+                time.sleep(.05)
+                os.write(fd, b"\x1b[B")
+                time.sleep(.05)
+                os.write(fd, position)
+                time.sleep(.5)
+                assert os.tcgetpgrp(fd) != pid, "Down closed help"
+                os.write(fd, b"q")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, position)
+                expected = b""
             elif kind == "split-shortcut":
                 time.sleep(.5)
                 os.write(fd, b"g")
@@ -321,6 +334,7 @@ elif group == "editing":
     check("early-burst", b"gq")
     check("split-shortcut")
     check("idle-shortcut")
+    check("arrow-navigation")
     check("fallback-edit")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.
