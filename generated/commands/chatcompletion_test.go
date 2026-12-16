@@ -17,8 +17,8 @@ func TestChatCompletionsCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"chat:completions", "create",
 			"--max-items", "10",
-			"--message", "{content: string, role: developer, name: name}",
-			"--model", "gpt-6-astra",
+			"--message", "{content: Say hello in one sentence., role: user, name: name}",
+			"--model", "gpt-6.2-sol",
 			"--audio", "{format: wav, voice: alloy}",
 			"--frequency-penalty", "-2",
 			"--function-call", "none",
@@ -68,8 +68,8 @@ func TestChatCompletionsCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"chat:completions", "create",
 			"--max-items", "10",
-			"--message", "{content: string, role: developer, name: name}",
-			"--model", "gpt-6-astra",
+			"--message", "{content: Say hello in one sentence., role: user, name: name}",
+			"--model", "gpt-6.2-sol",
 			"--audio.format", "wav",
 			"--audio.voice", "alloy",
 			"--frequency-penalty", "-2",
@@ -120,10 +120,10 @@ func TestChatCompletionsCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"messages:\n" +
-			"  - content: string\n" +
-			"    role: developer\n" +
+			"  - content: Say hello in one sentence.\n" +
+			"    role: user\n" +
 			"    name: name\n" +
-			"model: gpt-6-astra\n" +
+			"model: gpt-6.2-sol\n" +
 			"audio:\n" +
 			"  format: wav\n" +
 			"  voice: alloy\n" +

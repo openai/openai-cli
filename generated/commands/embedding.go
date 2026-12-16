@@ -27,7 +27,7 @@ var embeddingsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "ID of the model to use. You can use the [List models](https://developers.openai.com/api/reference/resources/models/methods/list) API to see all of your available models, or see our [Model overview](https://developers.openai.com/api/docs/models) for descriptions of them.\n",
+			Usage:    "Use `text-embedding-3-small` for general use or `text-embedding-3-large` for higher-quality retrieval.\nWhen changing embedding models, re-embed the corpus and queries with the same model.\nSee the [embeddings guide](https://developers.openai.com/api/docs/guides/embeddings).\n",
 			Required: true,
 			BodyPath: "model",
 		},

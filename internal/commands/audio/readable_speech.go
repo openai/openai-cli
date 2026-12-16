@@ -37,7 +37,8 @@ func ConfigureSpeech(root *cli.Command, presentation func(context.Context, *cli.
 	const form = "Run without command flags in a terminal to open speech controls. " +
 		"The form retains audio, text, and instructions in private local history."
 	const inputs = "For direct output, supply --input, --model, and --voice through flags or piped JSON/YAML. " +
-		"Use " + realtimeSpeechModel + " for WAV or PCM over Realtime."
+		"Use " + realtimeSpeechModel + " for WAV or PCM over Realtime. " +
+		"Speech API models are deprecated and scheduled to shut down on January 6, 2027."
 	command.Description += "\n\n" + form + " Use audio history, inspect, play, and export for retained results. " +
 		"Explicit flags and pipes preserve direct output."
 	if command.Metadata == nil {

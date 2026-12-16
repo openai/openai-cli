@@ -23,12 +23,12 @@ func TestBetaResponsesCreate(t *testing.T) {
 			"--context-management", "[{type: type, compact_threshold: 1000}]",
 			"--conversation", "string",
 			"--include", "[file_search_call.results]",
-			"--input", "string",
+			"--input", "Write a one-sentence bedtime story about a unicorn.",
 			"--instructions", "instructions",
 			"--max-output-tokens", "16",
 			"--max-tool-calls", "0",
 			"--metadata", "{foo: string}",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.2-sol",
 			"--moderation", "{model: model, policy: {input: {mode: score}, output: {mode: score}}}",
 			"--multi-agent", "{enabled: true, max_concurrent_subagents: 1}",
 			"--parallel-tool-calls=true",
@@ -73,12 +73,12 @@ func TestBetaResponsesCreate(t *testing.T) {
 			"--context-management.compact-threshold", "1000",
 			"--conversation", "string",
 			"--include", "[file_search_call.results]",
-			"--input", "string",
+			"--input", "Write a one-sentence bedtime story about a unicorn.",
 			"--instructions", "instructions",
 			"--max-output-tokens", "16",
 			"--max-tool-calls", "0",
 			"--metadata", "{foo: string}",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.2-sol",
 			"--moderation.model", "model",
 			"--moderation.policy", "{input: {mode: score}, output: {mode: score}}",
 			"--multi-agent.enabled=true",
@@ -130,13 +130,13 @@ func TestBetaResponsesCreate(t *testing.T) {
 			"conversation: string\n" +
 			"include:\n" +
 			"  - file_search_call.results\n" +
-			"input: string\n" +
+			"input: Write a one-sentence bedtime story about a unicorn.\n" +
 			"instructions: instructions\n" +
 			"max_output_tokens: 16\n" +
 			"max_tool_calls: 0\n" +
 			"metadata:\n" +
 			"  foo: string\n" +
-			"model: gpt-6-astra\n" +
+			"model: gpt-6.2-sol\n" +
 			"moderation:\n" +
 			"  model: model\n" +
 			"  policy:\n" +
@@ -256,7 +256,7 @@ func TestBetaResponsesCompact(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"beta:responses", "compact",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.3-astra",
 			"--input", "string",
 			"--instructions", "instructions",
 			"--previous-response-id", "resp_123",
@@ -280,7 +280,7 @@ func TestBetaResponsesCompact(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"beta:responses", "compact",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.3-astra",
 			"--input", "string",
 			"--instructions", "instructions",
 			"--previous-response-id", "resp_123",
@@ -303,7 +303,7 @@ func TestBetaResponsesCompact(t *testing.T) {
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
-			"model: gpt-6-astra\n" +
+			"model: gpt-6.3-astra\n" +
 			"input: string\n" +
 			"instructions: instructions\n" +
 			"previous_response_id: resp_123\n" +

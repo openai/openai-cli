@@ -26,7 +26,7 @@ var audioSpeechCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "One of the available [TTS models](https://developers.openai.com/api/docs/guides/text-to-speech): `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`, or `gpt-4o-mini-tts-2025-12-15`.\n",
+			Usage:    "All Speech API models are deprecated and scheduled to shut down on January 6, 2027.\nUse `gpt-4o-mini-tts` only for existing integrations. For new integrations,\nuse `gpt-realtime-2.1-mini` on the [Realtime API](https://developers.openai.com/api/docs/guides/realtime).\n",
 			Required: true,
 			BodyPath: "model",
 		},

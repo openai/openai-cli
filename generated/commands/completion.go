@@ -16,12 +16,12 @@ import (
 
 var completionsCreate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "create",
-	Usage:   "Creates a completion for the provided prompt and parameters.",
+	Usage:   "All listed base models for this legacy endpoint shut down on September 28, 2026.\n[Migrate to Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses).\nFor short text tasks, send `input` instead of `prompt` to `POST /v1/responses`\nwith `gpt-6-luna`. Read `output_text` in the SDK or handle\n`response.output_text.delta` events when streaming. The legacy `suffix`\nparameter has no direct equivalent.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "ID of the model to use. You can use the [List models](https://developers.openai.com/api/reference/resources/models/methods/list) API to see all of your available models, or see our [Model overview](https://developers.openai.com/api/docs/models) for descriptions of them.\n",
+			Usage:    "The named base models for this legacy endpoint have shut down. Use the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses) for new requests.\n",
 			Required: true,
 			BodyPath: "model",
 		},
@@ -85,7 +85,7 @@ var completionsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "stop",
-			Usage:    "Not supported with latest reasoning models `o3` and `o4-mini`.\n\nUp to 4 sequences where the API will stop generating further tokens. The\nreturned text will not contain the stop sequence.\n",
+			Usage:    "Omit `stop` for models that do not support stop sequences, including\n`gpt-6.3-astra` and `gpt-6-luna`.\n\nUp to 4 sequences where the API will stop generating further tokens. The\nreturned text will not contain the stop sequence.\n",
 			BodyPath: "stop",
 		},
 		&requestflag.Flag[*bool]{

@@ -28,7 +28,7 @@ var audioTranslationsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "model",
-			Usage:    "ID of the model to use. Only `whisper-1` (which is powered by our open source Whisper V2 model) is currently available.\n",
+			Usage:    "This legacy endpoint accepts only `whisper-1` and is scheduled to shut down on February 26, 2027.\nFor streaming translation, use `gpt-realtime-translate` on `/v1/realtime/translations`.\n",
 			Required: true,
 			BodyPath: "model",
 		},

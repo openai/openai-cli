@@ -25,7 +25,7 @@ var adminOrganizationTextWatermarkingRetrieve = cli.Command{
 
 var adminOrganizationTextWatermarkingUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Replace the organization's default text watermarking model selection. Available\nonly to organizations enabled for text watermarking. Otherwise, returns HTTP 403\nwith code text_watermarking_unavailable, even with a valid Admin API key.",
+	Usage:   "Replace the organization's default text watermarking model selection. The bare\nmodel ID covers every `service_tier` except `ultrafast`, including `default`,\n`flex`, `fast`, and `priority`. For `auto`, the resolved tier determines the\nselection. To enable both regular and ultrafast requests where supported, send\n`{\"enabled_model_ids\": [\"gpt-6.2-sol\", \"gpt-6.2-sol (ultrafast)\"]}`. Use the\nsuffix only in watermarking settings. Keep the bare model ID in generation\nrequests. Available only to organizations enabled for text watermarking.\nOtherwise, returns HTTP 403 with code text_watermarking_unavailable, even with a\nvalid Admin API key.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[[]string]{

@@ -24,12 +24,12 @@ func TestResponsesCreate(t *testing.T) {
 			"--conversation", "string",
 			"--image", "{context_compression: auto}",
 			"--include", "[file_search_call.results]",
-			"--input", "string",
+			"--input", "Write a one-sentence bedtime story about a unicorn.",
 			"--instructions", "instructions",
 			"--max-output-tokens", "16",
 			"--max-tool-calls", "0",
 			"--metadata", "{foo: string}",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.2-sol",
 			"--moderation", "{model: model, policy: {input: {mode: score}, output: {mode: score}}}",
 			"--parallel-tool-calls=true",
 			"--previous-response-id", "previous_response_id",
@@ -73,12 +73,12 @@ func TestResponsesCreate(t *testing.T) {
 			"--conversation", "string",
 			"--image.context-compression", "auto",
 			"--include", "[file_search_call.results]",
-			"--input", "string",
+			"--input", "Write a one-sentence bedtime story about a unicorn.",
 			"--instructions", "instructions",
 			"--max-output-tokens", "16",
 			"--max-tool-calls", "0",
 			"--metadata", "{foo: string}",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.2-sol",
 			"--moderation.model", "model",
 			"--moderation.policy", "{input: {mode: score}, output: {mode: score}}",
 			"--parallel-tool-calls=true",
@@ -129,13 +129,13 @@ func TestResponsesCreate(t *testing.T) {
 			"  context_compression: auto\n" +
 			"include:\n" +
 			"  - file_search_call.results\n" +
-			"input: string\n" +
+			"input: Write a one-sentence bedtime story about a unicorn.\n" +
 			"instructions: instructions\n" +
 			"max_output_tokens: 16\n" +
 			"max_tool_calls: 0\n" +
 			"metadata:\n" +
 			"  foo: string\n" +
-			"model: gpt-6-astra\n" +
+			"model: gpt-6.2-sol\n" +
 			"moderation:\n" +
 			"  model: model\n" +
 			"  policy:\n" +
@@ -248,7 +248,7 @@ func TestResponsesCompact(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"responses", "compact",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.3-astra",
 			"--image", "{context_compression: auto}",
 			"--input", "string",
 			"--instructions", "instructions",
@@ -272,7 +272,7 @@ func TestResponsesCompact(t *testing.T) {
 			"--api-key", "string",
 			"--admin-api-key", "string",
 			"responses", "compact",
-			"--model", "gpt-6-astra",
+			"--model", "gpt-6.3-astra",
 			"--image.context-compression", "auto",
 			"--input", "string",
 			"--instructions", "instructions",
@@ -295,7 +295,7 @@ func TestResponsesCompact(t *testing.T) {
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
-			"model: gpt-6-astra\n" +
+			"model: gpt-6.3-astra\n" +
 			"image:\n" +
 			"  context_compression: auto\n" +
 			"input: string\n" +
