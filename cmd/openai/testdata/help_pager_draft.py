@@ -14,7 +14,7 @@ import tempfile
 import termios
 import time
 
-binary, zsh = sys.argv[1:]
+binary, zsh, group = sys.argv[1:]
 prompt = b"draft-test % "
 cursor = b"\x1b[6n"
 position = b"\x1b[1;1R"
@@ -22,7 +22,7 @@ paste_begin = b"\x1b[200~"
 paste_end = b"\x1b[201~"
 
 
-def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b""):
+def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b"", gap=None):
     with tempfile.TemporaryDirectory(prefix="help-draft-") as tmp:
         home = Path(tmp)
         launcher = home / "openai"
@@ -56,7 +56,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                         HISTFILE="/dev/null"))
         raw = bytearray()
         answered_cursor = 0
-        auto_cursor = kind != "silent-escape"
+        auto_cursor = kind not in ("silent-escape", "late-admission")
 
         def read_until(predicate):
             nonlocal answered_cursor
@@ -84,7 +84,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         try:
             read_until(lambda: prompt in raw)
             os.write(fd, b"openai\r")
-            if kind == "silent-escape":
+            if not auto_cursor:
                 read_until(lambda: cursor in raw and b"Scroll or use arrows" in raw)
             else:
                 read_until(lambda: b"Start typing your next command" in raw)
@@ -92,12 +92,26 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             assert b"START HERE" in raw
             auto_cursor = False
             queries = raw.count(cursor)
-            if kind == "silent-escape":
-                # Ignore both terminal queries. Leave some scheduling slack for
-                # mouse cleanup, but type before the two-second probe expires.
+            if kind == "late-admission":
+                # The first byte looks like a quit key. The rest can straddle
+                # the mouse reset or arrive entirely in the shell.
+                os.write(fd, position[:1])
+                if gap is None:
+                    read_until(lambda: raw.count(cursor) > queries)
+                    os.write(fd, position[1:4])
+                    read_until(lambda: raw.count(prompt) >= 2)
+                    tail = position[4:]
+                else:
+                    time.sleep(gap)
+                    tail = position[1:]
+                expected = b"git status"
+                os.write(fd, tail + expected)
+            elif kind == "silent-escape":
+                # Type while the reader holds Escape, during the mouse reset
+                # or after the shell takes ownership. Neither query gets a reply.
                 time.sleep(.5)
                 os.write(fd, b"\x1b")
-                time.sleep(.9)
+                time.sleep(gap)
                 os.write(fd, edit_after_reply)
                 expected = edit_after_reply
             elif kind == "type":
@@ -163,7 +177,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     expected = b""
                     os.write(fd, position)
             read_until(lambda: raw.count(prompt) >= 2)
-            if kind != "silent-escape":
+            if kind not in ("silent-escape", "late-admission"):
                 assert b"Help needs no API key or internet." in raw
             os.write(fd, b"\x1d")
             record = home / "recorded"
@@ -199,24 +213,30 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.waitpid(pid, 0)
 
 
-for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission",
-             "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
-    check(case)
-
-for command in (b"q", b"git status"):
-    check("silent-escape", edit_after_reply=command)
-
-# zsh owns editing and its key bindings. Discard a draft if the pager consumed
-# an editing key. The same key after the terminal reply still reaches zsh.
-for name, key in {
-    "kill-line": b"\x15",
-    "kill-word": b"\x17",
-    "cursor-left": b"\x1b[D",
-    "alt-b": b"\x1bb",
-    "modified-text": b"\x1b[98;3;98u",
-    "backspace": b"\x7f",
-    "unknown-key": b"\x1b[99~",
-    "f3": b"\x1bOR",
-}.items():
-    check(name, key + b"pwd")
-check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
+if group == "draft":
+    for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission",
+                 "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
+        check(case)
+elif group == "handoff":
+    check("silent-escape", gap=.7, edit_after_reply=b"q")
+    for gap in (.35, .55, .7):
+        check("silent-escape", gap=gap, edit_after_reply=b"git status")
+    check("late-admission", gap=.9)
+    check("late-admission")
+elif group == "editing":
+    # zsh owns editing and its key bindings. Discard a draft if the pager consumed
+    # an editing key. The same key after the terminal reply still reaches zsh.
+    for name, key in {
+        "kill-line": b"\x15",
+        "kill-word": b"\x17",
+        "cursor-left": b"\x1b[D",
+        "alt-b": b"\x1bb",
+        "modified-text": b"\x1b[98;3;98u",
+        "backspace": b"\x7f",
+        "unknown-key": b"\x1b[99~",
+        "f3": b"\x1bOR",
+    }.items():
+        check(name, key + b"pwd")
+    check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
+else:
+    raise ValueError(f"unknown zsh test group {group}")

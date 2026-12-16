@@ -143,10 +143,17 @@ func TestMainHelpPagerZshDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, python, "-I", "testdata/help_pager_draft.py", binary, zsh).CombinedOutput()
-	if err != nil {
-		t.Fatalf("zsh help draft: %v\n%s", err, out)
+	// Each scenario owns its shell, PTY and home. Keep the intentional
+	// terminal delays in one group off the critical path of the others.
+	for _, group := range []string{"draft", "handoff", "editing"} {
+		t.Run(group, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, python, "-I", "testdata/help_pager_draft.py", binary, zsh, group).CombinedOutput()
+			if err != nil {
+				t.Fatalf("zsh help draft: %v\n%s", err, out)
+			}
+		})
 	}
 }

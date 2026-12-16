@@ -496,7 +496,7 @@ func (m *helpPager) leave() tea.Cmd {
 	if m.writeErr != nil {
 		return tea.Quit
 	}
-	if m.draft != nil && m.draft.enabled {
+	if m.draft != nil && m.draft.input.active() {
 		return m.finishDraftInput()
 	}
 	return checkHelpReaderIdle()

@@ -37,6 +37,7 @@ type helpDraftInput struct {
 	lastRead       time.Time
 	cursorQueries  int
 	cursorMatched  int
+	expiredEscape  bool
 	utf8Tail       []byte
 	paste          []byte
 	completed      []string
@@ -87,9 +88,23 @@ func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool)
 			return next, false
 		}
 	}
+	if escape {
+		// Quit now, but keep the report prefix through the handoff. If the
+		// terminal answers after we exit, zsh can resume it from marker r1.
+		r.expiredEscape = true
+		return 0, true
+	}
 	r.cursorMatched, r.cursorQueries = 0, 0
 	r.probing = false
-	return 0, escape
+	return 0, false
+}
+
+// Even before draft admission, a cooperating shell can recover text read
+// after a quit key. Keep using the same reader until the mouse reset settles.
+func (r *helpDraftInput) active() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.enabled || r.probing
 }
 
 func (r *helpDraftInput) enableFraming() {
@@ -240,10 +255,13 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 		// A lone held ESC was the final byte of the previous read. A slow
 		// cursor report can still continue with '[', but a later unrelated
 		// key must not be decoded together with Escape as an Alt chord.
-		if r.cursorMatched == 1 && buf[0] != draftCursorReply[1] && now.Sub(r.lastRead) >= 200*time.Millisecond {
-			framed = append(framed, encodedEscape...)
+		if r.cursorMatched == 1 && buf[0] != draftCursorReply[1] && (r.expiredEscape || now.Sub(r.lastRead) >= 200*time.Millisecond) {
+			if !r.expiredEscape {
+				framed = append(framed, encodedEscape...)
+			}
 			r.cursorMatched = 0
 		}
+		r.expiredEscape = false
 		// Bracketed paste is still disabled. Frame only the admission reply.
 		for _, b := range buf[:n] {
 			framed = r.forwardByte(framed, b)
@@ -269,7 +287,9 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 func (r *helpDraftInput) pasteInProgress() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.inPaste || len(r.pending) > 0 || len(r.utf8Tail) > 0 || r.cursorMatched > 0
+	// Before admission, bracketed paste is off. A partial cursor report can
+	// be handed to zsh on idle without waiting indefinitely for its suffix.
+	return r.inPaste || len(r.pending) > 0 || len(r.utf8Tail) > 0 || !r.probing && r.cursorMatched > 0
 }
 
 // The shell can replay fixed terminal framing consumed before the handoff.

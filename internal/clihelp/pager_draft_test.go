@@ -72,8 +72,13 @@ func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
 	}
 	input.cursorMatched = 1
 	m.Update(draftProbeExpired{})
-	if !m.draft.probeDone || !m.quitting || input.probing {
+	if !m.draft.probeDone || !m.quitting || m.draft.started.IsZero() {
 		t.Fatal("held Escape did not quit without another read")
+	}
+	m.draft.lastInput = time.Now().Add(-time.Second)
+	m.Update(checkDraftInput{})
+	if !m.draft.settled || m.draft.recovery != "r1" {
+		t.Fatalf("lost cursor prefix on handoff: %q", m.draft.recovery)
 	}
 }
 
