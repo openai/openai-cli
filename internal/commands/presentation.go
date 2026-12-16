@@ -105,6 +105,8 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization projects health alert-rules":        "Create and manage project API health alert rules.",
 	"admin organization projects health alerts":             "Retrieve project API health alert notifications.",
 	"admin organization projects certificates":              "Manage project certificates.",
+	"admin organization webhooks":                           "Manage organization webhook endpoints and signing secrets.",
+	"admin organization webhooks event-types":               "List the webhook event types available to your organization.",
 }
 
 type commandDisplaySection struct {
@@ -141,7 +143,7 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Access", "admin-api-keys users groups roles invites"},
 		{"Projects", "projects"},
 		{"Usage and spending", "limits usage spend-limit spend-alerts"},
-		{"Security and data", "audit audit-logs certificates data-retention external-storage external-keys text-watermarking"},
+		{"Security and data", "audit audit-logs certificates data-retention external-storage external-keys text-watermarking webhooks"},
 	},
 	"admin organization projects": {
 		{"Access", "users groups roles service-accounts api-keys"},

@@ -305,6 +305,22 @@
       "mode": "100644",
       "sha256": "d04fcaf1af7a215f4fabee0af75e96a02518b9623ed57f0be32604b51b7e0768"
     },
+    "generated/commands/adminorganizationwebhook.go": {
+      "mode": "100644",
+      "sha256": "7161a3d1de9d34d49ca053f110d937105f8161d5c9973a85dd23af02779bf762"
+    },
+    "generated/commands/adminorganizationwebhook_test.go": {
+      "mode": "100644",
+      "sha256": "9185263a97c69eaec36c071b6cc3173d65f1fb36e34d1d832a1ff5b8eb3c0a75"
+    },
+    "generated/commands/adminorganizationwebhookeventtype.go": {
+      "mode": "100644",
+      "sha256": "dca9a0a63bc9d41339cf70170e4ada12ce29c39f861376bfdd56a5972f1537ee"
+    },
+    "generated/commands/adminorganizationwebhookeventtype_test.go": {
+      "mode": "100644",
+      "sha256": "83db1bb3ada5ae863bde18ec4af1ed5985f005c0ca6cf49fd46d9879820c308f"
+    },
     "generated/commands/audiospeech.go": {
       "mode": "100644",
       "sha256": "fa92bb2543b5e6e010d98abc7619c1bbc1ffefbe6636893bd38a9da4964e1616"
@@ -427,7 +443,7 @@
     },
     "generated/commands/cmd.go": {
       "mode": "100644",
-      "sha256": "6b78ee13740c76b76f5134d5509d774c19410144a6d7ffea7c21dd12e4c6b70e"
+      "sha256": "e0f0c207fa31a8e4cc5d3aa65f42ba64410a2b7a1d2bc49640203595fec46798"
     },
     "generated/commands/completion.go": {
       "mode": "100644",

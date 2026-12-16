@@ -11,6 +11,10 @@ import (
 // ProjectWebhookEventTypes groups the supported catalog for CLI discovery.
 // Unknown response fields or item types retain their full generic representation.
 func ProjectWebhookEventTypes(ctx context.Context, value gjson.Result) (gjson.Result, error) {
+	return webhookEventTypes(ctx, value, false)
+}
+
+func webhookEventTypes(ctx context.Context, value gjson.Result, organization bool) (gjson.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return gjson.Result{}, err
 	}
@@ -33,7 +37,7 @@ func ProjectWebhookEventTypes(ctx context.Context, value gjson.Result) (gjson.Re
 			valid = false
 			return false
 		}
-		if strings.HasPrefix(item.Str, "fine_tuning.") {
+		if !organization && strings.HasPrefix(item.Str, "fine_tuning.") {
 			return true
 		}
 		group := "other"
@@ -57,6 +61,9 @@ func ProjectWebhookEventTypes(ctx context.Context, value gjson.Result) (gjson.Re
 		return value, nil
 	}
 	if len(groups) == 0 {
+		if organization {
+			return gjson.Parse(`"No webhook events are available for this organization."`), nil
+		}
 		if value.Get("data.#").Int() > 0 {
 			return gjson.Parse(`"The available webhook events are not supported by the CLI."`), nil
 		}
@@ -72,8 +79,8 @@ func ProjectWebhookEventTypes(ctx context.Context, value gjson.Result) (gjson.Re
 // WebhookEventTypeRows reuses the readable catalog policy. Each pager record
 // keeps the event name and its category, including events in the "other" group.
 // An unexpected catalog is returned intact for labeled output.
-func WebhookEventTypeRows(ctx context.Context, value gjson.Result) (rows []gjson.Result, notice string, full bool, err error) {
-	catalog, err := ProjectWebhookEventTypes(ctx, value)
+func WebhookEventTypeRows(ctx context.Context, value gjson.Result, organization bool) (rows []gjson.Result, notice string, full bool, err error) {
+	catalog, err := webhookEventTypes(ctx, value, organization)
 	if err != nil {
 		return nil, "", false, err
 	}
