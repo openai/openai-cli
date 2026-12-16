@@ -60,7 +60,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
-                                "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit")
+                                "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
+                                "held-escape")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -107,12 +108,12 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 expected = expected_edit
             elif kind == "expired-burst":
                 time.sleep(gap)
+                first_write = time.monotonic()
                 os.write(fd, edit_before_reply)
                 if edit_after_reply:
-                    # Leave scheduler headroom inside the 200 ms typing window.
-                    # The model test also covers a 150 ms gap without sleeping.
-                    time.sleep(.08)
+                    time.sleep(reply_delay)
                     os.write(fd, edit_after_reply)
+                    gap = (gap, round(time.monotonic() - first_write, 3))
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b""
             elif kind == "edit-after-rejection":
@@ -120,7 +121,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
-            elif kind in ("wheel-before-reply", "expired-edit"):
+            elif kind in ("wheel-before-reply", "expired-edit", "held-escape"):
                 time.sleep(.1)
                 if kind == "wheel-before-reply":
                     os.write(fd, b"gq")
@@ -128,9 +129,15 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     os.write(fd, b"\x1b[<64;1;1M")
                     time.sleep(.2)
                     expected = b"pwd"
+                elif kind == "held-escape":
+                    os.write(fd, b"q")
+                    time.sleep(.08)
+                    os.write(fd, b"\x1b")
+                    time.sleep(.17)
+                    expected = b"jq . response.json"
                 else:
                     os.write(fd, b"echo\x1b[F")
-                    time.sleep(.25)
+                    time.sleep(reply_delay)
                     expected = b"jq . response.json"
                 os.write(fd, position)
                 time.sleep(.1)
@@ -378,12 +385,14 @@ elif group == "navigation":
     check("probe-deadline")
     check("late-navigation")
     check("split-navigation")
-    check("expired-burst", b"jq", gap=1.96, edit_after_reply=b" . response.json")
+    # Put the quit key on each side of expiry. Keep the plain command's
+    # quit and suffix in one write, even on a descheduled test driver.
+    check("expired-burst", b"j", gap=1.90, reply_delay=.15, edit_after_reply=b"q . response.json")
     check("expired-burst", b"jq . response.json", gap=2.05)
     # Cross the probe deadline with jq pending. Deliver the edit and its
     # suffix together so scheduler latency cannot separate those two events.
     # The Go test also puts End before expiry and the suffix 150 ms later.
-    check("expired-burst", b"jq", gap=1.96, edit_after_reply=b"\x1b[F . response.json")
+    check("expired-burst", b"jq", gap=1.96, reply_delay=.08, edit_after_reply=b"\x1b[F . response.json")
     check("edit-after-rejection")
 elif group == "editing":
     for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1), (b"g status", 2)):
@@ -400,7 +409,9 @@ elif group == "editing":
     check("idle-shortcut")
     check("end-handoff")
     check("wheel-before-reply")
-    check("expired-edit")
+    check("expired-edit", reply_delay=.25)
+    check("expired-edit", reply_delay=.15)
+    check("held-escape")
     check("scroll-navigation", b"\x1b[B")
     check("scroll-navigation", b" ")
     check("fallback-edit")

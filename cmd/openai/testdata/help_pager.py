@@ -44,7 +44,7 @@ def check_typeahead(slave, expected):
         fcntl.fcntl(slave, fcntl.F_SETFL, flags)
 
 
-def answer_status_request(master, handoff, pending_command):
+def answer_status_request(master, slave, handoff, pending_command):
     if handoff == "no response":
         return
     reply = b"\x1b[0n"
@@ -56,6 +56,16 @@ def answer_status_request(master, handoff, pending_command):
         os.write(master, report[:5])
         time.sleep(.016)
         write_all(master, report[5:] + report * (10000 if handoff == "large" else 180))
+        if sys.platform == "darwin":
+            # A successful master write need not leave space in the Darwin
+            # tty input queue. Let the pager drain the synthetic wheel flood
+            # before sending the reply and command together, still in raw mode.
+            deadline = time.monotonic() + 2
+            while struct.unpack("i", fcntl.ioctl(slave, termios.FIONREAD, bytes(4)))[0] > 512:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("pager did not drain the wheel backlog")
+                time.sleep(.001)
+            assert not termios.tcgetattr(slave)[3] & termios.ICANON, "pager left before the reply"
     if handoff in ("split", "large", "signal typeahead"):
         reply += pending_command
     write_all(master, reply)
@@ -140,7 +150,7 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
                                     continue  # Let the bounded missing-reply cleanup finish.
                                 assert select.select([control[0]], [], [], 2)[0], "Go did not receive SIGTERM"
                                 assert os.read(control[0], 1) == b"T"
-                            answer_status_request(master, mouse_handoff, pending_command)
+                            answer_status_request(master, slave, mouse_handoff, pending_command)
                         continue
                 if child.poll() is not None:
                     if marker:

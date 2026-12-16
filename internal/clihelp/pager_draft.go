@@ -1,6 +1,7 @@
 package clihelp
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"strconv"
@@ -43,6 +44,8 @@ type helpDraftInput struct {
 	probeDataAt    time.Time
 	probeSuffixAt  time.Time
 	probeKeys      ansi.Parser
+	escapeStarted  time.Time
+	escapeTimes    []time.Time
 	cursorQueries  int
 	cursorMatched  int
 	probeEscape    probeEscapeState
@@ -346,7 +349,18 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 				r.probeKeys.Reset()
 				afterReply = !r.waiting
 			} else {
-				r.trackProbeKeys(framed[size:], now, afterReply)
+				keys := framed[size:]
+				if bytes.HasPrefix(keys, []byte(encodedEscape)) {
+					// A later byte proved a held ESC was a key. The delay
+					// belongs to the terminal, not to the user's typing.
+					r.escapeTimes = append(r.escapeTimes, r.escapeStarted)
+					r.trackProbeKeys(keys[:len(encodedEscape)], r.escapeStarted, afterReply)
+					keys = keys[len(encodedEscape):]
+				}
+				r.trackProbeKeys(keys, now, afterReply)
+				if b == 0x1b && r.cursorMatched == 1 {
+					r.escapeStarted = now
+				}
 			}
 		}
 	} else {
@@ -433,6 +447,19 @@ func (r *helpDraftInput) hasTimelySuffix(lastKey time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return !r.probeSuffixAt.IsZero() && r.probeSuffixAt.Sub(lastKey) < probeInputIdle
+}
+
+func (r *helpDraftInput) keyTime(msg tea.Msg) time.Time {
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.Code == tea.KeyEscape {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if len(r.escapeTimes) > 0 {
+			at := r.escapeTimes[0]
+			r.escapeTimes = r.escapeTimes[1:]
+			return at
+		}
+	}
+	return time.Now()
 }
 
 func (r *helpDraftInput) takePaste(fallback string) string {
@@ -605,7 +632,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			_, next := m.Update(msg)
 			return true, tea.Batch(previous, next)
 		}
-		d.probeInput = time.Now()
+		d.probeInput = d.input.keyTime(msg)
 		prefix := d.burst == navigationPrefix
 		d.burst = m.extendBurst(msg)
 		d.early = append(d.early, msg)
@@ -728,7 +755,7 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 			start := m.finishDraftInput()
 			return tea.Batch(start, m.collectDraft(msg))
 		}
-		d.probeInput = time.Now()
+		d.probeInput = d.input.keyTime(msg)
 	}
 	return nil
 }
@@ -746,6 +773,22 @@ func (m *helpPager) finishDraftInput() tea.Cmd {
 
 func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 	d := m.draft
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteStartMsg, tea.PasteMsg, tea.PasteEndMsg,
+		uv.UnknownEvent, uv.UnknownCsiEvent, uv.UnknownSs3Event:
+		if len(d.early) > 0 && d.enabled {
+			// Replaying a burst after admission must not restart its clock.
+			d.lastInput = d.probeInput
+		} else {
+			at := d.input.keyTime(msg)
+			if d.invalid && !d.pasteActive && at.Sub(d.lastInput) >= probeInputIdle {
+				// Only the rejected edit is invalid. Don't drop the prefix
+				// of a subsequent command split across the handoff reply.
+				d.invalid, d.typed, d.text = false, false, nil
+			}
+			d.lastInput = at
+		}
+	}
 	switch v := msg.(type) {
 	case tea.CursorPositionMsg:
 		if d.input.receivedReply() && !d.pasteActive {
@@ -760,7 +803,6 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 		}
 		return waitForDraftInput()
 	case tea.KeyPressMsg:
-		d.lastInput = time.Now()
 		mod := v.Mod &^ draftLockModifiers
 		switch {
 		case v.Code == 'c' && mod == tea.ModCtrl:
@@ -781,13 +823,9 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 		d.pasteActive = true
 	case tea.PasteEndMsg:
 		d.pasteActive = false
-		d.lastInput = time.Now()
 	case tea.PasteMsg:
-		d.lastInput = time.Now()
 		d.typed = true
 		d.appendText(d.textFor(v))
-	case tea.MouseWheelMsg:
-		d.lastInput = time.Now()
 	}
 	return nil
 }

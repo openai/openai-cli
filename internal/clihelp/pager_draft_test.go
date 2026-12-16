@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -448,6 +449,42 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 			if !d.enabled || string(d.text) != tc.before+tc.after {
 				t.Fatalf("lost queued text: %q", d.text)
 			}
+		})
+	}
+}
+
+func TestHelpDraftRejectedEditKeepsOriginalTime(t *testing.T) {
+	for _, gap := range []time.Duration{150 * time.Millisecond, 250 * time.Millisecond} {
+		t.Run(gap.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+				d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+				m.draft = d
+				if err := m.draw(); err != nil {
+					t.Fatal(err)
+				}
+				keys := func(text string) {
+					for _, r := range text {
+						m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+					}
+				}
+				keys("echo")
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+				time.Sleep(125 * time.Millisecond)
+				m.Update(tea.CursorPositionMsg{})
+				if !d.invalid || !m.quitting {
+					t.Fatal("replayed End must reject the original edit")
+				}
+				time.Sleep(gap - 125*time.Millisecond)
+				keys("jq")
+				if gap < probeInputIdle {
+					if !d.invalid {
+						t.Fatal("accepted a suffix of the rejected edit")
+					}
+				} else if d.invalid || string(d.text) != "jq" {
+					t.Fatalf("lost separate edit: invalid=%v text=%q", d.invalid, d.text)
+				}
+			})
 		})
 	}
 }
