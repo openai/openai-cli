@@ -57,7 +57,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         raw = bytearray()
         answered_cursor = 0
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
-                                "late-navigation", "split-navigation", "early-burst", "fallback-edit")
+                                "late-navigation", "split-navigation", "early-burst", "fallback-edit",
+                                "split-shortcut", "idle-shortcut")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -102,6 +103,24 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
                 expected = expected_edit
+            elif kind == "split-shortcut":
+                time.sleep(.5)
+                os.write(fd, b"g")
+                time.sleep(.05)
+                os.write(fd, position + b"q")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, position)
+                expected = b""
+            elif kind == "idle-shortcut":
+                expected = b"git status"
+                time.sleep(.5)
+                os.write(fd, b"gq")
+                time.sleep(.25)
+                os.write(fd, expected)
+                time.sleep(.1)
+                os.write(fd, position)
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, position)
             elif kind == "fallback-edit":
                 time.sleep(.5)
                 os.write(fd, b"g")
@@ -300,6 +319,8 @@ elif group == "editing":
         check("early-burst", command, expected_edit=command)
         check("early-burst", command[:cut], edit_after_reply=command[cut:], expected_edit=command)
     check("early-burst", b"gq")
+    check("split-shortcut")
+    check("idle-shortcut")
     check("fallback-edit")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.

@@ -217,6 +217,8 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 		{"git log -q", ""},
 		{"jq . response.json", ""},
 		{"GIT_TRACE=1 git status", ""},
+		{"g", "it status"},
+		{"j", "q . response.json"},
 		{"jq", " . response.json"},
 		{"G", "IT_TRACE=1 git status"},
 	} {
@@ -242,6 +244,56 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 			}
 			if !d.enabled || string(d.text) != tc.before+tc.after {
 				t.Fatalf("lost queued text: %q", d.text)
+			}
+		})
+	}
+}
+
+func TestHelpDraftShortcutAcrossReply(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+		reply, tick         bool
+	}{
+		{"reply between keys", "g", "q", true, true},
+		{"reply inside longer prefix", "g", "ggq", true, true},
+		{"reply after quit", "gq", "", true, true},
+		{"command beats tick after reply", "g", "q", true, false},
+		{"command beats tick before reply", "gq", "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			typeKeys := func(s string) {
+				for _, r := range s {
+					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+				}
+			}
+			typeKeys(tc.before)
+			if tc.reply {
+				m.Update(tea.CursorPositionMsg{})
+			}
+			typeKeys(tc.after)
+			m.Update(draftProbeExpired{})
+			if m.quitting || d.probeDone {
+				t.Fatal("decided before the typing window ended")
+			}
+			d.probeInput = time.Now().Add(-probeInputIdle)
+			if tc.tick {
+				m.Update(draftProbeExpired{})
+				if !m.quitting || len(d.text) != 0 {
+					t.Fatalf("shortcut left draft %q, quitting=%v", d.text, m.quitting)
+				}
+			}
+			typeKeys("git status")
+			if !tc.reply {
+				m.Update(tea.CursorPositionMsg{})
+			}
+			if !m.quitting || d.enabled || d.invalid || string(d.text) != "git status" {
+				t.Fatalf("quitting=%v enabled=%v invalid=%v text=%q", m.quitting, d.enabled, d.invalid, d.text)
 			}
 		})
 	}
@@ -282,7 +334,7 @@ func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 			m.draft = d
 			d.input.beginProbe()
 			if tc.inputIdle != 0 {
-				d.early = []tea.Msg{tea.KeyPressMsg{Text: "x", Code: 'x'}}
+				m.Update(tea.KeyPressMsg{Text: "x", Code: 'x'})
 				d.probeInput = time.Now().Add(-tc.inputIdle)
 			}
 			_, cmd := m.negotiateDraft(draftProbeExpired{})

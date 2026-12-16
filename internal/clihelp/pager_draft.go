@@ -21,6 +21,7 @@ type helpDraft struct {
 	recovery                                      string
 	probeDone                                     bool
 	shortcutPending                               bool
+	burst                                         probeBurst
 	probeStart, probeInput                        time.Time
 	early                                         []tea.Msg
 	input                                         *helpDraftInput
@@ -423,27 +424,33 @@ func (d *helpDraft) appendText(text string) {
 type draftProbeExpired struct{}
 type checkDraftInput struct{}
 
-// "gq" ends navigation, while "jq ." and "GIT_TRACE=1 ..." are commands.
-// A cursor reply can arrive between any two characters of the burst.
-func (m *helpPager) queuedNavigationQuit() bool {
-	keys := m.viewport.KeyMap
-	for i, msg := range m.draft.early {
-		k, ok := msg.(tea.KeyPressMsg)
-		if !ok {
-			return false
-		}
-		switch k.String() {
-		case "q", "Q", "G":
-			return i == len(m.draft.early)-1
-		case "g", "home":
-			continue
-		}
-		if !key.Matches(k, keys.Up, keys.Down, keys.PageUp, keys.PageDown,
-			keys.HalfPageUp, keys.HalfPageDown, keys.Left, keys.Right) {
-			return false
-		}
+// A cursor reply can fall anywhere in a burst. Track its classification
+// incrementally so that "gq" quits but "jq ." and "GIT_TRACE=1" stay intact.
+type probeBurst uint8
+
+const (
+	navigationPrefix probeBurst = iota
+	navigationQuit
+	commandText
+)
+
+func (m *helpPager) extendBurst(msg tea.Msg) probeBurst {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok || m.draft.burst != navigationPrefix {
+		return commandText
 	}
-	return false
+	switch k.String() {
+	case "q", "Q", "G":
+		return navigationQuit
+	case "g", "home":
+		return navigationPrefix
+	}
+	keys := m.viewport.KeyMap
+	if key.Matches(k, keys.Up, keys.Down, keys.PageUp, keys.PageDown,
+		keys.HalfPageUp, keys.HalfPageDown, keys.Left, keys.Right) {
+		return navigationPrefix
+	}
+	return commandText
 }
 
 func nextDraftProbe(after time.Duration) tea.Cmd {
@@ -459,19 +466,20 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if v.X != 0 || v.Y != 0 {
 			return true, nil
 		}
-		if m.queuedNavigationQuit() {
-			// Keep the existing probe tick alive. If typing continues,
-			// the tentative shortcut belongs to the command.
-			d.shortcutPending = true
+		if len(d.early) == 0 || d.burst == commandText {
+			return true, m.replayDraftInput(true)
+		}
+		// Keep the probe tick alive for both prefixes and complete shortcuts.
+		d.shortcutPending = true
+		if time.Since(d.probeInput) < probeInputIdle {
 			return true, nil
 		}
-		return true, m.replayDraftInput(true)
 	case draftProbeExpired:
 		if d.shortcutPending {
 			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
 				return true, nextDraftProbe(left)
 			}
-			break
+			return true, m.replayDraftInput(d.burst != navigationQuit)
 		}
 		retry, escape := d.expireProbe()
 		if retry > 0 {
@@ -480,29 +488,31 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if escape {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})
 		}
-	case tea.PasteMsg:
-		if d.shortcutPending {
-			d.early = append(d.early, v)
-			return true, m.replayDraftInput(time.Since(d.probeInput) < probeInputIdle)
-		}
-		d.probeInput = time.Now()
-		d.early = append(d.early, v)
-		return true, nil
-	case tea.KeyPressMsg:
-		if len(d.early) == 0 && !startsHelpDraft(v) {
+	case tea.PasteMsg, tea.KeyPressMsg:
+		if k, ok := msg.(tea.KeyPressMsg); ok && len(d.early) == 0 && !startsHelpDraft(k) {
 			return false, nil
 		}
-		d.early = append(d.early, v)
-		if d.shortcutPending {
-			return true, m.replayDraftInput(literalDraftKey(v) && time.Since(d.probeInput) < probeInputIdle)
+		now := time.Now()
+		if len(d.early) > 0 && now.Sub(d.probeInput) >= probeInputIdle {
+			// A new key can beat the timer. Finish the previous burst first
+			// so a command following a quit goes to the shell unchanged.
+			previous := m.replayDraftInput(d.shortcutPending && d.burst != navigationQuit)
+			_, next := m.Update(msg)
+			return true, tea.Batch(previous, next)
 		}
-		d.probeInput = time.Now()
-		switch v.String() {
-		case "esc", "ctrl+c", "end":
-			// These cannot be part of a literal command.
-		default:
-			return true, nil
+		d.probeInput = now
+		d.burst = m.extendBurst(msg)
+		d.early = append(d.early, msg)
+		if k, ok := msg.(tea.KeyPressMsg); ok {
+			switch k.String() {
+			case "esc", "ctrl+c", "end":
+				return true, m.replayDraftInput(false)
+			}
 		}
+		if d.shortcutPending && d.burst == commandText {
+			return true, m.replayDraftInput(true)
+		}
+		return true, nil
 	default:
 		return false, nil
 	}
