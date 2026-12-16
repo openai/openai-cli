@@ -1893,6 +1893,7 @@ jobs:
         shell: bash
         run: tar -xzf - < "$RUNNER_TEMP/ci-inputs/ci-source.tar.gz"
       - uses: ./.github/actions/setup-compatibility-go
+      - uses: ./.github/actions/link-go-sdk
       - name: Check fixture interruption and cleanup controls
         shell: bash
         timeout-minutes: 1
