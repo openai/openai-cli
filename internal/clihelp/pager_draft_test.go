@@ -54,6 +54,29 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 	}
 }
 
+func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
+	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+	input := &helpDraftInput{output: io.Discard}
+	m.draft = &helpDraft{input: input, probeStart: time.Now().Add(-time.Second)}
+	input.beginProbe()
+	input.cursorMatched = 1
+	input.lastRead = time.Now().Add(-350 * time.Millisecond)
+	if retry, _ := input.expireProbe(time.Second, true); retry <= 0 || retry > 100*time.Millisecond {
+		t.Fatalf("expected another check at the Escape deadline, got %v", retry)
+	}
+	input.lastRead = time.Now().Add(-500 * time.Millisecond)
+	input.cursorMatched = 2
+	m.Update(draftProbeExpired{})
+	if m.draft.probeDone || m.quitting {
+		t.Fatal("fragmented cursor report mistaken for Escape")
+	}
+	input.cursorMatched = 1
+	m.Update(draftProbeExpired{})
+	if !m.draft.probeDone || !m.quitting || input.probing {
+		t.Fatal("held Escape did not quit without another read")
+	}
+}
+
 func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

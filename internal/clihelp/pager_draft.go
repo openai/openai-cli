@@ -67,18 +67,29 @@ func (r *helpDraftInput) beginProbe() {
 	r.cursorQueries = 1
 }
 
-// A delayed first ESC can be the start of the position report, or the user's
-// Escape key on a terminal that never answers. Bound that ambiguity at startup.
-func (r *helpDraftInput) expireProbe(deadline bool) (wait, escape bool) {
+// A lone ESC can start a fragmented position report. Give it time to do so,
+// but leave room for the mouse handoff before the next shell command.
+const probeEscapeTimeout = 450 * time.Millisecond
+
+func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool) (retry time.Duration, escape bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !deadline && (r.cursorMatched > 0 || r.probing && r.cursorQueries == 0) {
-		return true, false
-	}
 	escape = r.cursorMatched == 1
+	if remaining > 0 {
+		next := min(remaining, 200*time.Millisecond)
+		if escape {
+			// The reader holds ESC back from Tea, so it never reaches d.early.
+			// Wake at its own deadline even if no further input arrives.
+			if left := probeEscapeTimeout - time.Since(r.lastRead); left > 0 {
+				return min(next, left), false
+			}
+		} else if waitForReply || r.cursorMatched > 1 || r.probing && r.cursorQueries == 0 {
+			return next, false
+		}
+	}
 	r.cursorMatched, r.cursorQueries = 0, 0
 	r.probing = false
-	return false, escape
+	return 0, escape
 }
 
 func (r *helpDraftInput) enableFraming() {
@@ -355,16 +366,14 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			return true, m.leave()
 		}
 	case draftProbeExpired:
-		expired := time.Since(d.probeStart) >= 2*time.Second
+		remaining := 2*time.Second - time.Since(d.probeStart)
 		// A slow first paint or terminal round trip can outlast the first
 		// tick. While idle, allow the full negotiation window. Once the
 		// user types, retain the short fallback for unresponsive terminals.
-		if !expired && (len(d.early) == 0 || time.Since(d.probeInput) < 200*time.Millisecond) {
-			return true, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return draftProbeExpired{} })
-		}
-		wait, escape := d.input.expireProbe(expired)
-		if wait {
-			return true, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return draftProbeExpired{} })
+		waitForReply := len(d.early) == 0 || time.Since(d.probeInput) < 200*time.Millisecond
+		retry, escape := d.input.expireProbe(remaining, waitForReply)
+		if retry > 0 {
+			return true, tea.Tick(retry, func(time.Time) tea.Msg { return draftProbeExpired{} })
 		}
 		if escape {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})

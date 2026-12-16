@@ -93,12 +93,13 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             auto_cursor = False
             queries = raw.count(cursor)
             if kind == "silent-escape":
-                # Ignore the query. Two separate quit keys must not become Alt+q.
+                # Ignore both terminal queries. Leave some scheduling slack for
+                # mouse cleanup, but type before the two-second probe expires.
                 time.sleep(.5)
                 os.write(fd, b"\x1b")
-                time.sleep(.7)
-                os.write(fd, b"q")
-                expected = b""
+                time.sleep(.9)
+                os.write(fd, edit_after_reply)
+                expected = edit_after_reply
             elif kind == "type":
                 os.write(fd, b"git status ")
                 read_until(lambda: raw.count(cursor) > queries)
@@ -198,9 +199,12 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.waitpid(pid, 0)
 
 
-for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission", "silent-escape",
+for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission",
              "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
     check(case)
+
+for command in (b"q", b"git status"):
+    check("silent-escape", edit_after_reply=command)
 
 # zsh owns editing and its key bindings. Discard a draft if the pager consumed
 # an editing key. The same key after the terminal reply still reaches zsh.
