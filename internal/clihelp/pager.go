@@ -304,7 +304,7 @@ func nextHelpSize() tea.Cmd {
 func (m *helpPager) Init() tea.Cmd {
 	if m.draft != nil {
 		m.draft.probeStart = time.Now()
-		return tea.Batch(nextHelpSize(), tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return draftProbeExpired{} }))
+		return tea.Batch(nextHelpSize(), nextDraftProbe(200*time.Millisecond))
 	}
 	return nextHelpSize()
 }
@@ -347,6 +347,17 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	down := false
 	switch msg := message.(type) {
+	case draftProbeExpired:
+		if m.draft != nil && !m.draft.enabled {
+			retry, escape := m.draft.expireProbe()
+			if escape {
+				return m, m.leave()
+			}
+			if retry > 0 {
+				return m, nextDraftProbe(retry)
+			}
+		}
+		return m, nil
 	case pollHelpSize:
 		width, height, err := term.GetSize(m.terminal.Fd())
 		if err == nil && width > 0 && height > 0 && (width != m.viewport.Width() || height != m.height) {

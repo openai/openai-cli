@@ -111,7 +111,7 @@ func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
 	input.beginProbe()
 	input.cursorMatched = 1
 	input.lastRead = time.Now().Add(100*time.Millisecond - probeEscapeTimeout)
-	if retry, _ := input.expireProbe(time.Second, true); retry <= 0 || retry > 100*time.Millisecond {
+	if retry, _ := m.draft.expireProbe(); retry <= 0 || retry > 100*time.Millisecond {
 		t.Fatalf("expected another check at the Escape deadline, got %v", retry)
 	}
 	input.lastRead = time.Now().Add(-probeEscapeTimeout)
@@ -135,7 +135,8 @@ func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
 func TestHelpDraftProbeDeadlineKeepsTentativeSuffix(t *testing.T) {
 	for n := 2; n < len(draftCursorReply); n++ {
 		input := &helpDraftInput{probing: true, cursorQueries: 1, cursorMatched: n, probeEscape: escapeSeparate}
-		if retry, escape := input.expireProbe(0, true); retry != 0 || !escape {
+		d := &helpDraft{input: input, probeStart: time.Now().Add(-3 * time.Second)}
+		if retry, escape := d.expireProbe(); retry != 0 || !escape {
 			t.Fatalf("prefix %d: expected Escape at deadline", n)
 		}
 		if tag := input.recoveryTag(); tag != "r1"+strconv.Itoa(n) {
@@ -212,19 +213,40 @@ func TestHelpDraftReplayKeepsPartialReply(t *testing.T) {
 }
 
 func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
+	for _, command := range []string{"git log -q", "jq . response.json", "GIT_TRACE=1 git status"} {
+		t.Run(command, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range command {
+				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+			m.Update(tea.CursorPositionMsg{})
+			if !d.enabled || string(d.text) != command {
+				t.Fatalf("lost queued text: %q", d.text)
+			}
+		})
+	}
+}
+
+func TestHelpDraftNavigationStillExpiresEscape(t *testing.T) {
 	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
-	d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+	d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-3 * time.Second)}
 	m.draft = d
 	if err := m.draw(); err != nil {
 		t.Fatal(err)
 	}
-	const command = "git log -q"
-	for _, r := range command {
-		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	if _, cmd := m.Update(draftProbeExpired{}); !d.probeDone || cmd == nil {
+		t.Fatal("expected navigation to keep watching the outstanding query")
 	}
-	m.Update(tea.CursorPositionMsg{})
-	if !d.enabled || string(d.text) != command {
-		t.Fatalf("lost queued text: %q", d.text)
+	d.input.cursorMatched = 1
+	d.input.lastRead = time.Now().Add(-time.Second)
+	m.Update(draftProbeExpired{})
+	if !m.quitting || d.input.probeEscape != escapeDelivered {
+		t.Fatal("lost Escape during navigation")
 	}
 }
 

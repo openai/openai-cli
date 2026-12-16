@@ -84,9 +84,22 @@ const (
 	escapeDelivered
 )
 
-func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool) (retry time.Duration, escape bool) {
+func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
+	r := d.input
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Allow the full negotiation window while idle. After typing, fall
+	// back to navigation promptly on a terminal that doesn't answer.
+	remaining := 2*time.Second - time.Since(d.probeStart)
+	waitForReply := len(d.early) == 0 || time.Since(d.probeInput) < 200*time.Millisecond
+	if d.probeDone {
+		// Navigation is already selected. Keep framing a late reply until
+		// it arrives, with the same independent deadline for a lone Escape.
+		if r.cursorQueries == 0 {
+			return 0, false
+		}
+		remaining, waitForReply = probeEscapeTimeout, true
+	}
 	// A delayed '[' extends the possible report without undoing the
 	// decision that ESC was a separate key if the report never completes.
 	escape = r.cursorMatched == 1 || r.probeEscape == escapeSeparate
@@ -108,18 +121,8 @@ func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool)
 		r.probeEscape = escapeDelivered
 		return 0, true
 	}
-	// Replaying queued keys can start the handoff. Leave any partial
-	// report intact until we know whether normal navigation will resume.
+	// Keep partial reports intact across navigation and the handoff.
 	return 0, false
-}
-
-func (r *helpDraftInput) resumeNavigation() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// A late admission reply must not satisfy the final handoff query.
-	r.cursorMatched = 0
-	r.probeEscape = escapePending
-	r.probing = false
 }
 
 // Even before draft admission, a cooperating shell can recover text read
@@ -140,9 +143,6 @@ func (r *helpDraftInput) enableFraming() {
 func (r *helpDraftInput) requestReply() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	// Navigation fallback ended the initial probe. Resume cursor framing
-	// for the handoff without enabling bracketed paste on a silent terminal.
-	r.probing = !r.enabled
 	r.waiting = true
 	r.cursorQueries++
 	_, err := io.WriteString(r.output, draftCursorQuery)
@@ -419,26 +419,31 @@ func (d *helpDraft) appendText(text string) {
 type draftProbeExpired struct{}
 type checkDraftInput struct{}
 
-// A quit key following navigation belongs to the pager that was visible
-// when the user pressed it. A later report cannot turn it into a draft.
-func (m *helpPager) quitsDuringProbe(v tea.KeyPressMsg) bool {
-	switch v.String() {
-	case "esc", "ctrl+c", "end":
-		return true
-	case "q", "Q", "G":
-		// Keep literal letters in queued command text, e.g. "git request".
-		keys := m.viewport.KeyMap
-		for _, msg := range m.draft.early {
-			k, ok := msg.(tea.KeyPressMsg)
-			if !ok || k.String() != "g" && k.String() != "home" &&
-				!key.Matches(k, keys.Up, keys.Down, keys.PageUp, keys.PageDown,
-					keys.HalfPageUp, keys.HalfPageDown, keys.Left, keys.Right) {
-				return false
-			}
+// Judge printable shortcuts only once the entire pre-reply burst is known.
+// "gq" ends navigation, while "jq ." and "GIT_TRACE=1 ..." are commands.
+func (m *helpPager) queuedNavigationQuit() bool {
+	keys := m.viewport.KeyMap
+	for i, msg := range m.draft.early {
+		k, ok := msg.(tea.KeyPressMsg)
+		if !ok {
+			return false
 		}
-		return true
+		switch k.String() {
+		case "q", "Q", "G":
+			return i == len(m.draft.early)-1
+		case "g", "home":
+			continue
+		}
+		if !key.Matches(k, keys.Up, keys.Down, keys.PageUp, keys.PageDown,
+			keys.HalfPageUp, keys.HalfPageDown, keys.Left, keys.Right) {
+			return false
+		}
 	}
 	return false
+}
+
+func nextDraftProbe(after time.Duration) tea.Cmd {
+	return tea.Tick(after, func(time.Time) tea.Msg { return draftProbeExpired{} })
 }
 
 // Queue early text until the first cursor report selects the interactive mode.
@@ -450,6 +455,9 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if v.X != 0 || v.Y != 0 {
 			return true, nil
 		}
+		if m.queuedNavigationQuit() {
+			break
+		}
 		d.input.enableFraming()
 		d.enabled = true
 		if _, m.writeErr = io.WriteString(m.output, "\x1b[?2004h"); m.writeErr == nil {
@@ -459,14 +467,9 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			return true, m.leave()
 		}
 	case draftProbeExpired:
-		remaining := 2*time.Second - time.Since(d.probeStart)
-		// A slow first paint or terminal round trip can outlast the first
-		// tick. While idle, allow the full negotiation window. Once the
-		// user types, retain the short fallback for unresponsive terminals.
-		waitForReply := len(d.early) == 0 || time.Since(d.probeInput) < 200*time.Millisecond
-		retry, escape := d.input.expireProbe(remaining, waitForReply)
+		retry, escape := d.expireProbe()
 		if retry > 0 {
-			return true, tea.Tick(retry, func(time.Time) tea.Msg { return draftProbeExpired{} })
+			return true, nextDraftProbe(retry)
 		}
 		if escape {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -479,10 +482,12 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if len(d.early) == 0 && !startsHelpDraft(v) {
 			return false, nil
 		}
-		quit := m.quitsDuringProbe(v)
 		d.probeInput = time.Now()
 		d.early = append(d.early, v)
-		if !quit {
+		switch v.String() {
+		case "esc", "ctrl+c", "end":
+			// These cannot be part of a literal command.
+		default:
 			return true, nil
 		}
 	default:
@@ -497,7 +502,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 	}
 	d.early = nil
 	if !d.enabled && !m.quitting {
-		d.input.resumeNavigation()
+		cmds = append(cmds, nextDraftProbe(200*time.Millisecond))
 	}
 	return true, tea.Batch(cmds...)
 }

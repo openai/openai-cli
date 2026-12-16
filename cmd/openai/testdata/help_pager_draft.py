@@ -57,7 +57,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         raw = bytearray()
         answered_cursor = 0
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
-                                "late-navigation", "split-navigation")
+                                "late-navigation", "split-navigation", "early-burst", "fallback-edit")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -94,7 +94,25 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             assert b"START HERE" in raw
             auto_cursor = False
             queries = raw.count(cursor)
-            if kind == "late-navigation":
+            if kind == "early-burst":
+                time.sleep(.1)
+                os.write(fd, edit_before_reply)
+                time.sleep(.05)
+                os.write(fd, position)
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, position)
+                expected = expected_edit
+            elif kind == "fallback-edit":
+                time.sleep(.5)
+                os.write(fd, b"g")
+                time.sleep(.6)
+                os.write(fd, position)
+                time.sleep(.3)
+                os.write(fd, b"q")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, b"echo bad" + position + b"\x15pwd")
+                expected = b"pwd"
+            elif kind == "late-navigation":
                 expected = b"git status"
                 time.sleep(.5)
                 os.write(fd, b"g")
@@ -278,6 +296,10 @@ elif group == "navigation":
     check("late-navigation")
     check("split-navigation")
 elif group == "editing":
+    for command in (b"jq . response.json", b"GIT_TRACE=1 git status"):
+        check("early-burst", command, expected_edit=command)
+    check("early-burst", b"gq")
+    check("fallback-edit")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.
     for name, key in {
