@@ -223,9 +223,16 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	if n == 0 {
 		return n, err
 	}
-	r.lastRead = time.Now()
+	now := time.Now()
 	var framed []byte
 	if r.probing {
+		// A lone held ESC was the final byte of the previous read. A slow
+		// cursor report can still continue with '[', but a later unrelated
+		// key must not be decoded together with Escape as an Alt chord.
+		if r.cursorMatched == 1 && buf[0] != draftCursorReply[1] && now.Sub(r.lastRead) >= 200*time.Millisecond {
+			framed = append(framed, encodedEscape...)
+			r.cursorMatched = 0
+		}
 		// Bracketed paste is still disabled. Frame only the admission reply.
 		for _, b := range buf[:n] {
 			framed = r.forwardByte(framed, b)
@@ -233,6 +240,7 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	} else {
 		framed = r.frame(buf[:n])
 	}
+	r.lastRead = now
 	framed = r.completeUTF8(framed)
 	// Promptly disambiguate an actual Escape key. A terminal queues this
 	// cursor report behind the rest of any paste it is already transmitting.

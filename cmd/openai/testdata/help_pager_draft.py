@@ -56,7 +56,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                         HISTFILE="/dev/null"))
         raw = bytearray()
         answered_cursor = 0
-        auto_cursor = True
+        auto_cursor = kind != "silent-escape"
 
         def read_until(predicate):
             nonlocal answered_cursor
@@ -84,12 +84,22 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         try:
             read_until(lambda: prompt in raw)
             os.write(fd, b"openai\r")
-            read_until(lambda: b"Start typing your next command" in raw)
+            if kind == "silent-escape":
+                read_until(lambda: cursor in raw and b"Scroll or use arrows" in raw)
+            else:
+                read_until(lambda: b"Start typing your next command" in raw)
             assert b"Esc: quit" not in raw
             assert b"START HERE" in raw
             auto_cursor = False
             queries = raw.count(cursor)
-            if kind == "type":
+            if kind == "silent-escape":
+                # Ignore the query. Two separate quit keys must not become Alt+q.
+                time.sleep(.5)
+                os.write(fd, b"\x1b")
+                time.sleep(.7)
+                os.write(fd, b"q")
+                expected = b""
+            elif kind == "type":
                 os.write(fd, b"git status ")
                 read_until(lambda: raw.count(cursor) > queries)
                 # The suffix belongs to the shell even if it shares the reply's write.
@@ -152,7 +162,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     expected = b""
                     os.write(fd, position)
             read_until(lambda: raw.count(prompt) >= 2)
-            assert b"Help needs no API key or internet." in raw
+            if kind != "silent-escape":
+                assert b"Help needs no API key or internet." in raw
             os.write(fd, b"\x1d")
             record = home / "recorded"
             read_until((home / "ready").exists)
@@ -187,7 +198,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.waitpid(pid, 0)
 
 
-for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission",
+for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission", "silent-escape",
              "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
     check(case)
 

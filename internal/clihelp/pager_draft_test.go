@@ -11,6 +11,49 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, next, want string
+	}{
+		{"separate quit keys", "q", encodedEscape + "q"},
+		{"split cursor report", draftCursorReply[1:], decodedCursorReply},
+		{"second Escape starts a report", draftCursorReply, encodedEscape + decodedCursorReply},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			defer writer.Close()
+			input := &helpDraftInput{File: reader}
+			input.beginProbe()
+			read := func(s string) string {
+				t.Helper()
+				if _, err := io.WriteString(writer, s); err != nil {
+					t.Fatal(err)
+				}
+				var buf [128]byte
+				n, err := input.Read(buf[:])
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(buf[:n])
+			}
+			if got := read("\x1bq"); got != "\x1bq" {
+				t.Fatalf("changed Alt+q to %q", got)
+			}
+			if got := read("\x1b"); got != "" {
+				t.Fatalf("prematurely forwarded %q", got)
+			}
+			input.lastRead = input.lastRead.Add(-700 * time.Millisecond)
+			if got := read(tc.next); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
