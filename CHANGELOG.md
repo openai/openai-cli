@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.65.0](https://github.com/openai/openai-cli/compare/v1.64.0...v1.65.0) (2026-12-16)
+
+
+### Features
+
+* **api:** manage organization webhook endpoints ([#988](https://github.com/openai/openai-cli/issues/988)) ([eb137ad](https://github.com/openai/openai-cli/commit/eb137ad02a8019239416de179de4838b24e497cc))
+* preview redacted JSON requests offline ([#922](https://github.com/openai/openai-cli/issues/922)) ([2c2ca23](https://github.com/openai/openai-cli/commit/2c2ca2361a5beef859cb66d532da38854d60a13c))
+
+
+### Bug Fixes
+
+* **api:** clarify model choices in command help ([#987](https://github.com/openai/openai-cli/issues/987)) ([a786af8](https://github.com/openai/openai-cli/commit/a786af8ef0543970e166ce9a15702bcfc92dfb0e))
+* **api:** correct the default shown for Chat Completions --store ([#981](https://github.com/openai/openai-cli/issues/981)) ([014b872](https://github.com/openai/openai-cli/commit/014b872847296f65d0a0a4f44e8819823be89613))
+* bump golang.org/x/sys from 0.50.0 to 0.51.0 in the golang-x group across 1 directory ([#973](https://github.com/openai/openai-cli/issues/973)) ([d928a41](https://github.com/openai/openai-cli/commit/d928a41feeb0191d1292c3a3fd7036d36613a356))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#974](https://github.com/openai/openai-cli/issues/974)) ([afe3f82](https://github.com/openai/openai-cli/commit/afe3f8290c42deb9851e9c861408f34cd52c8073))
+
+
+### Chores
+
+* **api:** list gpt-6.3-astra-law in the Responses reference ([#980](https://github.com/openai/openai-cli/issues/980)) ([06c84b1](https://github.com/openai/openai-cli/commit/06c84b1b52cb9a9114e49db8112ebdd271fd9780))
+* **deps:** update openai-go to v4.11.0 ([#979](https://github.com/openai/openai-cli/issues/979)) ([63eca05](https://github.com/openai/openai-cli/commit/63eca05c8d6f4abc8d64662f48235722d2415a4b))
+* **deps:** update openai-go to v4.7.0 ([#939](https://github.com/openai/openai-cli/issues/939)) ([fa557df](https://github.com/openai/openai-cli/commit/fa557dfa3b5ff94b1f8983fd323779da850fc726))
+* record reviewed speech guidance for CLI model checks ([#983](https://github.com/openai/openai-cli/issues/983)) ([9e42639](https://github.com/openai/openai-cli/commit/9e42639700d5d199c325101f3b16fed590dc6adc))
+
+
+### Documentation
+
+* refresh Responses, project and Live SIP model examples ([#982](https://github.com/openai/openai-cli/issues/982)) ([bb6bcda](https://github.com/openai/openai-cli/commit/bb6bcdad58f9c2e1a20305428264df6e302f4c52))
+
 ## [1.64.0](https://github.com/openai/openai-cli/compare/v1.63.1...v1.64.0) (2026-12-11)
 
 
