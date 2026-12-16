@@ -32,7 +32,11 @@ def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b
         (home / ".zshrc").write_text("""
 PS1='draft-test %% '
 unsetopt prompt_cr
-source <(openai @completion zsh --suggestions --suggestions-only)
+# Finish generating the integration before starting the interactive test.
+# A process substitution can keep extra descriptors open in the shell.
+openai @completion zsh --suggestions --suggestions-only > "$HOME/integration.zsh" || exit 1
+source "$HOME/integration.zsh"
+(( $+functions[openai] )) || exit 1
 record_buffer() { builtin print -rn -- "$BUFFER" > "$HOME/recorded"; BUFFER=''; : > "$HOME/ready"; }
 zle -N record_buffer
 bindkey '^]' record_buffer
@@ -41,6 +45,9 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
 """)
         pid, fd = pty.fork()
         if not pid:
+            # The shell deliberately disables draft capture if the caller
+            # owns any of FDs 5-9. Only the new PTY child needs them free.
+            os.closerange(5, 10)
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 120, 0, 0))
             os.execve(zsh, [zsh, "-di"], dict(PATH=tmp + ":/usr/bin:/bin", HOME=tmp, ZDOTDIR=tmp,
                         TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal", LANG="en_US.UTF-8",
@@ -58,7 +65,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 if time.monotonic() >= deadline:
                     raise AssertionError(f"{kind}: expected terminal state did not arrive "
                                          f"(prompts={raw.count(prompt)}, queries={raw.count(cursor)}, "
-                                         f"replies={answered_cursor})")
+                                         f"replies={answered_cursor}, submitted={(home / 'submitted').exists()}, "
+                                         f"pager={b'Scroll or use arrows' in raw})")
                 if select.select([fd], [], [], .025)[0]:
                     raw.extend(os.read(fd, 65536))
                 while auto_cursor and answered_cursor < raw.count(cursor):
