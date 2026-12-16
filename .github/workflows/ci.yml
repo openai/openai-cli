@@ -1219,19 +1219,11 @@ jobs:
 
       - name: Check Homebrew cask downloads
         if: matrix.platform != 'windows'
-        shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          cask=dist/homebrew/Casks/openai.rb
-          format=zip
-          if [[ "$PLATFORM" == linux ]]; then format=tar.gz; fi
-          grep -F "on_$PLATFORM do" "$cask"
-          for arch in amd64 arm64; do
-            suffix="_${PLATFORM}_${arch}.${format}"
-            digest=$(sha256sum dist/openai_*"$suffix")
-            grep -F -A1 "sha256 \"${digest%% *}\"" "$cask" | grep -F "$suffix\""
-          done
+          python3 -I -B -m unittest discover -s scripts/ci -p 'test_snapshot_cask.py'
+          python3 -I -B scripts/ci/check_snapshot_cask.py "$PLATFORM"
 
       # Only one platform should upload the shared module cache on a miss.
       - name: Save artifact build dependencies

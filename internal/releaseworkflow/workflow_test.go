@@ -840,8 +840,8 @@ go run ./scripts/ci/snapshot "$PLATFORM" > "$config"
 	}
 	caskIndex, cask := requireStep(t, job, "Check Homebrew cask downloads")
 	if caskIndex <= releaseIndex || cask.If != "matrix.platform != 'windows'" || cask.ContinueOnError ||
-		cask.Env["PLATFORM"] != "${{ matrix.platform }}" || !strings.Contains(cask.Run, "for arch in amd64 arm64") ||
-		!strings.Contains(cask.Run, "sha256sum") || !strings.Contains(cask.Run, "dist/homebrew/Casks/openai.rb") {
+		cask.Env["PLATFORM"] != "${{ matrix.platform }}" || !strings.Contains(cask.Run, "test_snapshot_cask.py") ||
+		!strings.Contains(cask.Run, `python3 -I -B scripts/ci/check_snapshot_cask.py "$PLATFORM"`) {
 		t.Fatal("both Linux and macOS must check the cask against both platform archives")
 	}
 	for _, path := range releaseInputPaths[:3] {
