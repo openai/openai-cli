@@ -108,23 +108,20 @@ func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
 	// A delayed '[' extends the possible report without undoing the
 	// decision that ESC was a separate key if the report never completes.
 	escape = r.cursorMatched == 1 || r.probeEscape == escapeSeparate
-	if remaining > 0 {
-		next := min(remaining, 200*time.Millisecond)
-		if escape {
-			// The reader holds ESC back from Tea, so it never reaches d.early.
-			// Wake at its own deadline even if no further input arrives.
-			if left := probeEscapeTimeout - time.Since(r.lastRead); left > 0 {
-				return min(next, left), false
-			}
-		} else if waitForReply || r.cursorMatched > 1 || r.probing && r.cursorQueries == 0 {
-			return next, false
-		}
-	}
+	next := min(remaining, probeInputIdle)
 	if escape {
+		// End draft admission on time, but let navigation finish decoding
+		// a fresh ESC. An arrow sequence can straddle the probe deadline.
+		if left := probeEscapeTimeout - time.Since(r.lastRead); left > 0 {
+			return max(0, min(next, left)), false
+		}
 		// Quit now, but keep the report prefix through the handoff. If the
 		// terminal answers after we exit, zsh can resume it from marker r1.
 		r.probeEscape = escapeDelivered
 		return 0, true
+	}
+	if remaining > 0 && (waitForReply || r.cursorMatched > 1 || r.probing && r.cursorQueries == 0) {
+		return next, false
 	}
 	// Keep partial reports intact across navigation and the handoff.
 	return 0, false
@@ -457,6 +454,16 @@ func nextDraftProbe(after time.Duration) tea.Cmd {
 	return tea.Tick(after, func(time.Time) tea.Msg { return draftProbeExpired{} })
 }
 
+// A trailing Space pages at idle. While the user is still typing it can
+// separate a command from its arguments, as in "g status".
+func (d *helpDraft) draftAfterIdle() bool {
+	if !d.shortcutPending || d.burst != navigationPrefix || len(d.early) == 0 {
+		return false
+	}
+	last, ok := d.early[len(d.early)-1].(tea.KeyPressMsg)
+	return ok && last.Text != " "
+}
+
 // Queue early text until the first cursor report selects the interactive mode.
 // A terminal without cursor reports keeps the ordinary navigation key bindings.
 func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
@@ -479,7 +486,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
 				return true, nextDraftProbe(left)
 			}
-			return true, m.replayDraftInput(d.burst != navigationQuit)
+			return true, m.replayDraftInput(d.draftAfterIdle())
 		}
 		retry, escape := d.expireProbe()
 		if retry > 0 {
@@ -494,15 +501,19 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		d.early = append(d.early, v)
 		return true, m.replayDraftInput(false)
-	case tea.PasteMsg, tea.KeyPressMsg:
-		if k, ok := msg.(tea.KeyPressMsg); ok && len(d.early) == 0 && !startsHelpDraft(k) {
-			return false, nil
+	case tea.PasteMsg, tea.KeyPressMsg, uv.UnknownEvent, uv.UnknownCsiEvent, uv.UnknownSs3Event:
+		// Keep unknown edits between text fragments in order. collectDraft
+		// must see them to reject a command we cannot reproduce faithfully.
+		if _, paste := msg.(tea.PasteMsg); len(d.early) == 0 && !paste {
+			if k, ok := msg.(tea.KeyPressMsg); !ok || !startsHelpDraft(k) {
+				return false, nil
+			}
 		}
 		now := time.Now()
 		if len(d.early) > 0 && now.Sub(d.probeInput) >= probeInputIdle {
 			// A new key can beat the timer. Finish the previous burst first
 			// so a command following a quit goes to the shell unchanged.
-			previous := m.replayDraftInput(d.shortcutPending && d.burst != navigationQuit)
+			previous := m.replayDraftInput(d.draftAfterIdle())
 			_, next := m.Update(msg)
 			return true, tea.Batch(previous, next)
 		}

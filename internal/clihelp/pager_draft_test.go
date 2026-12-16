@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
@@ -132,6 +133,34 @@ func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
 	}
 }
 
+func TestHelpDraftEscapeAtProbeDeadline(t *testing.T) {
+	for _, aged := range []bool{false, true} {
+		m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+		input := &helpDraftInput{output: io.Discard}
+		d := &helpDraft{input: input, probeStart: time.Now().Add(-2 * time.Second)}
+		m.draft = d
+		if err := m.draw(); err != nil {
+			t.Fatal(err)
+		}
+		input.forwardByte(nil, '\x1b')
+		input.lastRead = time.Now().Add(-10 * time.Millisecond)
+		if aged {
+			input.lastRead = time.Now().Add(-probeEscapeTimeout)
+		}
+		_, cmd := m.Update(draftProbeExpired{})
+		if !d.probeDone || d.enabled || m.quitting != aged || cmd == nil {
+			t.Fatalf("aged=%v probeDone=%v enabled=%v quitting=%v", aged, d.probeDone, d.enabled, m.quitting)
+		}
+		if !aged {
+			got := input.forwardByte(nil, '[')
+			got = input.forwardByte(got, 'B')
+			if string(got) != "\x1b[B" {
+				t.Fatalf("split Down became %q", got)
+			}
+		}
+	}
+}
+
 func TestHelpDraftProbeDeadlineKeepsTentativeSuffix(t *testing.T) {
 	for n := 2; n < len(draftCursorReply); n++ {
 		input := &helpDraftInput{probing: true, cursorQueries: 1, cursorMatched: n, probeEscape: escapeSeparate}
@@ -218,6 +247,7 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 		{"jq . response.json", ""},
 		{"GIT_TRACE=1 git status", ""},
 		{"g", "it status"},
+		{"g ", "status"},
 		{"j", "q . response.json"},
 		{"jq", " . response.json"},
 		{"G", "IT_TRACE=1 git status"},
@@ -246,6 +276,24 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 				t.Fatalf("lost queued text: %q", d.text)
 			}
 		})
+	}
+}
+
+func TestHelpDraftUnknownEditBeforeReply(t *testing.T) {
+	for _, edit := range []tea.Msg{uv.UnknownEvent("x"), uv.UnknownCsiEvent("\x1b[99~"), uv.UnknownSs3Event("\x1bO?")} {
+		m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+		d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+		m.draft = d
+		if err := m.draw(); err != nil {
+			t.Fatal(err)
+		}
+		m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+		m.Update(edit)
+		m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+		m.Update(tea.CursorPositionMsg{})
+		if !d.invalid {
+			t.Fatalf("ignored %T inside a pending draft", edit)
+		}
 	}
 }
 
@@ -309,6 +357,9 @@ func TestHelpDraftNavigationAfterPrintablePrefix(t *testing.T) {
 		{"Down then reply and quit", tea.KeyPressMsg{Code: tea.KeyDown}, false, false},
 		{"reply then Down", tea.KeyPressMsg{Code: tea.KeyDown}, true, false},
 		{"reply then page down", tea.KeyPressMsg{Code: tea.KeyPgDown}, true, true},
+		{"Space then reply and tick", tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, false, true},
+		{"Space then reply and quit", tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, false, false},
+		{"reply then Space", tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}, true, true},
 		{"wheel then reply", tea.MouseWheelMsg{Button: tea.MouseWheelDown}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -330,11 +381,11 @@ func TestHelpDraftNavigationAfterPrintablePrefix(t *testing.T) {
 			if tc.tick {
 				m.Update(draftProbeExpired{})
 			}
-			if m.quitting || d.enabled || m.viewport.YOffset() == 0 {
+			if m.quitting || d.enabled || tc.tick && m.viewport.YOffset() == 0 {
 				t.Fatal("navigation did not scroll the open pager")
 			}
 			m.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
-			if !m.quitting || d.invalid || len(d.text) != 0 {
+			if !m.quitting || d.enabled || d.invalid || len(d.text) != 0 {
 				t.Fatalf("quitting=%v invalid=%v text=%q", m.quitting, d.invalid, d.text)
 			}
 		})

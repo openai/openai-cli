@@ -48,7 +48,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             # The shell deliberately disables draft capture if the caller
             # owns any of FDs 5-9. Only the new PTY child needs them free.
             os.closerange(5, 10)
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 120, 0, 0))
+            rows = 24 if kind == "scroll-navigation" else 34
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 120, 0, 0))
             os.execve(zsh, [zsh, "-di"], dict(PATH=tmp + ":/usr/bin:/bin", HOME=tmp, ZDOTDIR=tmp,
                         TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal", LANG="en_US.UTF-8",
                         OPENAI_CLI_MAIN_DISPATCH_PROCESS="1", OPENAI_CLI_NO_UPDATE_CHECK="1",
@@ -58,7 +59,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         answered_cursor = 0
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
-                                "split-shortcut", "idle-shortcut", "arrow-navigation")
+                                "split-shortcut", "idle-shortcut", "scroll-navigation")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -96,22 +97,22 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             auto_cursor = False
             queries = raw.count(cursor)
             if kind == "early-burst":
-                time.sleep(.1)
+                time.sleep(.1 if gap is None else gap)
                 os.write(fd, edit_before_reply)
                 time.sleep(.05)
                 os.write(fd, position + edit_after_reply)
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
                 expected = expected_edit
-            elif kind == "arrow-navigation":
+            elif kind == "scroll-navigation":
                 time.sleep(.5)
                 os.write(fd, b"g")
                 time.sleep(.05)
-                os.write(fd, b"\x1b[B")
+                os.write(fd, edit_before_reply)
                 time.sleep(.05)
                 os.write(fd, position)
                 time.sleep(.5)
-                assert os.tcgetpgrp(fd) != pid, "Down closed help"
+                assert os.tcgetpgrp(fd) != pid, f"{edit_before_reply!r} closed help"
                 os.write(fd, b"q")
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
@@ -328,13 +329,15 @@ elif group == "navigation":
     check("late-navigation")
     check("split-navigation")
 elif group == "editing":
-    for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1)):
+    for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1), (b"g status", 2)):
         check("early-burst", command, expected_edit=command)
         check("early-burst", command[:cut], edit_after_reply=command[cut:], expected_edit=command)
     check("early-burst", b"gq")
+    check("early-burst", b"echo bad\x1b[99~pwd", gap=.5)
     check("split-shortcut")
     check("idle-shortcut")
-    check("arrow-navigation")
+    check("scroll-navigation", b"\x1b[B")
+    check("scroll-navigation", b" ")
     check("fallback-edit")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.
