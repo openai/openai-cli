@@ -147,6 +147,48 @@ func TestHelpDraftProbeDeadlineKeepsTentativeSuffix(t *testing.T) {
 	}
 }
 
+func TestHelpDraftNavigationHandoff(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		quit   tea.KeyPressMsg
+		queued bool
+	}{
+		{"queued Escape", tea.KeyPressMsg{Code: tea.KeyEscape}, true},
+		{"queued q", tea.KeyPressMsg{Code: 'q', Text: "q"}, true},
+		{"Escape after fallback", tea.KeyPressMsg{Code: tea.KeyEscape}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			m.Update(tea.KeyPressMsg{Code: 'g', Text: "g"})
+			quitAndType := func() {
+				m.Update(tc.quit)
+				for _, r := range "git status" {
+					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+				}
+			}
+			if tc.queued {
+				quitAndType()
+			}
+			d.probeInput = time.Now().Add(-time.Second)
+			m.Update(draftProbeExpired{})
+			if !tc.queued {
+				quitAndType()
+			}
+			if !m.quitting || d.enabled || d.invalid || string(d.text) != "git status" {
+				t.Fatalf("quitting=%v enabled=%v invalid=%v text=%q", m.quitting, d.enabled, d.invalid, d.text)
+			}
+			if !d.input.waiting || !d.input.probing || d.input.cursorQueries != 2 {
+				t.Fatal("lost the outstanding cursor query during handoff")
+			}
+		})
+	}
+}
+
 func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

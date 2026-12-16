@@ -496,7 +496,9 @@ func (m *helpPager) leave() tea.Cmd {
 	if m.writeErr != nil {
 		return tea.Quit
 	}
-	if m.draft != nil && m.draft.input.active() {
+	// The probe selects navigation or draft keys. Either way, zsh owns
+	// everything after quit, including keys still queued for replay.
+	if m.draft != nil {
 		return m.finishDraftInput()
 	}
 	return checkHelpReaderIdle()

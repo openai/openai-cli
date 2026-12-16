@@ -128,6 +128,9 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 # Type while the reader holds Escape, during the mouse reset
                 # or after the shell takes ownership. Neither query gets a reply.
                 time.sleep(.5)
+                if edit_before_reply:
+                    os.write(fd, edit_before_reply)
+                    time.sleep(.05)
                 os.write(fd, b"\x1b")
                 time.sleep(gap)
                 os.write(fd, edit_after_reply)
@@ -241,6 +244,7 @@ if group == "draft":
                  "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
         check(case)
 elif group == "handoff":
+    check("silent-escape", b"g", gap=.45, edit_after_reply=b"git status")
     check("silent-escape", gap=.12, edit_after_reply=b"q")
     check("silent-escape", gap=.7, edit_after_reply=b"q")
     for gap in (.35, .55, .7):

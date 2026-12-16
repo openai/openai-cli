@@ -107,7 +107,8 @@ func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool)
 		r.probeEscape = escapeDelivered
 		return 0, true
 	}
-	r.cursorMatched, r.cursorQueries = 0, 0
+	// A late admission reply must not satisfy the final handoff query.
+	r.cursorMatched = 0
 	r.probeEscape = escapePending
 	r.probing = false
 	return 0, false
@@ -131,6 +132,9 @@ func (r *helpDraftInput) enableFraming() {
 func (r *helpDraftInput) requestReply() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Navigation fallback ended the initial probe. Resume cursor framing
+	// for the handoff without enabling bracketed paste on a silent terminal.
+	r.probing = !r.enabled
 	r.waiting = true
 	r.cursorQueries++
 	_, err := io.WriteString(r.output, draftCursorQuery)
