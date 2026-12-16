@@ -38,6 +38,7 @@ type helpDraftInput struct {
 	spill          []byte
 	pasteInterrupt bool
 	lastRead       time.Time
+	probeDataAt    time.Time
 	probeSuffixAt  time.Time
 	cursorQueries  int
 	cursorMatched  int
@@ -90,14 +91,31 @@ const (
 	escapeDelivered
 )
 
+// A timer can overtake keys already read by Tea. Give the decoder a chance
+// to deliver a timely read once, without absorbing a later, separate edit.
+func (d *helpDraft) burstRemaining() time.Duration {
+	left := probeInputIdle - time.Since(d.probeInput)
+	if left > 0 || d.probeInput.IsZero() {
+		return left
+	}
+	r := d.input
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.probeDataAt.After(d.probeInput) && r.probeDataAt.Sub(d.probeInput) < probeInputIdle {
+		d.probeInput = time.Now()
+		return probeInputIdle
+	}
+	return 0
+}
+
 func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
+	waitForReply := len(d.early) == 0 || d.burstRemaining() > 0
 	r := d.input
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// Allow the full negotiation window while idle. After typing, fall
 	// back to navigation promptly on a terminal that doesn't answer.
 	remaining := 2*time.Second - time.Since(d.probeStart)
-	waitForReply := len(d.early) == 0 || time.Since(d.probeInput) < probeInputIdle
 	if d.probeDone {
 		// Navigation is already selected. Keep framing a late reply until
 		// it arrives, with the same independent deadline for a lone Escape.
@@ -296,8 +314,12 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 		}
 		// Bracketed paste is still disabled. Frame only the admission reply.
 		for i, b := range buf[:n] {
-			queries := r.cursorQueries
+			queries, size := r.cursorQueries, len(framed)
 			framed = r.forwardByte(framed, b)
+			if queries == r.cursorQueries && len(framed) > size {
+				// A position report alone is not a new keystroke.
+				r.probeDataAt = now
+			}
 			if !r.waiting && queries > r.cursorQueries && i+1 < n {
 				// The decoder will deliver the report before the trailing
 				// keys, even though both arrived in this read.
@@ -451,7 +473,7 @@ func (m *helpPager) extendBurst(msg tea.Msg) probeBurst {
 		return commandText
 	}
 	switch k.String() {
-	case "q", "Q", "G":
+	case "q", "Q", "G", "end":
 		return navigationQuit
 	case "g", "home":
 		return navigationPrefix
@@ -493,14 +515,14 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			// report. Scheduling delay is not a pause between keystrokes.
 			d.probeInput = time.Now()
 		}
-		if time.Since(d.probeInput) < probeInputIdle {
+		if d.burstRemaining() > 0 {
 			return true, nil
 		}
 	case navigationIdle:
 		if len(d.early) == 0 {
 			return true, nil
 		}
-		if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
+		if left := d.burstRemaining(); left > 0 {
 			return true, nextNavigationIdle(left)
 		}
 		return true, m.replayDraftInput(false)
@@ -509,7 +531,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			return false, nil
 		}
 		if d.shortcutPending {
-			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
+			if left := d.burstRemaining(); left > 0 {
 				return true, nextDraftProbe(left)
 			}
 			// The burst still consists entirely of navigation keys. An
@@ -522,7 +544,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		if escape {
 			d.early = append(d.early, tea.KeyPressMsg{Code: tea.KeyEscape})
-		} else if left := probeInputIdle - time.Since(d.probeInput); len(d.early) > 0 && left > 0 {
+		} else if left := d.burstRemaining(); len(d.early) > 0 && left > 0 {
 			// The two-second deadline ends admission, not a keystroke burst
 			// in progress. Keep its suffix out of the shell handoff.
 			d.probeDone = true
@@ -548,15 +570,14 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 				d.probeDone = true
 			}
 		}
-		now := time.Now()
-		if len(d.early) > 0 && now.Sub(d.probeInput) >= probeInputIdle {
+		if len(d.early) > 0 && d.burstRemaining() <= 0 {
 			// A new key can beat the timer. Finish the previous burst first
 			// so a command following a quit goes to the shell unchanged.
 			previous := m.replayDraftInput(false)
 			_, next := m.Update(msg)
 			return true, tea.Batch(previous, next)
 		}
-		d.probeInput = now
+		d.probeInput = time.Now()
 		prefix := d.burst == navigationPrefix
 		d.burst = m.extendBurst(msg)
 		d.early = append(d.early, msg)
@@ -662,8 +683,7 @@ func (m *helpPager) startDraft(text string) tea.Cmd {
 // same burst without reading past a subsequent shell edit.
 func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 	d := m.draft
-	now := time.Now()
-	left := probeInputIdle - now.Sub(d.probeInput)
+	left := d.burstRemaining()
 	switch v := msg.(type) {
 	case navigationIdle:
 		if left > 0 {
@@ -680,7 +700,7 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 			start := m.finishDraftInput()
 			return tea.Batch(start, m.collectDraft(msg))
 		}
-		d.probeInput = now
+		d.probeInput = time.Now()
 	}
 	return nil
 }

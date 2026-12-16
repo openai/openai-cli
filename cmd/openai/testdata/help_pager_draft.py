@@ -60,7 +60,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
-                                "edit-after-rejection")
+                                "edit-after-rejection", "end-handoff")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -120,6 +120,14 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
+            elif kind == "end-handoff":
+                os.write(fd, b"g\x1b[F")
+                time.sleep(.15)
+                os.write(fd, position)
+                time.sleep(.1)
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, b"jq" + position + b" . response.json")
+                expected = b"jq . response.json"
             elif kind == "scroll-navigation":
                 time.sleep(.5)
                 os.write(fd, b"g")
@@ -366,6 +374,7 @@ elif group == "editing":
     check("split-shortcut")
     check("split-shortcut", gap=.35)
     check("idle-shortcut")
+    check("end-handoff")
     check("scroll-navigation", b"\x1b[B")
     check("scroll-navigation", b" ")
     check("fallback-edit")

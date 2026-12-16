@@ -300,6 +300,54 @@ func TestHelpDraftBurstAcrossNavigationDeadline(t *testing.T) {
 	}
 }
 
+func TestHelpDraftPendingReadAtNavigationIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		gap  time.Duration
+		tick bool
+	}{
+		{"timer first", 80 * time.Millisecond, true},
+		{"key first", 80 * time.Millisecond, false},
+		{"separate edit", 250 * time.Millisecond, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\nfour\n", 80, 3)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-2 * time.Second)}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			keys := func(s string) {
+				for _, r := range s {
+					m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+				}
+			}
+			keys("jq")
+			m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+			m.Update(draftProbeExpired{})
+			// Tea has read the suffix, but hasn't sent its keys to Update yet.
+			d.probeInput = time.Now().Add(-time.Second)
+			d.input.probeDataAt = d.probeInput.Add(tc.gap)
+			if tc.tick {
+				m.Update(navigationIdle{})
+			}
+			if tc.gap >= probeInputIdle {
+				keys("pwd")
+				if !m.quitting || d.invalid || string(d.text) != "pwd" {
+					t.Fatalf("lost next command: %q", d.text)
+				}
+				return
+			}
+			keys(" . response.json")
+			d.probeInput = time.Now().Add(-probeInputIdle)
+			m.Update(navigationIdle{})
+			if !m.quitting || d.typed || len(d.text) != 0 {
+				t.Fatalf("quitting=%v, staged suffix %q", m.quitting, d.text)
+			}
+		})
+	}
+}
+
 func TestHelpDraftAutomaticExitDuringBurst(t *testing.T) {
 	for _, tc := range []struct {
 		name string

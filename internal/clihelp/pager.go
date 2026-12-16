@@ -520,7 +520,7 @@ func (m *helpPager) leave() tea.Cmd {
 		// request the handoff until that burst has finished.
 		if m.finished && !d.enabled && len(d.early) > 0 && !m.interrupted {
 			d.early = nil
-			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
+			if left := d.burstRemaining(); left > 0 {
 				return nextNavigationIdle(left)
 			}
 		}
