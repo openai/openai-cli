@@ -171,7 +171,9 @@ foreach {tag status} {
   p0 143 p1 130 p2 143 p3 130 p4 143 p5 130
   o2r 143 p0r 143 p3r 130 p5r 143
   r 143 r 130 r 0 successr 0
+  r12 0 r13 0 r14 0 r15 0
   p0 0 p1 1 o0 130 p6 143 extra 130 short 143 text 143 successr 143 invalidr 0 trailingr 0
+  r11 0 r16 0 o1r12 130
 } {
   set f [open "$env(SUGGESTION_TEST_DIR)/frame" w]; fconfigure $f -translation binary
   switch $tag {
@@ -216,14 +218,19 @@ expect eof
 	require.Equal(t, strings.Repeat(pasted, 5)+strings.Repeat("next\x00", 6)+
 		strings.TrimSuffix(pasted, "\x00")+"user;1Rtail\x00"+strings.Repeat("nextuser;1Rtail\x00", 3)+
 		strings.Repeat("-edituser;1Rtail\x00", 3)+"git status-edituser;1Rtail\x00"+
-		strings.Repeat("unchanged\x00", 10), read("draft-buffers"))
-	require.Equal(t, strings.Repeat("user:original_init\n", 29), read("after"))
-	require.Len(t, strings.Fields(read("init-calls")), 31)
+		"[unchanged\x00[1unchanged\x00[1;unchanged\x00[1;1unchanged\x00"+
+		strings.Repeat("unchanged\x00", 13), read("draft-buffers"))
+	require.Equal(t, strings.Repeat("user:original_init\n", 36), read("after"))
+	require.Len(t, strings.Fields(read("init-calls")), 38)
 	queued := strings.Split(strings.TrimSpace(read("queued")), "\n")
-	require.Len(t, queued, 29)
-	for i, status := range []int{130, 143, 130, 143, 130, 143, 130, 143, 130, 143, 130, 143, 143, 130, 143, 143, 130, 0, 0, 0, 1, 130, 143, 130, 143, 143, 143, 0, 0} {
+	require.Len(t, queued, 36)
+	for i, status := range []int{
+		130, 143, 130, 143, 130, 143, 130, 143, 130, 143, 130, 143, 143, 130, 143,
+		143, 130, 0, 0, 0, 0, 0, 0, 0, 1, 130, 143, 130, 143, 143, 143, 0, 0,
+		0, 0, 130,
+	} {
 		widget := "unchanged"
-		if i < 19 {
+		if i < 23 {
 			widget = "queued"
 		}
 		require.Equal(t, strconv.Itoa(status)+" "+widget, queued[i])

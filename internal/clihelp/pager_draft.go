@@ -86,7 +86,9 @@ const (
 func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool) (retry time.Duration, escape bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	escape = r.cursorMatched == 1
+	// A delayed '[' extends the possible report without undoing the
+	// decision that ESC was a separate key if the report never completes.
+	escape = r.cursorMatched == 1 || r.probeEscape == escapeSeparate
 	if remaining > 0 {
 		next := min(remaining, 200*time.Millisecond)
 		if escape {
@@ -337,6 +339,11 @@ func (r *helpDraftInput) recoveryTag() string {
 	}
 	if r.cursorQueries > 0 {
 		tag += "r"
+		// Only ESC is committed to the quit key. A subsequent partial
+		// match must return to the editor if the report is abandoned.
+		if r.probeEscape != escapePending && r.cursorMatched > 1 {
+			tag += "1"
+		}
 		if r.cursorMatched > 0 {
 			tag += strconv.Itoa(r.cursorMatched)
 		}

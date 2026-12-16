@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -128,6 +129,21 @@ func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
 	m.Update(checkDraftInput{})
 	if !m.draft.settled || m.draft.recovery != "r1" {
 		t.Fatalf("lost cursor prefix on handoff: %q", m.draft.recovery)
+	}
+}
+
+func TestHelpDraftProbeDeadlineKeepsTentativeSuffix(t *testing.T) {
+	for n := 2; n < len(draftCursorReply); n++ {
+		input := &helpDraftInput{probing: true, cursorQueries: 1, cursorMatched: n, probeEscape: escapeSeparate}
+		if retry, escape := input.expireProbe(0, true); retry != 0 || !escape {
+			t.Fatalf("prefix %d: expected Escape at deadline", n)
+		}
+		if tag := input.recoveryTag(); tag != "r1"+strconv.Itoa(n) {
+			t.Fatalf("prefix %d: wrong tentative marker %q", n, tag)
+		}
+		if got := string(input.forwardByte(nil, 'x')); got != draftCursorReply[1:n]+"x" {
+			t.Fatalf("prefix %d: wrong replay after Escape: %q", n, got)
+		}
 	}
 }
 

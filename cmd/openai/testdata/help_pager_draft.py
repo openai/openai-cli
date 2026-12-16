@@ -56,7 +56,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                         HISTFILE="/dev/null"))
         raw = bytearray()
         answered_cursor = 0
-        auto_cursor = kind not in ("silent-escape", "late-admission")
+        manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline")
+        auto_cursor = not manual_reply
 
         def read_until(predicate):
             nonlocal answered_cursor
@@ -84,7 +85,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         try:
             read_until(lambda: prompt in raw)
             os.write(fd, b"openai\r")
-            if not auto_cursor:
+            if manual_reply:
                 read_until(lambda: cursor in raw and b"Scroll or use arrows" in raw)
             else:
                 read_until(lambda: b"Start typing your next command" in raw)
@@ -92,7 +93,24 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             assert b"START HERE" in raw
             auto_cursor = False
             queries = raw.count(cursor)
-            if kind == "late-admission":
+            if kind in ("split-command", "probe-deadline"):
+                # The first '[' may be the start of either the shell command
+                # or a cursor report. Only the next read disambiguates it.
+                expected = b"[[ -d .git ]] && git status"
+                if kind == "split-command":
+                    time.sleep(.5)
+                    os.write(fd, b"\x1b")
+                    read_until(lambda: raw.count(cursor) > queries)
+                    os.write(fd, expected[:1])
+                    read_until(lambda: raw.count(prompt) >= 2)
+                else:
+                    time.sleep(1.5)
+                    os.write(fd, b"\x1b")
+                    time.sleep(.35)
+                    os.write(fd, expected[:1])
+                    time.sleep(.3)
+                os.write(fd, expected[1:])
+            elif kind == "late-admission":
                 # The first byte looks like a quit key. The rest can straddle
                 # the mouse reset or arrive entirely in the shell.
                 os.write(fd, position[:1])
@@ -177,7 +195,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     expected = b""
                     os.write(fd, position)
             read_until(lambda: raw.count(prompt) >= 2)
-            if kind not in ("silent-escape", "late-admission"):
+            if not manual_reply:
                 assert b"Help needs no API key or internet." in raw
             os.write(fd, b"\x1d")
             record = home / "recorded"
@@ -231,6 +249,8 @@ elif group == "handoff":
         check("silent-escape", gap=gap, edit_after_reply=b"[[ -d .git ]] && git status")
     check("late-admission", gap=.9)
     check("late-admission")
+    check("split-command")
+    check("probe-deadline")
 elif group == "editing":
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.
