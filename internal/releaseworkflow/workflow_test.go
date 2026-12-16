@@ -971,8 +971,9 @@ assert link.existing_snapshot(api, context, 7) is False
 
 func TestCandidateJobsUseOnlySameRunSourceArtifacts(t *testing.T) {
 	for filename, names := range map[string][]string{
-		"ci.yml":                 {"lint", "test-linux", "test-windows-compile", "error-audit", "build-artifacts", "macos-uploads"},
-		"help-compatibility.yml": {"help"}, "codeql.yml": {"analyze"},
+		"ci.yml":                  {"lint", "test-linux", "test-windows-compile", "error-audit", "build-artifacts", "macos-uploads"},
+		"help-compatibility.yml":  {"help", "picker-native-setup"},
+		"codeql.yml":              {"analyze"},
 		"manual-installation.yml": {"first-use"},
 		"tokenizer-stress.yml":    {"windows"},
 	} {
@@ -1215,6 +1216,23 @@ func TestArtifactBuildCacheIsModuleOnlyAndRefreshable(t *testing.T) {
 		if step.Uses == "./.github/actions/setup-go" {
 			t.Error("artifact build uses shared setup-go cache, want dedicated artifact cache only")
 		}
+	}
+}
+
+func TestNativePickerLinksGoSDKBeforeBuild(t *testing.T) {
+	job := readWorkflow(t, "help-compatibility.yml").Jobs["picker-native-setup"]
+	build, _ := requireStep(t, job, "Build native setup executables")
+	setup, link := -1, -1
+	for i, step := range job.Steps[:build] {
+		switch step.Uses {
+		case "./.github/actions/setup-compatibility-go":
+			setup = i
+		case "./.github/actions/link-go-sdk":
+			link = i
+		}
+	}
+	if setup < 0 || link <= setup {
+		t.Fatal("native picker must link the matching SDK after Go setup and before compilation")
 	}
 }
 
