@@ -334,6 +334,8 @@ elif group == "editing":
         check("early-burst", command[:cut], edit_after_reply=command[cut:], expected_edit=command)
     check("early-burst", b"gq")
     check("early-burst", b"echo bad\x1b[99~pwd", gap=.5)
+    check("early-burst", b"echo\x1b[F pwd")
+    check("early-burst", b"echo\x1b[27u pwd")
     check("split-shortcut")
     check("idle-shortcut")
     check("scroll-navigation", b"\x1b[B")
@@ -345,6 +347,7 @@ elif group == "editing":
         "kill-line": b"\x15",
         "kill-word": b"\x17",
         "cursor-left": b"\x1b[D",
+        "end": b"\x1b[F",
         "alt-b": b"\x1bb",
         "modified-text": b"\x1b[98;3;98u",
         "backspace": b"\x7f",

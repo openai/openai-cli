@@ -518,6 +518,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 			return true, tea.Batch(previous, next)
 		}
 		d.probeInput = now
+		editing := d.burst == commandText
 		d.burst = m.extendBurst(msg)
 		d.early = append(d.early, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok {
@@ -528,8 +529,16 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 				return true, m.replayDraftInput(false)
 			}
 			switch k.String() {
-			case "esc", "ctrl+c", "end":
+			case "ctrl+c":
 				return true, m.replayDraftInput(false)
+			case "esc", "end":
+				if !editing {
+					return true, m.replayDraftInput(false)
+				}
+				// Keep the edit in order for collectDraft. If the terminal
+				// never replies, navigation replay would treat it as a quit
+				// and stage only the suffix. Reject that partial draft too.
+				d.invalid = true
 			}
 		}
 		if d.shortcutPending && d.burst == commandText {

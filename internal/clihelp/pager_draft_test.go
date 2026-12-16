@@ -184,6 +184,7 @@ func TestHelpDraftNavigationHandoff(t *testing.T) {
 		queued bool
 	}{
 		{"queued Escape", tea.KeyPressMsg{Code: tea.KeyEscape}, true},
+		{"queued End", tea.KeyPressMsg{Code: tea.KeyEnd}, true},
 		{"queued q", tea.KeyPressMsg{Code: 'q', Text: "q"}, true},
 		{"Escape after fallback", tea.KeyPressMsg{Code: tea.KeyEscape}, false},
 	} {
@@ -293,6 +294,34 @@ func TestHelpDraftUnknownEditBeforeReply(t *testing.T) {
 		m.Update(tea.CursorPositionMsg{})
 		if !d.invalid {
 			t.Fatalf("ignored %T inside a pending draft", edit)
+		}
+	}
+}
+
+func TestHelpDraftQuitKeyInsideCommand(t *testing.T) {
+	for _, code := range []rune{tea.KeyEnd, tea.KeyEscape} {
+		for _, reply := range []bool{true, false} {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+			m.draft = d
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+			m.Update(tea.KeyPressMsg{Code: code})
+			m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+			if d.probeDone || m.quitting {
+				t.Fatalf("key %d split an unconfirmed command", code)
+			}
+			if reply {
+				m.Update(tea.CursorPositionMsg{})
+			} else {
+				d.probeInput = time.Now().Add(-probeInputIdle)
+				m.Update(draftProbeExpired{})
+			}
+			if !m.quitting || !d.invalid || d.enabled != reply {
+				t.Fatalf("key %d, reply=%v: quitting=%v invalid=%v enabled=%v", code, reply, m.quitting, d.invalid, d.enabled)
+			}
 		}
 	}
 }
