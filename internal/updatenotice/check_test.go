@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -47,22 +48,26 @@ func TestCheckInstallationGuidance(t *testing.T) {
 		{"unknown major upgrade", "2.0.0", manualGuidance, "Update to 2.0.0: " + manualGuidance},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				if tc.installed == brewGuidance {
-					return response(caskBody(tc.latest)), nil
+			// Slow cache syncs must not consume the optional notice deadline
+			// in a guidance test. Timeout tests exercise the real deadline.
+			synctest.Test(t, func(t *testing.T) {
+				client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					if tc.installed == brewGuidance {
+						return response(caskBody(tc.latest)), nil
+					}
+					return response(releaseBody(tc.latest)), nil
+				})}
+				directory := privateCacheDirectory(t)
+				now := time.Now()
+				guidance := func(string) string { return tc.installed }
+				if got := check(context.Background(), "1.40.1", directory, now, client, guidance); got != tc.want {
+					t.Fatalf("notice = %q; want %q", got, tc.want)
 				}
-				return response(releaseBody(tc.latest)), nil
-			})}
-			directory := privateCacheDirectory(t)
-			now := time.Now()
-			guidance := func(string) string { return tc.installed }
-			if got := check(context.Background(), "1.40.1", directory, now, client, guidance); got != tc.want {
-				t.Fatalf("notice = %q; want %q", got, tc.want)
-			}
-			// Later notices must retain the same guidance after throttling expires.
-			if got := check(context.Background(), "1.40.1", directory, now.Add(noticeInterval), client, guidance); got != tc.want {
-				t.Fatalf("repeat notice = %q; want %q", got, tc.want)
-			}
+				// Later notices must retain the same guidance after throttling expires.
+				if got := check(context.Background(), "1.40.1", directory, now.Add(noticeInterval), client, guidance); got != tc.want {
+					t.Fatalf("repeat notice = %q; want %q", got, tc.want)
+				}
+			})
 		})
 	}
 }
