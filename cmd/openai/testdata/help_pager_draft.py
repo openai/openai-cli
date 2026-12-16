@@ -56,7 +56,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                         HISTFILE="/dev/null"))
         raw = bytearray()
         answered_cursor = 0
-        manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline")
+        manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
+                                "late-navigation", "split-navigation")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -93,7 +94,25 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             assert b"START HERE" in raw
             auto_cursor = False
             queries = raw.count(cursor)
-            if kind in ("split-command", "probe-deadline"):
+            if kind == "late-navigation":
+                expected = b"git status"
+                time.sleep(.5)
+                os.write(fd, b"g")
+                time.sleep(.05)
+                os.write(fd, b"\x1b")
+                time.sleep(.45)
+                os.write(fd, expected)
+                time.sleep(.1)
+                os.write(fd, position)
+            elif kind == "split-navigation":
+                expected = b"git status"
+                time.sleep(1.75)
+                os.write(fd, b"gq")
+                time.sleep(.15)
+                os.write(fd, position[:4])
+                time.sleep(.2)
+                os.write(fd, position[4:] + expected)
+            elif kind in ("split-command", "probe-deadline"):
                 # The first '[' may be the start of either the shell command
                 # or a cursor report. Only the next read disambiguates it.
                 expected = b"[[ -d .git ]] && git status"
@@ -244,7 +263,6 @@ if group == "draft":
                  "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
         check(case)
 elif group == "handoff":
-    check("silent-escape", b"g", gap=.45, edit_after_reply=b"git status")
     check("silent-escape", gap=.12, edit_after_reply=b"q")
     check("silent-escape", gap=.7, edit_after_reply=b"q")
     for gap in (.35, .55, .7):
@@ -253,8 +271,12 @@ elif group == "handoff":
         check("silent-escape", gap=gap, edit_after_reply=b"[[ -d .git ]] && git status")
     check("late-admission", gap=.9)
     check("late-admission")
+elif group == "navigation":
+    check("silent-escape", b"g", gap=.45, edit_after_reply=b"git status")
     check("split-command")
     check("probe-deadline")
+    check("late-navigation")
+    check("split-navigation")
 elif group == "editing":
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.

@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -107,11 +108,18 @@ func (r *helpDraftInput) expireProbe(remaining time.Duration, waitForReply bool)
 		r.probeEscape = escapeDelivered
 		return 0, true
 	}
+	// Replaying queued keys can start the handoff. Leave any partial
+	// report intact until we know whether normal navigation will resume.
+	return 0, false
+}
+
+func (r *helpDraftInput) resumeNavigation() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	// A late admission reply must not satisfy the final handoff query.
 	r.cursorMatched = 0
 	r.probeEscape = escapePending
 	r.probing = false
-	return 0, false
 }
 
 // Even before draft admission, a cooperating shell can recover text read
@@ -411,6 +419,28 @@ func (d *helpDraft) appendText(text string) {
 type draftProbeExpired struct{}
 type checkDraftInput struct{}
 
+// A quit key following navigation belongs to the pager that was visible
+// when the user pressed it. A later report cannot turn it into a draft.
+func (m *helpPager) quitsDuringProbe(v tea.KeyPressMsg) bool {
+	switch v.String() {
+	case "esc", "ctrl+c", "end":
+		return true
+	case "q", "Q", "G":
+		// Keep literal letters in queued command text, e.g. "git request".
+		keys := m.viewport.KeyMap
+		for _, msg := range m.draft.early {
+			k, ok := msg.(tea.KeyPressMsg)
+			if !ok || k.String() != "g" && k.String() != "home" &&
+				!key.Matches(k, keys.Up, keys.Down, keys.PageUp, keys.PageDown,
+					keys.HalfPageUp, keys.HalfPageDown, keys.Left, keys.Right) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // Queue early text until the first cursor report selects the interactive mode.
 // A terminal without cursor reports keeps the ordinary navigation key bindings.
 func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
@@ -449,9 +479,12 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if len(d.early) == 0 && !startsHelpDraft(v) {
 			return false, nil
 		}
+		quit := m.quitsDuringProbe(v)
 		d.probeInput = time.Now()
 		d.early = append(d.early, v)
-		return true, nil
+		if !quit {
+			return true, nil
+		}
 	default:
 		return false, nil
 	}
@@ -463,6 +496,9 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		}
 	}
 	d.early = nil
+	if !d.enabled && !m.quitting {
+		d.input.resumeNavigation()
+	}
 	return true, tea.Batch(cmds...)
 }
 

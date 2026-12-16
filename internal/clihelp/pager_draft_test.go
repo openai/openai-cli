@@ -189,6 +189,45 @@ func TestHelpDraftNavigationHandoff(t *testing.T) {
 	}
 }
 
+func TestHelpDraftReplayKeepsPartialReply(t *testing.T) {
+	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+	d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-3 * time.Second)}
+	m.draft = d
+	if err := m.draw(); err != nil {
+		t.Fatal(err)
+	}
+	d.input.cursorMatched = 4
+	d.early = []tea.Msg{tea.KeyPressMsg{Code: 'g', Text: "g"}, tea.KeyPressMsg{Code: 'q', Text: "q"}}
+	m.Update(draftProbeExpired{})
+	if !m.quitting || d.input.cursorMatched != 4 || d.input.cursorQueries != 2 {
+		t.Fatal("navigation replay lost the initial cursor prefix")
+	}
+	var got []byte
+	for _, b := range []byte("1Rgit status") {
+		got = d.input.forwardByte(got, b)
+	}
+	if string(got) != decodedCursorReply+"git status" {
+		t.Fatalf("cursor suffix reached the next command: %q", got)
+	}
+}
+
+func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
+	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+	d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+	m.draft = d
+	if err := m.draw(); err != nil {
+		t.Fatal(err)
+	}
+	const command = "git log -q"
+	for _, r := range command {
+		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	m.Update(tea.CursorPositionMsg{})
+	if !d.enabled || string(d.text) != command {
+		t.Fatalf("lost queued text: %q", d.text)
+	}
+}
+
 func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 	for _, tc := range []struct {
 		name           string

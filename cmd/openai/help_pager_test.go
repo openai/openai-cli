@@ -145,7 +145,7 @@ func TestMainHelpPagerZshDraft(t *testing.T) {
 	}
 	// Each scenario owns its shell, PTY and home. Keep the intentional
 	// terminal delays in one group off the critical path of the others.
-	for _, group := range []string{"draft", "handoff", "editing"} {
+	for _, group := range []string{"draft", "handoff", "editing", "navigation"} {
 		t.Run(group, func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
