@@ -109,11 +109,11 @@ func TestHelpDraftProbeTimesOutLoneEscape(t *testing.T) {
 	m.draft = &helpDraft{input: input, probeStart: time.Now().Add(-time.Second)}
 	input.beginProbe()
 	input.cursorMatched = 1
-	input.lastRead = time.Now().Add(-350 * time.Millisecond)
+	input.lastRead = time.Now().Add(100*time.Millisecond - probeEscapeTimeout)
 	if retry, _ := input.expireProbe(time.Second, true); retry <= 0 || retry > 100*time.Millisecond {
 		t.Fatalf("expected another check at the Escape deadline, got %v", retry)
 	}
-	input.lastRead = time.Now().Add(-500 * time.Millisecond)
+	input.lastRead = time.Now().Add(-probeEscapeTimeout)
 	input.cursorMatched = 2
 	m.Update(draftProbeExpired{})
 	if m.draft.probeDone || m.quitting {

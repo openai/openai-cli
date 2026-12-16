@@ -227,7 +227,7 @@ elif group == "handoff":
     check("silent-escape", gap=.7, edit_after_reply=b"q")
     for gap in (.35, .55, .7):
         check("silent-escape", gap=gap, edit_after_reply=b"git status")
-    for gap in (.35, .55):
+    for gap in (.35, .55, .7):
         check("silent-escape", gap=gap, edit_after_reply=b"[[ -d .git ]] && git status")
     check("late-admission", gap=.9)
     check("late-admission")

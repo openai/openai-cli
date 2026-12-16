@@ -69,9 +69,9 @@ func (r *helpDraftInput) beginProbe() {
 	r.cursorQueries = 1
 }
 
-// A lone ESC can start a fragmented position report. Give it time to do so,
-// but leave room for the mouse handoff before the next shell command.
-const probeEscapeTimeout = 450 * time.Millisecond
+// A lone ESC can start a fragmented position report. Allow a 400 ms split
+// plus a probe interval for scheduling before starting the shell handoff.
+const probeEscapeTimeout = 600 * time.Millisecond
 
 // A delayed byte may start the rest of a cursor report. Keep the key decision
 // until the whole report matches or we must replay the prefix as literal text.
