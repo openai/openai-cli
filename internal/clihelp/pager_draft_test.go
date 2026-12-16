@@ -300,6 +300,50 @@ func TestHelpDraftBurstAcrossNavigationDeadline(t *testing.T) {
 	}
 }
 
+func TestHelpDraftAutomaticExitDuringBurst(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		exit tea.Msg
+	}{
+		{"wheel", tea.MouseWheelMsg{Button: tea.MouseWheelDown}},
+		{"resize", tea.WindowSizeMsg{Width: 80, Height: 10}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, tick := range []bool{false, true} {
+				m := newHelpPager("one\ntwo\nthree\nfour\n", 80, 3)
+				d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+				m.draft = d
+				if err := m.draw(); err != nil {
+					t.Fatal(err)
+				}
+				keys := func(text string) {
+					for _, r := range text {
+						m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+					}
+				}
+				keys("jq")
+				_, cmd := m.Update(tc.exit)
+				if !m.quitting || cmd == nil {
+					t.Fatal("did not reach the bottom")
+				}
+				keys(" . response.json")
+				m.Update(navigationIdle{})
+				if d.typed || len(d.text) != 0 || d.input.waiting {
+					t.Fatalf("handoff started inside an unconfirmed burst: %q", d.text)
+				}
+				d.probeInput = time.Now().Add(-probeInputIdle)
+				if tick {
+					m.Update(navigationIdle{})
+				}
+				keys("pwd")
+				if !d.input.waiting || d.invalid || string(d.text) != "pwd" {
+					t.Fatalf("tick=%v waiting=%v invalid=%v text=%q", tick, d.input.waiting, d.invalid, d.text)
+				}
+			}
+		})
+	}
+}
+
 func TestHelpDraftReplayKeepsPartialReply(t *testing.T) {
 	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
 	d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now().Add(-3 * time.Second)}

@@ -658,6 +658,33 @@ func (m *helpPager) startDraft(text string) tea.Cmd {
 	return m.leave()
 }
 
+// A navigation exit already discarded the prefix. Ignore the rest of the
+// same burst without reading past a subsequent shell edit.
+func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
+	d := m.draft
+	now := time.Now()
+	left := probeInputIdle - now.Sub(d.probeInput)
+	switch v := msg.(type) {
+	case navigationIdle:
+		if left > 0 {
+			return nextNavigationIdle(left)
+		}
+		return m.finishDraftInput()
+	case tea.KeyPressMsg, tea.PasteMsg, uv.UnknownEvent, uv.UnknownCsiEvent, uv.UnknownSs3Event:
+		if k, ok := v.(tea.KeyPressMsg); ok && k.String() == "ctrl+c" {
+			m.interrupted = true
+			return m.finishDraftInput()
+		}
+		if left <= 0 {
+			// The first key of a new edit can beat the idle timer.
+			start := m.finishDraftInput()
+			return tea.Batch(start, m.collectDraft(msg))
+		}
+		d.probeInput = now
+	}
+	return nil
+}
+
 func (m *helpPager) finishDraftInput() tea.Cmd {
 	d := m.draft
 	d.started = time.Now()

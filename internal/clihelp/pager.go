@@ -318,6 +318,9 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.collectDraft(message)
 	}
 	if m.quitting {
+		if m.draft != nil && m.writeErr == nil {
+			return m, m.finishUnconfirmedBurst(message)
+		}
 		switch msg := message.(type) {
 		case finishHelpReader:
 			if time.Since(m.lastInput) >= helpReaderIdle || time.Since(m.stoppedAt) >= 50*time.Millisecond {
@@ -511,9 +514,16 @@ func (m *helpPager) leave() tea.Cmd {
 	if m.writeErr != nil {
 		return tea.Quit
 	}
-	// The probe selects navigation or draft keys. Either way, zsh owns
-	// everything after quit, including keys still queued for replay.
-	if m.draft != nil {
+	if d := m.draft; d != nil {
+		// Reaching the bottom (including by resize or scroll) can end
+		// navigation in the middle of an unconfirmed command. Wait to
+		// request the handoff until that burst has finished.
+		if m.finished && !d.enabled && len(d.early) > 0 && !m.interrupted {
+			d.early = nil
+			if left := probeInputIdle - time.Since(d.probeInput); left > 0 {
+				return nextNavigationIdle(left)
+			}
+		}
 		return m.finishDraftInput()
 	}
 	return checkHelpReaderIdle()
