@@ -368,38 +368,58 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 		r.control = append(r.control, draftCursorReply[:r.cursorMatched]...)
 		r.cursorMatched = 0
 	}
-	if len(r.control) > 0 && len(r.control) < 64 && b >= '0' && b <= '~' {
+	if len(r.control) > 0 && len(r.control) < 64 && b >= ' ' && b <= '~' {
 		r.control = append(r.control, b)
-		if b < 0x40 {
+		// SS3 has optional decimal modifiers and a single graphic
+		// character. CSI accepts both parameters and intermediates.
+		ss3 := r.control[1] == 'O'
+		if ss3 && b >= '0' && b <= '9' {
 			return out
 		}
-		// Use Tea's decoder to distinguish real keys from shell text
-		// following a separate Escape, such as "[[ -d .git ]]".
-		if r.probeEscape == escapeSeparate {
-			var decoder uv.EventDecoder
+		var decoder uv.EventDecoder
+		if !ss3 && b < 0x40 {
+			// URxvt uses an otherwise intermediate '$' as a final
+			// byte for shifted keys. Let the pinned decoder decide.
+			if b != '$' {
+				return out
+			}
 			n, event := decoder.Decode(r.control)
-			// At navigation idle, ESC followed by OF may be End or the
-			// start of OFFLINE. Keep that decision across reads. During
-			// an edit, every recognized SS3 key (including F3) stays intact.
-			idle := !r.editing && (r.waiting || r.escapeStarted.Sub(r.probeDataAt) >= probeInputIdle)
-			if k, ok := event.(uv.KeyPressEvent); ok && r.control[1] == 'O' && idle {
-				if time.Since(r.escapeStarted) >= probeInputIdle {
-					// Treat it as a key unless printable text follows.
-					// A paste delimiter can also flush this prefix.
-					r.probeEscape = escapePending
-					r.ss3Key, r.ss3At = tea.KeyPressMsg(k), time.Now()
-					return out
-				}
-				if k.Code >= uv.KeyF1 && k.Code <= uv.KeyF63 {
+			if _, key := event.(uv.KeyPressEvent); !key || n != len(r.control) {
+				return out
+			}
+			r.probeEscape = escapePending
+		}
+		idle := !r.editing && (r.waiting || r.probeDataAt.IsZero() || r.escapeStarted.Sub(r.probeDataAt) >= probeInputIdle)
+		// At idle, [[ can start a shell conditional. In an edit, Linux
+		// console F1–F5 need one more byte even though CSI ends at '['.
+		if !idle && string(r.control) == "\x1b[[" {
+			r.probeEscape = escapePending
+			return out
+		}
+		// Preserve complete controls, including key releases and combined
+		// events such as Shift+F3 with a cursor position. During an edit
+		// Tea also needs unknown controls so it can reject the draft.
+		if r.probeEscape == escapeSeparate {
+			n, event := decoder.Decode(r.control)
+			if n != len(r.control) {
+				return r.releaseCursorPrefix(out)
+			}
+			switch e := event.(type) {
+			case uv.UnknownCsiEvent, uv.UnknownSs3Event, uv.UnknownEvent:
+				if idle {
 					return r.releaseCursorPrefix(out)
 				}
-			}
-			switch event.(type) {
-			case uv.KeyPressEvent, uv.MouseEvent:
-				if n == len(r.control) {
+			case uv.KeyPressEvent:
+				// Once ESC is separate, OF may be End or the start
+				// of OFFLINE. Defer every idle SS3 key on that same
+				// boundary, regardless of the length of the pause.
+				if ss3 && idle {
 					r.probeEscape = escapePending
+					r.ss3Key, r.ss3At = tea.KeyPressMsg(e), time.Now()
+					return out
 				}
 			}
+			r.probeEscape = escapePending
 		}
 		return r.releaseCursorPrefix(out)
 	}
@@ -1053,7 +1073,7 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 	}
 	switch v := msg.(type) {
 	case tea.CursorPositionMsg:
-		if d.input.receivedReply() && !d.pasteActive {
+		if v.X == 0 && v.Y == 0 && d.input.receivedReply() && !d.pasteActive {
 			d.settled = true
 			return tea.Quit
 		}

@@ -544,7 +544,10 @@ elif group == "editing":
     check("held-escape")
     check("held-escape", gap=.27)
 elif group == "edit-keys":
-    check("split-rejected", b"\x1b", edit_after_reply=b"ORpwd")
+    for key in (b"OR", b"[1;2R", b"[1;5R", b"[99~", b"[[A", b"OZ"):
+        check("split-rejected", b"\x1b", edit_after_reply=key + b"pwd")
+    check("split-rejected", b"\x1b[[", edit_after_reply=b"Epwd")
+    check("silent-escape", position, gap=.12, edit_after_reply=b"OFFLINE=1 echo hi")
     check("held-escape", b"OFFLINE=1", gap=.35)
     for cut in (0, 1, 2):
         check("silent-escape", position, gap=.35, edit_after_reply=b"OFFLINE=1 echo hi", split_at=cut)

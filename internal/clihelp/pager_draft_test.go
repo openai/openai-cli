@@ -25,7 +25,7 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 		{"wheel up", "[<64;1;1M", "\x1b[<64;1;1M"},
 		{"page down", "[6~", "\x1b[6~"},
 		{"modified arrow", "[1;5D", "\x1b[1;5D"},
-		{"application cursor", "OB", "\x1bOB"},
+		{"application cursor", "OB" + draftCursorReply, "\x1bOB" + decodedCursorReply},
 		{"shell assignment", "OPENAI_BASE_URL=x", encodedEscape + "OPENAI_BASE_URL=x"},
 		{"almost a cursor report", "[1;1x", encodedEscape + "[1;1x"},
 		{"split cursor report", draftCursorReply[1:], decodedCursorReply},
@@ -70,6 +70,32 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHelpDraftSS3AtEscapeBoundary(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, gap := range []time.Duration{
+			uv.DefaultEscTimeout - time.Millisecond, uv.DefaultEscTimeout,
+			120 * time.Millisecond, probeInputIdle - time.Millisecond, probeInputIdle,
+		} {
+			for _, name := range []string{"OFFLINE", "OPENAI", "ORANGE", "OBJC"} {
+				r := &helpDraftInput{enabled: true}
+				r.frame([]byte("\x1b"))
+				time.Sleep(gap)
+				var got []byte
+				for _, b := range []byte(name) {
+					got = append(got, r.frame([]byte{b})...)
+				}
+				want := encodedEscape + name
+				if gap < uv.DefaultEscTimeout {
+					want = "\x1b" + name
+				}
+				if string(got) != want {
+					t.Fatalf("gap %v: got %q, want %q", gap, got, want)
+				}
+			}
+		}
+	})
 }
 
 func TestHelpDraftDelayedSS3(t *testing.T) {
@@ -991,8 +1017,19 @@ func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 	}
 }
 
-// The terminal and user share the same input stream. The raw paste can contain
-// control-like text, and either paste delimiter can be split by the transport.
+func TestHelpDraftConditionalAfterIdleEscape(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &helpDraftInput{enabled: true, waiting: true, cursorQueries: 1}
+		at := time.Now()
+		r.frame([]byte("\x1b"))
+		time.Sleep(270 * time.Millisecond)
+		const command = "[[ -d .git ]]"
+		if got := string(r.frame([]byte(command))); got != encodedEscape+command || r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != at {
+			t.Fatalf("lost Escape or changed conditional: %q", got)
+		}
+	})
+}
+
 func TestHelpDraftAdmittedEscapeTiming(t *testing.T) {
 	for _, tc := range []struct {
 		next, want string
@@ -1000,13 +1037,20 @@ func TestHelpDraftAdmittedEscapeTiming(t *testing.T) {
 	}{
 		{"j", "\x1bj", false},
 		{"j", encodedEscape + "j", true},
-		{"[[ -d .git ]]", encodedEscape + "[[ -d .git ]]", true},
+		{"[[A", "\x1b[[A", true}, // Linux console F1
 		{"[1;1R", decodedCursorReply, true},
 		{"[B", "\x1b[B", true},
 		{"[<64;1;1M", "\x1b[<64;1;1M", true},
 		{"[3~", "\x1b[3~", true},
 		{"OA", "\x1bOA", true},
 		{"OR", "\x1bOR", true},
+		{"[1;2R", "\x1b[1;2R", true},     // Shift+F3 and position
+		{"[1;2:3D", "\x1b[1;2:3D", true}, // key release
+		{"[3$", "\x1b[3$", true},         // URxvt Shift+Delete
+		{"[?1;2$y", "\x1b[?1;2$y", true}, // mode report
+		{"[I", "\x1b[I", true},           // focus
+		{"[99~", "\x1b[99~", true},       // unknown editing key
+		{"O?", "\x1bO?", true},
 		{"[200~text" + pasteCloser, pasteOpener + pasteCloser, true},
 		{"[1;" + pasteOpener + "x" + pasteCloser + "y", encodedEscape + "[1;" + pasteOpener + pasteCloser + "y", true},
 	} {
@@ -1064,6 +1108,8 @@ func TestHelpDraftSplitMouseWithoutQuery(t *testing.T) {
 	}
 }
 
+// The terminal and user share the same input stream. The raw paste can contain
+// control-like text, and either paste delimiter can be split by the transport.
 func TestHelpDraftFramesFragmentedPaste(t *testing.T) {
 	reply := draftCursorReply
 	paste := "first\nsecond 👩‍💻" + reply
