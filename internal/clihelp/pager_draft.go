@@ -119,13 +119,10 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	r := d.input
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d.invalid && r.continuesEdit(d.probeInput, time.Now()) {
+	if r.continuesEdit(d.probeInput, time.Now()) {
 		return probeInputIdle
 	}
 	last := r.probeDataAt
-	if r.cursorQueries == 0 && r.cursorMatched == 1 && r.escapeStarted.After(last) {
-		last = r.escapeStarted
-	}
 	if last.After(d.probeInput) && last.Sub(d.probeInput) < probeInputIdle {
 		d.probeInput = time.Now()
 		return probeInputIdle
@@ -133,14 +130,19 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	return 0
 }
 
-// A gap inside a character or a paste delimiter is not a new edit. Keep
-// the first byte's time until the decoder has delivered the complete event.
+// A gap inside a character, key or paste delimiter is not a new edit.
+// Keep the first byte's time through the delivery of the complete event.
 // Caller holds r.mu.
 func (r *helpDraftInput) continuesEdit(last, now time.Time) bool {
 	if len(r.utf8Tail) > 0 && r.utf8At.Sub(last) < probeInputIdle {
 		return true
 	}
-	if len(r.pending) > 0 && r.pendingAt.Sub(last) < probeInputIdle {
+	if r.probeEscape != escapeDelivered && r.escapeStarted.Sub(last) < probeInputIdle {
+		if len(r.control) > 0 || r.cursorMatched > 1 || r.cursorMatched == 1 && now.Sub(r.escapeStarted) < probeEscapeTimeout {
+			return true
+		}
+	}
+	if len(r.pending) > 0 && r.pendingAt.Sub(last) < probeInputIdle && !r.loneEscapeExpired(now) {
 		return true
 	}
 	if len(r.pastes) > 0 && r.pastes[0].start.Sub(last) < probeInputIdle {
@@ -155,6 +157,14 @@ func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
 	r := d.input
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if d.enabled {
+		// A terminal that answered admission may ignore the next query.
+		// Keep the prefix for a delayed reply or paste during handoff.
+		if r.loneEscapeExpired(time.Now()) {
+			return 0, true
+		}
+		return probeInputIdle, false
+	}
 	// Allow the full negotiation window while idle. After typing, fall
 	// back to navigation promptly on a terminal that doesn't answer.
 	remaining := 2*time.Second - time.Since(d.probeStart)
@@ -193,20 +203,46 @@ func (r *helpDraftInput) active() bool {
 	return r.enabled || r.probing
 }
 
-func (r *helpDraftInput) enableFraming() {
+func (r *helpDraftInput) enableFraming() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.enabled = true
 	r.probing = false
+	// A read can end with the admission reply followed by ESC or ESC [.
+	// Give the framed reader the same prefix and start time it would have
+	// seen if that key had arrived one read later.
+	if r.cursorQueries == 0 && r.cursorMatched > 0 {
+		r.pending = append(r.pending, draftCursorReply[:r.cursorMatched]...)
+		r.pendingAt, r.pendingSeparate = r.escapeStarted, r.probeEscape == escapeSeparate
+		r.cursorMatched, r.probeEscape = 0, escapePending
+		return r.queryEscape()
+	}
+	return nil
 }
 
 func (r *helpDraftInput) requestReply() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.waiting = true
+	return r.queryCursor()
+}
+
+// Caller holds r.mu. The reply follows the rest of any queued paste.
+func (r *helpDraftInput) queryEscape() error {
+	if len(r.pending) == 1 && !r.inPaste && !r.waiting {
+		return r.queryCursor()
+	}
+	return nil
+}
+
+func (r *helpDraftInput) queryCursor() error {
 	r.cursorQueries++
 	_, err := io.WriteString(r.output, draftCursorQuery)
 	return err
+}
+
+func (r *helpDraftInput) loneEscapeExpired(now time.Time) bool {
+	return !r.inPaste && len(r.pending) == 1 && now.Sub(r.pendingAt) >= probeEscapeTimeout
 }
 
 // Withhold partial paste delimiters from Tea's escape-key timeout. A slow
@@ -264,6 +300,9 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 			continue
 		}
 		prefix := r.pending
+		if len(prefix) > 0 && r.cursorMatched == 0 && len(r.control) == 0 {
+			r.escapeStarted = r.pendingAt
+		}
 		if len(prefix) > 0 && (r.pendingSeparate || len(prefix) == 1 && (b == 0x1b || b == 3)) {
 			if len(prefix) > 1 || b == 'O' {
 				// It may still be a complete cursor report, CSI or SS3 key.
@@ -307,6 +346,13 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 	// Keep CSI and SS3 together through their final byte. This also covers
 	// SGR mouse reports when there is no outstanding cursor query.
 	if r.cursorMatched == 1 && b == 'O' {
+		// At navigation idle the user can start a command like OFFLINE=1.
+		// Do not consume OF as SS3 End after a separate quit. During an
+		// edit keep recognizing SS3 keys, even across a slow read.
+		idle := r.probing && !r.waiting && r.escapeStarted.Sub(r.probeDataAt) >= probeInputIdle
+		if r.probeEscape == escapeDelivered || idle && r.probeEscape == escapeSeparate && time.Since(r.escapeStarted) >= probeInputIdle {
+			return append(r.releaseCursorPrefix(out), b)
+		}
 		r.control = append(r.control, '\x1b', 'O')
 		r.cursorMatched = 0
 		return out
@@ -339,7 +385,7 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 		}
 		return r.releaseCursorPrefix(out)
 	}
-	if r.cursorMatched == 1 && b == draftCursorReply[0] && r.probeEscape == escapePending {
+	if r.cursorMatched == 1 && (b == 0x1b || b == 3) && r.probeEscape == escapePending {
 		r.probeEscape = escapeSeparate
 	}
 	out = r.releaseCursorPrefix(out)
@@ -353,6 +399,12 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 // A mismatching key or a paste opener rules out the pending cursor report.
 func (r *helpDraftInput) releaseCursorPrefix(out []byte) []byte {
 	prefix := r.control
+	// After admission there is no probe key tracker. Preserve the time
+	// of a split editing key, excluding mouse reports and separate Escape.
+	if r.enabled && len(prefix) > 0 && r.probeEscape == escapePending &&
+		!bytes.HasPrefix(prefix, []byte("\x1b[<")) && !r.escapeStarted.After(r.lastRead) {
+		r.fragmentStart, r.fragmentEnd = r.escapeStarted, time.Now()
+	}
 	if r.cursorMatched > 0 {
 		prefix = []byte(draftCursorReply[:r.cursorMatched])
 	}
@@ -451,22 +503,35 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 			r.probeEscape = escapeSeparate
 		}
 		// Bracketed paste is still disabled. Frame only the admission reply.
+		var continuedAt time.Time
+		if (len(r.control) > 0 || r.cursorMatched > 0) && r.probeEscape != escapeDelivered {
+			continuedAt = r.escapeStarted
+		}
 		afterReply := false
 		for _, b := range buf[:n] {
 			queries, size := r.cursorQueries, len(framed)
 			framed = r.forwardByte(framed, b)
 			if queries > r.cursorQueries {
+				continuedAt = time.Time{}
 				r.probeKeys.Reset()
 				afterReply = !r.waiting
 			} else {
 				keys := framed[size:]
 				if bytes.HasPrefix(keys, []byte(encodedEscape)) {
+					continuedAt = time.Time{}
 					// A later byte proved a held ESC was a key. The delay
 					// belongs to the terminal, not to the user's typing.
 					r.trackProbeKeys(keys[:len(encodedEscape)], r.escapeStarted, afterReply)
 					keys = keys[len(encodedEscape):]
 				}
 				r.trackProbeKeys(keys, now, afterReply)
+				// A split report alone is not typing. If this read
+				// completes a key or also carries text, keep it with
+				// the burst that owned the interrupted sequence.
+				if !continuedAt.IsZero() && r.probeDataAt == now {
+					r.fragmentStart, r.fragmentEnd = continuedAt, now
+					continuedAt = time.Time{}
+				}
 				if b == 0x1b && r.cursorMatched == 1 {
 					r.escapeStarted = now
 				}
@@ -475,15 +540,10 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	} else {
 		framed = r.frame(buf[:n])
 	}
-	r.lastRead = now
+	r.lastRead = time.Now()
 	framed = r.completeUTF8(framed)
-	// Promptly disambiguate an actual Escape key. A terminal queues this
-	// cursor report behind the rest of any paste it is already transmitting.
-	if len(r.pending) == 1 && !r.inPaste && !r.waiting {
-		r.cursorQueries++
-		if _, e := io.WriteString(r.output, draftCursorQuery); e != nil {
-			return 0, e
-		}
+	if e := r.queryEscape(); e != nil {
+		return 0, e
 	}
 	written := copy(buf, framed)
 	r.spill = framed[written:]
@@ -497,18 +557,33 @@ func (r *helpDraftInput) pasteInProgress() bool {
 }
 
 func (r *helpDraftInput) partialInput() bool {
-	// Before admission, bracketed paste is off. A partial cursor report can
-	// be handed to zsh on idle without waiting indefinitely for its suffix.
-	return r.inPaste || len(r.pending) > 0 || len(r.utf8Tail) > 0 || len(r.control) > 0 || !r.probing && r.cursorMatched > 0
+	// Only a committed quit lets zsh resume a tentative cursor report.
+	// Otherwise even ESC [ may still be an editing key such as Left.
+	return r.inPaste || len(r.pending) > 0 || len(r.utf8Tail) > 0 || len(r.control) > 0 ||
+		r.cursorMatched > 0 && r.probeEscape != escapeDelivered
 }
 
 // Tea may still be decoding the last read when the idle tick arrives. Check
 // the reader as well as the event stream and stop it before snapshotting the
 // recovery marker, so a later shell command stays in the tty.
-func (r *helpDraftInput) stopIfIdle() bool {
+func (r *helpDraftInput) stopIfIdle(hasDraft bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.partialInput() || len(r.spill) != 0 || time.Since(r.lastRead) < 200*time.Millisecond {
+	if len(r.spill) != 0 || time.Since(r.lastRead) < probeInputIdle {
+		return false
+	}
+	// With no draft the shell can resume a paste or reply from r1. With
+	// text at stake this could be the start of an editing key, so wait.
+	if !hasDraft {
+		if r.loneEscapeExpired(time.Now()) && r.cursorMatched == 0 && len(r.control) == 0 {
+			r.pending = nil
+			r.cursorMatched, r.probeEscape = 1, escapeDelivered
+		}
+		if r.probing && r.cursorMatched == 1 && time.Since(r.lastRead) >= probeEscapeTimeout {
+			r.probeEscape = escapeDelivered
+		}
+	}
+	if r.partialInput() {
 		return false
 	}
 	r.stopped = true
@@ -784,7 +859,9 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 	d.probeDone = true
 	d.shortcutPending = false
 	if admit {
-		d.input.enableFraming()
+		if m.writeErr = d.input.enableFraming(); m.writeErr != nil {
+			return m.leave()
+		}
 		d.enabled = true
 		if _, m.writeErr = io.WriteString(m.output, "\x1b[?2004h"); m.writeErr == nil {
 			m.writeErr = m.draw()
@@ -942,7 +1019,7 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 			return tea.Quit
 		}
 	case checkDraftInput:
-		if !d.pasteActive && time.Since(d.lastInput) >= 200*time.Millisecond && d.input.stopIfIdle() {
+		if !d.pasteActive && time.Since(d.lastInput) >= probeInputIdle && d.input.stopIfIdle(d.typed && !d.invalid) {
 			d.recovery = d.input.recoveryTag()
 			d.settled = true
 			return tea.Quit

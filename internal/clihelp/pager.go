@@ -362,7 +362,7 @@ func (m *helpPager) navigate(message tea.Msg) (tea.Model, tea.Cmd) {
 	down := false
 	switch msg := message.(type) {
 	case draftProbeExpired:
-		if m.draft != nil && !m.draft.enabled {
+		if m.draft != nil {
 			retry, escape := m.draft.expireProbe()
 			if escape {
 				return m, m.leave()

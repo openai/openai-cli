@@ -62,7 +62,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
                                 "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
                                 "held-escape", "rejected-handoff", "rejected-paste", "navigation-escape",
-                                "shortcut-escape", "early-unicode", "split-navigation-key", "pending-arrow")
+                                "shortcut-escape", "early-unicode", "split-navigation-key", "pending-arrow",
+                                "unconfirmed-key", "reply-escape", "split-handoff-key")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -122,6 +123,27 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
+            elif kind == "unconfirmed-key":
+                # A pause in one key must not split the command, whether
+                # the terminal answered during the shortcut or stayed silent.
+                os.write(fd, b"jq" + edit_before_reply)
+                time.sleep(.35)  # Between edit idle and the lone Escape deadline.
+                os.write(fd, edit_after_reply)
+                if expected_edit:
+                    read_until(lambda: raw.count(cursor) > queries)
+                    os.write(fd, position)
+                expected = expected_edit
+            elif kind == "reply-escape":
+                # No more input, including replies to any subsequent query.
+                os.write(fd, position + b"\x1b")
+                expected = b""
+            elif kind == "split-handoff-key":
+                os.write(fd, b"q")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, b"echo bad" + edit_before_reply)
+                time.sleep(.9)  # Also outlast the lone Escape timeout.
+                os.write(fd, edit_after_reply + b"pwd")
+                expected = b""
             elif kind == "navigation-escape":
                 if edit_before_reply:
                     os.write(fd, position)
@@ -202,15 +224,21 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, b"\x1b")
                 time.sleep(gap)
-                os.write(fd, b"jq" + position + b" . response.json")
-                expected = b"jq . response.json"
+                before = edit_before_reply or b"jq"
+                os.write(fd, before + position + b" . response.json")
+                expected = before + b" . response.json"
             elif kind in ("wheel-before-reply", "expired-edit", "held-escape"):
                 time.sleep(.1)
                 if kind == "wheel-before-reply":
-                    os.write(fd, b"gq")
-                    time.sleep(.05)
-                    os.write(fd, b"\x1b[<64;1;1M")
-                    time.sleep(.2)
+                    if edit_before_reply:
+                        os.write(fd, b"gq" + edit_before_reply)
+                        time.sleep(.35)
+                        os.write(fd, edit_after_reply)
+                    else:
+                        os.write(fd, b"gq")
+                        time.sleep(.05)
+                        os.write(fd, b"\x1b[<64;1;1M")
+                        time.sleep(.2)
                     expected = b"pwd"
                 elif kind == "held-escape":
                     os.write(fd, b"q")
@@ -525,6 +553,15 @@ elif group == "editing":
         check(name, key + b"pwd")
     check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
 elif group == "framing":
+    check("unconfirmed-key", b" . caf\xc3", edit_after_reply=b"\xa9.json")
+    check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"[97u.json")
+    check("unconfirmed-key", b" . file\x1b[9", edit_after_reply=b"7u.json")
+    check("unconfirmed-key", b" . file\x1b[<64;", edit_after_reply=b"1;1M.json")
+    check("unconfirmed-key", position + b"\xc3", edit_after_reply=b"\xa9.json", expected_edit=b"jq\xc3\xa9.json")
+    check("reply-escape")
+    check("split-handoff-key", b"\x1b", edit_after_reply=b"[D")
+    check("split-handoff-key", b"\x1b[", edit_after_reply=b"D")
+    check("split-handoff-key", b"\x1b[1;", edit_after_reply=b"5D")
     check("pending-arrow")
     for key in (b"[B", b"[<64;1;1M", b"[5~", b"OA"):
         check("split-navigation-key", key)
@@ -534,6 +571,11 @@ elif group == "framing":
     check("split-rejected", b"\x1b", edit_after_reply=b"[Dpwd")
     check("split-rejected", b"\x1b", edit_after_reply=b"[3~hello")
     check("split-rejected", b"\x1b[<64;", edit_after_reply=b"55;9M", expected_edit=b"echo bad")
+elif group == "rejection":
+    check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"ODpwd")
+    check("wheel-before-reply", b"\x1b[<64;", edit_after_reply=b"1;1M")
+    check("held-escape", b"OPENAI_BASE_URL=example", gap=.3)
+    check("silent-escape", gap=.35, edit_after_reply=b"OFFLINE=1 echo hi")
     check("split-rejected", b"\x1b[F" + paste_begin + b"prefix\x1b[201;1~",
           edit_after_reply=b"cmd #\x1b]11;abc" + paste_end)
     check("malformed-osc", b"\x1b[F" + paste_begin + b"text\x1b]11;abc" + paste_end)

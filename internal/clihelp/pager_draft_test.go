@@ -55,6 +55,9 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			if got := read("\x1bq"); got != "\x1bq" {
 				t.Fatalf("changed Alt+q to %q", got)
 			}
+			if got := read("\x1b\x03"); got != encodedEscape+"\x03" {
+				t.Fatalf("swallowed interrupt after Escape: %q", got)
+			}
 			if got := read("\x1b"); got != "" {
 				t.Fatalf("prematurely forwarded %q", got)
 			}
@@ -64,6 +67,51 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHelpDraftEscapeInAdmissionRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		defer writer.Close()
+		m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+		r := &helpDraftInput{File: reader, output: io.Discard}
+		m.draft = &helpDraft{input: r, probeStart: time.Now()}
+		if err := m.draw(); err != nil {
+			t.Fatal(err)
+		}
+		sent := time.Now()
+		if _, err := io.WriteString(writer, draftCursorReply+"\x1b"); err != nil {
+			t.Fatal(err)
+		}
+		var buf [128]byte
+		n, err := r.Read(buf[:])
+		if err != nil || string(buf[:n]) != decodedCursorReply || r.cursorMatched != 1 {
+			t.Fatalf("expected reply and held Escape in one read, got %q, %v", buf[:n], err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		m.Update(tea.CursorPositionMsg{})
+		if !m.draft.enabled || r.cursorMatched != 0 || string(r.pending) != "\x1b" || r.pendingAt != sent || r.cursorQueries != 1 {
+			t.Fatal("admission lost the Escape, its timestamp or the follow-up query")
+		}
+		time.Sleep(probeEscapeTimeout - time.Since(sent) - time.Millisecond)
+		if _, cmd := m.Update(draftProbeExpired{}); m.quitting || cmd == nil {
+			t.Fatal("stopped watching Escape before the deadline")
+		}
+		time.Sleep(time.Millisecond)
+		m.Update(draftProbeExpired{})
+		if !m.quitting || !r.waiting {
+			t.Fatal("Escape needed another key to quit")
+		}
+		time.Sleep(probeInputIdle)
+		m.Update(checkDraftInput{})
+		if !m.draft.settled || m.draft.recovery != "r1" {
+			t.Fatalf("lost the tentative prefix: %q", m.draft.recovery)
+		}
+	})
 }
 
 func TestHelpDraftProbeReplaysPartialReportOnce(t *testing.T) {
@@ -94,11 +142,11 @@ func TestHelpDraftIdleHandoffLeavesNextReadForShell(t *testing.T) {
 	defer reader.Close()
 	defer writer.Close()
 	input := &helpDraftInput{File: reader, probing: true, waiting: true, lastRead: time.Now()}
-	if input.stopIfIdle() {
+	if input.stopIfIdle(false) {
 		t.Fatal("stopped before Tea could decode the last read")
 	}
 	input.lastRead = time.Now().Add(-time.Second)
-	if !input.stopIfIdle() {
+	if !input.stopIfIdle(false) {
 		t.Fatal("idle reader did not stop")
 	}
 	if _, err := io.WriteString(writer, "q"); err != nil {
