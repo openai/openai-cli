@@ -161,16 +161,48 @@ func TestMainReadableAPIRecoveryMatchesFailure(t *testing.T) {
 	}{
 		{"unknown", "", "Contact the API provider with the HTTP status below.", "temporarily unavailable", 418, list},
 		{"unimplemented", "", "Check the API address and the operations it supports.", "temporarily unavailable", 501, list},
-		{"rate", "rate_limit_error", "The API is limiting requests.", "billing", 429, list},
+		{"rate with stop", "rate_limit_error", "The API asked this client to stop retrying.", "billing", 429, list},
 		{"quota type without code", "insufficient_quota", "Check your project's billing and limits.", "Wait before", 429, list},
-		{"read timed out", "", "Try fetching the data again in a moment.", "may have received", 504, list},
+		{"read timed out with stop", "", "The API asked this client to stop retrying.", "may have received", 504, list},
 		{"write uncertain", "", "Check its status before trying again.", "Try fetching", 502, create},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payload := `{"error":{"message":"synthetic-private-detail","type":"` + tc.kind + `"}}`
 			got := runMainCommandAPIErrorResponse(t, tc.status, "application/json", payload, tc.command)
+			if strings.Contains(got.stderr, "Wait before trying again.") || strings.Contains(got.stderr, "Try fetching") {
+				t.Fatalf("suggested another attempt after a retry stop: %q", got.stderr)
+			}
 			if !strings.Contains(got.stderr, tc.want) || strings.Contains(got.stderr, tc.omit) || strings.Contains(got.stderr, "synthetic-private-detail") {
 				t.Fatalf("unexpected recovery guidance: %q", got.stderr)
+			}
+		})
+	}
+}
+
+func TestMainDispatchOutputRetryableReads(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusTooManyRequests, "The API is limiting requests.\nWait before trying again."},
+		{http.StatusGatewayTimeout, "The request timed out.\nTry fetching the data again in a moment."},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Retry-After-Ms", "1")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(`{"error":{"message":"synthetic-private-detail"}}`))
+			}))
+			t.Cleanup(server.Close)
+			got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_API_KEY=synthetic-test-key"}, "openai", "--base-url", server.URL, "files", "list")
+			if got.code != 1 || got.stdout != "" || requests.Load() != 3 {
+				t.Fatalf("exit=%d requests=%d stdout=%q", got.code, requests.Load(), got.stdout)
+			}
+			if !strings.Contains(got.stderr, tc.want) || strings.Contains(got.stderr, "stop retrying") || strings.Contains(got.stderr, "synthetic-private-detail") {
+				t.Fatalf("unexpected advice after a temporary failure: %q", got.stderr)
 			}
 		})
 	}

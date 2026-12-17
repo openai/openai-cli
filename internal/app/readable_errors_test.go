@@ -100,6 +100,76 @@ func TestReadableAPIErrorSummaryDoesNotEchoResponseDetails(t *testing.T) {
 	}
 }
 
+func TestReadable429Guidance(t *testing.T) {
+	const wait = "Wait before trying again."
+	const inactive = "Check billing for the selected organization and project."
+	const key = "Check the spending limit for this API key."
+	const stop = "The API asked this client to stop retrying."
+	for _, test := range []struct {
+		name, code, kind, directive, want string
+	}{
+		{"inactive", "billing_not_active", "billing_not_active", "false", inactive},
+		{"inactive without a directive", "billing_not_active", "billing_not_active", "", inactive},
+		{"key cap", "api_key_spend_limit_exceeded", "insufficient_quota", "false", key},
+		{"key cap without a directive", "api_key_spend_limit_exceeded", "insufficient_quota", "", key},
+		{"type alone", "synthetic-private-code", "billing_not_active", "", wait},
+		{"stop with delay", "rate_limit_exceeded", "rate_limit_error", "false", stop},
+		{"unknown stop", "synthetic-private-code", "synthetic-private-type", "false", stop},
+		{"credit", "credit_balance_exhausted", "insufficient_quota", "false", "Check your project's billing and limits."},
+		{"temporary", "rate_limit_exceeded", "rate_limit_error", "", wait},
+		{"positive directive", "rate_limit_exceeded", "rate_limit_error", "true", wait},
+		{"invalid directive", "rate_limit_exceeded", "rate_limit_error", "FALSE", wait},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			headers := http.Header{"X-Request-Id": {"req_synthetic"}, "Retry-After": {"30"}}
+			if test.directive != "" {
+				headers.Set("X-Should-Retry", test.directive)
+			}
+			err := &openai.Error{
+				StatusCode: http.StatusTooManyRequests, Code: test.code, Type: test.kind,
+				Message: "synthetic-private-message", Response: &http.Response{Header: headers},
+			}
+			var out bytes.Buffer
+			require.NoError(t, ShowCommandError(readableErrorTestCommand(t), err, &out))
+			message := out.String()
+			require.Contains(t, message, test.want)
+			require.Equal(t, test.want == wait, strings.Contains(message, wait))
+			require.Contains(t, message, "HTTP 429")
+			require.Contains(t, message, "Request ID: req_synthetic")
+			require.NotContains(t, message, "synthetic-private")
+		})
+	}
+}
+
+func TestReadableFetchRetryGuidance(t *testing.T) {
+	const stop = "The API asked this client to stop retrying."
+	const fetch = "Try fetching the data again in a moment."
+	for _, test := range []struct {
+		method          string
+		status          int
+		directive, want string
+	}{
+		{"GET", 500, "false", stop},
+		{"GET", 503, "false", stop},
+		{"HEAD", 502, "false", stop},
+		{"OPTIONS", 408, "false", stop},
+		{"GET", 504, "false", stop},
+		{"GET", 500, "", fetch},
+		{"GET", 503, "FALSE", fetch},
+		{"POST", 503, "false", "The API may have received the request."},
+	} {
+		t.Run(fmt.Sprintf("%s %d %s", test.method, test.status, test.directive), func(t *testing.T) {
+			apierr := &openai.Error{StatusCode: test.status, Request: &http.Request{Method: test.method}}
+			if test.directive != "" {
+				apierr.Response = &http.Response{Header: http.Header{"X-Should-Retry": {test.directive}}}
+			}
+			message := readableAPIErrorMessage(readableErrorTestCommand(t), apierr, apierr)
+			require.Contains(t, message, test.want)
+			require.Equal(t, test.want == fetch, strings.Contains(message, fetch))
+		})
+	}
+}
+
 func TestReadableVideosListNotFoundEndpoint(t *testing.T) {
 	const official = "https://api.openai.com/v1/videos"
 	for _, tc := range []struct {

@@ -96,7 +96,8 @@ func TestMainDispatchOutputAPIErrorRequestID(t *testing.T) {
 				}
 			}
 			if strings.Contains(got.stderr, "The API may have received the request.") ||
-				!strings.Contains(got.stderr, "Try fetching the data again in a moment.") {
+				strings.Contains(got.stderr, "Try fetching the data again in a moment.") ||
+				!strings.Contains(got.stderr, "The API asked this client to stop retrying.") {
 				t.Fatalf("request-ID display lost recovery guidance: %q", got.stderr)
 			}
 		})

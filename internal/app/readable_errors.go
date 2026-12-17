@@ -384,8 +384,14 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 			message = readableOrganizationSpendLimitMessage(root, output...)
 		case apierr.Code == "organization_usage_limit_exceeded":
 			message = "Organization usage limit reached.\nCheck your organization's billing and usage limits."
+		case apierr.Code == "billing_not_active":
+			message = "The API reported inactive billing.\nCheck billing for the selected organization and project."
+		case apierr.Code == "api_key_spend_limit_exceeded":
+			message = "The API rejected the request.\nCheck the spending limit for this API key."
 		case quotaLimitError(apierr.Code, apierr.Type):
 			message = "API usage or billing limit reached.\nCheck your project's billing and limits."
+		case apiRetryStopped(apierr):
+			message = "The API asked this client to stop retrying.\nCheck the request and your limits before submitting it again."
 		default:
 			message = "The API is limiting requests.\nWait before trying again."
 		}
@@ -462,6 +468,10 @@ func readableVideosListNotFound(apierr *openai.Error) string {
 	return "Could not list videos at the configured endpoint."
 }
 
+func apiRetryStopped(apierr *openai.Error) bool {
+	return apierr.Response != nil && apierr.Response.Header.Get("X-Should-Retry") == "false"
+}
+
 func apiRetryGuidance(command *cli.Command, apierr *openai.Error) string {
 	if command != nil && command.Name == "complete" && localcommands.ResourceName(command) == "uploads" {
 		return "The upload may already be complete.\nUse files list in the same project to check the name and size before uploading again."
@@ -471,6 +481,9 @@ func apiRetryGuidance(command *cli.Command, apierr *openai.Error) string {
 		request = apierr.Response.Request
 	}
 	if request != nil && (request.Method == http.MethodGet || request.Method == http.MethodHead || request.Method == http.MethodOptions) {
+		if apiRetryStopped(apierr) {
+			return "The API asked this client to stop retrying."
+		}
 		return "Try fetching the data again in a moment."
 	}
 	return "The API may have received the request.\nCheck its status before trying again."
