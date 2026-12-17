@@ -61,7 +61,7 @@ if [[ -o interactive && -o zle && -t 0 && -t 1 && -t 2 && ${TERM-} != dumb ]]; t
     if [[ $KEYS == "$opener" ]]; then
       builtin zle -U "$opener"
     elif (( first < length && length < ${#cursor} )); then
-      # Restore tentative bytes typed on either side of the handoff.
+      # The terminal abandoned the reply. Restore matching bytes typed in zsh.
       builtin zle -U "${sequence[first+1,length]}"
     fi
   }
@@ -94,9 +94,6 @@ if [[ -o interactive && -o zle && -t 0 && -t 1 && -t 2 && ${TERM-} != dumb ]]; t
       '') ;;
       r) [[ $paste == o[12] ]] && first=${paste[2]} ;;
       r[1-5]) first=${report[2]}; frame=${cursor[1,first]}$frame ;;
-      # Only ESC was the quit key. Replay the full fixed prefix, but keep
-      # its printable suffix on mismatch, even if the pager already read it.
-      r1[2-5]) first=1; frame=${cursor[1,${report[3]}]} ;;
       *) return $code ;;
     esac
     # The pager requests its cursor report at 1,1. Ignore only that exact
@@ -170,8 +167,7 @@ if [[ -o interactive && -o zle && -t 0 && -t 1 && -t 2 && ${TERM-} != dumb ]]; t
               fi
               local paste=${marker%%r*}
               local report=${marker#"$paste"}
-              [[ -z $report || $report == r || $report == r[1-5] ||
-                ( -z $paste && $report == r1[2-5] ) ]] || return $code
+              [[ -z $report || $report == r || $report == r[1-5] ]] || return $code
               case $code in
                 0)
                   [[ -z $paste ]] || return $code

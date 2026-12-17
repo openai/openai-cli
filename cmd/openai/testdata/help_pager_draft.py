@@ -14,7 +14,7 @@ import tempfile
 import termios
 import time
 
-binary, zsh, group = sys.argv[1:]
+binary, zsh = sys.argv[1:]
 prompt = b"draft-test % "
 cursor = b"\x1b[6n"
 position = b"\x1b[1;1R"
@@ -22,7 +22,7 @@ paste_begin = b"\x1b[200~"
 paste_end = b"\x1b[201~"
 
 
-def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b"", gap=None, reply_delay=.05):
+def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b""):
     with tempfile.TemporaryDirectory(prefix="help-draft-") as tmp:
         home = Path(tmp)
         launcher = home / "openai"
@@ -32,11 +32,7 @@ def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b
         (home / ".zshrc").write_text("""
 PS1='draft-test %% '
 unsetopt prompt_cr
-# Finish generating the integration before starting the interactive test.
-# A process substitution can keep extra descriptors open in the shell.
-openai @completion zsh --suggestions --suggestions-only > "$HOME/integration.zsh" || exit 1
-source "$HOME/integration.zsh"
-(( $+functions[openai] )) || exit 1
+source <(openai @completion zsh --suggestions --suggestions-only)
 record_buffer() { builtin print -rn -- "$BUFFER" > "$HOME/recorded"; BUFFER=''; : > "$HOME/ready"; }
 zle -N record_buffer
 bindkey '^]' record_buffer
@@ -45,11 +41,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
 """)
         pid, fd = pty.fork()
         if not pid:
-            # The shell deliberately disables draft capture if the caller
-            # owns any of FDs 5-9. Only the new PTY child needs them free.
-            os.closerange(5, 10)
-            rows = 24 if kind == "scroll-navigation" else 34
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 120, 0, 0))
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 120, 0, 0))
             os.execve(zsh, [zsh, "-di"], dict(PATH=tmp + ":/usr/bin:/bin", HOME=tmp, ZDOTDIR=tmp,
                         TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal", LANG="en_US.UTF-8",
                         OPENAI_CLI_MAIN_DISPATCH_PROCESS="1", OPENAI_CLI_NO_UPDATE_CHECK="1",
@@ -57,31 +49,18 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                         HISTFILE="/dev/null"))
         raw = bytearray()
         answered_cursor = 0
-        manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
-                                "late-navigation", "split-navigation", "early-burst", "fallback-edit",
-                                "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
-                                "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
-                                "held-escape", "rejected-handoff", "rejected-paste", "navigation-escape",
-                                "shortcut-escape")
-        auto_cursor = not manual_reply
+        auto_cursor = True
 
         def read_until(predicate):
             nonlocal answered_cursor
             deadline = time.monotonic() + 5
             while not predicate():
                 if time.monotonic() >= deadline:
-                    raise AssertionError(f"{kind}: expected terminal state did not arrive "
-                                         f"(prompts={raw.count(prompt)}, queries={raw.count(cursor)}, "
-                                         f"replies={answered_cursor}, submitted={(home / 'submitted').exists()}, "
-                                         f"pager={b'Scroll or use arrows' in raw})")
+                    raise AssertionError(f"{kind}: expected terminal state did not arrive")
                 if select.select([fd], [], [], .025)[0]:
                     raw.extend(os.read(fd, 65536))
                 while auto_cursor and answered_cursor < raw.count(cursor):
-                    if kind == "type" and answered_cursor == 0:
-                        # A whole reply can arrive after the first 200ms tick.
-                        time.sleep(.32)
-                        os.write(fd, position)
-                    elif kind == "split-admission" and answered_cursor == 0:
+                    if kind == "split-admission" and answered_cursor == 0:
                         os.write(fd, position[:1])
                         time.sleep(.4)
                         os.write(fd, position[1:])
@@ -91,229 +70,12 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
         try:
             read_until(lambda: prompt in raw)
             os.write(fd, b"openai\r")
-            if manual_reply:
-                read_until(lambda: cursor in raw and b"Scroll or use arrows" in raw)
-            else:
-                read_until(lambda: b"Start typing your next command" in raw)
+            read_until(lambda: b"Start typing your next command" in raw)
             assert b"Esc: quit" not in raw
             assert b"START HERE" in raw
             auto_cursor = False
             queries = raw.count(cursor)
-            if kind == "early-burst":
-                time.sleep(.1 if gap is None else gap)
-                os.write(fd, edit_before_reply)
-                time.sleep(reply_delay)
-                os.write(fd, position + edit_after_reply)
-                read_until(lambda: raw.count(cursor) > queries)
-                os.write(fd, position)
-                expected = expected_edit
-            elif kind == "expired-burst":
-                time.sleep(gap)
-                first_write = time.monotonic()
-                os.write(fd, edit_before_reply)
-                if edit_after_reply:
-                    time.sleep(reply_delay)
-                    os.write(fd, edit_after_reply)
-                    gap = (gap, round(time.monotonic() - first_write, 3))
-                read_until(lambda: raw.count(cursor) > queries)
-                expected = b""
-            elif kind == "edit-after-rejection":
-                os.write(fd, b"echo\x1b[F")
-                read_until(lambda: raw.count(cursor) > queries)
-                expected = b"pwd"
-                os.write(fd, expected)
-            elif kind == "navigation-escape":
-                time.sleep(.1)
-                os.write(fd, b"\x1b")
-                time.sleep(.35)
-                os.write(fd, b"jq")
-                time.sleep(.05)
-                os.write(fd, b"\x1b")
-                time.sleep(.1)
-                os.write(fd, b" . response.json")
-                expected = b""
-            elif kind in ("rejected-handoff", "rejected-paste", "shortcut-escape"):
-                time.sleep(.1)
-                os.write(fd, b"jq")
-                time.sleep(.05)
-                os.write(fd, position)
-                time.sleep(.03)
-                if kind == "shortcut-escape":
-                    os.write(fd, b"\x1b")
-                    time.sleep(.22)
-                    os.write(fd, b"pwd")
-                    read_until(lambda: raw.count(cursor) > queries)
-                    os.write(fd, position)
-                elif kind == "rejected-paste":
-                    os.write(fd, b"\x1b[F")
-                    read_until(lambda: b"Start typing your next command" in raw)
-                    os.write(fd, paste_begin + b"echo old")
-                    if gap:
-                        time.sleep(gap)
-                    os.write(fd, paste_end)
-                    read_until(lambda: raw.count(cursor) > queries)
-                    os.write(fd, paste_begin + b"pwd" + paste_end + position)
-                else:
-                    # Use one real write for the rejected edit. The controlled
-                    # clock test checks a separate suffix at 80 ms.
-                    started = time.monotonic()
-                    os.write(fd, b"\x1b[F . response.json")
-                    read_until(lambda: raw.count(cursor) > queries)
-                    assert time.monotonic() - started >= .2, "handoff before typing stopped"
-                    os.write(fd, b"pwd" + position)
-                expected = b"pwd"
-            elif kind == "held-escape" and gap is not None:
-                time.sleep(.35)
-                os.write(fd, position)
-                time.sleep(.05)
-                os.write(fd, b"q")
-                time.sleep(.08)
-                os.write(fd, b"\x1b")
-                time.sleep(gap)
-                os.write(fd, b"jq" + position + b" . response.json")
-                expected = b"jq . response.json"
-            elif kind in ("wheel-before-reply", "expired-edit", "held-escape"):
-                time.sleep(.1)
-                if kind == "wheel-before-reply":
-                    os.write(fd, b"gq")
-                    time.sleep(.05)
-                    os.write(fd, b"\x1b[<64;1;1M")
-                    time.sleep(.2)
-                    expected = b"pwd"
-                elif kind == "held-escape":
-                    os.write(fd, b"q")
-                    time.sleep(.08)
-                    os.write(fd, b"\x1b")
-                    time.sleep(.17)
-                    expected = b"jq . response.json"
-                else:
-                    os.write(fd, b"echo\x1b[F")
-                    time.sleep(reply_delay)
-                    expected = b"jq . response.json"
-                os.write(fd, position)
-                time.sleep(.1)
-                if kind == "wheel-before-reply":
-                    os.write(fd, expected)
-                    read_until(lambda: raw.count(cursor) > queries)
-                    os.write(fd, position)
-                else:
-                    os.write(fd, b"jq" + position + b" . response.json")
-                    read_until(lambda: raw.count(cursor) > queries)
-            elif kind == "end-handoff":
-                os.write(fd, b"g\x1b[F")
-                time.sleep(.15)
-                os.write(fd, position)
-                time.sleep(.1)
-                read_until(lambda: raw.count(cursor) > queries)
-                os.write(fd, b"jq" + position + b" . response.json")
-                expected = b"jq . response.json"
-            elif kind == "scroll-navigation":
-                time.sleep(.5)
-                os.write(fd, b"g")
-                time.sleep(.05)
-                os.write(fd, edit_before_reply)
-                time.sleep(.05)
-                os.write(fd, position)
-                time.sleep(.5)
-                assert os.tcgetpgrp(fd) != pid, f"{edit_before_reply!r} closed help"
-                os.write(fd, b"q")
-                read_until(lambda: raw.count(cursor) > queries)
-                os.write(fd, position)
-                expected = b""
-            elif kind == "split-shortcut":
-                time.sleep(.5)
-                os.write(fd, b"g")
-                time.sleep(.05)
-                if gap is None:
-                    os.write(fd, position + b"q")
-                else:
-                    os.write(fd, position)
-                    time.sleep(gap)
-                    os.write(fd, b"q")
-                read_until(lambda: raw.count(cursor) > queries)
-                os.write(fd, position)
-                expected = b""
-            elif kind == "idle-shortcut":
-                expected = b"git status"
-                time.sleep(.5)
-                os.write(fd, b"gq")
-                time.sleep(.25)
-                os.write(fd, expected)
-                time.sleep(.1)
-                os.write(fd, position)
-                read_until(lambda: raw.count(cursor) > queries)
-                os.write(fd, position)
-            elif kind == "fallback-edit":
-                time.sleep(.5)
-                os.write(fd, b"g")
-                time.sleep(.6)
-                os.write(fd, position)
-                time.sleep(.3)
-                os.write(fd, b"q")
-                read_until(lambda: raw.count(cursor) > queries)
-                os.write(fd, b"echo bad" + position + b"\x15pwd")
-                expected = b"pwd"
-            elif kind == "late-navigation":
-                expected = b"git status"
-                time.sleep(.5)
-                os.write(fd, b"g")
-                time.sleep(.05)
-                os.write(fd, b"\x1b")
-                time.sleep(.45)
-                os.write(fd, expected)
-                time.sleep(.1)
-                os.write(fd, position)
-            elif kind == "split-navigation":
-                expected = b"git status"
-                time.sleep(1.75)
-                os.write(fd, b"gq")
-                time.sleep(.15)
-                os.write(fd, position[:4])
-                time.sleep(.2)
-                os.write(fd, position[4:] + expected)
-            elif kind in ("split-command", "probe-deadline"):
-                # The first '[' may be the start of either the shell command
-                # or a cursor report. Only the next read disambiguates it.
-                expected = b"[[ -d .git ]] && git status"
-                if kind == "split-command":
-                    time.sleep(.5)
-                    os.write(fd, b"\x1b")
-                    read_until(lambda: raw.count(cursor) > queries)
-                    os.write(fd, expected[:1])
-                    read_until(lambda: raw.count(prompt) >= 2)
-                else:
-                    time.sleep(1.5)
-                    os.write(fd, b"\x1b")
-                    time.sleep(.35)
-                    os.write(fd, expected[:1])
-                    time.sleep(.3)
-                os.write(fd, expected[1:])
-            elif kind == "late-admission":
-                # The first byte looks like a quit key. The rest can straddle
-                # the mouse reset or arrive entirely in the shell.
-                os.write(fd, position[:1])
-                if gap is None:
-                    read_until(lambda: raw.count(cursor) > queries)
-                    os.write(fd, position[1:4])
-                    read_until(lambda: raw.count(prompt) >= 2)
-                    tail = position[4:]
-                else:
-                    time.sleep(gap)
-                    tail = position[1:]
-                expected = b"git status"
-                os.write(fd, tail + expected)
-            elif kind == "silent-escape":
-                # Type while the reader holds Escape, during the mouse reset
-                # or after the shell takes ownership. Neither query gets a reply.
-                time.sleep(.5)
-                if edit_before_reply:
-                    os.write(fd, edit_before_reply)
-                    time.sleep(.05)
-                os.write(fd, b"\x1b")
-                time.sleep(gap)
-                os.write(fd, edit_after_reply)
-                expected = edit_after_reply
-            elif kind == "type":
+            if kind == "type":
                 os.write(fd, b"git status ")
                 read_until(lambda: raw.count(cursor) > queries)
                 # The suffix belongs to the shell even if it shares the reply's write.
@@ -376,17 +138,11 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     expected = b""
                     os.write(fd, position)
             read_until(lambda: raw.count(prompt) >= 2)
-            if not manual_reply:
-                assert b"Help needs no API key or internet." in raw
+            assert b"Help needs no API key or internet." in raw
             os.write(fd, b"\x1d")
             record = home / "recorded"
             read_until((home / "ready").exists)
-            actual = record.read_bytes()
-            first = next((i for i, pair in enumerate(zip(actual, expected)) if pair[0] != pair[1]),
-                         min(len(actual), len(expected)))
-            assert actual == expected, (f"{kind} gap={gap}: changed editable draft at byte {first}, "
-                                        f"got {len(actual)} bytes, expected {len(expected)}, "
-                                        f"queries={raw.count(cursor)}")
+            assert record.read_bytes() == expected, f"{kind}: changed editable draft"
             assert (home / "submitted").read_text().splitlines() == ["openai"], f"{kind}: draft was submitted"
             if kind.startswith("cancel-shared-"):
                 os.write(fd, b'bindkey -l > "$HOME/maps-after"; : > "$HOME/maps-ready"\r')
@@ -417,75 +173,21 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.waitpid(pid, 0)
 
 
-if group == "draft":
-    for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission",
-                 "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
-        check(case)
-elif group == "handoff":
-    check("silent-escape", gap=.12, edit_after_reply=b"q")
-    check("silent-escape", gap=.7, edit_after_reply=b"q")
-    for gap in (.35, .55, .7):
-        check("silent-escape", gap=gap, edit_after_reply=b"git status")
-    for gap in (.35, .55, .7):
-        check("silent-escape", gap=gap, edit_after_reply=b"[[ -d .git ]] && git status")
-    check("late-admission", gap=.9)
-    check("late-admission")
-elif group == "navigation":
-    check("silent-escape", b"g", gap=.45, edit_after_reply=b"git status")
-    check("split-command")
-    check("probe-deadline")
-    check("late-navigation")
-    check("split-navigation")
-    # Put the quit key on each side of expiry. Keep the plain command's
-    # quit and suffix in one write, even on a descheduled test driver.
-    check("expired-burst", b"j", gap=1.90, reply_delay=.15, edit_after_reply=b"q . response.json")
-    check("expired-burst", b"jq . response.json", gap=2.05)
-    # Cross the probe deadline with jq pending. Deliver the edit and its
-    # suffix together so scheduler latency cannot separate those two events.
-    # The Go test also puts End before expiry and the suffix 150 ms later.
-    check("expired-burst", b"jq", gap=1.96, reply_delay=.08, edit_after_reply=b"\x1b[F . response.json")
-    check("edit-after-rejection")
-elif group == "editing":
-    for command, cut in ((b"jq . response.json", 2), (b"GIT_TRACE=1 git status", 1), (b"g status", 2)):
-        check("early-burst", command, expected_edit=command)
-        check("early-burst", command[:cut], edit_after_reply=command[cut:], expected_edit=command)
-    check("early-burst", b"gq")
-    check("early-burst", b"jq . response.json", reply_delay=.4)
-    check("early-burst", b"echo bad\x1b[99~pwd", gap=.5)
-    check("early-burst", b"echo\x1b[F pwd")
-    check("early-burst", b"echo\x1b[27u pwd")
-    check("early-burst", b"jq\x1b[F . response.json")
-    check("split-shortcut")
-    check("split-shortcut", gap=.35)
-    check("idle-shortcut")
-    check("end-handoff")
-    check("wheel-before-reply")
-    check("expired-edit", reply_delay=.25)
-    check("expired-edit", reply_delay=.15)
-    check("held-escape")
-    check("held-escape", gap=.27)
-    check("rejected-handoff")
-    check("rejected-paste")
-    check("rejected-paste", gap=.3)
-    check("navigation-escape")
-    check("shortcut-escape")
-    check("scroll-navigation", b"\x1b[B")
-    check("scroll-navigation", b" ")
-    check("fallback-edit")
-    # zsh owns editing and its key bindings. Discard a draft if the pager consumed
-    # an editing key. The same key after the terminal reply still reaches zsh.
-    for name, key in {
-        "kill-line": b"\x15",
-        "kill-word": b"\x17",
-        "cursor-left": b"\x1b[D",
-        "end": b"\x1b[F",
-        "alt-b": b"\x1bb",
-        "modified-text": b"\x1b[98;3;98u",
-        "backspace": b"\x7f",
-        "unknown-key": b"\x1b[99~",
-        "f3": b"\x1bOR",
-    }.items():
-        check(name, key + b"pwd")
-    check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
-else:
-    raise ValueError(f"unknown zsh test group {group}")
+for case in ("type", "paste", "first-paste", "quit", "quit-then-type", "split-admission",
+             "cancel-split-cursor", "cancel-abandoned-cursor", "cancel-shared-text", "cancel-shared-paste"):
+    check(case)
+
+# zsh owns editing and its key bindings. Discard a draft if the pager consumed
+# an editing key. The same key after the terminal reply still reaches zsh.
+for name, key in {
+    "kill-line": b"\x15",
+    "kill-word": b"\x17",
+    "cursor-left": b"\x1b[D",
+    "alt-b": b"\x1bb",
+    "modified-text": b"\x1b[98;3;98u",
+    "backspace": b"\x7f",
+    "unknown-key": b"\x1b[99~",
+    "f3": b"\x1bOR",
+}.items():
+    check(name, key + b"pwd")
+check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
