@@ -38,21 +38,23 @@ type helpDraft struct {
 // the original tty. In particular the shell can read the rest of a fast burst
 // even if a character and the reply arrived in the same write.
 type helpDraftInput struct {
-	spill          []byte
-	pasteInterrupt bool
-	lastRead       time.Time
-	probeDataAt    time.Time
-	probeSuffixAt  time.Time
-	probeKeys      ansi.Parser
-	escapeStarted  time.Time
-	escapeTimes    []time.Time
-	cursorQueries  int
-	cursorMatched  int
-	probeEscape    probeEscapeState
-	stopped        bool
-	utf8Tail       []byte
-	paste          []byte
-	completed      []string
+	spill           []byte
+	pasteInterrupt  bool
+	lastRead        time.Time
+	probeDataAt     time.Time
+	probeSuffixAt   time.Time
+	probeKeys       ansi.Parser
+	escapeStarted   time.Time
+	escapeTimes     []time.Time
+	pendingAt       time.Time
+	pendingSeparate bool
+	cursorQueries   int
+	cursorMatched   int
+	probeEscape     probeEscapeState
+	stopped         bool
+	utf8Tail        []byte
+	paste           []byte
+	completed       []string
 	*os.File
 	output                                      io.Writer
 	mu                                          sync.Mutex
@@ -180,15 +182,24 @@ func (r *helpDraftInput) requestReply() error {
 // clipboard paste must arrive as a paste, even if its opener arrives in pieces.
 func (r *helpDraftInput) frame(data []byte) []byte {
 	out := make([]byte, 0, len(r.pending)+len(data))
+	now := time.Now()
+	if !r.inPaste && len(r.pending) == 1 && now.Sub(r.pendingAt) >= uv.DefaultEscTimeout {
+		// Keep matching a possible paste or cursor reply, but no longer
+		// combine an unmatched ESC with the next key as an Alt shortcut.
+		r.pendingSeparate = true
+	}
 	for _, b := range data {
 		delimiter := pasteOpener
 		if r.inPaste {
 			delimiter = pasteCloser
 		}
 		if b == delimiter[len(r.pending)] {
+			if len(r.pending) == 0 {
+				r.pendingAt, r.pendingSeparate = now, false
+			}
 			r.pending = append(r.pending, b)
 			if len(r.pending) == len(delimiter) {
-				out = append(out, draftCursorReply[:r.cursorMatched]...)
+				out = r.releaseCursorPrefix(out)
 				out = append(out, r.pending...)
 				r.pending = r.pending[:0]
 				if r.inPaste {
@@ -197,7 +208,6 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 				}
 				r.inPaste = !r.inPaste
 				r.pasteInterrupt = false
-				r.cursorMatched = 0
 			}
 			continue
 		}
@@ -211,15 +221,24 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 			}
 		}
 		prefix := r.pending
-		if !r.inPaste && len(prefix) == 1 && (b == 0x1b || b == 3) {
-			// A second escape sequence proves the preceding ESC was a key.
-			prefix = []byte(encodedEscape)
+		if !r.inPaste && len(prefix) > 0 && (r.pendingSeparate || len(prefix) == 1 && (b == 0x1b || b == 3)) {
+			if r.cursorQueries > 0 && len(prefix) > 1 {
+				// forwardByte may still match a fragmented cursor report.
+				out = r.forwardByte(out, 0x1b)
+				r.probeEscape, r.escapeStarted = escapeSeparate, r.pendingAt
+			} else {
+				out = r.releaseCursorPrefix(out)
+				r.escapeTimes = append(r.escapeTimes, r.pendingAt)
+				out = append(out, encodedEscape...)
+			}
+			prefix = prefix[1:]
 		}
 		for _, v := range prefix {
 			out = r.forwardByte(out, v)
 		}
 		r.pending = r.pending[:0]
 		if b == 0x1b {
+			r.pendingAt, r.pendingSeparate = now, false
 			r.pending = append(r.pending, b)
 			continue
 		}
@@ -245,24 +264,29 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 		r.replied = r.waiting && r.cursorQueries == 0
 		return append(out, decodedCursorReply...)
 	}
-	switch {
-	case r.probeEscape != escapePending:
-		if r.probeEscape == escapeSeparate {
-			out = append(out, encodedEscape...)
-		}
-		out = append(out, draftCursorReply[1:r.cursorMatched]...)
-		r.probeEscape = escapePending
-	case r.cursorMatched == 1 && b == draftCursorReply[0]:
-		out = append(out, encodedEscape...)
-	default:
-		out = append(out, draftCursorReply[:r.cursorMatched]...)
+	if r.cursorMatched == 1 && b == draftCursorReply[0] && r.probeEscape == escapePending {
+		r.probeEscape = escapeSeparate
 	}
-	r.cursorMatched = 0
+	out = r.releaseCursorPrefix(out)
 	if b == draftCursorReply[0] {
 		r.cursorMatched = 1
 		return out
 	}
 	return append(out, b)
+}
+
+// A mismatching key or a paste opener rules out the pending cursor report.
+func (r *helpDraftInput) releaseCursorPrefix(out []byte) []byte {
+	prefix := draftCursorReply[:r.cursorMatched]
+	if len(prefix) > 0 && r.probeEscape != escapePending {
+		if r.probeEscape == escapeSeparate {
+			r.escapeTimes = append(r.escapeTimes, r.escapeStarted)
+			out = append(out, encodedEscape...)
+		}
+		prefix = prefix[1:]
+	}
+	r.cursorMatched, r.probeEscape = 0, escapePending
+	return append(out, prefix...)
 }
 
 func (r *helpDraftInput) completeUTF8(data []byte) []byte {
@@ -353,7 +377,6 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 				if bytes.HasPrefix(keys, []byte(encodedEscape)) {
 					// A later byte proved a held ESC was a key. The delay
 					// belongs to the terminal, not to the user's typing.
-					r.escapeTimes = append(r.escapeTimes, r.escapeStarted)
 					r.trackProbeKeys(keys[:len(encodedEscape)], r.escapeStarted, afterReply)
 					keys = keys[len(encodedEscape):]
 				}
@@ -419,9 +442,9 @@ func (r *helpDraftInput) recoveryTag() string {
 	}
 	if r.cursorQueries > 0 {
 		tag += "r"
-		// Only ESC is committed to the quit key. A subsequent partial
-		// match must return to the editor if the report is abandoned.
-		if r.probeEscape != escapePending && r.cursorMatched > 1 {
+		// Only a navigation quit commits ESC alone. After admission a
+		// cancellation must account for the entire consumed report prefix.
+		if r.probing && r.probeEscape != escapePending && r.cursorMatched > 1 {
 			tag += "1"
 		}
 		if r.cursorMatched > 0 {
@@ -693,8 +716,12 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 		// Navigation can consume only a prefix of an unconfirmed command
 		// (e.g. "jq" in "jq . response.json"). Never hand the remainder
 		// of that same burst to zsh. New input still goes to collectDraft.
-		if !admit && m.quitting {
-			break
+		if m.quitting {
+			if !admit || m.writeErr != nil {
+				break
+			}
+			m.collectDraft(early)
+			continue
 		}
 		if _, cmd := replay(early); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -702,6 +729,13 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 	}
 	d.early = nil
 	d.burst = navigationPrefix
+	if admit && m.quitting && m.writeErr == nil {
+		if d.invalid && !m.interrupted {
+			cmds = append(cmds, m.finishUnconfirmedBurst(navigationIdle{}))
+		} else {
+			cmds = append(cmds, m.finishDraftInput())
+		}
+	}
 	if first && !d.enabled && !m.quitting {
 		cmds = append(cmds, nextDraftProbe(probeInputIdle))
 	}
@@ -734,11 +768,15 @@ func (m *helpPager) startDraft(text string) tea.Cmd {
 	return m.leave()
 }
 
-// A navigation exit already discarded the prefix. Ignore the rest of the
-// same burst without reading past a subsequent shell edit.
+// Navigation or a rejected edit discarded the prefix. Ignore the rest of
+// the same burst without reading past a subsequent shell edit.
 func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 	d := m.draft
 	left := d.burstRemaining()
+	if left <= 0 && d.invalid {
+		// The rejected burst has finished. The handoff owns a fresh edit.
+		d.invalid, d.typed, d.text = false, false, nil
+	}
 	switch v := msg.(type) {
 	case navigationIdle:
 		if left > 0 {

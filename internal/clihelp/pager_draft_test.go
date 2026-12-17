@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -757,6 +758,53 @@ func TestHelpDraftProbeWaitsForSlowTerminal(t *testing.T) {
 
 // The terminal and user share the same input stream. The raw paste can contain
 // control-like text, and either paste delimiter can be split by the transport.
+func TestHelpDraftAdmittedEscapeTiming(t *testing.T) {
+	for _, tc := range []struct {
+		next, want string
+		delayed    bool
+	}{
+		{"j", "\x1bj", false},
+		{"j", encodedEscape + "j", true},
+		{"[[ -d .git ]]", encodedEscape + "[[ -d .git ]]", true},
+		{"[1;1R", decodedCursorReply, true},
+		{"[200~text" + pasteCloser, pasteOpener + "text" + pasteCloser, true},
+		{"[1;" + pasteOpener + "x" + pasteCloser + "y", encodedEscape + "[1;" + pasteOpener + "x" + pasteCloser + "y", true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			r := &helpDraftInput{enabled: true, waiting: true, cursorQueries: 1}
+			at := time.Now()
+			if len(r.frame([]byte{0x1b})) != 0 {
+				t.Fatal("premature Escape")
+			}
+			if tc.delayed {
+				time.Sleep(270 * time.Millisecond)
+			}
+			if got := string(r.frame([]byte(tc.next))); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+			if strings.HasPrefix(tc.want, encodedEscape) {
+				if r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != at {
+					t.Fatal("lost original Escape time")
+				}
+			} else if len(r.escapeTimes) != 0 {
+				t.Fatal("spurious Escape")
+			}
+		})
+	}
+}
+
+func TestHelpDraftCanceledAdmittedReport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &helpDraftInput{enabled: true, waiting: true, cursorQueries: 1}
+		r.frame([]byte{0x1b})
+		time.Sleep(100 * time.Millisecond)
+		r.frame([]byte("[1;"))
+		if tag := r.recoveryTag(); tag != "r4" {
+			t.Fatalf("wrong cancellation marker %q", tag)
+		}
+	})
+}
+
 func TestHelpDraftFramesFragmentedPaste(t *testing.T) {
 	reply := draftCursorReply
 	paste := "first\nsecond 👩‍💻" + reply

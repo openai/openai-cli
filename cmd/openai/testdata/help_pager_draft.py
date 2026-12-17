@@ -61,7 +61,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
                                 "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
-                                "held-escape")
+                                "held-escape", "rejected-handoff")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -121,6 +121,37 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
+            elif kind == "rejected-handoff":
+                time.sleep(.1)
+                os.write(fd, b"jq")
+                time.sleep(.05)
+                os.write(fd, position)
+                time.sleep(.03)
+                os.write(fd, b"\x1b[F")
+                # Answer a premature request as a real terminal would.
+                until = time.monotonic() + .04
+                while time.monotonic() < until:
+                    if select.select([fd], [], [], max(0, until - time.monotonic()))[0]:
+                        raw.extend(os.read(fd, 65536))
+                premature = raw.count(cursor) > queries
+                if premature:
+                    os.write(fd, position)
+                time.sleep(.04)
+                os.write(fd, b" . response.json")
+                read_until(lambda: raw.count(cursor) > queries)
+                assert not premature, "requested handoff inside a rejected edit"
+                os.write(fd, b"pwd" + position)
+                expected = b"pwd"
+            elif kind == "held-escape" and gap is not None:
+                time.sleep(.35)
+                os.write(fd, position)
+                time.sleep(.05)
+                os.write(fd, b"q")
+                time.sleep(.08)
+                os.write(fd, b"\x1b")
+                time.sleep(gap)
+                os.write(fd, b"jq" + position + b" . response.json")
+                expected = b"jq . response.json"
             elif kind in ("wheel-before-reply", "expired-edit", "held-escape"):
                 time.sleep(.1)
                 if kind == "wheel-before-reply":
@@ -412,6 +443,8 @@ elif group == "editing":
     check("expired-edit", reply_delay=.25)
     check("expired-edit", reply_delay=.15)
     check("held-escape")
+    check("held-escape", gap=.27)
+    check("rejected-handoff")
     check("scroll-navigation", b"\x1b[B")
     check("scroll-navigation", b" ")
     check("fallback-edit")

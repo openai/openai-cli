@@ -515,6 +515,11 @@ func (m *helpPager) leave() tea.Cmd {
 		return tea.Quit
 	}
 	if d := m.draft; d != nil {
+		if d.enabled && len(d.early) > 0 {
+			// Replay must validate the entire edit before requesting a
+			// reply that can stop the reader in the middle of the edit.
+			return nil
+		}
 		// Reaching the bottom (including by resize or scroll) can end
 		// navigation in the middle of an unconfirmed command. Wait to
 		// request the handoff until that burst has finished.
