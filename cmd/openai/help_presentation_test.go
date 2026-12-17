@@ -322,8 +322,8 @@ func TestMainBriefFlagDescriptionsFollowCommandAliases(t *testing.T) {
 	for _, tc := range []struct{ route, flag, brief, detail string }{
 		{"chat completions create", "--stream", "Stream the reply as it is generated.", "server-sent events"},
 		{"chat:completions create", "--stream", "Stream the reply as it is generated.", "server-sent events"},
-		{"beta responses create", "--input", "Text, images, files, audio, or video references.", "Audio parts are accepted only in a user message's content array."},
-		{"beta:responses create", "--input", "Text, images, files, audio, or video references.", "Audio parts are accepted only in a user message's content array."},
+		{"beta responses create", "--input", "Text, images, files, audio, or video references.", "You can include audio in user messages and in function and custom tool outputs."},
+		{"beta:responses create", "--input", "Text, images, files, audio, or video references.", "You can include audio in user messages and in function and custom tool outputs."},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
 			path := append([]string{"openai"}, strings.Fields(tc.route)...)

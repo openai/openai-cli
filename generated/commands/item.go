@@ -27,7 +27,7 @@ var conversationsItemsCreate = cli.Command{
 		},
 		&requestflag.Flag[[]map[string]any]{
 			Name:     "item",
-			Usage:    "The items to add to the conversation. You may add up to 20 items at a time.\n",
+			Usage:    "The items to add to the conversation. You may add up to 20 items at a time.\nFunction and custom tool outputs cannot include audio here. To save\na tool result with audio, pass the conversation ID to `POST /v1/responses`.\n",
 			Required: true,
 			BodyPath: "items",
 		},

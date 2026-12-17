@@ -387,7 +387,7 @@
     },
     "generated/commands/betaresponse.go": {
       "mode": "100644",
-      "sha256": "73499840e42384a2ef95640f83306660a47389f95f5535be2b9f15965d4eb200"
+      "sha256": "546f3a70e046a1d62109be25a5f04fc90475aca9b447f5ad1deb49d20b645f73"
     },
     "generated/commands/betaresponse_test.go": {
       "mode": "100644",
@@ -587,7 +587,7 @@
     },
     "generated/commands/item.go": {
       "mode": "100644",
-      "sha256": "14169e16acb315f9eaf43c5c6be54bc26cf02d20d8772fb2d5c4e46da92f6a21"
+      "sha256": "740d226110f463019445dcb9b437efd21cfaefe97b61d2fdbcbd2fd507346176"
     },
     "generated/commands/item_test.go": {
       "mode": "100644",
@@ -615,7 +615,7 @@
     },
     "generated/commands/response.go": {
       "mode": "100644",
-      "sha256": "3bace7244da653589316a0315ea25a2796e81f211594fec659b7d5df08eaeb9e"
+      "sha256": "7bef0cfea6ea40181e0ca1ed079b35ed02ac09b2067fe1f42e41ffc583fd6fb6"
     },
     "generated/commands/response_test.go": {
       "mode": "100644",
