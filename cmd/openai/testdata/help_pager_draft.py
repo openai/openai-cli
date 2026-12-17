@@ -163,19 +163,18 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, position)
                 expected = b""
             elif kind in ("rejected-handoff", "rejected-paste", "shortcut-escape", "early-unicode"):
-                time.sleep(.1)
-                os.write(fd, b"jq")
-                time.sleep(.05)
-                os.write(fd, position)
-                time.sleep(.03)
+                # Queue the shortcut, reply and edit in order. A scheduling
+                # pause between writes can otherwise expire admission before
+                # this test has even sent the input it intends to fragment.
+                prefix = b"jq" + position
                 if kind == "shortcut-escape":
-                    os.write(fd, b"\x1b")
+                    os.write(fd, prefix + b"\x1b")
                     time.sleep(.22)
                     os.write(fd, b"pwd")
                     read_until(lambda: raw.count(cursor) > queries)
                     os.write(fd, position)
                 elif kind in ("rejected-paste", "early-unicode"):
-                    os.write(fd, b"\x1b[F")
+                    os.write(fd, prefix + b"\x1b[F")
                     read_until(lambda: b"Start typing your next command" in raw)
                     rejected = b"\xc3\xa9cho old" if kind == "early-unicode" else paste_begin + b"echo old" + paste_end
                     cut = len(edit_before_reply) if edit_before_reply else len(rejected) - len(paste_end)
@@ -188,8 +187,9 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 else:
                     # Use one real write for the rejected edit. The controlled
                     # clock test checks a separate suffix at 80 ms.
-                    os.write(fd, (edit_before_reply or b"") + b"\x1b[F . response.json")
+                    os.write(fd, prefix + (edit_before_reply or b"") + b"\x1b[F . response.json")
                     read_until(lambda: raw.count(cursor) > queries)
+                    assert b"Start typing your next command" in raw, "rejected edit missed admission"
                     # Check the actual handoff. If it starts too early, the
                     # rejected edit consumes pwd. The Go clock test checks
                     # the exact 200 ms boundary independently of PTY latency.
