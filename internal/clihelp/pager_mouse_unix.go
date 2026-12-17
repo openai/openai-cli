@@ -48,7 +48,7 @@ func finishHelpMouseInput(in, out *os.File, display io.Writer, draft *helpDraft,
 	if inputErr != nil || outputErr != nil || !os.SameFile(inputInfo, outputInfo) {
 		return interrupted, nil
 	}
-	guardPaste := draft != nil && draft.input.active()
+	guardPaste := draft != nil && draft.enabled
 	if guardPaste {
 		defer func() {
 			if !draft.settled {

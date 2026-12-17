@@ -304,24 +304,12 @@ func nextHelpSize() tea.Cmd {
 func (m *helpPager) Init() tea.Cmd {
 	if m.draft != nil {
 		m.draft.probeStart = time.Now()
-		return tea.Batch(nextHelpSize(), nextDraftProbe(200*time.Millisecond))
+		return tea.Batch(nextHelpSize(), tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return draftProbeExpired{} }))
 	}
 	return nextHelpSize()
 }
 
 func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
-	switch message.(type) {
-	case draftProbeExpired, navigationIdle, checkDraftInput:
-		if m.draft != nil {
-			// A key held while leaving navigation has already outlived
-			// its burst. Retire it without editing the next command.
-			if key, ok := m.draft.input.idleSS3(); ok && (!m.quitting || !m.draft.started.IsZero()) {
-				_, cmd := m.Update(key)
-				_, tick := m.Update(message)
-				return m, tea.Batch(cmd, tick)
-			}
-		}
-	}
 	if m.draft != nil && m.draft.input.canceledPaste() {
 		m.interrupted = true
 		return m, tea.Quit
@@ -330,9 +318,6 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.collectDraft(message)
 	}
 	if m.quitting {
-		if m.draft != nil && m.writeErr == nil {
-			return m, m.finishUnconfirmedBurst(message)
-		}
 		switch msg := message.(type) {
 		case finishHelpReader:
 			if time.Since(m.lastInput) >= helpReaderIdle || time.Since(m.stoppedAt) >= 50*time.Millisecond {
@@ -348,15 +333,10 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.draft != nil && !m.draft.enabled {
+	if m.draft != nil && !m.draft.probeDone {
 		if handled, cmd := m.negotiateDraft(message); handled {
 			return m, cmd
 		}
-	}
-	// Direct navigation and the first admitted key bypass the collectors.
-	// Replayed keys have already consumed their timestamps.
-	if d := m.draft; d != nil && len(d.early) == 0 {
-		d.input.keyTime(message)
 	}
 	if m.draft != nil && m.draft.enabled {
 		text := m.draft.textFor(message)
@@ -365,23 +345,8 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.startDraft(text)
 		}
 	}
-	return m.navigate(message)
-}
-
-func (m *helpPager) navigate(message tea.Msg) (tea.Model, tea.Cmd) {
 	down := false
 	switch msg := message.(type) {
-	case draftProbeExpired:
-		if m.draft != nil {
-			retry, escape := m.draft.expireProbe()
-			if escape {
-				return m, m.leave()
-			}
-			if retry > 0 {
-				return m, nextDraftProbe(retry)
-			}
-		}
-		return m, nil
 	case pollHelpSize:
 		width, height, err := term.GetSize(m.terminal.Fd())
 		if err == nil && width > 0 && height > 0 && (width != m.viewport.Width() || height != m.height) {
@@ -531,21 +496,7 @@ func (m *helpPager) leave() tea.Cmd {
 	if m.writeErr != nil {
 		return tea.Quit
 	}
-	if d := m.draft; d != nil {
-		if d.enabled && len(d.early) > 0 {
-			// Replay must validate the entire edit before requesting a
-			// reply that can stop the reader in the middle of the edit.
-			return nil
-		}
-		// Reaching the bottom (including by resize or scroll) can end
-		// navigation in the middle of an unconfirmed command. Wait to
-		// request the handoff until that burst has finished.
-		if m.finished && !d.enabled && len(d.early) > 0 && !m.interrupted {
-			d.early = nil
-			if left := d.burstRemaining(); left > 0 {
-				return nextNavigationIdle(left)
-			}
-		}
+	if m.draft != nil && m.draft.enabled {
 		return m.finishDraftInput()
 	}
 	return checkHelpReaderIdle()
