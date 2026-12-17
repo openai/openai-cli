@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -40,31 +41,34 @@ func TestCacheRejectsReplacedLockAndDirectory(t *testing.T) {
 }
 
 func TestCachePrivateFilesAndTemporaryCleanup(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "notice")
-	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return response(releaseBody("v2.0.0")), nil })}
-	if got := check(context.Background(), "1.0.0", directory, time.Now(), client, unknownInstallation); got == "" {
-		t.Fatal("no notice")
-	}
-	directory = noticeDirectory(directory, manualGuidance)
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 2 {
-		t.Fatalf("cache entries = %d", len(entries))
-	}
-	for _, entry := range entries {
-		info, err := entry.Info()
+	// Keep real files and permissions, independent of disk latency.
+	synctest.Test(t, func(t *testing.T) {
+		directory := filepath.Join(t.TempDir(), "notice")
+		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return response(releaseBody("v2.0.0")), nil })}
+		if got := check(context.Background(), "1.0.0", directory, time.Now(), client, unknownInstallation); got == "" {
+			t.Fatal("no notice")
+		}
+		directory = noticeDirectory(directory, manualGuidance)
+		entries, err := os.ReadDir(directory)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !info.Mode().IsRegular() {
-			t.Fatal("nonregular cache entry")
+		if len(entries) != 2 {
+			t.Fatalf("cache entries = %d", len(entries))
 		}
-		if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
-			t.Fatalf("mode = %v", info.Mode())
+		for _, entry := range entries {
+			info, err := entry.Info()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !info.Mode().IsRegular() {
+				t.Fatal("nonregular cache entry")
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+				t.Fatalf("mode = %v", info.Mode())
+			}
 		}
-	}
+	})
 }
 
 func TestCacheRefusesSymlinks(t *testing.T) {

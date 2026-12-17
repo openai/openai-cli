@@ -90,7 +90,11 @@ func TestLookupFontPSMissingOrUnsafeFiles(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("synthetic"), 0644); err != nil {
+	if err := os.WriteFile(path, []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Set the unsafe mode explicitly even under umask 077.
+	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.LookupFontPS(t.Context(), name); err == nil {

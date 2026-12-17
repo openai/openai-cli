@@ -69,6 +69,10 @@ func TestPrivateSinkRejectsUnsafeDescriptors(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer file.Close()
+			// The public descriptor must stay public under umask 077.
+			if err := file.Chmod(tc.mode); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := io.WriteString(file, tc.contents); err != nil {
 				t.Fatal(err)
 			}

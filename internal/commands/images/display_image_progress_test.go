@@ -114,7 +114,7 @@ func TestImageProgressTerminal(t *testing.T) {
 	if !isTerminal(os.Stdout) {
 		t.Skip("requires actual terminal stdout")
 	}
-	for _, key := range []string{"CI", "TMUX", "STY", "ZELLIJ", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "NO_COLOR", "CLICOLOR", "TERM_SESSION_ID"} {
+	for _, key := range []string{"CI", "TMUX", "STY", "ZELLIJ", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "NO_COLOR", "CLICOLOR", "FORCE_COLOR", "TERM_SESSION_ID"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("TERM", "xterm-256color")

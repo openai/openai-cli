@@ -161,7 +161,9 @@ func TestMainImageProgressTerminal(t *testing.T) {
 				// An empty session ID makes font setup stop before any native API
 				// or font-cache write. The separate fake bridge fixture covers font
 				// generation and activation flow, not native graphical appearance.
-				env = append(env, "TERM_PROGRAM=Apple_Terminal", "TERM_SESSION_ID=")
+				// The shared request fixture disables color. The block fallback
+				// needs color except in the explicit NO_COLOR case below.
+				env = append(env, "TERM_PROGRAM=Apple_Terminal", "TERM_SESSION_ID=", "FORCE_COLOR=")
 				if fontRequested && scenario != "apple-persisted-on" {
 					args = append(args, "--inline", "on")
 				}

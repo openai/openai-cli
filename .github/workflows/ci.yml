@@ -10,6 +10,12 @@ on:
     types:
       - checks_requested
 
+# Only a fresh PR event supersedes a previous run. Preserve reruns, main
+# and merge queue checks even if a newer head is pushed during verification.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+
 jobs:
   source:
     uses: ./.github/workflows/prepare-ci-source.yml
@@ -461,6 +467,11 @@ jobs:
         shell: bash
         run: tar -xzf - < "$RUNNER_TEMP/ci-inputs/ci-source.tar.gz"
       - uses: ./.github/actions/setup-go
+      - name: Cache pinned PowerShell and runtime archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/minimum-pwsh-archives
+          key: ${{ runner.os }}-minimum-pwsh-archives-v1-${{ hashFiles('.github/scripts/download_minimum_shells.py') }}
       - name: Prepare native Unix PowerShell 7.0
         shell: bash
         timeout-minutes: 5
@@ -470,26 +481,11 @@ jobs:
           tools_dir="$RUNNER_TEMP/minimum-pwsh"
           mkdir "$tools_dir"
           mkdir -p "$tools_dir"/{runtime,dependencies,bin,home,config,data,cache}
-          curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 \
-            https://github.com/PowerShell/PowerShell/releases/download/v7.0.0/powershell-7.0.0-linux-x64.tar.gz \
-            -o "$tools_dir/powershell-7.0.0-linux-x64.tar.gz"
-          curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 \
-            https://archive.ubuntu.com/ubuntu/pool/main/i/icu/libicu66_66.1-2ubuntu2.1_amd64.deb \
-            -o "$tools_dir/libicu66.deb"
-          curl --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 90 \
-            https://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb \
-            -o "$tools_dir/libssl1.1.deb"
-          (
-            cd "$tools_dir"
-            sha256sum --check <<'SHA256'
-          3e80a662a5defb283185961330c4a44d5d5179f9eb2a2ee74ac7e1d3caf16b2c  powershell-7.0.0-linux-x64.tar.gz
-          00d0de456134668f41bd9ea308a076bc0a6a805180445af8a37209d433f41efe  libicu66.deb
-          7cf39d70a639017d1dd7c8d36daa2258063608688e449fddf40ffdd46f992a78  libssl1.1.deb
-          SHA256
-          )
-          tar -xzf "$tools_dir/powershell-7.0.0-linux-x64.tar.gz" -C "$tools_dir/runtime"
-          dpkg-deb --extract "$tools_dir/libicu66.deb" "$tools_dir/dependencies"
-          dpkg-deb --extract "$tools_dir/libssl1.1.deb" "$tools_dir/dependencies"
+          archives="$RUNNER_TEMP/minimum-pwsh-archives"
+          python3 -I -B .github/scripts/download_minimum_shells.py "$archives" --powershell
+          tar -xzf "$archives/powershell-7.0.0-linux-x64.tar.gz" -C "$tools_dir/runtime"
+          dpkg-deb --extract "$archives/libicu66.deb" "$tools_dir/dependencies"
+          dpkg-deb --extract "$archives/libssl1.1.deb" "$tools_dir/dependencies"
           chmod +x "$tools_dir/runtime/pwsh"
           python3 - <<'PY'
           import os
@@ -535,6 +531,7 @@ jobs:
           import subprocess
 
           root = Path(os.environ["RUNNER_TEMP"]) / "minimum-pwsh"
+          archives = Path(os.environ["RUNNER_TEMP"]) / "minimum-pwsh-archives"
           shell = json.loads((root / "shell.json").read_text(encoding="utf-8"))
           go = json.loads((root / "go.json").read_text(encoding="utf-8"))
           runtime = root / "runtime/pwsh"
@@ -560,9 +557,9 @@ jobs:
               "selectedPowerShell": shell, "launcher": str(launcher),
               "launcherSHA256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
               "selectedSHA256": hashlib.sha256(runtime.read_bytes()).hexdigest(),
-              "runtimeArchiveSHA256": hashlib.sha256((root / "powershell-7.0.0-linux-x64.tar.gz").read_bytes()).hexdigest(),
-              "icuPackageSHA256": hashlib.sha256((root / "libicu66.deb").read_bytes()).hexdigest(),
-              "opensslPackageSHA256": hashlib.sha256((root / "libssl1.1.deb").read_bytes()).hexdigest(),
+              "runtimeArchiveSHA256": hashlib.sha256((archives / "powershell-7.0.0-linux-x64.tar.gz").read_bytes()).hexdigest(),
+              "icuPackageSHA256": hashlib.sha256((archives / "libicu66.deb").read_bytes()).hexdigest(),
+              "opensslPackageSHA256": hashlib.sha256((archives / "libssl1.1.deb").read_bytes()).hexdigest(),
           }
           (Path(os.environ["RUNNER_TEMP"]) / "unix-powershell-platform.json").write_text(
               json.dumps(proof, indent=2) + "\n", encoding="utf-8",
@@ -1078,23 +1075,58 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  build-artifacts:
-    timeout-minutes: 45
-    name: build artifacts
+  vulnerability-scan:
+    name: CLI vulnerability scan
     needs: source
     permissions: {}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download prepared source
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.source.outputs.artifact-id }}
+          path: ${{ runner.temp }}/ci-inputs
+          merge-multiple: true
+      - name: Restore candidate checkout
+        shell: bash
+        run: tar -xzf - < "$RUNNER_TEMP/ci-inputs/ci-source.tar.gz"
+
+      # The scanner installs and verifies its own tools in fresh caches.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .go-version
+          check-latest: true
+          cache: false
+      - uses: ./.github/actions/link-go-sdk
+      - name: Test vulnerability scan coverage
+        run: ./scripts/govulncheck-test
+
+      - name: Check shipped CLI for reachable vulnerabilities
+        run: ./scripts/govulncheck
+
+  build-artifacts:
+    timeout-minutes: 45
+    name: build artifacts (${{ matrix.platform }})
+    needs: source
+    permissions: {}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, macos, windows]
     steps:
       - name: Make room for cross-platform Go builds
         shell: bash
         run: |
-          # This Go-only job does not use the hosted runner's Android SDK.
-          # Reclaim its space before restoring caches and building every target.
+          # Keep the low-disk fallback for smaller hosted images. Removing the
+          # Android SDK takes minutes even on images with ample free space.
           df -h /
-          if [[ -d /usr/local/lib/android && ! -L /usr/local/lib/android ]]; then
+          available_kib=$(df -Pk / | awk 'NR == 2 {print $4}')
+          if (( available_kib < 32 * 1024 * 1024 )) && [[ -d /usr/local/lib/android && ! -L /usr/local/lib/android ]]; then
             sudo rm -rf -- /usr/local/lib/android
+            df -h /
           fi
-          df -h /
       - name: Download prepared source
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -1117,27 +1149,21 @@ jobs:
         id: artifact-cache-paths
         run: |
           echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
-      - name: Cache artifact build dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore artifact build dependencies
+        id: artifact-modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.artifact-cache-paths.outputs.modules }}
           # Keep downloaded modules, but start each job with a fresh build cache.
           # SDK changes invalidate large compiled archives for every platform;
           # restoring their old versions can exhaust disk during the next build.
-          key: artifact-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.artifact-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
-          restore-keys: |
-            artifact-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.artifact-go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+          key: artifact-modules-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.artifact-go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
       - uses: ./.github/actions/link-go-sdk
       - name: Bootstrap
         run: ./scripts/bootstrap
 
-      - name: Test vulnerability scan coverage
-        run: ./scripts/govulncheck-test
-
-      - name: Check shipped CLI for reachable vulnerabilities
-        run: ./scripts/govulncheck
-
       - name: Test verified GoReleaser installer
+        if: matrix.platform == 'macos'
         run: ./scripts/test-goreleaser-installer
 
       - name: Set up verified GoReleaser
@@ -1145,19 +1171,24 @@ jobs:
         uses: ./.github/actions/setup-goreleaser
 
       - name: Verify local and historical release preflight
-        run: go test ./scripts -run '^Test((Local|Historical)ReleasePreflight|LinuxFishPickerPackageArtifacts)$' -count=1
+        # Run shared checks once on the smallest build group.
+        if: matrix.platform == 'macos'
+        run: |
+          "$GORELEASER_EXECUTABLE" check
+          go test ./scripts -run '^Test((Local|Historical)ReleasePreflight|LinuxFishPickerPackageArtifacts)$' -count=1
         env:
           GORELEASER_EXECUTABLE: ${{ steps.goreleaser.outputs.executable }}
 
       - name: Generate release inputs
         run: |
+          go build -o "$RUNNER_TEMP/openai" ./cmd/openai/main.go
           mkdir -p completions
-          go run ./cmd/openai/main.go @completion bash > completions/openai.bash
-          go run ./cmd/openai/main.go @completion zsh > completions/openai.zsh
-          go run ./cmd/openai/main.go @completion fish > completions/openai.fish
+          "$RUNNER_TEMP/openai" @completion bash > completions/openai.bash
+          "$RUNNER_TEMP/openai" @completion zsh > completions/openai.zsh
+          "$RUNNER_TEMP/openai" @completion fish > completions/openai.fish
           mkdir -p completions/picker
           go run ./scripts/render-linux-picker > completions/picker/openai.fish
-          go run ./cmd/openai/main.go @manpages -o man
+          "$RUNNER_TEMP/openai" @manpages -o man
 
           for directory in completions completions/picker man man/man1; do
             [[ -d "$directory" && ! -L "$directory" ]] || exit 1
@@ -1179,15 +1210,36 @@ jobs:
 
       - name: Run GoReleaser
         run: |
-          "$GORELEASER_EXECUTABLE" release --snapshot --clean --skip=publish
+          config="$RUNNER_TEMP/snapshot.yml"
+          go run ./scripts/ci/snapshot "$PLATFORM" > "$config"
+          "$GORELEASER_EXECUTABLE" release --config "$config" --snapshot --clean --skip=publish
         env:
+          PLATFORM: ${{ matrix.platform }}
           GORELEASER_EXECUTABLE: ${{ steps.goreleaser.outputs.executable }}
+
+      - name: Check release archives and Homebrew downloads
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python3 -I -B -m unittest discover -s scripts/ci -p 'test_snapshot.py'
+          python3 -I -B scripts/ci/check_snapshot.py "$PLATFORM"
+
+      # Only one platform should upload the shared module cache on a miss.
+      - name: Save artifact build dependencies
+        if: matrix.platform == 'macos' && steps.artifact-modules.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.artifact-cache-paths.outputs.modules }}
+          key: ${{ steps.artifact-modules.outputs.cache-primary-key }}
 
   build:
     timeout-minutes: 10
     name: build
     needs:
       - build-artifacts
+      - vulnerability-scan
     if: always()
     permissions: {}
     runs-on: ubuntu-latest
@@ -1195,9 +1247,10 @@ jobs:
       - name: Require successful build
         env:
           BUILD_RESULT: ${{ needs.build-artifacts.result }}
+          SCAN_RESULT: ${{ needs.vulnerability-scan.result }}
         run: |
-          if [[ "$BUILD_RESULT" != "success" ]]; then
-            echo "Build artifacts failed: $BUILD_RESULT"
+          if [[ "$BUILD_RESULT" != "success" || "$SCAN_RESULT" != "success" ]]; then
+            echo "Build failed: artifacts=$BUILD_RESULT scan=$SCAN_RESULT"
             exit 1
           fi
 
@@ -1211,7 +1264,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [cli, other, mock]
+        suite: [cli-a, cli-b, other, mock]
     steps:
       - name: Download prepared source
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -1248,11 +1301,16 @@ jobs:
 
       - name: Run tests
         if: matrix.suite != 'mock'
-        # Keep large-payload tests serial. Go applies the timeout to a whole
-        # package, including all executable tests in cmd/openai.
-        run: ./scripts/test --ci-shard "${{ matrix.suite }}" -p 1 -timeout=15m -skip '^TestShellSuggestionsBash'
+        # The launcher pairs complementary CLI selectors and isolates large payloads.
+        run: ./scripts/test --ci-shard "${{ matrix.suite }}" -count=1 -timeout=15m
         env:
           SKIP_WINDOWS_TEST_COMPILE: '1'
+
+      # Ordinary go test captures stdout, so terminal-only image checks skip.
+      - name: Verify image previews in a terminal
+        if: matrix.suite == 'cli-a'
+        timeout-minutes: 5
+        run: python3 -I -B scripts/ci/check_image_terminals.py
 
   test-windows-compile:
     timeout-minutes: 15
@@ -1275,7 +1333,7 @@ jobs:
         # Go owns separate temporary output paths, including packages sharing a
         # directory name such as internal/tokenizer and generated/tokenizer.
         # `true` accepts each compiled Windows binary without executing it.
-        run: GOARCH=amd64 GOOS=windows go test -exec=true ./... -p 1
+        run: GOARCH=amd64 GOOS=windows go test -exec=true ./... -p 2
 
   error-audit:
     timeout-minutes: 15

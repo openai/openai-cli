@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -37,6 +38,14 @@ func caskBody(version string) string {
 
 func unknownInstallation(string) string { return manualGuidance }
 
+// Notice tests exercise real cache I/O with the test clock so slow syncs
+// cannot consume the optional notice deadline. Timeout tests use real time.
+func withNoticeClock(run func(*testing.T)) func(*testing.T) {
+	return func(t *testing.T) {
+		synctest.Test(t, run)
+	}
+}
+
 func TestCheckInstallationGuidance(t *testing.T) {
 	for _, tc := range []struct{ name, latest, installed, want string }{
 		{"Go minor upgrade", "1.41.0", goGuidance, "Update to 1.41.0: " + goGuidance},
@@ -46,7 +55,7 @@ func TestCheckInstallationGuidance(t *testing.T) {
 		{"long Homebrew release", strings.Repeat("9", 60) + ".0.0", brewGuidance, "Update available: " + brewGuidance},
 		{"unknown major upgrade", "2.0.0", manualGuidance, "Update to 2.0.0: " + manualGuidance},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.name, withNoticeClock(func(t *testing.T) {
 			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				if tc.installed == brewGuidance {
 					return response(caskBody(tc.latest)), nil
@@ -63,13 +72,13 @@ func TestCheckInstallationGuidance(t *testing.T) {
 			if got := check(context.Background(), "1.40.1", directory, now.Add(noticeInterval), client, guidance); got != tc.want {
 				t.Fatalf("repeat notice = %q; want %q", got, tc.want)
 			}
-		})
+		}))
 	}
 }
 
 func TestNoticeFitsStandardTerminal(t *testing.T) {
 	for _, guidance := range []string{brewGuidance, goGuidance, manualGuidance} {
-		t.Run(guidance, func(t *testing.T) {
+		t.Run(guidance, withNoticeClock(func(t *testing.T) {
 			latest := "12.34.56"
 			if guidance == goGuidance {
 				latest = "1.234.567"
@@ -86,7 +95,7 @@ func TestNoticeFitsStandardTerminal(t *testing.T) {
 			if text == "" || len(text) > 80 || strings.ContainsAny(text, "\r\n\x1b") {
 				t.Fatalf("expected one plain line within 80 columns, got %q (%d bytes)", text, len(text))
 			}
-		})
+		}))
 	}
 }
 
@@ -102,6 +111,10 @@ func privateCacheDirectory(t *testing.T) string {
 }
 
 func TestCheckRatesAttemptsAndNoticesSeparately(t *testing.T) {
+	synctest.Test(t, testCheckRatesAttemptsAndNoticesSeparately)
+}
+
+func testCheckRatesAttemptsAndNoticesSeparately(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "notice")
 	now := time.Unix(1800000000, 0)
 	version := "v1.2.0"
@@ -148,6 +161,10 @@ func TestCheckRatesAttemptsAndNoticesSeparately(t *testing.T) {
 }
 
 func TestHomebrewNoticeWaitsForThePublishedCask(t *testing.T) {
+	synctest.Test(t, testHomebrewNoticeWaitsForThePublishedCask)
+}
+
+func testHomebrewNoticeWaitsForThePublishedCask(t *testing.T) {
 	directory := privateCacheDirectory(t)
 	now := time.Now()
 	// A preceding CLI already announced the GitHub release from the shared cache.
@@ -215,7 +232,7 @@ func TestCheckWaitsForUploadedArchiveUnlessGoCanUseTag(t *testing.T) {
 		{"uploaded archive", manualGuidance, "1.3.0", archiveName("1.3.0"), "uploaded", 100, true},
 		{"uploaded Go fallback", goGuidance, "2.0.0", archiveName("2.0.0"), "uploaded", 100, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.name, withNoticeClock(func(t *testing.T) {
 			var assets []map[string]any
 			if tc.assetName != "" {
 				assets = append(assets, map[string]any{"name": tc.assetName, "state": tc.state, "size": tc.size})
@@ -242,7 +259,7 @@ func TestCheckWaitsForUploadedArchiveUnlessGoCanUseTag(t *testing.T) {
 			if again := check(t.Context(), "1.2.0", base, now.Add(time.Hour), client, installed); again != "" || calls != 1 {
 				t.Fatalf("repeat notice %q, requests %d", again, calls)
 			}
-		})
+		}))
 	}
 }
 
@@ -265,6 +282,10 @@ func TestReleaseArchiveNamesMatchPublishedFormats(t *testing.T) {
 }
 
 func TestCheckFailedAttemptsAreCached(t *testing.T) {
+	synctest.Test(t, testCheckFailedAttemptsAreCached)
+}
+
+func testCheckFailedAttemptsAreCached(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "notice")
 	now := time.Unix(1800000000, 0)
 	calls := 0
@@ -287,6 +308,10 @@ func TestCheckFailedAttemptsAreCached(t *testing.T) {
 }
 
 func TestCheckConcurrentCallsDoNotDuplicateRequestsOrNotices(t *testing.T) {
+	synctest.Test(t, testCheckConcurrentCallsDoNotDuplicateRequestsOrNotices)
+}
+
+func testCheckConcurrentCallsDoNotDuplicateRequestsOrNotices(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "notice")
 	now := time.Unix(1800000000, 0)
 	started, release := make(chan struct{}), make(chan struct{})
@@ -398,6 +423,10 @@ func TestCheckTimeoutReservesAttempt(t *testing.T) {
 }
 
 func TestCheckDoesNotDowngrade(t *testing.T) {
+	synctest.Test(t, testCheckDoesNotDowngrade)
+}
+
+func testCheckDoesNotDowngrade(t *testing.T) {
 	for _, current := range []string{"2.0.0", "2.0.1", "10.0.0", "999999999999999999999999.0.0"} {
 		calls := 0
 		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {

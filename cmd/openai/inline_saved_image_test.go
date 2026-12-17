@@ -102,7 +102,8 @@ func TestMainInlineSavedImageWarningsOnTerminal(t *testing.T) {
 			defer cancel()
 			child := exec.CommandContext(ctx, binary, "-test.run=^TestMainDispatchProcess$", "--", "openai", "images", "generate", "--prompt", "synthetic preview warning")
 			home := t.TempDir()
-			child.Env = append(imageGenerationEnv(server, home), "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "TERM=xterm-256color", "TERM_PROGRAM=synthetic-test-pty", "CI=false")
+			// Exercise the block renderer that emits these preview warnings.
+			child.Env = append(imageGenerationEnv(server, home), "OPENAI_CLI_MAIN_DISPATCH_PROCESS=1", "TERM=xterm-256color", "TERM_PROGRAM=synthetic-test-pty", "FORCE_COLOR=", "CI=false")
 			var diagnostic bytes.Buffer
 			child.Stdout = os.Stdout
 			child.Stderr = &diagnostic

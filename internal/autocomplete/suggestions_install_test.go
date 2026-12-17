@@ -27,7 +27,7 @@ func TestSuggestionInstallRoundTripAndSavedSettings(t *testing.T) {
 		t.Run(string(shell), func(t *testing.T) {
 			options := suggestionInstallFixture(t, shell)
 			original := []byte("# personal startup without final newline")
-			require.NoError(t, os.WriteFile(options.Profile, original, 0640))
+			writeGroupReadableProfile(t, options.Profile, original)
 			installed, err := IsSuggestionsInstalled(t.Context(), options)
 			require.NoError(t, err)
 			require.False(t, installed)

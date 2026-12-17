@@ -280,10 +280,11 @@ func TestSavedImagePreviewTerminal(t *testing.T) {
 	if !isTerminal(os.Stdout) {
 		t.Skip("requires actual terminal stdout")
 	}
-	for _, key := range []string{"CI", "TMUX", "STY", "ZELLIJ", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "NO_COLOR", "CLICOLOR"} {
+	for _, key := range []string{"CI", "TMUX", "STY", "ZELLIJ", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "NO_COLOR", "CLICOLOR", "FORCE_COLOR"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("TERM_PROGRAM", "unknown")
 	img := image.NewNRGBA(image.Rect(0, 0, 3, 2))
 	img.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 128})
 	var encoded bytes.Buffer
@@ -519,6 +520,7 @@ func TestSavedImageFallbackResizeTerminal(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("CLICOLOR", "")
+	t.Setenv("FORCE_COLOR", "")
 	var diagnostic bytes.Buffer
 	notice := previewNoticeWriter(func(data []byte) (int, error) {
 		require.NoError(t, resize(80, 3))
