@@ -62,7 +62,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
                                 "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
                                 "held-escape", "rejected-handoff", "rejected-paste", "navigation-escape",
-                                "shortcut-escape")
+                                "shortcut-escape", "early-unicode", "split-navigation-key", "pending-arrow")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -135,7 +135,34 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 time.sleep(.1)
                 os.write(fd, b" . response.json")
                 expected = b""
-            elif kind in ("rejected-handoff", "rejected-paste", "shortcut-escape"):
+            elif kind == "pending-arrow":
+                os.write(fd, b"g" + position + b"\x1b")
+                time.sleep(.125)
+                os.write(fd, b"[B")
+                time.sleep(.35)
+                os.write(fd, b"q")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, position)
+                expected = b""
+            elif kind == "split-navigation-key":
+                if edit_after_reply:
+                    os.write(fd, position)
+                    read_until(lambda: b"Start typing your next command" in raw)
+                os.write(fd, b"\x1b")
+                if edit_after_reply:
+                    read_until(lambda: raw.count(cursor) > queries)
+                time.sleep(.125)
+                os.write(fd, edit_before_reply)
+                # Answer either the pending probe or the Escape query. A
+                # navigation key must leave help running until the real quit.
+                os.write(fd, position)
+                time.sleep(.35)
+                assert os.tcgetpgrp(fd) != pid, "fragmented navigation closed help"
+                os.write(fd, b"q")
+                read_until(lambda: raw.count(cursor) > queries + int(bool(edit_after_reply)))
+                os.write(fd, position)
+                expected = b""
+            elif kind in ("rejected-handoff", "rejected-paste", "shortcut-escape", "early-unicode"):
                 time.sleep(.1)
                 os.write(fd, b"jq")
                 time.sleep(.05)
@@ -147,24 +174,25 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     os.write(fd, b"pwd")
                     read_until(lambda: raw.count(cursor) > queries)
                     os.write(fd, position)
-                elif kind == "rejected-paste":
+                elif kind in ("rejected-paste", "early-unicode"):
                     os.write(fd, b"\x1b[F")
                     read_until(lambda: b"Start typing your next command" in raw)
-                    rejected = paste_begin + b"echo old" + paste_end
+                    rejected = b"\xc3\xa9cho old" if kind == "early-unicode" else paste_begin + b"echo old" + paste_end
                     cut = len(edit_before_reply) if edit_before_reply else len(rejected) - len(paste_end)
                     os.write(fd, rejected[:cut])
                     if gap:
                         time.sleep(gap)
-                    os.write(fd, rejected[cut:])
+                    os.write(fd, rejected[cut:] + edit_after_reply)
                     read_until(lambda: raw.count(cursor) > queries)
                     os.write(fd, paste_begin + b"pwd" + paste_end + position)
                 else:
                     # Use one real write for the rejected edit. The controlled
                     # clock test checks a separate suffix at 80 ms.
-                    started = time.monotonic()
                     os.write(fd, (edit_before_reply or b"") + b"\x1b[F . response.json")
                     read_until(lambda: raw.count(cursor) > queries)
-                    assert time.monotonic() - started >= .2, "handoff before typing stopped"
+                    # Check the actual handoff. If it starts too early, the
+                    # rejected edit consumes pwd. The Go clock test checks
+                    # the exact 200 ms boundary independently of PTY latency.
                     os.write(fd, b"pwd" + position)
                 expected = b"pwd"
             elif kind == "held-escape" and gap is not None:
@@ -202,8 +230,11 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     read_until(lambda: raw.count(cursor) > queries)
                     os.write(fd, position)
                 else:
-                    os.write(fd, b"jq" + position + b" . response.json")
+                    # A terminal cannot send the handoff reply until the
+                    # pager asks for it. Under load a fixed sleep can put
+                    # this second report in the input stream before its query.
                     read_until(lambda: raw.count(cursor) > queries)
+                    os.write(fd, b"jq" + position + b" . response.json")
             elif kind == "end-handoff":
                 os.write(fd, b"g\x1b[F")
                 time.sleep(.15)
@@ -234,7 +265,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 else:
                     os.write(fd, position)
                     time.sleep(gap)
-                    os.write(fd, b"q")
+                    os.write(fd, edit_before_reply or b"q")
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, position)
                 expected = b""
@@ -363,6 +394,13 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, paste_begin[:3])
                 time.sleep(.4)  # Longer than the missing-reply idle fallback.
                 os.write(fd, paste_begin[3:] + expected[1:] + paste_end + position)
+            elif kind == "split-rejected":
+                os.write(fd, b"echo bad")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, edit_before_reply)
+                time.sleep(.3)
+                os.write(fd, edit_after_reply + position)
+                expected = expected_edit
             elif edit_before_reply is not None:
                 os.write(fd, b"echo bad")
                 read_until(lambda: raw.count(cursor) > queries)
@@ -429,6 +467,8 @@ if group == "draft":
 elif group == "handoff":
     check("silent-escape", gap=.12, edit_after_reply=b"q")
     check("silent-escape", gap=.7, edit_after_reply=b"q")
+    for gap in (.35, .7):
+        check("silent-escape", gap=gap, edit_after_reply=b"OPENAI_BASE_URL=example")
     for gap in (.35, .55, .7):
         check("silent-escape", gap=gap, edit_after_reply=b"git status")
     for gap in (.35, .55, .7):
@@ -462,6 +502,7 @@ elif group == "editing":
     check("early-burst", b"jq\x1b[F . response.json")
     check("split-shortcut")
     check("split-shortcut", gap=.35)
+    check("split-shortcut", b"\x1b", gap=.75)
     check("idle-shortcut")
     check("end-handoff")
     check("wheel-before-reply")
@@ -469,17 +510,6 @@ elif group == "editing":
     check("expired-edit", reply_delay=.15)
     check("held-escape")
     check("held-escape", gap=.27)
-    check("rejected-handoff")
-    check("rejected-handoff", b" -r")
-    check("rejected-paste")
-    check("rejected-paste", gap=.3)
-    check("rejected-paste", paste_begin[:3], gap=.3)
-    check("navigation-escape")
-    check("navigation-escape", position)
-    check("shortcut-escape")
-    check("scroll-navigation", b"\x1b[B")
-    check("scroll-navigation", b" ")
-    check("fallback-edit")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.
     for name, key in {
@@ -495,5 +525,32 @@ elif group == "editing":
     }.items():
         check(name, key + b"pwd")
     check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
+elif group == "framing":
+    check("pending-arrow")
+    for key in (b"[B", b"[<64;1;1M", b"[5~", b"OA"):
+        check("split-navigation-key", key)
+        check("split-navigation-key", key, edit_after_reply=position)
+    check("split-rejected", b"\x7f" + paste_begin[:3], edit_after_reply=paste_begin[3:] + b"echo old" + paste_end)
+    check("split-rejected", b"\x7f\xc3", edit_after_reply=b"\xa9cho old")
+    check("split-rejected", b"\x1b", edit_after_reply=b"[Dpwd")
+    check("split-rejected", b"\x1b", edit_after_reply=b"[3~hello")
+    check("split-rejected", b"\x1b[<64;", edit_after_reply=b"55;9M", expected_edit=b"echo bad")
+    check("split-rejected", b"\x1b[F" + paste_begin + b"prefix\x1b[201;1~",
+          edit_after_reply=b"cmd #\x1b]11;abc" + paste_end)
+    check("malformed-osc", b"\x1b[F" + paste_begin + b"text\x1b]11;abc" + paste_end)
+    check("early-unicode", b"\xc3", gap=.3)
+    check("rejected-handoff")
+    check("rejected-handoff", b" -r")
+    check("rejected-paste")
+    check("rejected-paste", gap=.3)
+    check("rejected-paste", paste_begin[:3], gap=.3)
+    check("rejected-paste", paste_begin[:3], gap=.3, edit_after_reply=paste_begin + b"new" + paste_end)
+    check("navigation-escape")
+    check("navigation-escape", position)
+    check("shortcut-escape")
+    check("scroll-navigation", b"\x1b[B")
+    check("scroll-navigation", b" ")
+    check("fallback-edit")
+
 else:
     raise ValueError(f"unknown zsh test group {group}")

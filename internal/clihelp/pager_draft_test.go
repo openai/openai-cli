@@ -21,6 +21,12 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 	}{
 		{"separate quit keys", "q", encodedEscape + "q"},
 		{"shell conditional", "[[ -d .git ]]", encodedEscape + "[[ -d .git ]]"},
+		{"arrow key", "[B", "\x1b[B"},
+		{"wheel up", "[<64;1;1M", "\x1b[<64;1;1M"},
+		{"page down", "[6~", "\x1b[6~"},
+		{"modified arrow", "[1;5D", "\x1b[1;5D"},
+		{"application cursor", "OB", "\x1bOB"},
+		{"shell assignment", "OPENAI_BASE_URL=x", encodedEscape + "OPENAI_BASE_URL=x"},
 		{"almost a cursor report", "[1;1x", encodedEscape + "[1;1x"},
 		{"split cursor report", draftCursorReply[1:], decodedCursorReply},
 		{"second Escape starts a report", draftCursorReply, encodedEscape + decodedCursorReply},
@@ -455,42 +461,50 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 }
 
 func TestHelpDraftRejectedHandoffWaitsForSuffix(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		m := newHelpPager("one\ntwo\nthree\nfour\n", 80, 3)
-		d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
-		m.draft = d
-		if err := m.draw(); err != nil {
-			t.Fatal(err)
-		}
-		keys := func(s string) {
-			for _, r := range s {
-				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
-			}
-		}
-		time.Sleep(100 * time.Millisecond)
-		keys("jq")
-		time.Sleep(50 * time.Millisecond)
-		m.Update(tea.CursorPositionMsg{})
-		time.Sleep(30 * time.Millisecond)
-		m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
-		time.Sleep(40 * time.Millisecond)
-		if d.input.waiting || !d.invalid {
-			t.Fatal("requested handoff inside a rejected edit")
-		}
-		time.Sleep(40 * time.Millisecond)
-		keys(" . response.json")
-		time.Sleep(120 * time.Millisecond)
-		m.Update(navigationIdle{})
-		if d.input.waiting {
-			t.Fatal("split the burst before the suffix went idle")
-		}
-		time.Sleep(80 * time.Millisecond)
-		m.Update(navigationIdle{})
-		keys("pwd")
-		if !d.input.waiting || d.invalid || string(d.text) != "pwd" {
-			t.Fatalf("wrong handoff: waiting=%v invalid=%v text=%q", d.input.waiting, d.invalid, d.text)
-		}
-	})
+	for _, prefix := range []string{"", " -r"} {
+		t.Run("jq"+prefix, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newHelpPager("one\ntwo\nthree\nfour\n", 80, 3)
+				d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+				m.draft = d
+				if err := m.draw(); err != nil {
+					t.Fatal(err)
+				}
+				keys := func(s string) {
+					for _, r := range s {
+						m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+					}
+				}
+				time.Sleep(100 * time.Millisecond)
+				keys("jq")
+				time.Sleep(50 * time.Millisecond)
+				m.Update(tea.CursorPositionMsg{})
+				time.Sleep(30 * time.Millisecond)
+				keys(prefix)
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+				time.Sleep(40 * time.Millisecond)
+				if d.input.waiting || !d.invalid {
+					t.Fatal("requested handoff inside a rejected edit")
+				}
+				time.Sleep(40 * time.Millisecond)
+				keys(" . response.json")
+				time.Sleep(probeInputIdle - time.Millisecond)
+				m.Update(navigationIdle{})
+				if d.input.waiting {
+					t.Fatal("split the burst before the suffix went idle")
+				}
+				time.Sleep(time.Millisecond)
+				m.Update(navigationIdle{})
+				if !d.input.waiting {
+					t.Fatal("handoff did not start after 200 ms of inactivity")
+				}
+				keys("pwd")
+				if !d.input.waiting || d.invalid || string(d.text) != "pwd" {
+					t.Fatalf("wrong handoff: waiting=%v invalid=%v text=%q", d.input.waiting, d.invalid, d.text)
+				}
+			})
+		})
+	}
 }
 
 func TestHelpDraftRejectedEditKeepsOriginalTime(t *testing.T) {
@@ -696,6 +710,21 @@ func TestHelpDraftShortcutAcrossReply(t *testing.T) {
 	}
 }
 
+func TestHelpDraftSpaceScrollsBeforeIdle(t *testing.T) {
+	m := newHelpPager(strings.Repeat("line\n", 32), 80, 3)
+	m.draft = &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+	if err := m.draw(); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		before := m.viewport.YOffset()
+		m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+		if m.viewport.YOffset() <= before || len(m.draft.early) > 0 {
+			t.Fatal("Space held until the next idle tick")
+		}
+	}
+}
+
 func TestHelpDraftNavigationAfterPrintablePrefix(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
@@ -753,6 +782,10 @@ func TestHelpDraftNavigationStillExpiresEscape(t *testing.T) {
 	if _, cmd := m.Update(draftProbeExpired{}); !d.probeDone || cmd == nil {
 		t.Fatal("expected navigation to keep watching the outstanding query")
 	}
+	d.input.cursorQueries = 0
+	if _, cmd := m.Update(draftProbeExpired{}); cmd == nil {
+		t.Fatal("navigation stopped watching for Escape after the last reply")
+	}
 	d.input.cursorMatched = 1
 	d.input.lastRead = time.Now().Add(-time.Second)
 	m.Update(draftProbeExpired{})
@@ -806,8 +839,12 @@ func TestHelpDraftAdmittedEscapeTiming(t *testing.T) {
 		{"j", encodedEscape + "j", true},
 		{"[[ -d .git ]]", encodedEscape + "[[ -d .git ]]", true},
 		{"[1;1R", decodedCursorReply, true},
-		{"[200~text" + pasteCloser, pasteOpener + "text" + pasteCloser, true},
-		{"[1;" + pasteOpener + "x" + pasteCloser + "y", encodedEscape + "[1;" + pasteOpener + "x" + pasteCloser + "y", true},
+		{"[B", "\x1b[B", true},
+		{"[<64;1;1M", "\x1b[<64;1;1M", true},
+		{"[3~", "\x1b[3~", true},
+		{"OA", "\x1bOA", true},
+		{"[200~text" + pasteCloser, pasteOpener + pasteCloser, true},
+		{"[1;" + pasteOpener + "x" + pasteCloser + "y", encodedEscape + "[1;" + pasteOpener + pasteCloser + "y", true},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			r := &helpDraftInput{enabled: true, waiting: true, cursorQueries: 1}
@@ -844,6 +881,23 @@ func TestHelpDraftCanceledAdmittedReport(t *testing.T) {
 	})
 }
 
+func TestHelpDraftPartialReplyAfterQuit(t *testing.T) {
+	input := &helpDraftInput{probing: true, waiting: true, cursorQueries: 1, cursorMatched: 4, probeEscape: escapeSeparate}
+	if tag := input.recoveryTag(); tag != "r4" {
+		t.Fatalf("treated an incomplete report as a committed Escape: %q", tag)
+	}
+}
+
+func TestHelpDraftSplitMouseWithoutQuery(t *testing.T) {
+	const wheel = "\x1b[<64;55;9M"
+	for split := 2; split < len(wheel); split++ {
+		r := &helpDraftInput{enabled: true}
+		if len(r.frame([]byte(wheel[:split]))) != 0 || string(r.frame([]byte(wheel[split:]))) != wheel {
+			t.Fatalf("did not reassemble wheel split at byte %d", split)
+		}
+	}
+}
+
 func TestHelpDraftFramesFragmentedPaste(t *testing.T) {
 	reply := draftCursorReply
 	paste := "first\nsecond 👩‍💻" + reply
@@ -856,7 +910,7 @@ func TestHelpDraftFramesFragmentedPaste(t *testing.T) {
 				t.Fatal("accepted a status report from inside a paste")
 			}
 		}
-		if string(output) != pasteOpener+paste+pasteCloser || input.takePaste("") != paste {
+		if string(output) != pasteOpener+pasteCloser || input.takePaste("") != paste {
 			t.Fatal("changed paste content or its boundaries")
 		}
 		output = input.frame([]byte(reply))
