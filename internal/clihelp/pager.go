@@ -353,18 +353,16 @@ func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 	}
+	// Direct navigation and the first admitted key bypass the collectors.
+	// Replayed keys have already consumed their timestamps.
+	if d := m.draft; d != nil && len(d.early) == 0 {
+		d.input.keyTime(message)
+	}
 	if m.draft != nil && m.draft.enabled {
 		text := m.draft.textFor(message)
 		key, isKey := message.(tea.KeyPressMsg)
 		if text != "" && (!isKey || startsHelpDraft(key)) {
 			return m, m.startDraft(text)
-		}
-	}
-	// Only direct navigation bypasses the burst and draft collectors. A
-	// key replayed from early input already consumed its timestamp.
-	if d := m.draft; d != nil && len(d.early) == 0 {
-		if k, ok := message.(tea.KeyPressMsg); ok && k.Code == tea.KeyEscape {
-			d.input.keyTime(k)
 		}
 	}
 	return m.navigate(message)

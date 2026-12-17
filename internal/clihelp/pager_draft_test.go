@@ -58,9 +58,6 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			if got := read("\x1b\x03"); got != encodedEscape+"\x03" {
 				t.Fatalf("swallowed interrupt after Escape: %q", got)
 			}
-			// Test the following Escape at navigation idle, independently
-			// of the preceding Alt and interrupt checks.
-			input.probeDataAt = time.Time{}
 			if got := read("\x1b"); got != "" {
 				t.Fatalf("prematurely forwarded %q", got)
 			}
@@ -151,6 +148,7 @@ func TestHelpDraftSS3AcrossCursorReply(t *testing.T) {
 				r.frame([]byte("OF" + draftCursorReply[:cut]))
 				time.Sleep(probeInputIdle - time.Millisecond)
 				got := r.frame([]byte(draftCursorReply[cut:] + suffix))
+				r.trackKeyReads(got, time.Now())
 				if suffix != "" {
 					if string(got) != decodedCursorReply+encodedEscape+"OF"+suffix || r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != start {
 						t.Fatalf("reply split at %d changed command or Escape time: %q", cut, got)
@@ -559,7 +557,11 @@ func TestHelpDraftPendingReadAtNavigationIdle(t *testing.T) {
 			m.Update(draftProbeExpired{})
 			// Tea has read the suffix, but hasn't sent its keys to Update yet.
 			d.probeInput = time.Now().Add(-time.Second)
-			d.input.probeDataAt = d.probeInput.Add(tc.gap)
+			suffix := " . response.json"
+			if tc.gap >= probeInputIdle {
+				suffix = "pwd"
+			}
+			d.input.trackKeyReads([]byte(suffix), d.probeInput.Add(tc.gap))
 			if tc.tick {
 				m.Update(navigationIdle{})
 			}
@@ -738,19 +740,19 @@ func TestHelpDraftSeparateNavigationAndEditEscapes(t *testing.T) {
 				if got := feed(next); got != encodedEscape+next {
 					t.Fatalf("held Escape changed input to %q", got)
 				}
-				if len(r.escapeTimes) != 1 || r.escapeTimes[0] != sent {
+				if len(r.keyReads) == 0 || r.keyReads[0].at != sent {
 					t.Fatal("lost original Escape timestamp")
 				}
 				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 				keys(next)
 			}
 			escape(350*time.Millisecond, "jq")
-			if !m.quitting || string(m.draft.text) != "jq" || len(r.escapeTimes) != 0 {
+			if !m.quitting || string(m.draft.text) != "jq" || len(r.keyReads) != 0 {
 				t.Fatal("navigation did not retire the first Escape")
 			}
 			time.Sleep(50 * time.Millisecond)
 			escape(100*time.Millisecond, " . response.json")
-			if !m.draft.invalid || len(r.escapeTimes) != 0 {
+			if !m.draft.invalid || len(r.keyReads) != 0 {
 				t.Fatal("second Escape must reject the entire edit")
 			}
 		})
@@ -804,38 +806,344 @@ func TestHelpDraftRejectedHandoffWaitsForSuffix(t *testing.T) {
 	}
 }
 
+// Feed one terminal write through the actual reader. During handoff
+// it reads a byte at a time to stop precisely at the final reply.
+func draftPipe(t *testing.T, r *helpDraftInput) func(string) string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		reader.Close()
+		writer.Close()
+	})
+	r.File = reader
+	return func(text string) string {
+		t.Helper()
+		if _, err := io.WriteString(writer, text); err != nil {
+			t.Fatal(err)
+		}
+		var buf [128]byte
+		var out strings.Builder
+		reads := 1
+		if r.waiting {
+			reads = len(text)
+		}
+		for range reads {
+			n, err := r.Read(buf[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			out.Write(buf[:n])
+		}
+		return out.String()
+	}
+}
+
+func TestHelpDraftSplitPasteAtBottom(t *testing.T) {
+	for cut := 1; cut < len(pasteOpener); cut++ {
+		synctest.Test(t, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 3)
+			r := &helpDraftInput{output: io.Discard}
+			m.draft = &helpDraft{input: r, probeStart: time.Now()}
+			read := draftPipe(t, r)
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			read(" jq " + pasteOpener[:cut])
+			for _, c := range " jq " {
+				m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+			}
+			time.Sleep(1200 * time.Millisecond)
+			read(pasteOpener[cut:] + "pwd" + pasteCloser[:cut])
+			time.Sleep(time.Millisecond)
+			read(pasteCloser[cut:] + "x")
+			time.Sleep(probeInputIdle)
+			m.Update(navigationIdle{})
+			m.Update(tea.PasteStartMsg{})
+			m.Update(tea.PasteMsg{Content: "pwd"})
+			m.Update(tea.PasteEndMsg{})
+			m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+			time.Sleep(probeInputIdle)
+			m.Update(navigationIdle{})
+			if !r.waiting || m.draft.typed || len(r.keyReads) != 0 {
+				t.Fatalf("cut=%d waiting=%v text=%q", cut, r.waiting, m.draft.text)
+			}
+		})
+	}
+}
+
+func TestHelpDraftEditAfterQueuedPaste(t *testing.T) {
+	for _, handoff := range []bool{false, true} {
+		for _, gap := range []time.Duration{150 * time.Millisecond, probeInputIdle} {
+			synctest.Test(t, func(t *testing.T) {
+				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+				r := &helpDraftInput{enabled: true, output: io.Discard}
+				d := &helpDraft{enabled: true, typed: true, input: r, probeInput: time.Now()}
+				m.draft, m.quitting = d, true
+				read := draftPipe(t, r)
+				if handoff {
+					m.finishDraftInput()
+				}
+				m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+				time.Sleep(50 * time.Millisecond)
+				read(pasteOpener)
+				time.Sleep(250 * time.Millisecond)
+				read("bad" + pasteCloser)
+				time.Sleep(gap)
+				read("pwd")
+				m.Update(tea.PasteStartMsg{})
+				m.Update(tea.PasteMsg{Content: "bad"})
+				m.Update(tea.PasteEndMsg{})
+				for _, c := range "pwd" {
+					m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+				}
+				if gap < probeInputIdle && !d.invalid || gap >= probeInputIdle && (d.invalid || string(d.text) != "pwd") {
+					t.Fatalf("handoff=%v gap=%v invalid=%v text=%q", handoff, gap, d.invalid, d.text)
+				}
+			})
+		}
+	}
+}
+
+func TestHelpDraftAdmissionAfterResize(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+		r := &helpDraftInput{output: io.Discard}
+		m.draft = &helpDraft{input: r, probeStart: time.Now()}
+		read := draftPipe(t, r)
+		if err := m.draw(); err != nil {
+			t.Fatal(err)
+		}
+		read("x")
+		m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
+		time.Sleep(50 * time.Millisecond)
+		read(draftCursorReply)
+		m.Update(tea.CursorPositionMsg{})
+		time.Sleep(time.Second)
+		m.Update(navigationIdle{})
+		if !r.waiting {
+			t.Fatal("reply after reaching bottom blocked handoff")
+		}
+	})
+}
+
+func TestHelpDraftAdmissionUsesReadTime(t *testing.T) {
+	for _, gap := range []time.Duration{50 * time.Millisecond, probeInputIdle} {
+		synctest.Test(t, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			r := &helpDraftInput{output: io.Discard}
+			m.draft = &helpDraft{input: r, probeStart: time.Now()}
+			read := draftPipe(t, r)
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			// The reply can precede the deadline and still arrive at the
+			// model after both the idle and deadline ticks.
+			time.Sleep(1900 * time.Millisecond)
+			const command = "GIT_TRACE=1"
+			read(command)
+			for _, c := range command {
+				m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+			}
+			time.Sleep(gap)
+			read(draftCursorReply)
+			time.Sleep(time.Second)
+			m.Update(draftProbeExpired{})
+			m.Update(tea.CursorPositionMsg{})
+			if (string(m.draft.text) == command) != (gap < probeInputIdle) {
+				t.Fatalf("admission at %v left %q", gap, m.draft.text)
+			}
+		})
+	}
+}
+
+func TestHelpDraftQueuedEscapeBeforeAdmission(t *testing.T) {
+	// A held Escape and an explicit CSI 27 u produce identical bytes.
+	// A held Escape keeps its own time. A split key owns its suffix.
+	for cut := 0; cut < len(encodedEscape); cut++ {
+		synctest.Test(t, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			r := &helpDraftInput{output: io.Discard}
+			m.draft = &helpDraft{input: r, probeStart: time.Now()}
+			read := draftPipe(t, r)
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			if read("x") != "x" {
+				t.Fatal("lost prefix")
+			}
+			m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+			time.Sleep(150 * time.Millisecond)
+			first, rest := "\x1b", ""
+			if cut > 0 {
+				first, rest = encodedEscape[:cut], encodedEscape[cut:]
+			}
+			if read(first) != "" {
+				t.Fatal("premature Escape")
+			}
+			if cut == 0 {
+				time.Sleep(150 * time.Millisecond)
+			} else {
+				time.Sleep(300 * time.Millisecond)
+			}
+			if read(rest+"pwd"+draftCursorReply) != encodedEscape+"pwd"+decodedCursorReply {
+				t.Fatal("expected Escape, text and admission together")
+			}
+			m.Update(draftProbeExpired{})
+			m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			for _, c := range "pwd" {
+				m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+			}
+			m.Update(tea.CursorPositionMsg{})
+			if !m.draft.invalid || !m.quitting || r.waiting {
+				t.Fatalf("split edit before Escape: %q, invalid=%v", m.draft.text, m.draft.invalid)
+			}
+			time.Sleep(probeInputIdle)
+			m.Update(navigationIdle{})
+			if !r.waiting || m.draft.typed || len(m.draft.text) != 0 {
+				t.Fatalf("handoff after rejected edit: waiting=%v text=%q", r.waiting, m.draft.text)
+			}
+		})
+	}
+}
+
+func TestHelpDraftExplicitAndHeldEscape(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &helpDraftInput{enabled: true, output: io.Discard}
+		read := draftPipe(t, r)
+		first := time.Now()
+		if read(encodedEscape) != encodedEscape {
+			t.Fatal("changed explicit Escape")
+		}
+		time.Sleep(100 * time.Millisecond)
+		second := time.Now()
+		if read("\x1b") != "" {
+			t.Fatal("premature Escape")
+		}
+		time.Sleep(100 * time.Millisecond)
+		if read("a") != encodedEscape+"a" {
+			t.Fatal("lost held Escape")
+		}
+		time.Sleep(probeInputIdle)
+		if r.stopIfIdle(false) {
+			t.Fatal("idle check overtook queued keys")
+		}
+		for _, want := range []time.Time{first, second} {
+			if r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != want {
+				t.Fatal("consumed the wrong Escape timestamp")
+			}
+		}
+		r.keyTime(tea.KeyPressMsg{Code: 'a', Text: "a"})
+		if !r.stopIfIdle(false) {
+			t.Fatal("finished keys prevented idle handoff")
+		}
+	})
+}
+
+func TestHelpDraftInterruptDuringReplay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+		r := &helpDraftInput{enabled: true, output: io.Discard}
+		m.draft = &helpDraft{input: r, enabled: true, typed: true, probeInput: time.Now()}
+		m.quitting = true
+		read := draftPipe(t, r)
+		read("\x03")
+		m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+		time.Sleep(probeInputIdle)
+		m.Update(checkDraftInput{})
+		if !m.interrupted || !m.draft.settled {
+			t.Fatal("Ctrl+C required another terminal reply")
+		}
+	})
+}
+
+func TestHelpDraftQueuedEditingKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  string
+		gap  time.Duration
+	}{
+		{"Escape and text released together", "\x1b", 195 * time.Millisecond},
+		{"queued Alt", "\x1bb", 70 * time.Millisecond},
+		{"fresh edit after Alt", "\x1bb", probeInputIdle},
+		{"ambiguous Alt", "\x1b]", 70 * time.Millisecond},
+		{"fresh edit after ambiguous Alt", "\x1bX", probeInputIdle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+				r := &helpDraftInput{output: io.Discard, enabled: true}
+				d := &helpDraft{input: r, enabled: true, typed: true, text: []byte("echo bad"), probeInput: time.Now()}
+				m.draft, m.quitting = d, true
+				read := draftPipe(t, r)
+				if tc.key == "\x1b" {
+					m.finishDraftInput()
+					if read(tc.key) != "" {
+						t.Fatal("premature Escape")
+					}
+					time.Sleep(tc.gap)
+					if read("p") != encodedEscape+"p" {
+						t.Fatal("expected Escape and p together")
+					}
+					time.Sleep(10 * time.Millisecond)
+					m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+					if read("wd") != "wd" {
+						t.Fatal("changed suffix")
+					}
+				} else {
+					m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+					time.Sleep(180 * time.Millisecond)
+					if read(tc.key) != tc.key {
+						t.Fatal("changed Alt key")
+					}
+					time.Sleep(20 * time.Millisecond)
+					m.Update(navigationIdle{})
+					if r.waiting || !d.invalid {
+						t.Fatal("idle tick overtook Alt key")
+					}
+					time.Sleep(30 * time.Millisecond)
+					var decoder uv.EventDecoder
+					_, event := decoder.Decode([]byte(tc.key))
+					m.Update(tea.KeyPressMsg(event.(uv.KeyPressEvent)))
+					time.Sleep(tc.gap - uv.DefaultEscTimeout)
+					if read("pwd") != "pwd" {
+						t.Fatal("changed text")
+					}
+				}
+				for _, c := range "pwd" {
+					m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+				}
+				if tc.gap < probeInputIdle {
+					if !d.invalid {
+						t.Fatalf("staged suffix %q", d.text)
+					}
+				} else if d.invalid || string(d.text) != "pwd" {
+					t.Fatalf("lost separate edit, invalid=%v text=%q", d.invalid, d.text)
+				}
+				if len(r.keyReads) > 0 {
+					t.Fatal("stale key timestamp")
+				}
+			})
+		})
+	}
+}
+
 func TestHelpDraftRejectedEditUsesReadTime(t *testing.T) {
 	for _, handoff := range []bool{false, true} {
 		for _, gap := range []time.Duration{195 * time.Millisecond, probeInputIdle} {
 			synctest.Test(t, func(t *testing.T) {
-				reader, writer, err := os.Pipe()
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer reader.Close()
-				defer writer.Close()
 				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
-				r := &helpDraftInput{File: reader, output: io.Discard, enabled: true}
+				r := &helpDraftInput{output: io.Discard, enabled: true}
 				d := &helpDraft{input: r, enabled: true, typed: true, text: []byte("echo bad"), probeInput: time.Now()}
 				m.draft, m.quitting = d, true
 				if handoff {
 					m.finishDraftInput()
 				}
 				m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
-				read := func(text string) {
-					t.Helper()
-					if _, err := io.WriteString(writer, text); err != nil {
-						t.Fatal(err)
-					}
-					var buf [128]byte
-					for left := len(text); left > 0; {
-						n, err := r.Read(buf[:])
-						if err != nil || n == 0 {
-							t.Fatalf("read %d bytes: %v", n, err)
-						}
-						left -= n
-					}
-				}
+				read := draftPipe(t, r)
 				time.Sleep(gap)
 				read("p")
 				time.Sleep(205*time.Millisecond - gap)
@@ -865,6 +1173,37 @@ func TestHelpDraftRejectedEditUsesReadTime(t *testing.T) {
 	}
 }
 
+func TestHelpDraftAltBeforeArrow(t *testing.T) {
+	for _, intro := range []string{"]", "X", "P", "^", "_"} {
+		for _, split := range []bool{true, false} {
+			r := &helpDraftInput{}
+			now := time.Now()
+			r.lastRead = now
+			if split {
+				r.trackKeyReads([]byte("\x1b"+intro), now)
+				r.trackKeyReads([]byte("\x1bOA"), now)
+			} else {
+				r.trackKeyReads([]byte("\x1b"+intro+"\x1bOA"), now)
+			}
+			next := now.Add(probeInputIdle)
+			r.trackKeyReads([]byte("pwd"), next)
+			for _, key := range []tea.KeyPressMsg{{Code: rune(intro[0]), Mod: tea.ModAlt}, {Code: tea.KeyUp}} {
+				if r.keyTime(key) != now {
+					t.Fatalf("lost key %s for %s, split=%v", key, intro, split)
+				}
+			}
+			for _, c := range "pwd" {
+				if r.keyTime(tea.KeyPressMsg{Code: c, Text: string(c)}) != next {
+					t.Fatal("lost first byte of fresh edit")
+				}
+			}
+			if len(r.keyReads) != 0 {
+				t.Fatal("stale key timestamp")
+			}
+		}
+	}
+}
+
 func TestHelpDraftRejectedTextIgnoresTerminalReports(t *testing.T) {
 	for _, report := range []string{
 		"\x1b]11;rgb:ffff/ffff/ffff\a", "\x1bP>|XTerm(388)\x1b\\", "\x1b_who\x1b\\",
@@ -872,28 +1211,42 @@ func TestHelpDraftRejectedTextIgnoresTerminalReports(t *testing.T) {
 		r := &helpDraftInput{}
 		now := time.Now()
 		r.lastRead = now
-		r.trackRejectedText([]byte(report[:2]), now)
+		r.trackKeyReads([]byte(report[:2]), now)
 		d := &helpDraft{input: r, typed: true}
 		d.recordEdit(now)
 		d.invalid = true
 		d.recordEdit(now)
 		for _, b := range []byte(report[2:]) {
-			r.trackRejectedText([]byte{b}, now)
+			r.trackKeyReads([]byte{b}, now)
 		}
-		for _, frame := range []string{"\x1b", "é", "\ufffd", "\x1b]", "\x1bOA", decodedCursorReply, "\x1b[<64;1;1M", "\x1bOR", pasteOpener, "pwd", pasteCloser} {
-			r.trackRejectedText([]byte(frame), now)
+		for _, frame := range []string{decodedCursorReply, "\x1b[<64;1;1M", "\x1b[97;1:3u", pasteOpener, "pwd", pasteCloser} {
+			r.trackKeyReads([]byte(frame), now)
 		}
-		if len(r.textReads) != 0 {
-			t.Fatal("control bytes counted as keys awaiting dispatch")
+		if r.keyTime(tea.PasteMsg{Content: "pwd"}) != now || len(r.keyReads) != 0 {
+			t.Fatalf("expected one paste and no keys from report %q or paste payload: %v", report, r.keyReads)
+		}
+		for _, frame := range []string{"\x1b", "é", "\x1bOA", "\x1bOR", "\x1b]"} {
+			r.trackKeyReads([]byte(frame), now)
+		}
+		for _, key := range []tea.KeyPressMsg{{Code: 'é', Mod: tea.ModAlt}, {Code: tea.KeyUp}, {Code: tea.KeyF3}, {Code: ']', Mod: tea.ModAlt}} {
+			if r.keyTime(key) != now {
+				t.Fatalf("lost read time for %s", key)
+			}
+		}
+		r.trackKeyReads([]byte("\ufffd"), now)
+		for range len("\ufffd") {
+			if r.keyTime(uv.UnknownEvent("")) != now {
+				t.Fatal("lost invalid input")
+			}
 		}
 		next := now.Add(probeInputIdle)
-		r.trackRejectedText([]byte("éx"), next)
+		r.trackKeyReads([]byte("éx"), next)
 		for _, c := range "éx" {
 			if r.keyTime(tea.KeyPressMsg{Code: c, Text: string(c)}) != next {
 				t.Fatal("lost read time of printable key")
 			}
 		}
-		if len(r.textReads) != 0 {
+		if len(r.keyReads) != 0 {
 			t.Fatal("stale key timestamp")
 		}
 	}
@@ -938,57 +1291,55 @@ func TestHelpDraftRejectedEditKeepsOriginalTime(t *testing.T) {
 func TestHelpDraftWheelAndPendingKeys(t *testing.T) {
 	const wheel = "\x1b[<64;1;1M"
 	for i := 0; i <= len(wheel); i++ {
-		var input helpDraftInput
-		first := time.Now()
-		next := first.Add(time.Millisecond)
-		input.trackProbeKeys([]byte(wheel[:i]), first, false)
-		input.trackProbeKeys([]byte(wheel[i:]), next, true)
-		if !input.probeDataAt.IsZero() || !input.probeSuffixAt.IsZero() {
-			t.Fatalf("wheel split at %d extended typing", i)
+		r := &helpDraftInput{}
+		read := draftPipe(t, r)
+		r.beginProbe()
+		for _, part := range []string{wheel[:i], wheel[i:]} {
+			if part != "" {
+				read(part)
+			}
+			if len(r.keyReads) != 0 {
+				t.Fatalf("wheel split at %d extended typing", i)
+			}
 		}
-		input.trackProbeKeys([]byte(wheel+"x"), next, true)
-		if input.probeDataAt != next || input.probeSuffixAt != next {
+		read(wheel + "x")
+		if len(r.keyReads) != 1 || r.keyReads[0].textBytes != 1 {
 			t.Fatalf("lost key after wheel split at %d", i)
 		}
 	}
 }
 
 func TestHelpDraftReplyAndSuffixInSameRead(t *testing.T) {
-	read, write, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer read.Close()
-	defer write.Close()
-	m := newHelpPager("one\ntwo\nthree\n", 80, 2)
-	input := &helpDraftInput{File: read, output: io.Discard}
-	d := &helpDraft{input: input, probeStart: time.Now()}
-	m.draft = d
-	if err := m.draw(); err != nil {
-		t.Fatal(err)
-	}
-	m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
-	if _, err := io.WriteString(write, draftCursorReply+"IT"); err != nil {
-		t.Fatal(err)
-	}
-	var buf [128]byte
-	n, err := input.Read(buf[:])
-	if err != nil || string(buf[:n]) != decodedCursorReply+"IT" {
-		t.Fatalf("read %q: %v", buf[:n], err)
-	}
-	if !input.hasTimelySuffix(d.probeInput) || input.hasTimelySuffix(input.probeSuffixAt.Add(-probeInputIdle)) {
-		t.Fatal("suffix did not respect the typing window")
-	}
-	// The read was timely, but Tea delivers its events after a scheduling delay.
-	d.probeInput = time.Now().Add(-time.Second)
-	input.probeSuffixAt = d.probeInput.Add(50 * time.Millisecond)
-	m.Update(tea.CursorPositionMsg{})
-	m.Update(draftProbeExpired{})
-	for _, r := range "IT" {
-		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
-	}
-	if !d.enabled || string(d.text) != "GIT" {
-		t.Fatalf("split a single read into separate commands: %q", d.text)
+	for _, gap := range []time.Duration{50 * time.Millisecond, probeInputIdle} {
+		synctest.Test(t, func(t *testing.T) {
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			r := &helpDraftInput{output: io.Discard}
+			d := &helpDraft{input: r, probeStart: time.Now()}
+			m.draft = d
+			read := draftPipe(t, r)
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			m.Update(tea.KeyPressMsg{Code: 'G', Text: "G"})
+			time.Sleep(gap)
+			if got := read(draftCursorReply + "IT"); got != decodedCursorReply+"IT" {
+				t.Fatalf("read %q", got)
+			}
+			// Tea delivers both the reply and the suffix after a scheduling delay.
+			time.Sleep(time.Second)
+			m.Update(tea.CursorPositionMsg{})
+			m.Update(draftProbeExpired{})
+			for _, c := range "IT" {
+				m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+			}
+			if gap < probeInputIdle {
+				if !d.enabled || string(d.text) != "GIT" {
+					t.Fatalf("split a single read into separate commands: %q", d.text)
+				}
+			} else if string(d.text) != "IT" {
+				t.Fatalf("lost separate edit %q", d.text)
+			}
+		})
 	}
 }
 
@@ -1260,7 +1611,9 @@ func TestHelpDraftConditionalAfterIdleEscape(t *testing.T) {
 		r.frame([]byte("\x1b"))
 		time.Sleep(270 * time.Millisecond)
 		const command = "[[ -d .git ]]"
-		if got := string(r.frame([]byte(command))); got != encodedEscape+command || r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != at {
+		got := string(r.frame([]byte(command)))
+		r.trackKeyReads([]byte(got), time.Now())
+		if got != encodedEscape+command || r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != at {
 			t.Fatalf("lost Escape or changed conditional: %q", got)
 		}
 	})
@@ -1305,10 +1658,11 @@ func TestHelpDraftAdmittedEscapeTiming(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 			if strings.HasPrefix(tc.want, encodedEscape) {
+				r.trackKeyReads([]byte(tc.want), time.Now())
 				if r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != at {
 					t.Fatal("lost original Escape time")
 				}
-			} else if len(r.escapeTimes) != 0 {
+			} else if len(r.heldEscapeAt) != 0 {
 				t.Fatal("spurious Escape")
 			}
 		})
