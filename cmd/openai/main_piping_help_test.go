@@ -23,9 +23,9 @@ func TestMainPipingDiscovery(t *testing.T) {
 	}
 
 	for path, body := range map[string]string{
-		"responses create":        `{"model":"gpt-5.5","input":"Say hello"}`,
+		"responses create":        `{"model":"gpt-6-luna","input":"Say hello"}`,
 		"decisions create":        `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`,
-		"chat completions create": `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`,
+		"chat completions create": `{"model":"gpt-6-luna","messages":[{"role":"user","content":"Say hello"}]}`,
 	} {
 		args := append(strings.Fields("openai "+path), "--help")
 		short := runMainDispatchWithEnv(t, "bash", env, args...)
@@ -85,10 +85,10 @@ func TestMainPipingHelpExamplesRunAsPrinted(t *testing.T) {
 				invocation = "& " + invocation
 			}
 			for _, tc := range []struct{ help, endpoint, body string }{
-				{"help --all responses create", "/responses", `{"model":"gpt-5.5","input":"Say hello"}`},
+				{"help --all responses create", "/responses", `{"model":"gpt-6-luna","input":"Say hello"}`},
 				{"help --all decisions create", "/decisions", `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`},
-				{"help --all chat completions create", "/chat/completions", `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`},
-				{"help piping", "/responses", `{"model":"gpt-5.5","input":"Say hello"}`},
+				{"help --all chat completions create", "/chat/completions", `{"model":"gpt-6-luna","messages":[{"role":"user","content":"Say hello"}]}`},
+				{"help piping", "/responses", `{"model":"gpt-6-luna","input":"Say hello"}`},
 			} {
 				t.Run(tc.help, func(t *testing.T) {
 					help := runNativeShell(t, shell, directory, home, "invalid-for-requests", invocation+" "+tc.help)
@@ -157,7 +157,7 @@ func TestMainPipingHelp(t *testing.T) {
 			"openai responses create --model MODEL --input @- < prompt.txt",
 			"openai files create --purpose user_data --file - < notes.txt",
 			"chat completions create",
-			`echo '{"model":"gpt-5.5","input":"Say hello"}' | openai responses create --request-file -`,
+			`echo '{"model":"gpt-6-luna","input":"Say hello"}' | openai responses create --request-file -`,
 			"openai embeddings create < request.json",
 			"openai models list --format jsonl",
 		} {

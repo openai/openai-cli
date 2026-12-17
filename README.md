@@ -235,7 +235,7 @@ file with `@path`:
 
 ```sh
 openai files upload report.txt --purpose user_data
-openai responses create --model gpt-5.5 --input @prompt.txt
+openai responses create --model gpt-6.2-sol --input @prompt.txt
 ```
 
 For a complete request, `responses create`, `chat completions create`, `decisions create`, and

@@ -51,9 +51,9 @@ func requestPipeExample(invocation, path string) string {
 	var body string
 	switch path {
 	case "responses create":
-		body = `{"model":"gpt-5.5","input":"Say hello"}`
+		body = `{"model":"gpt-6-luna","input":"Say hello"}`
 	case "chat completions create", "chat:completions create":
-		body = `{"model":"gpt-5.5","messages":[{"role":"user","content":"Say hello"}]}`
+		body = `{"model":"gpt-6-luna","messages":[{"role":"user","content":"Say hello"}]}`
 	case "decisions create":
 		body = `{"model":"gpt-6-luna","input":"Cracked screen","questions":[{"type":"predicate","instructions":"Damaged item"}]}`
 	default:
