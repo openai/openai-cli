@@ -58,7 +58,7 @@ var responsesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "input",
-			Usage:    "Text, image, file, audio, or video inputs used to generate a response. Audio parts are\naccepted only in a user message's content array. For each `input_audio` part,\nsupply exactly one of `audio_url` (a base64 data URL) or `file_id` (an uploaded\naudio file). Remote audio URLs are not supported. For video, set the same\n`execution` on `video_read` and each new `input_video_reference`. Use `file_id`\nfor server execution or `video_id` for client execution.\n",
+			Usage:    "Text, image, file, audio, or video inputs used to generate a response. You can\ninclude audio in user messages and in function and custom tool outputs.\nFor each `input_audio` part, supply exactly one of `audio_url` (a base64 data\nURL) or `file_id` (an uploaded audio file). Remote audio URLs are not\nsupported. For video, set the same\n`execution` on `video_read` and each new `input_video_reference`. Use `file_id`\nfor server execution or `video_id` for client execution.\n",
 			BodyPath: "input",
 		},
 		&requestflag.Flag[*string]{
@@ -414,7 +414,7 @@ var responsesCompact = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "input",
-			Usage:    "Text, image, file, audio, or video inputs used to generate a response. Audio parts are\naccepted only in a user message's content array. For each `input_audio` part,\nsupply exactly one of `audio_url` (a base64 data URL) or `file_id` (an uploaded\naudio file). Remote audio URLs are not supported. For video, set the same\n`execution` on `video_read` and each new `input_video_reference`. Use `file_id`\nfor server execution or `video_id` for client execution.\n",
+			Usage:    "Text, image, file, audio, or video inputs used to generate a response. You can\ninclude audio in user messages and in function and custom tool outputs.\nFor each `input_audio` part, supply exactly one of `audio_url` (a base64 data\nURL) or `file_id` (an uploaded audio file). Remote audio URLs are not\nsupported. For video, set the same\n`execution` on `video_read` and each new `input_video_reference`. Use `file_id`\nfor server execution or `video_id` for client execution.\n",
 			BodyPath: "input",
 		},
 		&requestflag.Flag[*string]{
