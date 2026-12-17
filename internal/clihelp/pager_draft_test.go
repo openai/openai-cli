@@ -58,6 +58,9 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			if got := read("\x1b\x03"); got != encodedEscape+"\x03" {
 				t.Fatalf("swallowed interrupt after Escape: %q", got)
 			}
+			// Test the following Escape at navigation idle, independently
+			// of the preceding Alt and interrupt checks.
+			input.probeDataAt = time.Time{}
 			if got := read("\x1b"); got != "" {
 				t.Fatalf("prematurely forwarded %q", got)
 			}
@@ -67,6 +70,45 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHelpDraftDelayedSS3(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := &helpDraftInput{enabled: true}
+		r.frame([]byte("\x1b"))
+		time.Sleep(350 * time.Millisecond)
+		got := r.frame([]byte("OA" + pasteOpener + "pwd" + pasteCloser))
+		if string(got) != "\x1bOA"+pasteOpener+pasteCloser || r.takePaste("") != "pwd" {
+			t.Fatalf("mixed the preceding Up key into paste framing: %q", got)
+		}
+		for _, suffix := range []string{"A", "F"} {
+			r := &helpDraftInput{enabled: true}
+			r.frame([]byte("\x1b"))
+			time.Sleep(350 * time.Millisecond)
+			r.frame([]byte("O"))
+			time.Sleep(50 * time.Millisecond)
+			if got := r.frame([]byte(suffix)); len(got) != 0 {
+				t.Fatalf("committed ambiguous key before the next byte: %q", got)
+			}
+			time.Sleep(probeInputIdle - time.Millisecond)
+			if _, ok := r.idleSS3(); ok {
+				t.Fatal("committed a key while the command could still continue")
+			}
+			if suffix == "F" {
+				if got := string(r.frame([]byte("FLINE=1"))); got != encodedEscape+"OFFLINE=1" {
+					t.Fatalf("changed assignment to %q", got)
+				}
+			} else {
+				time.Sleep(time.Millisecond)
+				if k, ok := r.idleSS3(); !ok || k.Code != tea.KeyUp {
+					t.Fatal("did not dispatch a standalone Up key")
+				}
+			}
+			if _, ok := r.idleSS3(); ok || r.partialInput() {
+				t.Fatal("kept a completed key")
+			}
+		}
+	})
 }
 
 func TestHelpDraftEscapeInAdmissionRead(t *testing.T) {
@@ -964,11 +1006,14 @@ func TestHelpDraftAdmittedEscapeTiming(t *testing.T) {
 		{"[<64;1;1M", "\x1b[<64;1;1M", true},
 		{"[3~", "\x1b[3~", true},
 		{"OA", "\x1bOA", true},
+		{"OR", "\x1bOR", true},
 		{"[200~text" + pasteCloser, pasteOpener + pasteCloser, true},
 		{"[1;" + pasteOpener + "x" + pasteCloser + "y", encodedEscape + "[1;" + pasteOpener + pasteCloser + "y", true},
 	} {
 		synctest.Test(t, func(t *testing.T) {
-			r := &helpDraftInput{enabled: true, waiting: true, cursorQueries: 1}
+			// With text in the editor, SS3 is an editing key even
+			// after the idle boundary. Only navigation defers it.
+			r := &helpDraftInput{enabled: true, waiting: true, editing: true, cursorQueries: 1}
 			at := time.Now()
 			if len(r.frame([]byte{0x1b})) != 0 {
 				t.Fatal("premature Escape")

@@ -310,6 +310,16 @@ func (m *helpPager) Init() tea.Cmd {
 }
 
 func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	switch message.(type) {
+	case draftProbeExpired, checkDraftInput:
+		if m.draft != nil {
+			if key, ok := m.draft.input.idleSS3(); ok {
+				_, cmd := m.Update(key)
+				_, tick := m.Update(message)
+				return m, tea.Batch(cmd, tick)
+			}
+		}
+	}
 	if m.draft != nil && m.draft.input.canceledPaste() {
 		m.interrupted = true
 		return m, tea.Quit

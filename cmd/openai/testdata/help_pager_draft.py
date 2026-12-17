@@ -22,7 +22,7 @@ paste_begin = b"\x1b[200~"
 paste_end = b"\x1b[201~"
 
 
-def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b"", gap=None, reply_delay=.05):
+def check(kind, edit_before_reply=None, *, edit_after_reply=b"", expected_edit=b"", gap=None, reply_delay=.05, split_at=0):
     with tempfile.TemporaryDirectory(prefix="help-draft-") as tmp:
         home = Path(tmp)
         launcher = home / "openai"
@@ -172,13 +172,13 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, b"\x1b")
                 if edit_after_reply:
                     read_until(lambda: raw.count(cursor) > queries)
-                time.sleep(.125)
+                time.sleep(gap or .125)
                 os.write(fd, edit_before_reply)
                 # Answer either the pending probe or the Escape query. A
                 # navigation key must leave help running until the real quit.
                 os.write(fd, position)
                 time.sleep(.35)
-                assert os.tcgetpgrp(fd) != pid, "fragmented navigation closed help"
+                assert os.tcgetpgrp(fd) != pid, f"fragmented navigation closed help, key={edit_before_reply!r}, gap={gap}"
                 os.write(fd, b"q")
                 read_until(lambda: raw.count(cursor) > queries + int(bool(edit_after_reply)))
                 os.write(fd, position)
@@ -371,10 +371,16 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 time.sleep(.5)
                 if edit_before_reply:
                     os.write(fd, edit_before_reply)
-                    time.sleep(.05)
+                    if edit_before_reply == position:
+                        read_until(lambda: b"Start typing your next command" in raw)
+                    else:
+                        time.sleep(.05)
                 os.write(fd, b"\x1b")
                 time.sleep(gap)
-                os.write(fd, edit_after_reply)
+                if split_at:
+                    os.write(fd, edit_after_reply[:split_at])
+                    time.sleep(.05)
+                os.write(fd, edit_after_reply[split_at:])
                 expected = edit_after_reply
             elif kind == "type":
                 os.write(fd, b"git status ")
@@ -537,6 +543,12 @@ elif group == "editing":
     check("expired-edit", reply_delay=.15)
     check("held-escape")
     check("held-escape", gap=.27)
+elif group == "edit-keys":
+    check("split-rejected", b"\x1b", edit_after_reply=b"ORpwd")
+    check("held-escape", b"OFFLINE=1", gap=.35)
+    for cut in (0, 1, 2):
+        check("silent-escape", position, gap=.35, edit_after_reply=b"OFFLINE=1 echo hi", split_at=cut)
+    check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"ORpwd")
     # zsh owns editing and its key bindings. Discard a draft if the pager consumed
     # an editing key. The same key after the terminal reply still reaches zsh.
     for name, key in {
@@ -552,7 +564,7 @@ elif group == "editing":
     }.items():
         check(name, key + b"pwd")
     check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
-elif group == "framing":
+elif group == "fragments":
     check("unconfirmed-key", b" . caf\xc3", edit_after_reply=b"\xa9.json")
     check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"[97u.json")
     check("unconfirmed-key", b" . file\x1b[9", edit_after_reply=b"7u.json")
@@ -562,7 +574,9 @@ elif group == "framing":
     check("split-handoff-key", b"\x1b", edit_after_reply=b"[D")
     check("split-handoff-key", b"\x1b[", edit_after_reply=b"D")
     check("split-handoff-key", b"\x1b[1;", edit_after_reply=b"5D")
+elif group == "framing":
     check("pending-arrow")
+    check("split-navigation-key", b"OA", gap=.35)
     for key in (b"[B", b"[<64;1;1M", b"[5~", b"OA"):
         check("split-navigation-key", key)
         check("split-navigation-key", key, edit_after_reply=position)

@@ -57,6 +57,9 @@ type helpDraftInput struct {
 	fragmentStart   time.Time
 	fragmentEnd     time.Time
 	control         []byte
+	editing         bool
+	ss3Key          tea.KeyPressMsg
+	ss3At           time.Time
 	pastes          []draftPaste
 	paste           []byte
 	*os.File
@@ -332,6 +335,14 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 // A cursor report can arrive in pieces. Give Tea the complete report in one
 // read so its Escape timeout cannot turn the last bytes into command text.
 func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
+	if !r.ss3At.IsZero() {
+		// An adjacent printable suffix favors a command (OFFLINE=1).
+		// Another control or a pause confirms a standalone SS3 key.
+		if b >= ' ' && b != 0x7f && time.Since(r.ss3At) < probeInputIdle {
+			r.probeEscape = escapeSeparate
+		}
+		out = r.releaseCursorPrefix(out)
+	}
 	if len(r.control) == 0 && (r.cursorQueries > 0 || r.cursorMatched < 2) && b == draftCursorReply[r.cursorMatched] {
 		r.cursorMatched++
 		if r.cursorMatched < len(draftCursorReply) {
@@ -346,11 +357,7 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 	// Keep CSI and SS3 together through their final byte. This also covers
 	// SGR mouse reports when there is no outstanding cursor query.
 	if r.cursorMatched == 1 && b == 'O' {
-		// At navigation idle the user can start a command like OFFLINE=1.
-		// Do not consume OF as SS3 End after a separate quit. During an
-		// edit keep recognizing SS3 keys, even across a slow read.
-		idle := r.probing && !r.waiting && r.escapeStarted.Sub(r.probeDataAt) >= probeInputIdle
-		if r.probeEscape == escapeDelivered || idle && r.probeEscape == escapeSeparate && time.Since(r.escapeStarted) >= probeInputIdle {
+		if r.probeEscape == escapeDelivered {
 			return append(r.releaseCursorPrefix(out), b)
 		}
 		r.control = append(r.control, '\x1b', 'O')
@@ -371,10 +378,21 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 		if r.probeEscape == escapeSeparate {
 			var decoder uv.EventDecoder
 			n, event := decoder.Decode(r.control)
-			// A delayed Escape followed by "OPENAI_..." is a shell
-			// assignment. Its first two letters also encode SS3 F1.
-			if k, ok := event.(uv.KeyPressEvent); ok && r.control[1] == 'O' && k.Code >= uv.KeyF1 && k.Code <= uv.KeyF63 {
-				return r.releaseCursorPrefix(out)
+			// At navigation idle, ESC followed by OF may be End or the
+			// start of OFFLINE. Keep that decision across reads. During
+			// an edit, every recognized SS3 key (including F3) stays intact.
+			idle := !r.editing && (r.waiting || r.escapeStarted.Sub(r.probeDataAt) >= probeInputIdle)
+			if k, ok := event.(uv.KeyPressEvent); ok && r.control[1] == 'O' && idle {
+				if time.Since(r.escapeStarted) >= probeInputIdle {
+					// Treat it as a key unless printable text follows.
+					// A paste delimiter can also flush this prefix.
+					r.probeEscape = escapePending
+					r.ss3Key, r.ss3At = tea.KeyPressMsg(k), time.Now()
+					return out
+				}
+				if k.Code >= uv.KeyF1 && k.Code <= uv.KeyF63 {
+					return r.releaseCursorPrefix(out)
+				}
 			}
 			switch event.(type) {
 			case uv.KeyPressEvent, uv.MouseEvent:
@@ -398,6 +416,7 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 
 // A mismatching key or a paste opener rules out the pending cursor report.
 func (r *helpDraftInput) releaseCursorPrefix(out []byte) []byte {
+	r.ss3At = time.Time{}
 	prefix := r.control
 	// After admission there is no probe key tracker. Preserve the time
 	// of a split editing key, excluding mouse reports and separate Escape.
@@ -683,8 +702,24 @@ func (d *helpDraft) appendText(text string) {
 		}
 	}
 	if d.typed {
+		if len(d.text) == 0 {
+			d.input.mu.Lock()
+			d.input.editing = true
+			d.input.mu.Unlock()
+		}
 		d.text = append(d.text, text...)
 	}
+}
+
+// Deliver an isolated navigation key without requiring another read.
+func (r *helpDraftInput) idleSS3() (tea.KeyPressMsg, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ss3At.IsZero() || time.Since(r.ss3At) < probeInputIdle {
+		return tea.KeyPressMsg{}, false
+	}
+	r.releaseCursorPrefix(nil)
+	return r.ss3Key, true
 }
 
 type draftProbeExpired struct{}
@@ -945,6 +980,9 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 	if left <= 0 && d.invalid {
 		// The rejected burst has finished. The handoff owns a fresh edit.
 		d.invalid, d.typed, d.text = false, false, nil
+		d.input.mu.Lock()
+		d.input.editing = false
+		d.input.mu.Unlock()
 	}
 	switch v := msg.(type) {
 	case navigationIdle:
@@ -1006,6 +1044,7 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 				d.input.mu.Lock()
 				if !d.input.continuesEdit(d.lastInput, at) {
 					d.invalid, d.typed, d.text = false, false, nil
+					d.input.editing = false
 				}
 				d.input.mu.Unlock()
 			}
