@@ -57,7 +57,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                         HISTFILE="/dev/null"))
         raw = bytearray()
         answered_cursor = 0
-        manual_reply = kind in ("silent-escape", "late-admission", "split-command", "probe-deadline",
+        manual_reply = kind in ("silent-escape", "reply-in-command", "late-admission", "split-command", "probe-deadline",
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
                                 "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
@@ -250,8 +250,10 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, b"\x1b")
                 time.sleep(gap)
                 before = edit_before_reply or b"jq"
-                os.write(fd, before + position + b" . response.json")
-                expected = before + b" . response.json"
+                # After the final handoff reply, zsh owns even an editing
+                # key in the same write. Ctrl-U should clear the line.
+                os.write(fd, before + position + (edit_after_reply or b" . response.json"))
+                expected = expected_edit if edit_after_reply else before + b" . response.json"
             elif kind in ("wheel-before-reply", "expired-edit", "held-escape"):
                 time.sleep(.1)
                 if kind == "wheel-before-reply":
@@ -390,9 +392,10 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                     tail = position[1:]
                 expected = b"git status"
                 os.write(fd, tail + expected)
-            elif kind == "silent-escape":
+            elif kind in ("silent-escape", "reply-in-command"):
                 # Type while the reader holds Escape, during the mouse reset
-                # or after the shell takes ownership. Neither query gets a reply.
+                # or after the shell takes ownership. A cursor reply can
+                # also split a command that starts like a terminal key.
                 time.sleep(.5)
                 if edit_before_reply:
                     os.write(fd, edit_before_reply)
@@ -405,7 +408,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 if split_at:
                     os.write(fd, edit_after_reply[:split_at])
                     time.sleep(.05)
-                os.write(fd, edit_after_reply[split_at:])
+                os.write(fd, (position if kind == "reply-in-command" else b"") + edit_after_reply[split_at:])
                 expected = edit_after_reply
             elif kind == "type":
                 os.write(fd, b"git status ")
@@ -464,7 +467,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, b"echo bad")
                 read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, edit_before_reply)
-                time.sleep(.3)
+                time.sleep(gap or .3)
                 os.write(fd, edit_after_reply + position)
                 expected = expected_edit
             elif edit_before_reply is not None:
@@ -583,6 +586,8 @@ elif group == "edit-keys":
     check("split-rejected", b"\x1b[[", edit_after_reply=b"Epwd")
     check("silent-escape", position, gap=.12, edit_after_reply=b"OFFLINE=1 echo hi")
     check("held-escape", b"OFFLINE=1", gap=.35)
+    check("held-escape", b"OF", gap=.3, edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
+    check("reply-in-command", position, gap=.12, edit_after_reply=b"OFFLINE=1 echo hi", split_at=2)
     for cut in (0, 1, 2):
         check("silent-escape", position, gap=.35, edit_after_reply=b"OFFLINE=1 echo hi", split_at=cut)
     check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"ORpwd")
@@ -621,6 +626,7 @@ elif group == "framing":
     for key in (b"[B", b"[<64;1;1M", b"[5~", b"OA"):
         check("split-navigation-key", key)
         check("split-navigation-key", key, edit_after_reply=position)
+    check("split-rejected", b"\x7f" + paste_begin[:1], gap=.9, edit_after_reply=paste_begin[1:] + b"pwd" + paste_end)
     check("split-rejected", b"\x7f" + paste_begin[:3], edit_after_reply=paste_begin[3:] + b"echo old" + paste_end)
     check("split-rejected", b"\x7f\xc3", edit_after_reply=b"\xa9cho old")
     check("split-rejected", b"\x1b", edit_after_reply=b"[Dpwd")

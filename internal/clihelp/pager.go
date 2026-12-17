@@ -311,9 +311,11 @@ func (m *helpPager) Init() tea.Cmd {
 
 func (m *helpPager) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message.(type) {
-	case draftProbeExpired, checkDraftInput:
+	case draftProbeExpired, navigationIdle, checkDraftInput:
 		if m.draft != nil {
-			if key, ok := m.draft.input.idleSS3(); ok {
+			// A key held while leaving navigation has already outlived
+			// its burst. Retire it without editing the next command.
+			if key, ok := m.draft.input.idleSS3(); ok && (!m.quitting || !m.draft.started.IsZero()) {
 				_, cmd := m.Update(key)
 				_, tick := m.Update(message)
 				return m, tea.Batch(cmd, tick)

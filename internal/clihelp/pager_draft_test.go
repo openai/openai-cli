@@ -25,7 +25,7 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 		{"wheel up", "[<64;1;1M", "\x1b[<64;1;1M"},
 		{"page down", "[6~", "\x1b[6~"},
 		{"modified arrow", "[1;5D", "\x1b[1;5D"},
-		{"application cursor", "OB" + draftCursorReply, "\x1bOB" + decodedCursorReply},
+		{"application cursor", "OB" + draftCursorReply, decodedCursorReply},
 		{"shell assignment", "OPENAI_BASE_URL=x", encodedEscape + "OPENAI_BASE_URL=x"},
 		{"almost a cursor report", "[1;1x", encodedEscape + "[1;1x"},
 		{"split cursor report", draftCursorReply[1:], decodedCursorReply},
@@ -67,6 +67,9 @@ func TestHelpDraftProbeSeparatesDelayedKeys(t *testing.T) {
 			input.lastRead = input.lastRead.Add(-120 * time.Millisecond)
 			if got := read(tc.next); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+			if tc.name == "application cursor" && (input.ss3 == nil || input.ss3.key.Code != tea.KeyDown) {
+				t.Fatal("cursor reply lost the deferred Down key")
 			}
 		})
 	}
@@ -132,6 +135,35 @@ func TestHelpDraftDelayedSS3(t *testing.T) {
 			}
 			if _, ok := r.idleSS3(); ok || r.partialInput() {
 				t.Fatal("kept a completed key")
+			}
+		}
+	})
+}
+
+func TestHelpDraftSS3AcrossCursorReply(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for cut := 1; cut < len(draftCursorReply); cut++ {
+			for _, suffix := range []string{"FLINE=1", ""} {
+				r := &helpDraftInput{enabled: true, cursorQueries: 1}
+				start := time.Now()
+				r.frame([]byte("\x1b"))
+				time.Sleep(120 * time.Millisecond)
+				r.frame([]byte("OF" + draftCursorReply[:cut]))
+				time.Sleep(probeInputIdle - time.Millisecond)
+				got := r.frame([]byte(draftCursorReply[cut:] + suffix))
+				if suffix != "" {
+					if string(got) != decodedCursorReply+encodedEscape+"OF"+suffix || r.keyTime(tea.KeyPressMsg{Code: tea.KeyEscape}) != start {
+						t.Fatalf("reply split at %d changed command or Escape time: %q", cut, got)
+					}
+				} else {
+					time.Sleep(time.Millisecond)
+					if key, ok := r.idleSS3(); !ok || key.Code != tea.KeyEnd || string(got) != decodedCursorReply {
+						t.Fatalf("reply split at %d delayed or lost End", cut)
+					}
+				}
+				if r.partialInput() {
+					t.Fatal("unfinished input after a matching reply")
+				}
 			}
 		}
 	})
@@ -955,6 +987,39 @@ func TestHelpDraftSpaceScrollsBeforeIdle(t *testing.T) {
 			t.Fatal("Space held until the next idle tick")
 		}
 	}
+}
+
+func TestHelpDraftDeferredUpAtBottom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newHelpPager("one\ntwo\nthree\n", 80, 3)
+		r := &helpDraftInput{output: io.Discard}
+		m.draft = &helpDraft{input: r, probeStart: time.Now()}
+		if err := m.draw(); err != nil {
+			t.Fatal(err)
+		}
+		m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+		if !m.quitting || r.waiting {
+			t.Fatal("expected to reach the bottom with navigation still pending")
+		}
+		time.Sleep(25 * time.Millisecond)
+		r.escapeStarted = time.Now()
+		r.forwardByte(nil, '\x1b')
+		time.Sleep(120 * time.Millisecond)
+		r.probeEscape = escapeSeparate
+		r.forwardByte(nil, 'O')
+		r.forwardByte(nil, 'A')
+		r.lastRead = time.Now()
+		time.Sleep(55 * time.Millisecond)
+		m.Update(navigationIdle{})
+		if r.waiting || m.draft.burstRemaining() != 145*time.Millisecond {
+			t.Fatal("expected to wait only for the rest of the key lookahead")
+		}
+		time.Sleep(145 * time.Millisecond)
+		m.Update(navigationIdle{})
+		if !r.waiting || r.partialInput() || m.draft.typed || m.draft.invalid {
+			t.Fatal("deferred Up blocked handoff or changed the next edit")
+		}
+	})
 }
 
 func TestHelpDraftNavigationAfterPrintablePrefix(t *testing.T) {

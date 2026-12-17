@@ -59,8 +59,7 @@ type helpDraftInput struct {
 	control         []byte
 	editing         bool
 	editUntil       time.Time
-	ss3Key          tea.KeyPressMsg
-	ss3At           time.Time
+	ss3             *deferredSS3
 	pastes          []draftPaste
 	paste           []byte
 	*os.File
@@ -68,6 +67,14 @@ type helpDraftInput struct {
 	mu                                          sync.Mutex
 	enabled, probing, waiting, replied, inPaste bool
 	pending                                     []byte
+}
+
+// Keep a possible application-mode key separate from the cursor parser.
+// A terminal reply can arrive between any two letters of a command.
+type deferredSS3 struct {
+	raw               []byte
+	key               tea.KeyPressMsg
+	escape, completed time.Time
 }
 
 // Pair each paste with its own opener even when a read completes several.
@@ -123,6 +130,11 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	r := d.input
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Wake when lookahead ends. A full extra interval could swallow
+	// the first keystroke of a new edit after the pager reached bottom.
+	if r.ss3 != nil && r.ss3.escape.Sub(d.probeInput) < probeInputIdle {
+		return max(time.Nanosecond, probeInputIdle-time.Since(r.ss3.completed))
+	}
 	if r.continuesEdit(d.probeInput, time.Now()) {
 		return probeInputIdle
 	}
@@ -248,7 +260,10 @@ func (r *helpDraftInput) queryCursor() error {
 }
 
 func (r *helpDraftInput) loneEscapeExpired(now time.Time) bool {
-	return !r.inPaste && len(r.pending) == 1 && now.Sub(r.pendingAt) >= probeEscapeTimeout
+	// A pending paste opener can belong to a rejected edit even when
+	// we have no text to return. Do not hand its suffix to the shell.
+	return !r.inPaste && len(r.pending) == 1 && !r.pendingAt.Before(r.editUntil) &&
+		now.Sub(r.pendingAt) >= probeEscapeTimeout
 }
 
 // Withhold partial paste delimiters from Tea's escape-key timeout. A slow
@@ -323,6 +338,10 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 		}
 		for _, v := range prefix {
 			out = r.forwardByte(out, v)
+			if v == 0x1b && r.cursorMatched == 1 {
+				// Starting a new report can flush a previous partial key.
+				r.escapeStarted = r.pendingAt
+			}
 		}
 		r.pending = r.pending[:0]
 		if b == 0x1b {
@@ -345,14 +364,6 @@ func (r *helpDraftInput) editAtEscape() bool {
 // A cursor report can arrive in pieces. Give Tea the complete report in one
 // read so its Escape timeout cannot turn the last bytes into command text.
 func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
-	if !r.ss3At.IsZero() {
-		// An adjacent printable suffix favors a command (OFFLINE=1).
-		// Another control or a pause confirms a standalone SS3 key.
-		if b >= ' ' && b != 0x7f && time.Since(r.ss3At) < probeInputIdle {
-			r.probeEscape = escapeSeparate
-		}
-		out = r.releaseCursorPrefix(out)
-	}
 	if len(r.control) == 0 && (r.cursorQueries > 0 || r.cursorMatched < 2) && b == draftCursorReply[r.cursorMatched] {
 		r.cursorMatched++
 		if r.cursorMatched < len(draftCursorReply) {
@@ -362,7 +373,18 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 		r.probeEscape = escapePending
 		r.cursorQueries--
 		r.replied = r.waiting && r.cursorQueries == 0
+		if r.replied && r.ss3 != nil {
+			// A final handoff ends lookahead like an idle timeout.
+			// Only zsh may read the bytes following this report.
+			out = r.releaseSS3(out, false)
+		}
 		return append(out, decodedCursorReply...)
+	}
+	if r.ss3 != nil {
+		// An adjacent printable suffix favors a command (OFFLINE=1).
+		// A non-reply control or a pause confirms a standalone key.
+		literal := r.cursorMatched == 0 && b >= ' ' && b != 0x7f && time.Since(r.ss3.completed) < probeInputIdle
+		out = r.releaseSS3(out, literal)
 	}
 	// Keep CSI and SS3 together through their final byte. This also covers
 	// SGR mouse reports when there is no outstanding cursor query.
@@ -426,7 +448,8 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 				// boundary, regardless of the length of the pause.
 				if ss3 && idle {
 					r.probeEscape = escapePending
-					r.ss3Key, r.ss3At = tea.KeyPressMsg(e), time.Now()
+					r.ss3 = &deferredSS3{raw: r.control, key: tea.KeyPressMsg(e), escape: r.escapeStarted, completed: time.Now()}
+					r.control = nil
 					return out
 				}
 			}
@@ -445,9 +468,22 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 	return append(out, b)
 }
 
+func (r *helpDraftInput) releaseSS3(out []byte, literal bool) []byte {
+	key := r.ss3
+	r.ss3 = nil
+	if literal {
+		r.escapeTimes = append(r.escapeTimes, key.escape)
+		out = append(out, encodedEscape...)
+		return append(out, key.raw[1:]...)
+	}
+	return append(out, key.raw...)
+}
+
 // A mismatching key or a paste opener rules out the pending cursor report.
 func (r *helpDraftInput) releaseCursorPrefix(out []byte) []byte {
-	r.ss3At = time.Time{}
+	if r.ss3 != nil {
+		out = r.releaseSS3(out, false)
+	}
 	prefix := r.control
 	// After admission there is no probe key tracker. Preserve the time
 	// of a split editing key, excluding mouse reports and separate Escape.
@@ -609,7 +645,7 @@ func (r *helpDraftInput) pasteInProgress() bool {
 func (r *helpDraftInput) partialInput() bool {
 	// Only a committed quit lets zsh resume a tentative cursor report.
 	// Otherwise even ESC [ may still be an editing key such as Left.
-	return r.inPaste || len(r.pending) > 0 || len(r.utf8Tail) > 0 || len(r.control) > 0 ||
+	return r.inPaste || r.ss3 != nil || len(r.pending) > 0 || len(r.utf8Tail) > 0 || len(r.control) > 0 ||
 		r.cursorMatched > 0 && r.probeEscape != escapeDelivered
 }
 
@@ -629,7 +665,7 @@ func (r *helpDraftInput) stopIfIdle(hasDraft bool) bool {
 			r.pending = nil
 			r.cursorMatched, r.probeEscape = 1, escapeDelivered
 		}
-		if r.probing && r.cursorMatched == 1 && time.Since(r.lastRead) >= probeEscapeTimeout {
+		if r.probing && r.cursorMatched == 1 && !r.editAtEscape() && time.Since(r.lastRead) >= probeEscapeTimeout {
 			r.probeEscape = escapeDelivered
 		}
 	}
@@ -755,11 +791,12 @@ func (d *helpDraft) recordEdit(at time.Time) {
 func (r *helpDraftInput) idleSS3() (tea.KeyPressMsg, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.ss3At.IsZero() || time.Since(r.ss3At) < probeInputIdle {
+	if r.ss3 == nil || time.Since(r.ss3.completed) < probeInputIdle {
 		return tea.KeyPressMsg{}, false
 	}
-	r.releaseCursorPrefix(nil)
-	return r.ss3Key, true
+	key := r.ss3.key
+	r.ss3 = nil
+	return key, true
 }
 
 type draftProbeExpired struct{}
