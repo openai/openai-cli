@@ -460,6 +460,79 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 	}
 }
 
+func TestHelpDraftSeparateNavigationAndEditEscapes(t *testing.T) {
+	for _, admit := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			reader, writer, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			defer writer.Close()
+			m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+			r := &helpDraftInput{File: reader, output: io.Discard}
+			m.draft = &helpDraft{input: r, probeStart: time.Now()}
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			feed := func(s string) string {
+				t.Helper()
+				var out strings.Builder
+				var buf [128]byte
+				for i := 0; i < len(s); i++ {
+					if _, err := io.WriteString(writer, s[i:i+1]); err != nil {
+						t.Fatal(err)
+					}
+					n, err := r.Read(buf[:])
+					if err != nil {
+						t.Fatal(err)
+					}
+					out.Write(buf[:n])
+				}
+				return out.String()
+			}
+			if admit {
+				if feed(draftCursorReply) != decodedCursorReply {
+					t.Fatal("missed admission reply")
+				}
+				m.Update(tea.CursorPositionMsg{})
+			}
+			keys := func(text string) {
+				for _, c := range text {
+					m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+				}
+			}
+			// The reader holds each bare ESC until the next read rules
+			// out a cursor report. The first quits, the second rejects.
+			escape := func(gap time.Duration, next string) {
+				t.Helper()
+				sent := time.Now()
+				if feed("\x1b") != "" {
+					t.Fatal("premature Escape")
+				}
+				time.Sleep(gap)
+				if got := feed(next); got != encodedEscape+next {
+					t.Fatalf("held Escape changed input to %q", got)
+				}
+				if len(r.escapeTimes) != 1 || r.escapeTimes[0] != sent {
+					t.Fatal("lost original Escape timestamp")
+				}
+				m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+				keys(next)
+			}
+			escape(350*time.Millisecond, "jq")
+			if !m.quitting || string(m.draft.text) != "jq" || len(r.escapeTimes) != 0 {
+				t.Fatal("navigation did not retire the first Escape")
+			}
+			time.Sleep(50 * time.Millisecond)
+			escape(100*time.Millisecond, " . response.json")
+			if !m.draft.invalid || len(r.escapeTimes) != 0 {
+				t.Fatal("second Escape must reject the entire edit")
+			}
+		})
+	}
+}
+
 func TestHelpDraftRejectedHandoffWaitsForSuffix(t *testing.T) {
 	for _, prefix := range []string{"", " -r"} {
 		t.Run("jq"+prefix, func(t *testing.T) {

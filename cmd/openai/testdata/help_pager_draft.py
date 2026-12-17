@@ -129,11 +129,10 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 time.sleep(.1)
                 os.write(fd, b"\x1b")
                 time.sleep(.35)
-                os.write(fd, b"jq")
-                time.sleep(.05)
-                os.write(fd, b"\x1b")
-                time.sleep(.1)
-                os.write(fd, b" . response.json")
+                # Send the second Escape as a complete CSI-u key. The
+                # controlled clock test also splits the two bare Escapes
+                # across reads and checks the original 50 and 100 ms gaps.
+                os.write(fd, b"jq\x1b[27u . response.json")
                 expected = b""
             elif kind == "pending-arrow":
                 os.write(fd, b"g" + position + b"\x1b")
@@ -198,9 +197,9 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             elif kind == "held-escape" and gap is not None:
                 time.sleep(.35)
                 os.write(fd, position)
-                time.sleep(.05)
+                read_until(lambda: b"Start typing your next command" in raw)
                 os.write(fd, b"q")
-                time.sleep(.08)
+                read_until(lambda: raw.count(cursor) > queries)
                 os.write(fd, b"\x1b")
                 time.sleep(gap)
                 os.write(fd, b"jq" + position + b" . response.json")
