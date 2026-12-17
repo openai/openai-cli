@@ -48,7 +48,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             # The shell deliberately disables draft capture if the caller
             # owns any of FDs 5-9. Only the new PTY child needs them free.
             os.closerange(5, 10)
-            rows = 24 if kind == "scroll-navigation" else 34
+            rows = {"scroll-navigation": 24, "last-page": 120}.get(kind, 34)
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 120, 0, 0))
             os.execve(zsh, [zsh, "-di"], dict(PATH=tmp + ":/usr/bin:/bin", HOME=tmp, ZDOTDIR=tmp,
                         TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal", LANG="en_US.UTF-8",
@@ -64,7 +64,7 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                                 "held-escape", "rejected-handoff", "rejected-paste", "navigation-escape",
                                 "shortcut-escape", "early-unicode", "split-navigation-key", "pending-arrow",
                                 "unconfirmed-key", "reply-escape", "split-handoff-key",
-                                "fallback-escape", "reject-before-text")
+                                "fallback-escape", "reject-before-text", "last-page")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -124,6 +124,14 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
+            elif kind == "last-page":
+                # The leading Space reaches the bottom. The rest of the
+                # discarded command still owns the first byte of F3.
+                os.write(fd, b" jq . file\x1b")
+                read_until(lambda: b"\x1b[?1000l" in raw)
+                time.sleep(1.2)
+                os.write(fd, b"ORpwd")
+                expected = b""
             elif kind == "unconfirmed-key":
                 # A pause in one key must not split the command, whether
                 # the terminal answered during the shortcut or stayed silent.
@@ -608,6 +616,7 @@ elif group == "edit-keys":
         check(name, key + b"pwd")
     check("shell-kill-line", b"", edit_after_reply=b"\x15pwd", expected_edit=b"pwd")
 elif group == "fragments":
+    check("last-page")
     check("unconfirmed-key", b" . caf\xc3", edit_after_reply=b"\xa9.json")
     check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"[97u.json")
     check("unconfirmed-key", b" . file\x1b[9", edit_after_reply=b"7u.json")

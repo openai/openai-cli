@@ -804,6 +804,101 @@ func TestHelpDraftRejectedHandoffWaitsForSuffix(t *testing.T) {
 	}
 }
 
+func TestHelpDraftRejectedEditUsesReadTime(t *testing.T) {
+	for _, handoff := range []bool{false, true} {
+		for _, gap := range []time.Duration{195 * time.Millisecond, probeInputIdle} {
+			synctest.Test(t, func(t *testing.T) {
+				reader, writer, err := os.Pipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer reader.Close()
+				defer writer.Close()
+				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+				r := &helpDraftInput{File: reader, output: io.Discard, enabled: true}
+				d := &helpDraft{input: r, enabled: true, typed: true, text: []byte("echo bad"), probeInput: time.Now()}
+				m.draft, m.quitting = d, true
+				if handoff {
+					m.finishDraftInput()
+				}
+				m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+				read := func(text string) {
+					t.Helper()
+					if _, err := io.WriteString(writer, text); err != nil {
+						t.Fatal(err)
+					}
+					var buf [128]byte
+					for left := len(text); left > 0; {
+						n, err := r.Read(buf[:])
+						if err != nil || n == 0 {
+							t.Fatalf("read %d bytes: %v", n, err)
+						}
+						left -= n
+					}
+				}
+				time.Sleep(gap)
+				read("p")
+				time.Sleep(205*time.Millisecond - gap)
+				// A later read and an idle tick can both overtake p.
+				read("wd")
+				if handoff {
+					m.Update(checkDraftInput{})
+				} else {
+					m.Update(navigationIdle{})
+				}
+				for _, c := range "pwd" {
+					m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+					// w and d arrived together before another scheduling pause.
+					if c == 'w' {
+						time.Sleep(probeInputIdle)
+					}
+				}
+				if gap < probeInputIdle {
+					if !d.invalid {
+						t.Fatalf("handoff=%v: staged rejected suffix %q", handoff, d.text)
+					}
+				} else if d.invalid || string(d.text) != "pwd" {
+					t.Fatalf("handoff=%v: lost separate edit, invalid=%v text=%q", handoff, d.invalid, d.text)
+				}
+			})
+		}
+	}
+}
+
+func TestHelpDraftRejectedTextIgnoresTerminalReports(t *testing.T) {
+	for _, report := range []string{
+		"\x1b]11;rgb:ffff/ffff/ffff\a", "\x1bP>|XTerm(388)\x1b\\", "\x1b_who\x1b\\",
+	} {
+		r := &helpDraftInput{}
+		now := time.Now()
+		r.lastRead = now
+		r.trackRejectedText([]byte(report[:2]), now)
+		d := &helpDraft{input: r, typed: true}
+		d.recordEdit(now)
+		d.invalid = true
+		d.recordEdit(now)
+		for _, b := range []byte(report[2:]) {
+			r.trackRejectedText([]byte{b}, now)
+		}
+		for _, frame := range []string{"\x1b", "é", "\ufffd", "\x1b]", "\x1bOA", decodedCursorReply, "\x1b[<64;1;1M", "\x1bOR", pasteOpener, "pwd", pasteCloser} {
+			r.trackRejectedText([]byte(frame), now)
+		}
+		if len(r.textReads) != 0 {
+			t.Fatal("control bytes counted as keys awaiting dispatch")
+		}
+		next := now.Add(probeInputIdle)
+		r.trackRejectedText([]byte("éx"), next)
+		for _, c := range "éx" {
+			if r.keyTime(tea.KeyPressMsg{Code: c, Text: string(c)}) != next {
+				t.Fatal("lost read time of printable key")
+			}
+		}
+		if len(r.textReads) != 0 {
+			t.Fatal("stale key timestamp")
+		}
+	}
+}
+
 func TestHelpDraftRejectedEditKeepsOriginalTime(t *testing.T) {
 	for _, gap := range []time.Duration{150 * time.Millisecond, 250 * time.Millisecond} {
 		t.Run(gap.String(), func(t *testing.T) {

@@ -59,6 +59,10 @@ type helpDraftInput struct {
 	control         []byte
 	editing         bool
 	editUntil       time.Time
+	rejecting       bool
+	textReads       []draftTextRead
+	textParser      ansi.Parser
+	textPaste       bool
 	ss3             *deferredSS3
 	pastes          []draftPaste
 	paste           []byte
@@ -67,6 +71,13 @@ type helpDraftInput struct {
 	mu                                          sync.Mutex
 	enabled, probing, waiting, replied, inPaste bool
 	pending                                     []byte
+}
+
+// A single read can produce several printable key events. Keep the
+// observation time until Tea delivers the last byte of that text.
+type draftTextRead struct {
+	at   time.Time
+	size int
 }
 
 // Keep a possible application-mode key separate from the cursor parser.
@@ -134,6 +145,9 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	// the first keystroke of a new edit after the pager reached bottom.
 	if r.ss3 != nil && r.ss3.escape.Sub(d.probeInput) < probeInputIdle {
 		return max(time.Nanosecond, probeInputIdle-time.Since(r.ss3.completed))
+	}
+	if len(r.textReads) > 0 && r.textReads[0].at.Sub(d.probeInput) < probeInputIdle {
+		return probeInputIdle
 	}
 	if d.continuesEdit(d.probeInput, time.Now()) {
 		return probeInputIdle
@@ -559,6 +573,59 @@ func (r *helpDraftInput) trackProbeKeys(data []byte, now time.Time, afterReply b
 	}
 }
 
+// A terminal report may start before Tea delivers the rejection and
+// finish afterwards. Track framing continuously, retaining timestamps
+// only while a key could revive a rejected edit.
+func (r *helpDraftInput) trackRejectedText(data []byte, at time.Time) {
+	if at.Sub(r.lastRead) >= uv.DefaultEscTimeout {
+		r.textParser.Reset()
+	}
+	if !r.rejecting && r.textParser.State() == parser.GroundState && bytes.IndexByte(data, 0x1b) < 0 {
+		return
+	}
+	var decoder uv.EventDecoder
+	size := 0
+	for len(data) > 0 {
+		// CSI and SS3 are already framed. Other terminal strings
+		// (e.g. OSC and DCS) can span any number of reads.
+		if data[0] == 0x1b {
+			// A new Escape ends a preceding string or Alt shortcut.
+			r.textParser.Reset()
+		}
+		if r.textParser.State() == parser.EscapeState && data[0] >= utf8.RuneSelf {
+			// Alt plus a UTF-8 character is one nonprinting key.
+			_, n := utf8.DecodeRune(data)
+			data = data[n:]
+			r.textParser.Reset()
+			continue
+		}
+		stringControl := data[0] == 0x1b && (len(data) == 1 || strings.IndexByte("]PX^_", data[1]) >= 0)
+		if stringControl || r.textParser.State() != parser.GroundState {
+			r.textParser.Advance(data[0])
+			data = data[1:]
+			continue
+		}
+		n, event := decoder.Decode(data)
+		if n <= 0 {
+			break
+		}
+		switch e := event.(type) {
+		case uv.PasteStartEvent:
+			r.textPaste = true
+		case uv.PasteEndEvent:
+			r.textPaste = false
+		case uv.KeyPressEvent:
+			if !r.textPaste {
+				size += len(e.Text)
+			}
+		}
+		data = data[n:]
+	}
+	if r.rejecting && size > 0 {
+		r.textReads = append(r.textReads, draftTextRead{at: at, size: size})
+	}
+}
+
 func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
 		return 0, nil
@@ -633,8 +700,9 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 	} else {
 		framed = r.frame(buf[:n])
 	}
-	r.lastRead = time.Now()
 	framed = r.completeUTF8(framed)
+	r.trackRejectedText(framed, now)
+	r.lastRead = time.Now()
 	if e := r.queryEscape(); e != nil {
 		return 0, e
 	}
@@ -727,10 +795,18 @@ func (r *helpDraftInput) hasTimelySuffix(lastKey time.Time) bool {
 }
 
 func (r *helpDraftInput) keyTime(msg tea.Msg) time.Time {
-	if k, ok := msg.(tea.KeyPressMsg); ok && k.Code == tea.KeyEscape {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if len(r.escapeTimes) > 0 {
+		if len(k.Text) > 0 && len(r.textReads) > 0 {
+			read := &r.textReads[0]
+			read.size -= len(k.Text)
+			if read.size <= 0 {
+				r.textReads = r.textReads[1:]
+			}
+			return read.at
+		}
+		if k.Code == tea.KeyEscape && len(r.escapeTimes) > 0 {
 			at := r.escapeTimes[0]
 			r.escapeTimes = r.escapeTimes[1:]
 			return at
@@ -788,6 +864,10 @@ func (d *helpDraft) recordEdit(at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.editing = d.typed && !d.invalid
+	r.rejecting = d.invalid
+	if !r.rejecting {
+		r.textReads = nil
+	}
 	r.editUntil = time.Time{}
 	if d.invalid || !d.enabled && d.burst != navigationPrefix {
 		r.editUntil = at.Add(probeInputIdle)
@@ -1102,15 +1182,22 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 			d.pasteActive = false
 		}
 		d.probeInput = d.input.keyTime(msg)
-		if d.invalid {
-			d.recordEdit(d.probeInput)
+		// Reaching the bottom can start the exit before any discarded
+		// text arrived. It still owns keys split across the handoff.
+		if !d.enabled {
+			d.burst = m.extendBurst(msg)
 		}
+		d.recordEdit(d.probeInput)
 	}
 	return nil
 }
 
 func (m *helpPager) finishDraftInput() tea.Cmd {
 	d := m.draft
+	if !d.enabled {
+		d.burst = navigationPrefix
+		d.recordEdit(time.Time{})
+	}
 	d.started = time.Now()
 	d.lastInput = d.started
 	m.writeErr = d.input.requestReply()
