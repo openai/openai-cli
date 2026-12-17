@@ -317,10 +317,43 @@ func TestHelpDraftEscapeAtProbeDeadline(t *testing.T) {
 	}
 }
 
+func TestHelpDraftLoneEscapeAfterShortcut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, next := range []string{"", "O"} {
+			m := newHelpPager("one\ntwo\nthree\nfour\n", 80, 3)
+			r := &helpDraftInput{output: io.Discard}
+			m.draft = &helpDraft{input: r, probeStart: time.Now()}
+			if err := m.draw(); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range "jq" {
+				m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+			}
+			r.escapeStarted = time.Now()
+			r.forwardByte(nil, '\x1b')
+			time.Sleep(uv.DefaultEscTimeout)
+			r.probeEscape = escapeSeparate
+			if next != "" {
+				r.forwardByte(nil, next[0])
+			}
+			r.lastRead = time.Now()
+			time.Sleep(probeEscapeTimeout)
+			m.Update(draftProbeExpired{})
+			if next == "" {
+				if !m.quitting || !r.waiting {
+					t.Fatal("quit shortcut stalled on a lone Escape")
+				}
+			} else if m.quitting || string(r.forwardByte(nil, 'R')) != "\x1bOR" {
+				t.Fatal("split F3 was delivered as a separate edit")
+			}
+		}
+	})
+}
+
 func TestHelpDraftProbeDeadlineInsideKey(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, key := range []string{"OR", "O2R", "[D", "[1;2R", "[3~", "[[A", "[<64;1;1M"} {
-			for cut := 1; cut < len(key); cut++ {
+			for cut := 0; cut < len(key); cut++ {
 				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
 				r := &helpDraftInput{output: io.Discard}
 				m.draft = &helpDraft{input: r, probeStart: time.Now()}

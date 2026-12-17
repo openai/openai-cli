@@ -135,7 +135,7 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	if r.ss3 != nil && r.ss3.escape.Sub(d.probeInput) < probeInputIdle {
 		return max(time.Nanosecond, probeInputIdle-time.Since(r.ss3.completed))
 	}
-	if r.continuesEdit(d.probeInput, time.Now()) {
+	if d.continuesEdit(d.probeInput, time.Now()) {
 		return probeInputIdle
 	}
 	last := r.probeDataAt
@@ -146,15 +146,24 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	return 0
 }
 
+// A complete quit shortcut can settle after a lone Escape. If another
+// byte arrives in time, it may still be part of a key in the same burst.
+// Caller holds d.input.mu.
+func (d *helpDraft) loneProbeEscape() bool {
+	r := d.input
+	return r.cursorMatched == 1 && (d.burst == navigationQuit || !r.editAtEscape())
+}
+
 // A gap inside a character, key or paste delimiter is not a new edit.
 // Keep the first byte's time through the delivery of the complete event.
-// Caller holds r.mu.
-func (r *helpDraftInput) continuesEdit(last, now time.Time) bool {
+// Caller holds d.input.mu.
+func (d *helpDraft) continuesEdit(last, now time.Time) bool {
+	r := d.input
 	if len(r.utf8Tail) > 0 && r.utf8At.Sub(last) < probeInputIdle {
 		return true
 	}
 	if r.probeEscape != escapeDelivered && r.escapeStarted.Sub(last) < probeInputIdle {
-		if len(r.control) > 0 || r.cursorMatched > 1 || r.cursorMatched == 1 && now.Sub(r.escapeStarted) < probeEscapeTimeout {
+		if len(r.control) > 0 || r.cursorMatched > 0 && (!d.loneProbeEscape() || now.Sub(r.escapeStarted) < probeEscapeTimeout) {
 			return true
 		}
 	}
@@ -189,11 +198,9 @@ func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
 		// the last reply. Keep expiring a lone ESC until the pager exits.
 		remaining, waitForReply = probeEscapeTimeout, true
 	}
-	// A delayed '[' extends the possible report without undoing the
-	// decision that ESC was a separate key if the report never completes.
-	// An SS3 or CSI key already in control is no longer a lone ESC.
-	// Even a possible report can still be an editing key in a burst.
-	escape = r.cursorMatched == 1 || r.cursorMatched > 1 && r.probeEscape == escapeSeparate && !r.editAtEscape()
+	// Even a single ESC can belong to an incomplete editing key.
+	// At idle, a delayed '[' may still start a cursor report.
+	escape = d.loneProbeEscape() || r.cursorMatched > 1 && r.probeEscape == escapeSeparate && !r.editAtEscape()
 	next := min(remaining, probeInputIdle)
 	if escape {
 		// End draft admission on time, but let navigation finish decoding
@@ -1125,7 +1132,7 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 			at := d.input.keyTime(msg)
 			if d.invalid && !d.pasteActive && at.Sub(d.lastInput) >= probeInputIdle {
 				d.input.mu.Lock()
-				if !d.input.continuesEdit(d.lastInput, at) {
+				if !d.continuesEdit(d.lastInput, at) {
 					d.invalid, d.typed, d.text = false, false, nil
 				}
 				d.input.mu.Unlock()

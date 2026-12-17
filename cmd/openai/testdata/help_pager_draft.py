@@ -130,9 +130,10 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, b"jq" + edit_before_reply)
                 if gap:
                     # The first read after Escape can itself be partial.
-                    time.sleep(.1)
-                    os.write(fd, edit_after_reply[:split_at])
-                    edit_after_reply = edit_after_reply[split_at:]
+                    if split_at:
+                        time.sleep(.1)
+                        os.write(fd, edit_after_reply[:split_at])
+                        edit_after_reply = edit_after_reply[split_at:]
                     time.sleep(gap)
                 else:
                     time.sleep(.35)  # Between edit idle and the lone Escape deadline.
@@ -620,7 +621,8 @@ elif group == "framing":
     check("fallback-escape", b"g", gap=2.5)
     check("fallback-escape", b"\x1b[B", gap=.1)
     check("reject-before-text")
-    check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"ORpwd", gap=.85, split_at=1)
+    for cut in (0, 1):
+        check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"ORpwd", gap=.9, split_at=cut)
     check("pending-arrow")
     check("split-navigation-key", b"OA", gap=.35)
     for key in (b"[B", b"[<64;1;1M", b"[5~", b"OA"):
