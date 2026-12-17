@@ -454,6 +454,45 @@ func TestHelpDraftProbeKeepsQuitLettersInCommand(t *testing.T) {
 	}
 }
 
+func TestHelpDraftRejectedHandoffWaitsForSuffix(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newHelpPager("one\ntwo\nthree\nfour\n", 80, 3)
+		d := &helpDraft{input: &helpDraftInput{output: io.Discard}, probeStart: time.Now()}
+		m.draft = d
+		if err := m.draw(); err != nil {
+			t.Fatal(err)
+		}
+		keys := func(s string) {
+			for _, r := range s {
+				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		keys("jq")
+		time.Sleep(50 * time.Millisecond)
+		m.Update(tea.CursorPositionMsg{})
+		time.Sleep(30 * time.Millisecond)
+		m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+		time.Sleep(40 * time.Millisecond)
+		if d.input.waiting || !d.invalid {
+			t.Fatal("requested handoff inside a rejected edit")
+		}
+		time.Sleep(40 * time.Millisecond)
+		keys(" . response.json")
+		time.Sleep(120 * time.Millisecond)
+		m.Update(navigationIdle{})
+		if d.input.waiting {
+			t.Fatal("split the burst before the suffix went idle")
+		}
+		time.Sleep(80 * time.Millisecond)
+		m.Update(navigationIdle{})
+		keys("pwd")
+		if !d.input.waiting || d.invalid || string(d.text) != "pwd" {
+			t.Fatalf("wrong handoff: waiting=%v invalid=%v text=%q", d.input.waiting, d.invalid, d.text)
+		}
+	})
+}
+
 func TestHelpDraftRejectedEditKeepsOriginalTime(t *testing.T) {
 	for _, gap := range []time.Duration{150 * time.Millisecond, 250 * time.Millisecond} {
 		t.Run(gap.String(), func(t *testing.T) {

@@ -46,6 +46,7 @@ type helpDraftInput struct {
 	probeKeys       ansi.Parser
 	escapeStarted   time.Time
 	escapeTimes     []time.Time
+	rawEscapeAt     time.Time
 	pendingAt       time.Time
 	pendingSeparate bool
 	cursorQueries   int
@@ -109,7 +110,11 @@ func (d *helpDraft) burstRemaining() time.Duration {
 	r := d.input
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.probeDataAt.After(d.probeInput) && r.probeDataAt.Sub(d.probeInput) < probeInputIdle {
+	last := r.probeDataAt
+	if r.rawEscapeAt.After(last) {
+		last = r.rawEscapeAt
+	}
+	if last.After(d.probeInput) && last.Sub(d.probeInput) < probeInputIdle {
 		d.probeInput = time.Now()
 		return probeInputIdle
 	}
@@ -205,6 +210,10 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 				if r.inPaste {
 					r.completed = append(r.completed, string(r.paste))
 					r.paste = nil
+				} else {
+					// A paste opener can reach the reader before the idle
+					// tick and its PasteStartMsg can arrive just afterward.
+					r.probeDataAt = r.pendingAt
 				}
 				r.inPaste = !r.inPaste
 				r.pasteInterrupt = false
@@ -368,6 +377,17 @@ func (r *helpDraftInput) Read(buf []byte) (int, error) {
 		afterReply := false
 		for _, b := range buf[:n] {
 			queries, size := r.cursorQueries, len(framed)
+			if queries == 0 {
+				// While a shortcut is pending, Tea handles Alt and lone
+				// Escape itself. Preserve the time of the undecided ESC.
+				if !r.rawEscapeAt.IsZero() && now.Sub(r.rawEscapeAt) >= uv.DefaultEscTimeout {
+					r.escapeTimes = append(r.escapeTimes, r.rawEscapeAt)
+				}
+				r.rawEscapeAt = time.Time{}
+				if b == 0x1b {
+					r.rawEscapeAt = now
+				}
+			}
 			framed = r.forwardByte(framed, b)
 			if queries > r.cursorQueries {
 				r.probeKeys.Reset()
@@ -479,6 +499,11 @@ func (r *helpDraftInput) keyTime(msg tea.Msg) time.Time {
 		if len(r.escapeTimes) > 0 {
 			at := r.escapeTimes[0]
 			r.escapeTimes = r.escapeTimes[1:]
+			return at
+		}
+		if !r.rawEscapeAt.IsZero() {
+			at := r.rawEscapeAt
+			r.rawEscapeAt = time.Time{}
 			return at
 		}
 	}
@@ -640,6 +665,10 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		if _, paste := msg.(tea.PasteMsg); len(d.early) == 0 && !paste {
 			k, ok := msg.(tea.KeyPressMsg)
 			if !ok || !literalDraftKey(k) {
+				// Navigation consumes this key directly, outside replay.
+				if ok && k.Code == tea.KeyEscape {
+					d.input.keyTime(k)
+				}
 				return false, nil
 			}
 			// Initial q, Q and Space always select navigation. Still group
@@ -773,6 +802,11 @@ func (m *helpPager) startDraft(text string) tea.Cmd {
 func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 	d := m.draft
 	left := d.burstRemaining()
+	// A rejected paste belongs to this burst until its closing delimiter.
+	// Consume the raw record paired with PasteMsg even when discarding it.
+	if d.pasteActive {
+		left = probeInputIdle
+	}
 	if left <= 0 && d.invalid {
 		// The rejected burst has finished. The handoff owns a fresh edit.
 		d.invalid, d.typed, d.text = false, false, nil
@@ -783,7 +817,8 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 			return nextNavigationIdle(left)
 		}
 		return m.finishDraftInput()
-	case tea.KeyPressMsg, tea.PasteMsg, uv.UnknownEvent, uv.UnknownCsiEvent, uv.UnknownSs3Event:
+	case tea.KeyPressMsg, tea.PasteStartMsg, tea.PasteMsg, tea.PasteEndMsg,
+		uv.UnknownEvent, uv.UnknownCsiEvent, uv.UnknownSs3Event:
 		if k, ok := v.(tea.KeyPressMsg); ok && k.String() == "ctrl+c" {
 			m.interrupted = true
 			return m.finishDraftInput()
@@ -792,6 +827,14 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 			// The first key of a new edit can beat the idle timer.
 			start := m.finishDraftInput()
 			return tea.Batch(start, m.collectDraft(msg))
+		}
+		switch v.(type) {
+		case tea.PasteStartMsg:
+			d.pasteActive = true
+		case tea.PasteMsg:
+			d.input.takePaste("")
+		case tea.PasteEndMsg:
+			d.pasteActive = false
 		}
 		d.probeInput = d.input.keyTime(msg)
 	}

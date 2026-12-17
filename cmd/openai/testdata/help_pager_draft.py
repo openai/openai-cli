@@ -61,7 +61,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                                 "late-navigation", "split-navigation", "early-burst", "fallback-edit",
                                 "split-shortcut", "idle-shortcut", "scroll-navigation", "expired-burst",
                                 "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
-                                "held-escape", "rejected-handoff")
+                                "held-escape", "rejected-handoff", "rejected-paste", "navigation-escape",
+                                "shortcut-escape")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -121,26 +122,45 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 read_until(lambda: raw.count(cursor) > queries)
                 expected = b"pwd"
                 os.write(fd, expected)
-            elif kind == "rejected-handoff":
+            elif kind == "navigation-escape":
+                time.sleep(.1)
+                os.write(fd, b"\x1b")
+                time.sleep(.35)
+                os.write(fd, b"jq")
+                time.sleep(.05)
+                os.write(fd, b"\x1b")
+                time.sleep(.1)
+                os.write(fd, b" . response.json")
+                expected = b""
+            elif kind in ("rejected-handoff", "rejected-paste", "shortcut-escape"):
                 time.sleep(.1)
                 os.write(fd, b"jq")
                 time.sleep(.05)
                 os.write(fd, position)
                 time.sleep(.03)
-                os.write(fd, b"\x1b[F")
-                # Answer a premature request as a real terminal would.
-                until = time.monotonic() + .04
-                while time.monotonic() < until:
-                    if select.select([fd], [], [], max(0, until - time.monotonic()))[0]:
-                        raw.extend(os.read(fd, 65536))
-                premature = raw.count(cursor) > queries
-                if premature:
+                if kind == "shortcut-escape":
+                    os.write(fd, b"\x1b")
+                    time.sleep(.22)
+                    os.write(fd, b"pwd")
+                    read_until(lambda: raw.count(cursor) > queries)
                     os.write(fd, position)
-                time.sleep(.04)
-                os.write(fd, b" . response.json")
-                read_until(lambda: raw.count(cursor) > queries)
-                assert not premature, "requested handoff inside a rejected edit"
-                os.write(fd, b"pwd" + position)
+                elif kind == "rejected-paste":
+                    os.write(fd, b"\x1b[F")
+                    read_until(lambda: b"Start typing your next command" in raw)
+                    os.write(fd, paste_begin + b"echo old")
+                    if gap:
+                        time.sleep(gap)
+                    os.write(fd, paste_end)
+                    read_until(lambda: raw.count(cursor) > queries)
+                    os.write(fd, paste_begin + b"pwd" + paste_end + position)
+                else:
+                    # Use one real write for the rejected edit. The controlled
+                    # clock test checks a separate suffix at 80 ms.
+                    started = time.monotonic()
+                    os.write(fd, b"\x1b[F . response.json")
+                    read_until(lambda: raw.count(cursor) > queries)
+                    assert time.monotonic() - started >= .2, "handoff before typing stopped"
+                    os.write(fd, b"pwd" + position)
                 expected = b"pwd"
             elif kind == "held-escape" and gap is not None:
                 time.sleep(.35)
@@ -445,6 +465,10 @@ elif group == "editing":
     check("held-escape")
     check("held-escape", gap=.27)
     check("rejected-handoff")
+    check("rejected-paste")
+    check("rejected-paste", gap=.3)
+    check("navigation-escape")
+    check("shortcut-escape")
     check("scroll-navigation", b"\x1b[B")
     check("scroll-navigation", b" ")
     check("fallback-edit")
