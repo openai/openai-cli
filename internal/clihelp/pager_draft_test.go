@@ -285,6 +285,49 @@ func TestHelpDraftEscapeAtProbeDeadline(t *testing.T) {
 	}
 }
 
+func TestHelpDraftProbeDeadlineInsideKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, key := range []string{"OR", "O2R", "[D", "[1;2R", "[3~", "[[A", "[<64;1;1M"} {
+			for cut := 1; cut < len(key); cut++ {
+				m := newHelpPager("one\ntwo\nthree\n", 80, 2)
+				r := &helpDraftInput{output: io.Discard}
+				m.draft = &helpDraft{input: r, probeStart: time.Now()}
+				if err := m.draw(); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(2 * time.Second)
+				m.Update(draftProbeExpired{})
+				// After fallback j scrolls immediately. The following q
+				// and its suffix must still form a single burst.
+				for _, c := range "jq . file" {
+					m.Update(tea.KeyPressMsg{Code: c, Text: string(c)})
+				}
+				r.escapeStarted = time.Now()
+				r.forwardByte(nil, '\x1b')
+				time.Sleep(uv.DefaultEscTimeout)
+				r.probeEscape = escapeSeparate
+				for _, b := range []byte(key[:cut]) {
+					r.forwardByte(nil, b)
+				}
+				r.lastRead = time.Now()
+				time.Sleep(probeEscapeTimeout)
+				m.Update(draftProbeExpired{})
+				m.Update(navigationIdle{})
+				if m.quitting || r.probeEscape == escapeDelivered {
+					t.Fatalf("expired %q after %d bytes", key, cut)
+				}
+				var got []byte
+				for _, b := range []byte(key[cut:]) {
+					got = r.forwardByte(got, b)
+				}
+				if string(got) != "\x1b"+key {
+					t.Fatalf("split %q after %d bytes produced %q", key, cut, got)
+				}
+			}
+		}
+	})
+}
+
 func TestHelpDraftProbeDeadlineKeepsTentativeSuffix(t *testing.T) {
 	for n := 2; n < len(draftCursorReply); n++ {
 		input := &helpDraftInput{probing: true, cursorQueries: 1, cursorMatched: n, probeEscape: escapeSeparate}

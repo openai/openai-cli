@@ -58,6 +58,7 @@ type helpDraftInput struct {
 	fragmentEnd     time.Time
 	control         []byte
 	editing         bool
+	editUntil       time.Time
 	ss3Key          tea.KeyPressMsg
 	ss3At           time.Time
 	pastes          []draftPaste
@@ -178,7 +179,9 @@ func (d *helpDraft) expireProbe() (retry time.Duration, escape bool) {
 	}
 	// A delayed '[' extends the possible report without undoing the
 	// decision that ESC was a separate key if the report never completes.
-	escape = r.cursorMatched == 1 || r.probeEscape == escapeSeparate
+	// An SS3 or CSI key already in control is no longer a lone ESC.
+	// Even a possible report can still be an editing key in a burst.
+	escape = r.cursorMatched == 1 || r.cursorMatched > 1 && r.probeEscape == escapeSeparate && !r.editAtEscape()
 	next := min(remaining, probeInputIdle)
 	if escape {
 		// End draft admission on time, but let navigation finish decoding
@@ -332,6 +335,13 @@ func (r *helpDraftInput) frame(data []byte) []byte {
 	return out
 }
 
+// The first byte determines which edit owns a split key. A later
+// fragment can arrive well after the typing window closes.
+// Caller holds r.mu.
+func (r *helpDraftInput) editAtEscape() bool {
+	return r.editing || r.escapeStarted.Before(r.editUntil)
+}
+
 // A cursor report can arrive in pieces. Give Tea the complete report in one
 // read so its Escape timeout cannot turn the last bytes into command text.
 func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
@@ -389,10 +399,11 @@ func (r *helpDraftInput) forwardByte(out []byte, b byte) []byte {
 			}
 			r.probeEscape = escapePending
 		}
-		idle := !r.editing && (r.waiting || r.probeDataAt.IsZero() || r.escapeStarted.Sub(r.probeDataAt) >= probeInputIdle)
-		// At idle, [[ can start a shell conditional. In an edit, Linux
-		// console F1–F5 need one more byte even though CSI ends at '['.
-		if !idle && string(r.control) == "\x1b[[" {
+		idle := !r.editAtEscape()
+		// Only a separate, idle Escape can precede a shell conditional.
+		// Linux F1–F5 need one more byte, even when the reader has
+		// framed the whole packet before Tea delivers its first key.
+		if (!idle || r.probeEscape == escapePending) && string(r.control) == "\x1b[[" {
 			r.probeEscape = escapePending
 			return out
 		}
@@ -722,12 +733,21 @@ func (d *helpDraft) appendText(text string) {
 		}
 	}
 	if d.typed {
-		if len(d.text) == 0 {
-			d.input.mu.Lock()
-			d.input.editing = true
-			d.input.mu.Unlock()
-		}
 		d.text = append(d.text, text...)
+	}
+}
+
+// Only the model can distinguish navigation from an edit. A raw read
+// can contain both. Keep tentative and rejected edits active for one
+// burst, and a valid draft active until the shell takes over.
+func (d *helpDraft) recordEdit(at time.Time) {
+	r := d.input
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.editing = d.typed && !d.invalid
+	r.editUntil = time.Time{}
+	if d.invalid || !d.enabled && d.burst != navigationPrefix {
+		r.editUntil = at.Add(probeInputIdle)
 	}
 }
 
@@ -874,6 +894,7 @@ func (m *helpPager) negotiateDraft(msg tea.Msg) (bool, tea.Cmd) {
 		d.probeInput = d.input.keyTime(msg)
 		prefix := d.burst == navigationPrefix
 		d.burst = m.extendBurst(msg)
+		d.recordEdit(d.probeInput)
 		d.early = append(d.early, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok {
 			// A nonprinting navigation key resolves a printable prefix.
@@ -947,6 +968,9 @@ func (m *helpPager) replayDraftInput(admit bool) tea.Cmd {
 	}
 	d.early = nil
 	d.burst = navigationPrefix
+	if !admit {
+		d.recordEdit(time.Time{})
+	}
 	if admit && m.quitting && m.writeErr == nil {
 		if !m.interrupted {
 			cmds = append(cmds, m.finishUnconfirmedBurst(navigationIdle{}))
@@ -977,6 +1001,7 @@ func waitForDraftInput() tea.Cmd {
 func (m *helpPager) startDraft(text string) tea.Cmd {
 	m.draft.typed = true
 	m.draft.appendText(text)
+	m.draft.recordEdit(time.Now())
 	m.viewport.GotoBottom()
 	m.finished = true
 	m.writeErr = m.stopMouse()
@@ -1000,9 +1025,7 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 	if left <= 0 && d.invalid {
 		// The rejected burst has finished. The handoff owns a fresh edit.
 		d.invalid, d.typed, d.text = false, false, nil
-		d.input.mu.Lock()
-		d.input.editing = false
-		d.input.mu.Unlock()
+		d.recordEdit(time.Time{})
 	}
 	switch v := msg.(type) {
 	case navigationIdle:
@@ -1035,6 +1058,9 @@ func (m *helpPager) finishUnconfirmedBurst(msg tea.Msg) tea.Cmd {
 			d.pasteActive = false
 		}
 		d.probeInput = d.input.keyTime(msg)
+		if d.invalid {
+			d.recordEdit(d.probeInput)
+		}
 	}
 	return nil
 }
@@ -1064,12 +1090,12 @@ func (m *helpPager) collectDraft(msg tea.Msg) tea.Cmd {
 				d.input.mu.Lock()
 				if !d.input.continuesEdit(d.lastInput, at) {
 					d.invalid, d.typed, d.text = false, false, nil
-					d.input.editing = false
 				}
 				d.input.mu.Unlock()
 			}
 			d.lastInput = at
 		}
+		defer d.recordEdit(d.lastInput)
 	}
 	switch v := msg.(type) {
 	case tea.CursorPositionMsg:

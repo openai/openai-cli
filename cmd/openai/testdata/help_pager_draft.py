@@ -63,7 +63,8 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                                 "edit-after-rejection", "end-handoff", "wheel-before-reply", "expired-edit",
                                 "held-escape", "rejected-handoff", "rejected-paste", "navigation-escape",
                                 "shortcut-escape", "early-unicode", "split-navigation-key", "pending-arrow",
-                                "unconfirmed-key", "reply-escape", "split-handoff-key")
+                                "unconfirmed-key", "reply-escape", "split-handoff-key",
+                                "fallback-escape", "reject-before-text")
         auto_cursor = not manual_reply
 
         def read_until(predicate):
@@ -127,12 +128,36 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 # A pause in one key must not split the command, whether
                 # the terminal answered during the shortcut or stayed silent.
                 os.write(fd, b"jq" + edit_before_reply)
-                time.sleep(.35)  # Between edit idle and the lone Escape deadline.
+                if gap:
+                    # The first read after Escape can itself be partial.
+                    time.sleep(.1)
+                    os.write(fd, edit_after_reply[:split_at])
+                    edit_after_reply = edit_after_reply[split_at:]
+                    time.sleep(gap)
+                else:
+                    time.sleep(.35)  # Between edit idle and the lone Escape deadline.
                 os.write(fd, edit_after_reply)
                 if expected_edit:
                     read_until(lambda: raw.count(cursor) > queries)
                     os.write(fd, position)
                 expected = expected_edit
+            elif kind == "fallback-escape":
+                time.sleep(gap)  # Exercise both sides of the admission timeout.
+                os.write(fd, edit_before_reply)
+                time.sleep(.05)
+                os.write(fd, b"\x1b")
+                time.sleep(.45)
+                expected = b"OFFLINE=1 echo hi"
+                os.write(fd, expected)
+            elif kind == "reject-before-text":
+                os.write(fd, position)
+                read_until(lambda: b"Start typing your next command" in raw)
+                os.write(fd, b"q")
+                read_until(lambda: raw.count(cursor) > queries)
+                os.write(fd, b"\x15\x1b")
+                time.sleep(.3)
+                os.write(fd, b"ORpwd" + position)
+                expected = b""
             elif kind == "reply-escape":
                 # No more input, including replies to any subsequent query.
                 os.write(fd, position + b"\x1b")
@@ -427,6 +452,14 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
                 os.write(fd, paste_begin[:3])
                 time.sleep(.4)  # Longer than the missing-reply idle fallback.
                 os.write(fd, paste_begin[3:] + expected[1:] + paste_end + position)
+            elif kind == "same-read-key":
+                # Tea may not have seen any text when the reader frames
+                # the partial Linux console F1 key in the same packet.
+                os.write(fd, b"echo bad\x1b[[")
+                read_until(lambda: raw.count(cursor) > queries)
+                time.sleep(.3)
+                os.write(fd, b"Apwd" + position)
+                expected = b""
             elif kind == "split-rejected":
                 os.write(fd, b"echo bad")
                 read_until(lambda: raw.count(cursor) > queries)
@@ -544,6 +577,7 @@ elif group == "editing":
     check("held-escape")
     check("held-escape", gap=.27)
 elif group == "edit-keys":
+    check("same-read-key")
     for key in (b"OR", b"[1;2R", b"[1;5R", b"[99~", b"[[A", b"OZ"):
         check("split-rejected", b"\x1b", edit_after_reply=key + b"pwd")
     check("split-rejected", b"\x1b[[", edit_after_reply=b"Epwd")
@@ -578,6 +612,10 @@ elif group == "fragments":
     check("split-handoff-key", b"\x1b[", edit_after_reply=b"D")
     check("split-handoff-key", b"\x1b[1;", edit_after_reply=b"5D")
 elif group == "framing":
+    check("fallback-escape", b"g", gap=2.5)
+    check("fallback-escape", b"\x1b[B", gap=.1)
+    check("reject-before-text")
+    check("unconfirmed-key", b" . file\x1b", edit_after_reply=b"ORpwd", gap=.85, split_at=1)
     check("pending-arrow")
     check("split-navigation-key", b"OA", gap=.35)
     for key in (b"[B", b"[<64;1;1M", b"[5~", b"OA"):
