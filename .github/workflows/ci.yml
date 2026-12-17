@@ -1217,13 +1217,12 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           GORELEASER_EXECUTABLE: ${{ steps.goreleaser.outputs.executable }}
 
-      - name: Check Homebrew cask downloads
-        if: matrix.platform != 'windows'
+      - name: Check release archives and Homebrew downloads
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          python3 -I -B -m unittest discover -s scripts/ci -p 'test_snapshot_cask.py'
-          python3 -I -B scripts/ci/check_snapshot_cask.py "$PLATFORM"
+          python3 -I -B -m unittest discover -s scripts/ci -p 'test_snapshot.py'
+          python3 -I -B scripts/ci/check_snapshot.py "$PLATFORM"
 
       # Only one platform should upload the shared module cache on a miss.
       - name: Save artifact build dependencies

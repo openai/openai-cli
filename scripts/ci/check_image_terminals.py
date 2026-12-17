@@ -28,12 +28,15 @@ def check(directory):
                         *binaries, directory / name], check=True)
 
     env = {key: value for key, value in os.environ.items() if not key.startswith("OPENAI_")}
-    for name in [
-        "TestMainSavedImagePreviewTerminal",
-        "TestMainInlineSavedImageWarningsOnTerminal",
-        "TestMainImageInlinePreferenceFailureTerminal",
+    for binary, name in [
+        (main, "TestMainSavedImagePreviewTerminal"),
+        (main, "TestMainInlineSavedImageWarningsOnTerminal"),
+        (main, "TestMainImageInlinePreferenceFailureTerminal"),
+        (images, "TestSavedImagePreviewTerminal"),
+        (images, "TestSavedImagePreviewRejectsChangedResponseTerminal"),
+        (images, "TestImageInlinePreferenceWarningTerminal"),
     ]:
-        code, output = run_terminal_test(main, name, env)
+        code, output = run_terminal_test(binary, name, env)
         if code or b"--- SKIP:" in output or f"--- PASS: {name} (".encode() not in output:
             failures = [line.strip() for line in output.splitlines()
                         if line.lstrip().startswith((b"--- FAIL:", b"--- SKIP:"))]

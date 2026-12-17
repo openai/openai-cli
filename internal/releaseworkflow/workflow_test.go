@@ -217,7 +217,6 @@ func TestReleaseRequiresLiveModelVerification(t *testing.T) {
 }
 
 func TestOnlyHistoricalReleasesCanRepairWithoutModelVerification(t *testing.T) {
-	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("historical tag validation runs Bash on Ubuntu")
 	}
@@ -243,6 +242,9 @@ printf '%s' "$RELEASE"`,
 			t.Fatal(err)
 		}
 	}
+	// A concurrent fork can briefly retain an executable's write descriptor
+	// until exec, causing ETXTBSY. Finish the fixtures before parallel work.
+	t.Parallel()
 	for _, tc := range []struct {
 		name, tag, sha, version, release string
 		ok, repair                       bool
@@ -478,7 +480,6 @@ func TestReleaseToolingUsesTheDispatchedMainRevision(t *testing.T) {
 }
 
 func TestTrustedTagAuthenticationNeverLeaksCredentials(t *testing.T) {
-	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("GitHub release tag guards execute with Bash on Ubuntu")
 	}
@@ -523,16 +524,19 @@ case "$command" in
 esac
 `
 
+	// Write the executable once before forking. Keep each command's home private.
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fakeGit), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Parallel()
 	for _, name := range []string{"release-inputs", "goreleaser"} {
 		_, tag := requireStep(t, readWorkflow(t, "publish-release.yml").Jobs[name], "Ensure release tag is on main")
 		for _, failure := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/fetch_failure=%t", name, failure), func(t *testing.T) {
 				t.Parallel()
 
-				bin := t.TempDir()
-				if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fakeGit), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				home := t.TempDir()
 				failed := "0"
 				if failure {
 					failed = "1"
@@ -541,8 +545,8 @@ esac
 				// Keep host credentials and shell startup variables out of the fixture.
 				command.Env = []string{
 					"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
-					"HOME=" + bin,
-					"TMPDIR=" + bin,
+					"HOME=" + home,
+					"TMPDIR=" + home,
 					"GITHUB_TOKEN=" + token,
 					"GITHUB_REPOSITORY=openai/openai-cli",
 					"GITHUB_OUTPUT=" + filepath.Join(t.TempDir(), "github-output"),
@@ -838,11 +842,11 @@ go run ./scripts/ci/snapshot "$PLATFORM" > "$config"
 	if len(generate.Env) != 0 || release.Env["GITHUB_TOKEN"] != nil {
 		t.Fatal("CI generation and snapshot packaging must not receive a repository token")
 	}
-	caskIndex, cask := requireStep(t, job, "Check Homebrew cask downloads")
-	if caskIndex <= releaseIndex || cask.If != "matrix.platform != 'windows'" || cask.ContinueOnError ||
-		cask.Env["PLATFORM"] != "${{ matrix.platform }}" || !strings.Contains(cask.Run, "test_snapshot_cask.py") ||
-		!strings.Contains(cask.Run, `python3 -I -B scripts/ci/check_snapshot_cask.py "$PLATFORM"`) {
-		t.Fatal("both Linux and macOS must check the cask against both platform archives")
+	checkIndex, check := requireStep(t, job, "Check release archives and Homebrew downloads")
+	if checkIndex <= releaseIndex || check.If != "" || check.ContinueOnError ||
+		check.Env["PLATFORM"] != "${{ matrix.platform }}" || !strings.Contains(check.Run, "test_snapshot.py") ||
+		!strings.Contains(check.Run, `python3 -I -B scripts/ci/check_snapshot.py "$PLATFORM"`) {
+		t.Fatal("each platform must verify the release archives and any Homebrew downloads")
 	}
 	for _, path := range releaseInputPaths[:3] {
 		if !strings.Contains(generate.Run, path) {
@@ -1129,14 +1133,26 @@ func TestBuildRequiresSnapshotAndVulnerabilityScan(t *testing.T) {
 		fmt.Sprint(gate.Needs) != "[build-artifacts vulnerability-scan]" {
 		t.Fatal("the build gate must require both parallel jobs")
 	}
-	for name, command := range map[string]string{
-		"Test vulnerability scan coverage":                "./scripts/govulncheck-test",
-		"Check shipped CLI for reachable vulnerabilities": "./scripts/govulncheck",
-	} {
-		_, step := requireStep(t, scan, name)
-		if step.If != "" || step.ContinueOnError || step.Run != command {
-			t.Fatalf("missing mandatory %s", command)
+	coverageIndex, coverage := requireStep(t, scan, "Test vulnerability scan coverage")
+	scanIndex, check := requireStep(t, scan, "Check shipped CLI for reachable vulnerabilities")
+	if coverage.If != "" || coverage.ContinueOnError || coverage.Run != "./scripts/govulncheck-test" ||
+		check.If != "" || check.ContinueOnError || check.Run != "./scripts/govulncheck" || scanIndex <= coverageIndex {
+		t.Fatal("the mandatory coverage test must run before the vulnerability scan")
+	}
+	setup, link := -1, -1
+	for i, step := range scan.Steps[:coverageIndex] {
+		if step.If != "" || step.ContinueOnError {
+			continue
 		}
+		if strings.HasPrefix(step.Uses, "actions/setup-go@") {
+			setup = i
+		}
+		if step.Uses == "./.github/actions/link-go-sdk" {
+			link = i
+		}
+	}
+	if setup < 0 || link <= setup {
+		t.Fatal("the scan must link the matching SDK after Go setup and before testing")
 	}
 	_, step := requireStep(t, gate, "Require successful build")
 	if step.If != "" || step.ContinueOnError || step.Env["BUILD_RESULT"] != "${{ needs.build-artifacts.result }}" ||

@@ -21,7 +21,9 @@ configured in `.goreleaser.yml`.
 CI cross-compiles on three Ubuntu runners. Each runner generates its own
 completions and manual, then selects one build and its archive from the shipping
 configuration. The Linux job also builds the Linux packages. The macOS job
-runs the shared preflight checks. Linux and macOS each generate their part of
+runs the shared preflight checks. Each job checks its archive names and SHA-256
+checksums against the expected targets. Together these cover all nine downloads.
+Linux and macOS each generate their part of
 the Homebrew cask and check both download URLs and SHA-256 digests. All three
 jobs must pass for `build` to succeed. The protected publishing workflow still
 uses the full configuration and produces one cask and one set of checksums.
@@ -33,7 +35,8 @@ verified executable in `GORELEASER_EXECUTABLE`, reproduce one platform with
 ```sh
 config="$(mktemp -d)/snapshot.yml"
 go run ./scripts/ci/snapshot linux > "$config" &&
-  "$GORELEASER_EXECUTABLE" release --config "$config" --snapshot --clean --skip=publish
+  "$GORELEASER_EXECUTABLE" release --config "$config" --snapshot --clean --skip=publish &&
+  GITHUB_REPOSITORY=openai/openai-cli python3 -I -B scripts/ci/check_snapshot.py linux
 ```
 
 Use `macos` or `windows` for the other groups. Each run replaces `dist`.
