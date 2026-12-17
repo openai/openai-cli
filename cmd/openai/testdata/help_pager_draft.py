@@ -41,6 +41,9 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
 """)
         pid, fd = pty.fork()
         if not pid:
+            # The integration leaves caller-owned FDs 5-9 alone. Isolate the
+            # PTY child from descriptors inherited from the test runner.
+            os.closerange(5, 10)
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 34, 120, 0, 0))
             os.execve(zsh, [zsh, "-di"], dict(PATH=tmp + ":/usr/bin:/bin", HOME=tmp, ZDOTDIR=tmp,
                         TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal", LANG="en_US.UTF-8",
@@ -56,7 +59,9 @@ preexec() { builtin print -r -- "$1" >> "$HOME/submitted"; }
             deadline = time.monotonic() + 5
             while not predicate():
                 if time.monotonic() >= deadline:
-                    raise AssertionError(f"{kind}: expected terminal state did not arrive")
+                    raise AssertionError(f"{kind}: expected terminal state did not arrive "
+                                         f"(prompts={raw.count(prompt)}, queries={raw.count(cursor)}, "
+                                         f"auto_replies={answered_cursor})")
                 if select.select([fd], [], [], .025)[0]:
                     raw.extend(os.read(fd, 65536))
                 while auto_cursor and answered_cursor < raw.count(cursor):
