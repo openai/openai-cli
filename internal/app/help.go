@@ -518,7 +518,7 @@ func configureHelpGroups(root *cli.Command) {
 					Summary:     "Generate a chat completion from a conversation.",
 					Description: create.Description,
 					Examples: []clihelp.Example{{Description: "Send one message:",
-						Command: `chat completions create --model gpt-5.5 --message '{role: user, content: Hi}'`}},
+						Command: `chat completions create --model gpt-6-luna --message '{role: user, content: Hi}'`}},
 				})
 				setBriefFlagDescriptions(create, map[string]string{
 					"message":               "A message in the conversation.",
