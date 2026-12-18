@@ -106,3 +106,26 @@ func TestAuthFirstRunSetupUsesSelectedHelpCommand(t *testing.T) {
 		require.Equal(t, tc.skip, skipFirstRunSetup(root, tc.args), "%q", tc.args)
 	}
 }
+
+func TestFirstRunSetupWithRequestSwitches(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		allow bool
+	}{
+		{[]string{"openai", "--help"}, true},
+		{[]string{"openai", "models", "retrieve", "--help"}, true},
+		{[]string{"openai", "models", "retrieve", "--model", "--help"}, false},
+		{[]string{"openai", "models", "retrieve", "--model=--help"}, true},
+		{[]string{"openai", "models", "retrieve", "--model", "--dry-run"}, false},
+		{[]string{"openai", "models", "retrieve", "--dry-run", "--help"}, false},
+	} {
+		root := &cli.Command{Name: "openai", Commands: []*cli.Command{{
+			Name: "models", Commands: []*cli.Command{{
+				Name: "retrieve", Flags: []cli.Flag{&cli.StringFlag{Name: "model"}},
+			}},
+		}}}
+		_, help, err := ConfigureHelp(root, tc.args)
+		require.NoError(t, err)
+		require.Equal(t, tc.allow, allowFirstRunSetup(tc.args, help), "%q", tc.args)
+	}
+}

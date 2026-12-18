@@ -58,11 +58,11 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 		prepareForAutocomplete(app)
 	}
 
-	args, _, err := ConfigureHelp(app, argv)
+	args, showingHelp, err := ConfigureHelp(app, argv)
 	ConfigureCommandErrors(app)
 
 	if err == nil {
-		if len(argv) < 2 || countRequestSwitches(argv[1:]) == (requestSwitches{}) {
+		if allowFirstRunSetup(argv, showingHelp) {
 			SetupImagePickerShellOnFirstRun(ctx, argv, app)
 		}
 		err = RunWithOutputPolicy(ctx, app, func(ctx context.Context) error {
@@ -90,6 +90,16 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 	}
 	showUpdateNotice(ctx, argv, app, updatenotice.CheckOrUpdate)
 	return 0
+}
+
+// Preserve ordinary interactive help setup. A switch consumed as an option
+// value must not start a filesystem operation before the dispatch guard runs.
+func allowFirstRunSetup(argv []string, showingHelp bool) bool {
+	if len(argv) < 2 {
+		return true
+	}
+	switches := countRequestSwitches(argv[1:])
+	return switches.preview == 0 && (switches.help == 0 || showingHelp)
 }
 
 func prepareForAutocomplete(cmd *cli.Command) {
