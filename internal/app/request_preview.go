@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,8 +39,40 @@ func countRequestSwitches(args []string) (count requestSwitches) {
 	return count
 }
 
-// Genuine help returns before the root Before hook. Exclude operands the
-// parser left positional (including those after --) and recognized previews.
+// urfave also stops parsing flags implicitly on operands such as -1 or -?.
+// Only a real -- on this command makes later switches literal. Its parent
+// retains the original command arguments, including any consumed flag values.
+func literalRequestSwitches(leaf *cli.Command) requestSwitches {
+	positional := countRequestSwitches(leaf.Args().Slice())
+	if positional == (requestSwitches{}) || leaf == leaf.Root() {
+		return positional
+	}
+	lineage := leaf.Lineage()
+	args := lineage[1].Args().Tail()
+	slices.Reverse(lineage) // firstRunFlag resolves flags from a root-first path.
+	for i := 0; i < len(args); i++ {
+		arg := strings.TrimSpace(args[i])
+		if arg == "--" {
+			return positional
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, _, assigned := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		flag := firstRunFlag(lineage, name)
+		if flag == nil {
+			// The parser left this operand and everything after it positional.
+			break
+		}
+		boolean, ok := flag.(interface{ IsBoolFlag() bool })
+		if !assigned && (!ok || !boolean.IsBoolFlag()) {
+			i++ // A flag value may itself be "--".
+		}
+	}
+	return requestSwitches{}
+}
+
+// Genuine help returns before the root Before hook.
 func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
 	if count == (requestSwitches{}) {
 		return nil
@@ -48,7 +81,7 @@ func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
 	if leaf == nil {
 		return nil
 	}
-	positional := countRequestSwitches(leaf.Args().Slice())
+	positional := literalRequestSwitches(leaf)
 	if count.preview > positional.preview+leaf.Count("dry-run") {
 		if label == "schema generate" {
 			return &commands.LocalError{Message: "schema generate does not support --dry-run. Check for a missing flag value. No request was sent."}
