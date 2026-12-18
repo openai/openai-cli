@@ -2,7 +2,6 @@ package debugmiddleware
 
 import (
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,7 +54,22 @@ func (m *RequestLogger) redactResponseHeaders(headers http.Header, inputs header
 	return redactedHeaders
 }
 
-var diagnosticRequestID = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,256}$`)
+// Check the ASCII allowlist directly so commands that never receive a
+// response do not pay to compile a bounded repetition at startup.
+func validRequestID(id string) bool {
+	if len(id) == 0 || len(id) > 256 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 // Collect inputs once per diagnostic copy. The final request can carry
 // credentials added after the initial request dump.
@@ -102,7 +116,7 @@ func SafeRequestID(id string, original, final *http.Request) string {
 }
 
 func (in headerInputs) requestID(id string) string {
-	if in.callerID || !diagnosticRequestID.MatchString(id) || ReflectsValue(id, in.private) || ReflectsValue(id, in.other) {
+	if in.callerID || !validRequestID(id) || ReflectsValue(id, in.private) || ReflectsValue(id, in.other) {
 		return ""
 	}
 	return id
