@@ -4,7 +4,8 @@ import "github.com/tidwall/gjson"
 
 // StreamCompletionState remembers only observed API progress, not event bodies.
 // It detects clean EOF after an unfinished result even when transport framing
-// reports no error. Empty streams and wholly unfamiliar events remain unchanged.
+// reports no error. Image streams require a final image even on empty input.
+// Other streams require recognized progress before checking completion.
 type StreamCompletionState struct {
 	responseStarted    bool
 	responseFinished   bool
@@ -13,6 +14,12 @@ type StreamCompletionState struct {
 	transcriptFinished bool
 	speechStarted      bool
 	speechFinished     bool
+	imageFinished      bool
+}
+
+func isImageStream(route Route) bool {
+	return route.OutputKind == OutputStreamEvent && (route.Operation == "(resource) images > (method) generate" ||
+		route.Operation == "(resource) images > (method) edit")
 }
 
 func (s *StreamCompletionState) Observe(value gjson.Result, route Route) {
@@ -67,6 +74,18 @@ func (s *StreamCompletionState) Observe(value gjson.Result, route Route) {
 			return true
 		})
 	}
+	if isImageStream(route) {
+		// The save path finishes at the first completed image. A later
+		// preview must not invalidate it for event output.
+		if !s.imageFinished {
+			switch value.Get("type").String() {
+			case "image_generation.completed", "image_edit.completed":
+				data := value.Get("b64_json")
+				s.imageFinished = data.Type == gjson.String && data.Str != "" && gjson.Valid(value.Raw)
+			}
+		}
+		return
+	}
 	if audioStreamAPI(route) == "" || !gjson.Valid(value.Raw) {
 		return
 	}
@@ -91,6 +110,9 @@ func (s *StreamCompletionState) Observe(value gjson.Result, route Route) {
 }
 
 func (s *StreamCompletionState) CompletionError(route Route) string {
+	if isImageStream(route) && !s.imageFinished {
+		return "the image stream ended without a final image"
+	}
 	switch textStreamAPI(route) {
 	case "responses":
 		if s.responseStarted && !s.responseFinished {

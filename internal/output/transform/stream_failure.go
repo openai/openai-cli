@@ -10,12 +10,18 @@ func StreamFailure(value gjson.Result, route Route) string {
 	if api == "" {
 		api = audioStreamAPI(route)
 	}
+	if isImageStream(route) {
+		api = "images"
+	}
 	if api == "" || !value.IsObject() {
 		return ""
 	}
 	kind := value.Get("type").String()
 	if kind == "error" {
 		return "the API reported an error while streaming"
+	}
+	if api == "images" && (kind == "image_generation.failed" || kind == "image_edit.failed") {
+		return "the streamed image request failed"
 	}
 	if api != "responses" {
 		return ""
