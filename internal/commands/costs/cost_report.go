@@ -4,7 +4,6 @@ package costs
 import (
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +18,6 @@ import (
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/admin"
 	"github.com/openai/openai-cli/internal/commands/reporting"
-	"github.com/openai/openai-cli/internal/jsonview"
 	"github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-cli/internal/readable"
@@ -302,18 +300,7 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 	out := output.Writer{Context: ctx, Sink: destination}
 	switch format {
 	case "json":
-		if !terminal.IsWriterTerminal(destination) {
-			return json.NewEncoder(out).Encode(report)
-		}
-		var encoded strings.Builder
-		if err := json.NewEncoder(&encoded).Encode(report); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		_, err := out.WriteString(jsonview.EscapeTerminalJSON(encoded.String()))
-		return err
+		return reporting.WriteJSON(out, report)
 	case "csv":
 		terminalCSV := terminal.IsWriterTerminal(destination)
 		csvOut := csv.NewWriter(out)

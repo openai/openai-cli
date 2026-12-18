@@ -4,7 +4,6 @@ package usage
 import (
 	"context"
 	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -416,7 +415,7 @@ func writeReport(ctx context.Context, destination io.Writer, format, dimension s
 	out := output.Writer{Context: ctx, Sink: destination}
 	switch format {
 	case "json":
-		return json.NewEncoder(out).Encode(result)
+		return reporting.WriteJSON(out, result)
 	case "csv":
 		return writeCSV(ctx, out, terminal.IsWriterTerminal(destination), dimension, result.Activities)
 	}
