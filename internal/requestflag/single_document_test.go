@@ -3,11 +3,26 @@ package requestflag
 import (
 	"context"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestStructuredOperandRejectsInvalidDocuments(t *testing.T) {
+	for _, input := range []string{
+		"- private\n---\n- second\n",
+		"---\n---\n- private\n",
+		"private\n---\n",
+		"---\nprivate\n...\n---\nsecond\n",
+		"key: private\xff",
+	} {
+		_, err := decodeStructuredOperand(input, reflect.TypeFor[any](), "input-structured")
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "private")
+	}
+}
 
 func TestPipedYAMLMatchesDirectDecoding(t *testing.T) {
 	for _, document := range []string{

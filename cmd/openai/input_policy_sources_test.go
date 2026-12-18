@@ -37,6 +37,7 @@ func TestMainInputPolicyStructuredSources(t *testing.T) {
 		{"null", "null", nil},
 		{"JSON list", `["one","two"]`, []any{"one", "two"}},
 		{"YAML list", "- one\n- two\n", []any{"one", "two"}},
+		{"YAML directive", "%YAML 1.2\n---\n- \"---\"\n- \"@-\"\n- \ufffd\n", []any{"---", "@-", "\ufffd"}},
 		{"JSON message list", `[{"role":"user","content":"hello"}]`, []any{map[string]any{"role": "user", "content": "hello"}}},
 		{"YAML message list", "- role: user\n  content: hello", []any{map[string]any{"role": "user", "content": "hello"}}},
 		{"JSON object", `{"role":"user","content":"synthetic"}`, map[string]any{"role": "user", "content": "synthetic"}},
@@ -52,6 +53,23 @@ func TestMainInputPolicyStructuredSources(t *testing.T) {
 				inputPolicyValue(t, inputPolicyBody(t, requests), "input", tc.want)
 			})
 		}
+	}
+}
+
+func TestMainInputPolicyRejectsMalformedYAMLBeforeDispatch(t *testing.T) {
+	server, requests := inputPolicyServer(t)
+	for _, source := range []string{"flag", "file", "stdin", "forced text"} {
+		t.Run(source, func(t *testing.T) {
+			operand, stdin := inputPolicySource(t, source, "- private-marker\n---\n- second\n")
+			if source == "forced text" {
+				operand, stdin = "@file://-", shellFileInput(t, []byte("- private-marker\xff\n"))
+			}
+			got := runShellFileCommand(t, server, stdin, nil, "responses", "create", "--input-structured", operand)
+			if got.code == 0 || got.stdout != "" || !strings.Contains(got.stderr, "input-structured") || strings.Contains(got.stderr, "private-marker") {
+				t.Fatalf("invalid YAML did not fail safely: %+v", got)
+			}
+			inputPolicyNoRequest(t, requests)
+		})
 	}
 }
 

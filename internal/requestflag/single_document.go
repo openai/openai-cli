@@ -14,9 +14,9 @@ import (
 	"github.com/goccy/go-yaml/token"
 )
 
-// UnmarshalSingleDocument decodes implicit request input without discarding extra
-// YAML documents. Unlike explicit request files, implicit input permits scalars,
-// arrays, and empty input. Parser diagnostics must not expose input contents.
+// UnmarshalSingleDocument decodes piped input and structured operands without
+// discarding extra YAML documents. Both permit scalars, arrays and empty input.
+// Parser diagnostics must not expose input contents.
 func UnmarshalSingleDocument(ctx context.Context, data []byte, v any) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -27,16 +27,18 @@ func UnmarshalSingleDocument(ctx context.Context, data []byte, v any) error {
 	if json.Valid(data) {
 		return unmarshalJSONNumbers(ctx, data, v)
 	}
+	return unmarshalSingleYAML(ctx, data, v)
+}
+
+func unmarshalSingleYAML(ctx context.Context, data []byte, v any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// The YAML lexer replaces malformed bytes with U+FFFD. Reject them
-	// before tokenization, just as the JSON and explicit file paths do.
+	// The YAML lexer replaces malformed bytes with U+FFFD.
 	if !utf8.Valid(data) {
 		return errors.New("invalid UTF-8 in YAML input")
 	}
-	// The YAML stream decoder skips empty documents, so count syntax nodes as
-	// UnmarshalRequestObject does, including leading and trailing empty documents.
+	// Count syntax nodes because the YAML stream decoder skips empty documents.
 	tokens := lexer.Tokenize(string(data))
 	headers := 0
 	for _, tk := range tokens {
