@@ -19,6 +19,7 @@ import (
 	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-go/v4"
+	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -82,25 +83,54 @@ func ConfigureSpeech(root *cli.Command, presentation func(context.Context, *cli.
 	}
 }
 
+type speechEventsKey struct{}
+
+// Carry the resolved request format to the writer. Raising a media-type
+// error inside the SDK transport could cause it to retry the speech POST.
+func expectSpeechEvents(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	res, err := next(req)
+	if err == nil && res != nil {
+		// Preserve the final request's context on redirects. A custom
+		// transport may omit Response.Request.
+		if res.Request != nil {
+			req = res.Request
+		}
+		res.Request = req.WithContext(context.WithValue(req.Context(), speechEventsKey{}, true))
+	}
+	return res, err
+}
+
 // WriteSpeech intercepts only this command's capture or SSE response on the shared download path.
 // Ordinary audio keeps the existing binary response behavior. The caller owns
 // response.Body, including closing it on every handled path.
 func WriteSpeech(response *http.Response, stdout io.Writer, outfile string) (bool, string, error) {
-	if response == nil || response.Request == nil || response.StatusCode >= 300 {
-		return false, "", nil
-	}
-	if capture, ok := response.Request.Context().Value(audioCaptureKey{}).(*audioCapture); ok {
-		return true, "", capture.receive(response)
-	}
-	opts, ok := response.Request.Context().Value(speechOutputKey{}).(SpeechPresentation)
-	if !ok {
-		return false, "", nil
-	}
-	kind, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if err != nil || kind != "text/event-stream" {
+	if response == nil || response.Request == nil || response.StatusCode >= 400 {
 		return false, "", nil
 	}
 	ctx := response.Request.Context()
+	opts, speech := ctx.Value(speechOutputKey{}).(SpeechPresentation)
+	capture, _ := ctx.Value(audioCaptureKey{}).(*audioCapture)
+	expectEvents := ctx.Value(speechEventsKey{}) == true
+	if !expectEvents && !speech && capture == nil {
+		return false, "", nil
+	}
+	kind, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	success := response.StatusCode >= 200 && response.StatusCode < 300
+	events := success && err == nil && kind == "text/event-stream"
+	if expectEvents {
+		if !events || len(response.Header.Values("Content-Type")) != 1 {
+			return true, "", audioFailure("Expected a text/event-stream response for --stream-format sse. Check the request status before retrying.", nil)
+		}
+		if !speech || capture != nil {
+			return true, "", audioFailure("Could not select an output for the speech stream. Check the request status before retrying.", nil)
+		}
+	}
+	if capture != nil && success {
+		return true, "", capture.receive(response)
+	}
+	if !events {
+		return false, "", nil
+	}
 	if outfile != "" && outfile != "-" && outfile != "/dev/stdout" {
 		message, err := clioutput.WriteManagedDownloadResponse(response, outfile, copySpeechSaveStream)
 		return true, message, err
