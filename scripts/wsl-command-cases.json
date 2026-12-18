@@ -703,7 +703,8 @@
       "initial_malformed_page",
       "later_API_failure",
       "later_empty_API_error",
-      "later_malformed_page"
+      "later_malformed_page",
+      "later_missing_comma"
     ],
     "TestMainDispatchFiniteJSONListWritesBeforeNextPageCompletes": [],
     "TestMainDispatchFiniteJSONListCancellationPreservesPartialOutput": [],
