@@ -364,8 +364,8 @@ Retrieve the batch's state before resuming.
 Inside the interactive explorer, `q` or keyboard Ctrl+C closes the view and retains the batch outcome.
 The wait deadline also stops the explorer.
 Terminal restoration gets up to 200 ms of cleanup time.
-Cancellation diagnostics use a separate 250 ms delivery window.
-A fallback diagnostic, if needed, has its own 250 ms window.
+Cancellation diagnostics have up to 250 ms for delivery once the output writer is ready.
+Each attempt, including a fallback if needed, has a one-second limit that includes writer startup.
 For canceled batch work, `--format-error explore` emits static JSON instead of opening another view.
 Cancellation can omit its diagnostic when the interrupted output destination also carries errors.
 The exit status still distinguishes interruption from timeout.

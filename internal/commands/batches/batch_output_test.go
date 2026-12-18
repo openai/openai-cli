@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -65,6 +66,24 @@ func TestBatchOutputPipeFailureGuidance(t *testing.T) {
 // The fixture observes the real helper before its process exits. Normal return
 // must not close the handle still used by its parent-death watcher.
 func runBatchOutputLifecycleFixture(args []string) (bool, int) {
+	// A test-specific working directory lets us stall the real writer at
+	// startup or after readiness without changing its arguments or environment.
+	if len(args) == 3 && args[1] == batchOutputHelperArgument {
+		dir, _ := os.Getwd()
+		switch filepath.Base(dir) {
+		case "batch-writer-slow":
+			time.Sleep(350 * time.Millisecond)
+		case "batch-writer-stuck":
+			time.Sleep(5 * time.Second)
+		case "batch-writer-blocked":
+			// A small message fits in the data pipe. The delivery deadline
+			// must still stop the helper after the render callback returns.
+			_, _ = os.Stderr.Write([]byte{'R'})
+			time.Sleep(750 * time.Millisecond)
+			return true, 1
+		}
+		return false, 0
+	}
 	if len(args) < 2 || args[1] != batchOutputLifecycleFixtureArgument {
 		return false, 0
 	}
@@ -238,6 +257,57 @@ func TestBatchInterruptedDiagnosticsFindNestedStderr(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := interruptedBatchDiagnostic(tc.err); got != tc.want {
 				t.Fatalf("interrupted stderr = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBatchCancellationDiagnosticWriter(t *testing.T) {
+	for _, mode := range []string{"slow", "stuck", "blocked"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "batch-writer-"+mode)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(dir)
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			defer w.Close()
+			const message = "synthetic cancellation\n"
+			sent := false
+			started := time.Now()
+			err = WithErrorOutput(batchContextError(context.Canceled), w, func(ctx context.Context, dst io.Writer) error {
+				deadline, ok := ctx.Deadline()
+				if !ok || time.Until(deadline) > 250*time.Millisecond {
+					t.Fatalf("missing or excessive delivery deadline: %v", deadline)
+				}
+				n, err := io.WriteString(dst, message)
+				sent = n == len(message) && err == nil
+				return err
+			})
+			if err != nil {
+				t.Fatalf("diagnostic would trigger a fallback: %v", err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if mode == "slow" {
+				want = message
+			}
+			if sent != (mode != "stuck") || string(got) != want {
+				t.Fatalf("queued=%v, diagnostic %q, want %q", sent, got, want)
+			}
+			elapsed := time.Since(started)
+			if elapsed >= 2*time.Second || mode == "slow" && elapsed < 350*time.Millisecond {
+				t.Fatalf("unexpected diagnostic duration: %v", elapsed)
 			}
 		})
 	}
