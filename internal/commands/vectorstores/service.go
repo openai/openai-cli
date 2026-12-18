@@ -2,13 +2,17 @@ package vectorstores
 
 import (
 	"context"
+	"encoding/json"
+	"mime"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/openai/openai-cli/internal/jsoncheck"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
+	"github.com/openai/openai-go/v4/packages/pagination"
 	"github.com/openai/openai-go/v4/packages/respjson"
 	"github.com/tidwall/gjson"
 )
@@ -84,10 +88,41 @@ func uniqueFields(raw string, names ...string) bool {
 	return unique
 }
 
+// The SDK accepts the first value in a concatenated response. Before using
+// an inventory to select a target, require one complete JSON document and
+// check its original bytes for lossy Unicode conversions.
+type inventoryResponse struct {
+	response *http.Response
+	body     []byte
+}
+
+func (r *inventoryResponse) options() []option.RequestOption {
+	return []option.RequestOption{option.WithResponseInto(&r.response), option.WithResponseBodyInto(&r.body)}
+}
+
+func (r *inventoryResponse) decode(out any) bool {
+	if r.response == nil || r.response.StatusCode != http.StatusOK {
+		return false
+	}
+	media, _, _ := mime.ParseMediaType(r.response.Header.Get("Content-Type"))
+	if media != "application/json" && !strings.HasSuffix(media, "+json") {
+		return false
+	}
+	return jsoncheck.ValidUnicode(r.body) && json.Unmarshal(r.body, out) == nil
+}
+
+// Unknown fields can be marked invalid by the SDK even when present.
+func hasResponseError(extra map[string]respjson.Field) bool {
+	raw := extra["error"].Raw()
+	return raw != "" && raw != "null"
+}
+
 // Browsing can display a page even when a lookup cannot prove completeness.
-func ambiguousInventory(raw, data, more string) bool {
-	return (more != "true" && more != "false") || !gjson.Parse(data).IsArray() ||
-		!uniqueFields(raw, "data", "has_more", "last_id")
+func ambiguousInventory[T any](page *pagination.CursorPage[T]) bool {
+	more := page.JSON.HasMore.Raw()
+	return hasResponseError(page.JSON.ExtraFields) || (more != "true" && more != "false") ||
+		!gjson.Parse(page.JSON.Data.Raw()).IsArray() ||
+		!uniqueFields(page.RawJSON(), "data", "has_more", "last_id", "error")
 }
 
 // An attempted write can succeed remotely even if its response is lost or malformed.
@@ -119,14 +154,16 @@ func (s *sdkService) ListStores(ctx context.Context, after string) (StorePage, e
 	if after != "" {
 		params.After = openai.String(after)
 	}
-	page, err := s.client.VectorStores.List(ctx, params)
+	var resultBody inventoryResponse
+	_, err := s.client.VectorStores.List(ctx, params, resultBody.options()...)
 	if err != nil {
 		return StorePage{}, err
 	}
-	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
+	var page pagination.CursorPage[openai.VectorStore]
+	if !resultBody.decode(&page) || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return StorePage{}, workspaceFailure("The API returned an incomplete store list. Refresh stores to try again.", nil)
 	}
-	result := StorePage{Stores: page.Data, ambiguousLookup: ambiguousInventory(page.RawJSON(), page.JSON.Data.Raw(), page.JSON.HasMore.Raw())}
+	result := StorePage{Stores: page.Data, ambiguousLookup: ambiguousInventory(&page)}
 	var last string
 	for _, store := range page.Data {
 		if !validResponseID(store.JSON.ID) {
@@ -142,14 +179,17 @@ func (s *sdkService) ListStores(ctx context.Context, after string) (StorePage, e
 }
 
 func (s *sdkService) GetStore(ctx context.Context, id string) (*openai.VectorStore, error) {
-	store, err := s.client.VectorStores.Get(ctx, id)
+	var resultBody inventoryResponse
+	_, err := s.client.VectorStores.Get(ctx, id, resultBody.options()...)
 	if err != nil {
 		return nil, err
 	}
-	if store == nil || !validResponseID(store.JSON.ID) || store.ID != id {
+	var store openai.VectorStore
+	if !resultBody.decode(&store) || !validResponseID(store.JSON.ID) || store.ID != id ||
+		!uniqueFields(store.RawJSON(), "id", "name", "error") || hasResponseError(store.JSON.ExtraFields) {
 		return nil, workspaceFailure("The API returned an unexpected store. Refresh stores to try again.", nil)
 	}
-	return store, nil
+	return &store, nil
 }
 
 func (s *sdkService) CreateStore(ctx context.Context, name string) (*openai.VectorStore, error) {
@@ -174,14 +214,16 @@ func (s *sdkService) ListFiles(ctx context.Context, storeID, after string) (File
 	if after != "" {
 		params.After = openai.String(after)
 	}
-	page, err := s.client.VectorStores.Files.List(ctx, storeID, params)
+	var resultBody inventoryResponse
+	_, err := s.client.VectorStores.Files.List(ctx, storeID, params, resultBody.options()...)
 	if err != nil {
 		return FilePage{}, err
 	}
-	if page == nil || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
+	var page pagination.CursorPage[openai.VectorStoreFile]
+	if !resultBody.decode(&page) || !page.JSON.Data.Valid() || !page.JSON.HasMore.Valid() {
 		return FilePage{}, workspaceFailure("The API returned an incomplete file list. Refresh files to try again.", nil)
 	}
-	result := FilePage{Files: page.Data, ambiguousLookup: ambiguousInventory(page.RawJSON(), page.JSON.Data.Raw(), page.JSON.HasMore.Raw())}
+	result := FilePage{Files: page.Data, ambiguousLookup: ambiguousInventory(&page)}
 	var last string
 	for _, file := range page.Data {
 		if !validAttachmentID(file, storeID) {

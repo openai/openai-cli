@@ -69,6 +69,8 @@ func TestDuplicateStoreRejectsIncompleteSourceBeforeWriting(t *testing.T) {
 	for name, tc := range map[string]struct{ source, files string }{
 		"ambiguous source":       {strings.Replace(copySource(1), `"id":"vs_source"`, `"id":"vs_source","id":"vs_other"`, 1), copyFiles},
 		"ambiguous source count": {strings.Replace(copySource(1), `"total":1`, `"total":1,"total":2`, 1), copyFiles},
+		"store with error":       {strings.Replace(copySource(1), `"id":`, `"error":{},"id":`, 1), copyFiles},
+		"file list with error":   {copySource(1), strings.Replace(copyFiles, `"data":`, `"error":{},"data":`, 1)},
 		"ambiguous file page":    {copySource(1), strings.Replace(copyFiles, `"has_more":false`, `"has_more":false,"data":[]`, 1)},
 		"ambiguous file ID":      {copySource(1), strings.Replace(copyFiles, `"id":"file-first"`, `"id":"file-first","id":"file-other"`, 1)},
 		"ambiguous attributes":   {copySource(1), strings.Replace(copyFiles, `"visible":false`, `"visible":false,"visible":true`, 1)},
