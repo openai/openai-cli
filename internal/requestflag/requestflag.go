@@ -160,38 +160,46 @@ type RequestContents struct {
 	Body    any
 }
 
+func stdinField(data map[string]any, name string, aliases []string) (any, bool) {
+	if value, ok := data[name]; ok {
+		return value, true
+	}
+	for _, alias := range aliases {
+		if value, ok := data[alias]; alias != "" && ok {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
 func applyStdinDataToFlags(cmd *cli.Command, data map[string]any, onSet func(cli.Flag)) error {
 	for _, flag := range cmd.Flags {
 		if flag.IsSet() {
 			continue
 		}
 
-		// Handle inner flags: look for their value nested under the outer flag's body path.
 		if inner, ok := flag.(HasOuterFlag); ok {
-			outer, outerOk := inner.GetOuterFlag().(InRequest)
-			if !outerOk || outer.GetBodyPath() == "" {
-				continue
-			}
-			nested, ok := data[outer.GetBodyPath()].(map[string]any)
+			outer, ok := inner.GetOuterFlag().(InRequest)
 			if !ok {
 				continue
 			}
-			innerField := inner.GetInnerField()
-			val, found := nested[innerField]
-			if !found {
-				for _, alias := range inner.GetDataAliases() {
-					if alias != "" && alias != innerField {
-						if v, ok := nested[alias]; ok {
-							val, found = v, true
-							break
-						}
-					}
+			path := outer.GetBodyPath()
+			if path == "" {
+				// A whole query value replaces the document. Only a query built
+				// from child flags can inherit the remaining document fields.
+				path = outer.GetQueryPath()
+				partial, ok := outer.(interface{ IsSetOnlyByInnerFlags() bool })
+				if path == "" || !ok || !partial.IsSetOnlyByInnerFlags() {
+					continue
 				}
 			}
-			if !found {
+			parent, _ := stdinField(data, path, outer.GetDataAliases())
+			nested, ok := parent.(map[string]any)
+			if !ok {
 				continue
 			}
-			if innerFieldIsSet(inner) {
+			val, found := stdinField(nested, inner.GetInnerField(), inner.GetDataAliases())
+			if !found || innerFieldIsSet(inner) {
 				continue
 			}
 			if err := setRequestFlagFromStdin(flag, val, onSet); err != nil {
@@ -210,14 +218,7 @@ func applyStdinDataToFlags(cmd *cli.Command, data map[string]any, onSet func(cli
 			if path == "" {
 				continue
 			}
-			var val any
-			var found bool
-			for _, key := range append([]string{path}, inReq.GetDataAliases()...) {
-				if v, ok := data[key]; ok {
-					val, found = v, true
-					break
-				}
-			}
+			val, found := stdinField(data, path, inReq.GetDataAliases())
 			if !found {
 				continue
 			}

@@ -162,3 +162,19 @@ func TestApplyStdinDataToFlagsWithProvenancePreservesExplicitEmptyCollections(t 
 		})
 	}
 }
+
+func TestPartialQueryReportsOnlyPipedSiblings(t *testing.T) {
+	t.Parallel()
+	outer := &Flag[map[string]any]{Name: "window", QueryPath: "window", DataAliases: []string{"range"}}
+	start := &InnerFlag[int64]{Name: "window.start", InnerField: "start", OuterFlag: outer}
+	end := &InnerFlag[int64]{Name: "window.end", InnerField: "end", DataAliases: []string{"until"}, OuterFlag: outer}
+	require.NoError(t, start.Set(start.Name, "0"))
+	cmd := &cli.Command{Flags: []cli.Flag{outer, start, end}}
+	var recorded []cli.Flag
+	err := ApplyStdinDataToFlagsWithProvenance(cmd, map[string]any{
+		"range": map[string]any{"start": 12, "until": 20},
+	}, func(f cli.Flag) { recorded = append(recorded, f) })
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"start": int64(0), "end": int64(20)}, outer.Get())
+	require.Equal(t, []cli.Flag{end}, recorded)
+}
