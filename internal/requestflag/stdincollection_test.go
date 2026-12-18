@@ -1,7 +1,9 @@
 package requestflag
 
 import (
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/goccy/go-yaml"
@@ -115,4 +117,37 @@ func TestStdinCollectionUnsetAndValidation(t *testing.T) {
 	flag.Validator = nil
 	require.NoError(t, flag.Set("include", "b"))
 	require.Equal(t, []string{"a", "b"}, flag.Get())
+}
+
+func TestDecodedStdinKeepsNestedValues(t *testing.T) {
+	min := json.Number("1.234567890123456789e-07")
+	value := map[string]any{"items": []any{nil, true, "null", " 2 ", min, float64(1.25)}}
+	for _, depth := range []int{0, 1001} {
+		var nested any = value
+		for range depth {
+			nested = []any{nested}
+		}
+		field := &Flag[any]{Name: "schema", BodyPath: "schema"}
+		require.NoError(t, setRequestFlagFromStdin(field, nested, nil))
+		got := field.Get()
+		for range depth {
+			got = got.([]any)[0]
+		}
+		require.Equal(t, value, got)
+	}
+}
+
+func BenchmarkDecodedSchemaFlag(b *testing.B) {
+	value := map[string]any{
+		"type":   "json_schema",
+		"schema": map[string]any{"description": strings.Repeat("x", 4<<20)},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		outer := &Flag[map[string]any]{Name: "text", BodyPath: "text"}
+		field := &InnerFlag[map[string]any]{Name: "text.format", OuterFlag: outer, InnerField: "format"}
+		if err := setRequestFlagFromStdin(field, value, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

@@ -3,6 +3,7 @@ package requestflag
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 
 	"github.com/urfave/cli/v3"
@@ -39,8 +40,11 @@ func setUntypedFlagFromStdin(flag cli.Flag, value any, onSet func(cli.Flag)) (bo
 	if !ok {
 		return false, nil
 	}
-	if _, err := formatForFlagSet(value); err != nil {
-		return true, stdinValueError(flag, fmt.Errorf("cannot format piped value for flag %q: %w", flag.Names()[0], err))
+	if !knownJSONValue(value, 0) {
+		// Keep encoding/json's error types for unsupported values and cycles.
+		if _, err := json.Marshal(value); err != nil {
+			return true, stdinValueError(flag, fmt.Errorf("cannot format piped value for flag %q: %w", flag.Names()[0], err))
+		}
 	}
 	handled, err := setter.setUntypedStdin(value)
 	if !handled {
@@ -55,7 +59,39 @@ func setUntypedFlagFromStdin(flag cli.Flag, value any, onSet func(cli.Flag)) (bo
 	return true, nil
 }
 
-func (f *Flag[T]) isUntyped() bool { return reflect.TypeFor[T]().Kind() == reflect.Interface }
+// knownJSONValue recognizes decoded values that can be passed directly to
+// the setter without formatting a throwaway JSON copy. Deep or unfamiliar
+// values fall back to the standard encoder before any flag is mutated.
+func knownJSONValue(value any, depth int) bool {
+	if depth > 1000 { // Defer cycle detection to encoding/json.
+		return false
+	}
+	switch v := value.(type) {
+	case nil, bool, string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return true
+	case float64:
+		return !math.IsNaN(v) && !math.IsInf(v, 0)
+	case json.Number:
+		// json.Valid alone also accepts non-numbers and surrounding whitespace.
+		return len(v) > 0 && (v[0] == '-' || '0' <= v[0] && v[0] <= '9') &&
+			'0' <= v[len(v)-1] && v[len(v)-1] <= '9' && json.Valid([]byte(v))
+	case map[string]any:
+		for _, child := range v {
+			if !knownJSONValue(child, depth+1) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if !knownJSONValue(child, depth+1) {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
 
 func (f *Flag[T]) setUntypedStdin(value any) (bool, error) {
 	if !acceptsParsedInput[T](f.InputPolicy) {
