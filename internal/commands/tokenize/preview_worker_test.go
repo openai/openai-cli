@@ -255,8 +255,8 @@ func observeTokenizerMerge(ctx context.Context, ready string) {
 			continue
 		}
 		for _, goroutine := range strings.Split(string(stack[:n]), "\n\n") {
-			if strings.Contains(goroutine, "github.com/pkoukk/tiktoken-go.bytePairMerge[") &&
-				strings.Contains(goroutine, "github.com/openai/openai-cli/internal/tokenizer.(*textEncoding).encodePiece(") {
+			if strings.Contains(goroutine, "github.com/openai/openai-cli/internal/tokenizer.mergeTree.update(") &&
+				strings.Contains(goroutine, "github.com/openai/openai-cli/internal/tokenizer.(*textEncoding).mergeLongPiece(") {
 				if err := os.WriteFile(ready, []byte("merging"), 0600); err != nil {
 					os.Exit(2)
 				}
