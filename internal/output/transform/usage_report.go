@@ -1,15 +1,15 @@
 package transform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"sort"
 	"strings"
-
-	"github.com/tidwall/gjson"
 )
 
 // UsageMetric defines a projected API counter or a reported bucket maximum.
@@ -40,6 +40,7 @@ type usageTotal struct {
 // UsageAccumulator sums exact counters across all returned pages.
 type UsageAccumulator struct {
 	window       reportWindow
+	err          error
 	object       string
 	dimension    string
 	metrics      []UsageMetric
@@ -69,77 +70,73 @@ func metricField(metric UsageMetric) string {
 }
 
 // AddPage adds validated records and returns the API continuation information.
-func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, string, error) {
-	if err := ctx.Err(); err != nil {
-		return false, "", err
+func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, next string, err error) {
+	// Metadata can follow the records. Never expose totals from a page
+	// subsequently rejected by its envelope or bucket checks.
+	if a.err != nil {
+		return false, "", a.err
 	}
-	// Validate the whole document once. The projections below use views of
-	// the page and deliberately skip fields we do not consume.
-	if !json.Valid(raw) {
-		return false, "", errors.New("invalid usage JSON")
-	}
-	if err := ctx.Err(); err != nil {
-		return false, "", err
-	}
-	page, err := usageObject(ctx, usageValue{raw, string(raw)}, "object", "error", "data", "has_more", "next_page")
+	defer func() {
+		if canceled := ctx.Err(); canceled != nil {
+			more, next, err = false, "", canceled
+		}
+		a.err = err
+	}()
+	reader := &costJSONReader{ctx: ctx, source: bytes.NewReader(raw)}
+	dec := json.NewDecoder(reader)
+	page, err := usageObject(dec, []string{"object", "error", "has_more", "next_page"}, "data", func() error {
+		return a.addBucket(ctx, dec, raw)
+	})
 	if err != nil {
 		return false, "", err
 	}
-	if err := validateReportEnvelope("page", page["object"].raw, page["error"].raw); err != nil {
+	if _, err := dec.Token(); err != io.EOF {
+		return false, "", errors.New("unexpected data after usage JSON")
+	}
+	if err := validateReportEnvelope("page", page["object"], page["error"]); err != nil {
 		return false, "", err
 	}
-	var more *bool
-	var next *string
-	data, err := usageArray(ctx, page["data"])
-	if err != nil {
-		return false, "", fmt.Errorf("invalid usage page data: %w", err)
-	}
-	if err := json.Unmarshal(page["has_more"].raw, &more); err != nil || more == nil {
+	var hasMore *bool
+	if err := json.Unmarshal(page["has_more"], &hasMore); err != nil || hasMore == nil {
 		return false, "", errors.New("usage page requires has_more")
 	}
-	if raw := page["next_page"].raw; raw != nil {
-		if err := json.Unmarshal(raw, &next); err != nil {
+	if cursor := page["next_page"]; cursor != nil {
+		if err := json.Unmarshal(cursor, &next); err != nil {
 			return false, "", errors.New("invalid usage pagination cursor")
 		}
 	}
-	for _, rawBucket := range data {
-		bucket, err := usageObject(ctx, rawBucket, "object", "error", "results", "start_time", "end_time")
-		if err != nil {
-			return false, "", err
-		}
-		if err := validateReportEnvelope("bucket", bucket["object"].raw, bucket["error"].raw); err != nil {
-			return false, "", err
-		}
-		results, err := usageArray(ctx, bucket["results"])
-		if err != nil {
-			return false, "", fmt.Errorf("invalid usage bucket results: %w", err)
-		}
-		if err := a.window.acceptBucket(rawBucket.raw, bucket["start_time"].raw, bucket["end_time"].raw, len(results) > 0); err != nil {
-			return false, "", err
-		}
-		for _, rawResult := range results {
-			if err := a.addResult(ctx, rawResult); err != nil {
-				return false, "", err
-			}
-		}
-	}
-	if next == nil {
-		return *more, "", ctx.Err()
-	}
-	return *more, *next, ctx.Err()
+	return *hasMore, next, nil
 }
 
-func (a *UsageAccumulator) addResult(ctx context.Context, raw usageValue) error {
-	result, err := usageObject(ctx, raw, a.resultFields...)
+func (a *UsageAccumulator) addBucket(ctx context.Context, dec *json.Decoder, raw []byte) error {
+	start := dec.InputOffset()
+	hasResults := false
+	bucket, err := usageObject(dec, []string{"object", "error", "start_time", "end_time"}, "results", func() error {
+		hasResults = true
+		return a.addResult(ctx, dec)
+	})
+	if err != nil {
+		return err
+	}
+	if err := validateReportEnvelope("bucket", bucket["object"], bucket["error"]); err != nil {
+		return err
+	}
+	// InputOffset before the opening brace may include a separator.
+	rawBucket := bytes.TrimLeft(raw[start:dec.InputOffset()], ", \t\r\n")
+	return a.window.acceptBucket(rawBucket, bucket["start_time"], bucket["end_time"], hasResults)
+}
+
+func (a *UsageAccumulator) addResult(ctx context.Context, dec *json.Decoder) error {
+	result, err := usageObject(dec, a.resultFields, "", nil)
 	if err != nil {
 		return err
 	}
 	var object string
-	if err := json.Unmarshal(result["object"].raw, &object); err != nil || object != a.object {
+	if err := json.Unmarshal(result["object"], &object); err != nil || object != a.object {
 		return errors.New("unexpected usage result object")
 	}
 	var id *string
-	if field := result[a.dimension].raw; field != nil {
+	if field := result[a.dimension]; field != nil {
 		if err := json.Unmarshal(field, &id); err != nil {
 			return errors.New("invalid usage grouping value")
 		}
@@ -154,7 +151,7 @@ func (a *UsageAccumulator) addResult(ctx context.Context, raw usageValue) error 
 		a.totals[group] = totals
 	}
 	for index, metric := range a.metrics {
-		value := result[metricField(metric)].raw
+		value := result[metricField(metric)]
 		var count *int64
 		if value != nil {
 			if err := json.Unmarshal(value, &count); err != nil || count != nil && *count < 0 {
@@ -180,6 +177,9 @@ func (a *UsageAccumulator) addResult(ctx context.Context, raw usageValue) error 
 
 // Rows returns sorted rows and reports whether any measures are unknown.
 func (a *UsageAccumulator) Rows(ctx context.Context) ([]UsageRow, bool, error) {
+	if a.err != nil {
+		return nil, false, a.err
+	}
 	groups := make([]usageGroup, 0, len(a.totals))
 	for group := range a.totals {
 		if err := ctx.Err(); err != nil {
@@ -254,59 +254,74 @@ func UsageTotals(ctx context.Context, rows []UsageRow, metrics []UsageMetric) (m
 	return totals, nil
 }
 
-// Keep one string for gjson traversal and a view of the same bytes for
-// exact scalar decoding and bucket digests. Neither outlives AddPage.
-type usageValue struct {
-	raw  []byte
-	text string
-}
+// encoding/json validates ignored values without retaining another copy.
+type ignoredUsageValue struct{}
 
-func (v usageValue) child(item gjson.Result) usageValue {
-	return usageValue{v.raw[item.Index : item.Index+len(item.Raw)], item.Raw}
-}
+func (*ignoredUsageValue) UnmarshalJSON([]byte) error { return nil }
 
-// Decode only report fields and reject duplicate spellings for those fields.
-func usageObject(ctx context.Context, value usageValue, fields ...string) (map[string]usageValue, error) {
-	obj := gjson.Parse(value.text)
-	if !obj.IsObject() {
+// Read selected fields and stream a required array, if any. One decoder
+// spans the whole page so reads stay cancellable even within large values.
+func usageObject(dec *json.Decoder, fields []string, array string, visit func() error) (map[string]json.RawMessage, error) {
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
 		return nil, errors.New("usage data must be a JSON object")
 	}
-	result := make(map[string]usageValue, len(fields))
-	var err error
-	obj.ForEach(func(key, item gjson.Result) bool {
-		if err = ctx.Err(); err != nil {
-			return false
+	result := make(map[string]json.RawMessage, len(fields))
+	for dec.More() {
+		token, err := dec.Token()
+		key, ok := token.(string)
+		if err != nil || !ok {
+			return nil, errors.New("invalid usage object key")
 		}
+		if visit != nil && strings.EqualFold(key, array) {
+			if _, duplicate := result[array]; duplicate {
+				return nil, fmt.Errorf("duplicate usage field %q", array)
+			}
+			if err := usageArray(dec, visit); err != nil {
+				return nil, err
+			}
+			result[array] = nil
+			continue
+		}
+		var name string
 		for _, field := range fields {
-			if strings.EqualFold(field, key.Str) {
-				if _, duplicate := result[field]; duplicate {
-					err = fmt.Errorf("duplicate usage field %q", field)
-					return false
-				}
-				result[field] = value.child(item)
+			if strings.EqualFold(field, key) {
+				name = field
 				break
 			}
 		}
-		return true
-	})
-	if err != nil {
+		if name == "" {
+			if err := dec.Decode(&ignoredUsageValue{}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, duplicate := result[name]; duplicate {
+			return nil, fmt.Errorf("duplicate usage field %q", name)
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		result[name] = value
+	}
+	if _, err := dec.Token(); err != nil {
 		return nil, err
 	}
-	return result, ctx.Err()
+	if _, present := result[array]; visit != nil && !present {
+		return nil, fmt.Errorf("usage data requires %s", array)
+	}
+	return result, nil
 }
 
-func usageArray(ctx context.Context, value usageValue) ([]usageValue, error) {
-	array := gjson.Parse(value.text)
-	if !array.IsArray() {
-		return nil, errors.New("expected a JSON array")
+func usageArray(dec *json.Decoder, visit func() error) error {
+	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
+		return errors.New("expected a JSON array")
 	}
-	var records []usageValue
-	array.ForEach(func(_, item gjson.Result) bool {
-		if ctx.Err() != nil {
-			return false
+	for dec.More() {
+		if err := visit(); err != nil {
+			return err
 		}
-		records = append(records, value.child(item))
-		return true
-	})
-	return records, ctx.Err()
+	}
+	_, err := dec.Token()
+	return err
 }

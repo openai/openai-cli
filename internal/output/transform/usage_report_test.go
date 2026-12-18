@@ -46,7 +46,7 @@ func BenchmarkUsageAddPage(b *testing.B) {
 	}
 }
 
-func TestUsagePageViews(t *testing.T) {
+func TestUsageStreamingPage(t *testing.T) {
 	newAccumulator := func() *UsageAccumulator {
 		return NewUsageAccumulator("usage", "project_id", []UsageMetric{{Name: "count"}}, 1, 2)
 	}
@@ -87,4 +87,37 @@ func TestUsagePageViews(t *testing.T) {
 	cancel()
 	_, _, err = newAccumulator().AddPage(ctx, []byte(page))
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestUsageCancelWhileSkippingLargeField(t *testing.T) {
+	// The page has only a few tokens. Cancellation must be checked inside
+	// the ignored string, before the reader reaches the malformed suffix.
+	raw := []byte(`{"data":[{"results":[],"extra":"` + strings.Repeat("x", 2<<20) + `"}],"has_more":false!}`)
+	ctx := costTestCancelAfter(t, 20)
+	a := NewUsageAccumulator("usage", "project_id", []UsageMetric{{Name: "count"}}, 1, 2)
+	_, _, err := a.AddPage(ctx, raw)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestUsageRejectsLateErrorsBeforeExposingTotals(t *testing.T) {
+	const bucket = `{"start_time":1,"end_time":2,"results":[{"object":"usage","count":1}]}`
+	for name, raw := range map[string]string{
+		"late envelope error":      `{"data":[` + bucket + `],"has_more":false,"error":{}}`,
+		"late bucket error":        `{"data":[` + strings.TrimSuffix(bucket, "}") + `,"error":{}}],"has_more":false}`,
+		"repeated after separator": `{"data":[` + bucket + `,   ` + bucket + `],"has_more":false}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := NewUsageAccumulator("usage", "", []UsageMetric{{Name: "count"}}, 1, 2)
+			_, _, err := a.AddPage(t.Context(), []byte(raw))
+			require.Error(t, err)
+			if name == "repeated after separator" {
+				require.ErrorIs(t, err, ErrRepeatedReportBucket)
+			}
+			rows, _, rowErr := a.Rows(t.Context())
+			require.ErrorIs(t, rowErr, err)
+			require.Empty(t, rows)
+			_, _, nextErr := a.AddPage(t.Context(), []byte(`{"data":[],"has_more":false}`))
+			require.ErrorIs(t, nextErr, err)
+		})
+	}
 }
