@@ -35,7 +35,7 @@ func configureBatchCommands(root *cli.Command) {
 				operation = "retrieve"
 				diagnostics = io.Discard
 			}
-			return ShowJSON(batch, ShowJSONOpts{
+			return showPreparedJSON(batch, ShowJSONOpts{
 				CallerHandlesSignals: true,
 				Context:              ctx, Operation: "(resource) batches > (method) " + operation, OutputKind: OutputResponse,
 				Format: root.String("format"), ExplicitFormat: root.IsSet("format"), RawOutput: root.Bool("raw-output"),
@@ -77,7 +77,7 @@ func showBatchRecords(ctx context.Context, command *cli.Command, records batchco
 		if err := writeJSON(&document); err != nil {
 			return err
 		}
-		return ShowJSON(gjson.Parse(document.String()), opts)
+		return showPreparedJSON(gjson.Parse(document.String()), opts)
 	}
 	if format == "text" {
 		if records.Visit != nil && !opts.RawOutput {
@@ -94,7 +94,7 @@ func showBatchRecords(ctx context.Context, command *cli.Command, records batchco
 		return errors.Join(err, <-done)
 	}
 	if format != "json" && format != "jsonl" && format != "raw" {
-		return ShowJSON(gjson.Parse("{}"), opts)
+		return showPreparedJSON(gjson.Parse("{}"), opts)
 	}
 	stream := batchJSONOutput{
 		out:    bufio.NewWriterSize(clioutput.Writer{Context: ctx, Sink: out}, 32*1024),

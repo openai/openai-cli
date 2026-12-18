@@ -154,7 +154,7 @@ func limitsCommandAction(project, show bool) cli.ActionFunc {
 			}
 		}
 		write := func() error {
-			outputErr := ShowJSON(value, opts)
+			outputErr := showPreparedJSON(value, opts)
 			return errors.Join(sourceErr, ctx.Err(), outputErr)
 		}
 		if file, ok := opts.Stdout.(*os.File); ok && file == os.Stdout {

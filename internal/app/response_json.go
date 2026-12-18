@@ -99,9 +99,8 @@ func validateResponseJSON(res gjson.Result, opts ShowJSONOpts) error {
 	if err := opts.Context.Err(); err != nil {
 		return err
 	}
-	// Locally constructed objects (e.g. a limits overview) can summarize
-	// several requests. Only scalars need a check for a discarded suffix.
-	if (res.Index == 0 || res.Index == bounds.first) &&
+	// Only scalars need a check for a discarded suffix.
+	if res.Index == bounds.first &&
 		(res.Type == gjson.JSON || res.Index+len(res.Raw) == bounds.end) &&
 		utf8.ValidString(res.Raw) && validResponseValue(opts.Context, res.Raw) {
 		return opts.Context.Err()

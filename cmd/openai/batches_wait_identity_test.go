@@ -290,3 +290,42 @@ func TestMainBatchesWaitResponseIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestMainBatchesWaitKeepsResultAfterDownloads(t *testing.T) {
+	batch := batchesWorkflowResponse("completed", batchesWorkflowCounts)
+	for _, tc := range []struct{ name, batchPrefix, filePrefix string }{
+		{"indented batch", "\n", ""},
+		{"different indentation", " \r\n ", "\t"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var requests atomic.Int32
+			content := tc.filePrefix + batchesWorkflowContent
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				switch r.URL.Path {
+				case "/batches/batch_synthetic":
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, tc.batchPrefix+batch)
+				case "/files/file_output/content", "/files/file_error/content":
+					fmt.Fprint(w, content)
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			got := runReadableCommand(t, server, "batches", "wait", "batch_synthetic", "--output-dir", dir, "--format", "json")
+			for _, name := range []string{"output.jsonl", "error.jsonl"} {
+				data, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(data) != content {
+					t.Fatalf("%s: %q %v", name, data, err)
+				}
+			}
+			var compact bytes.Buffer
+			if got.code != 0 || requests.Load() != 3 || json.Compact(&compact, []byte(got.stdout)) != nil || compact.String() != batch {
+				t.Fatalf("result=%+v requests=%d", got, requests.Load())
+			}
+		})
+	}
+}

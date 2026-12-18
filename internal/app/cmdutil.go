@@ -299,6 +299,13 @@ func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 	if err := validateResponseJSON(res, opts); err != nil {
 		return err
 	}
+	return showPreparedJSON(res, opts)
+}
+
+// Workflows can render a selected item, a saved receipt or a summary after
+// other requests. They decode their own documents, so the last HTTP body's
+// byte offsets do not describe the value being displayed.
+func showPreparedJSON(res gjson.Result, opts ShowJSONOpts) error {
 	if list := currentRegisteredList(opts.Context); list != nil && opts.OutputKind != OutputStreamEvent {
 		return list.collectResponse(res, opts)
 	}

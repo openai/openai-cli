@@ -39,7 +39,7 @@ func configureVectorStoreWorkspace(root *cli.Command) {
 				_, err := fmt.Fprintf(root.Writer, "Created %s. Check indexing with openai vector-stores files list %s.\n", store.ID, store.ID)
 				return err
 			}
-			return ShowJSON(gjson.Parse(store.RawJSON()), opts)
+			return showPreparedJSON(gjson.Parse(store.RawJSON()), opts)
 		},
 		ErrorMessage: func(err error) string {
 			var apierr *openai.Error
