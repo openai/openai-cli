@@ -339,8 +339,13 @@ func boundListRequest(command *cli.Command) option.Middleware {
 		}
 		response, err := next(request)
 		if checkObjects && request.Method == http.MethodGet {
-			if page := observeListPage(request, response, err); page != nil && page.invalidPage == nil {
-				page.invalidPage = errMalformedListPage
+			if page := observeListPage(request, response, err); page != nil {
+				if page.invalidPage == nil {
+					page.invalidPage = errMalformedListPage
+				}
+				// Even lists with a custom error must validate the page before
+				// the SDK can use a record ID or last_id as the next cursor.
+				page.checkUTF8 = true
 			}
 		}
 		return response, err
@@ -476,4 +481,33 @@ func (list *registeredList) collectResponse(value gjson.Result, opts ShowJSONOpt
 	list.unknownTotal = true
 	list.rows = append(list.rows, value)
 	return nil
+}
+
+const singleResponsePageMetadata = "single-response-page"
+
+// These single-response pagers bypass registerListPager. Install this before
+// model selection and browsing so interactive model pages retain their own
+// continuation handling. Vector operations have no interactive list browser.
+func observeSingleResponsePages(root *cli.Command) {
+	for _, route := range [][2]string{{"models", "list"}, {"vector-stores:files", "content"}, {"vector-stores", "search"}} {
+		group := root.Command(route[0])
+		if group == nil {
+			continue
+		}
+		command := group.Command(route[1])
+		if command == nil || command.Action == nil {
+			continue
+		}
+		if command.Metadata == nil {
+			command.Metadata = make(map[string]any)
+		}
+		command.Metadata[singleResponsePageMetadata] = true
+		next := command.Action
+		command.Action = func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Root().String("format") != "raw" {
+				ctx = context.WithValue(ctx, registeredListKey{}, &registeredList{command: cmd})
+			}
+			return next(ctx, cmd)
+		}
+	}
 }

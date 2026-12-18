@@ -876,3 +876,30 @@ func TestHealthRulePageMaximum(t *testing.T) {
 		require.Equal(t, 100, listPageMaximum(resource), resource)
 	}
 }
+
+func TestPreparedSinglePagesKeepSeparateContinuations(t *testing.T) {
+	calls := 0
+	respond := func(r *http.Request, _ option.MiddlewareNext) (*http.Response, error) {
+		calls++
+		return listResponse(r, fmt.Sprintf(`{"data":[{"id":"m%d"}],"has_more":%t}`, calls, calls == 1)), nil
+	}
+	client := openai.NewClient(option.WithAPIKey("synthetic"), option.WithMaxRetries(0), option.WithMiddleware(registeredListRequest, respond))
+	ctx := context.WithValue(t.Context(), registeredListKey{}, new(registeredList))
+	prepare := func(ctx context.Context) *pagination.PageAutoPager[openai.Model] {
+		return client.Models.ListAutoPaging(ctx)
+	}
+	partial := PrepareListIterator(ctx, prepare)
+	complete := PrepareListIterator(ctx, prepare)
+
+	require.True(t, complete.Next())
+	require.Equal(t, "m2", complete.Current().ID)
+	require.False(t, complete.Next())
+	require.NoError(t, complete.Err())
+
+	require.True(t, partial.Next())
+	require.Equal(t, "m1", partial.Current().ID)
+	require.NoError(t, partial.Err())
+	require.False(t, partial.Next())
+	require.ErrorIs(t, partial.Err(), errIncompleteSinglePage)
+	require.Equal(t, 2, calls)
+}

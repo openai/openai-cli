@@ -10,6 +10,8 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+
+	"github.com/openai/openai-cli/internal/jsoncheck"
 )
 
 // UsageMetric defines a projected API counter or a reported bucket maximum.
@@ -40,6 +42,7 @@ type usageTotal struct {
 // UsageAccumulator sums exact counters across all returned pages.
 type UsageAccumulator struct {
 	window       reportWindow
+	err          error
 	object       string
 	dimension    string
 	metrics      []UsageMetric
@@ -69,57 +72,67 @@ func metricField(metric UsageMetric) string {
 }
 
 // AddPage adds validated records and returns the API continuation information.
-func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, string, error) {
-	page, err := usageObject(ctx, raw, "object", "error", "data", "has_more", "next_page")
+func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, next string, err error) {
+	// Metadata can follow the records. Never expose totals from a page
+	// subsequently rejected by its envelope or bucket checks.
+	if a.err != nil {
+		return false, "", a.err
+	}
+	defer func() {
+		if canceled := ctx.Err(); canceled != nil {
+			more, next, err = false, "", canceled
+		}
+		a.err = err
+	}()
+	if err := jsoncheck.CheckUnicode(ctx, raw); err != nil {
+		return false, "", err
+	}
+	reader := &costJSONReader{ctx: ctx, source: bytes.NewReader(raw)}
+	dec := json.NewDecoder(reader)
+	page, err := usageObject(dec, []string{"object", "error", "has_more", "next_page"}, "data", func() error {
+		return a.addBucket(ctx, dec, raw)
+	})
 	if err != nil {
 		return false, "", err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return false, "", errors.New("unexpected data after usage JSON")
 	}
 	if err := validateReportEnvelope("page", page["object"], page["error"]); err != nil {
 		return false, "", err
 	}
-	var more *bool
-	var next *string
-	data, err := usageArray(ctx, page["data"])
-	if err != nil {
-		return false, "", fmt.Errorf("invalid usage page data: %w", err)
-	}
-	if err := json.Unmarshal(page["has_more"], &more); err != nil || more == nil {
+	var hasMore *bool
+	if err := json.Unmarshal(page["has_more"], &hasMore); err != nil || hasMore == nil {
 		return false, "", errors.New("usage page requires has_more")
 	}
-	if raw := page["next_page"]; raw != nil {
-		if err := json.Unmarshal(raw, &next); err != nil {
+	if cursor := page["next_page"]; cursor != nil {
+		if err := json.Unmarshal(cursor, &next); err != nil {
 			return false, "", errors.New("invalid usage pagination cursor")
 		}
 	}
-	for _, rawBucket := range data {
-		bucket, err := usageObject(ctx, rawBucket, "object", "error", "results", "start_time", "end_time")
-		if err != nil {
-			return false, "", err
-		}
-		if err := validateReportEnvelope("bucket", bucket["object"], bucket["error"]); err != nil {
-			return false, "", err
-		}
-		results, err := usageArray(ctx, bucket["results"])
-		if err != nil {
-			return false, "", fmt.Errorf("invalid usage bucket results: %w", err)
-		}
-		if err := a.window.acceptBucket(rawBucket, bucket["start_time"], bucket["end_time"], len(results) > 0); err != nil {
-			return false, "", err
-		}
-		for _, rawResult := range results {
-			if err := a.addResult(ctx, rawResult); err != nil {
-				return false, "", err
-			}
-		}
-	}
-	if next == nil {
-		return *more, "", ctx.Err()
-	}
-	return *more, *next, ctx.Err()
+	return *hasMore, next, nil
 }
 
-func (a *UsageAccumulator) addResult(ctx context.Context, raw []byte) error {
-	result, err := usageObject(ctx, raw, a.resultFields...)
+func (a *UsageAccumulator) addBucket(ctx context.Context, dec *json.Decoder, raw []byte) error {
+	start := dec.InputOffset()
+	hasResults := false
+	bucket, err := usageObject(dec, []string{"object", "error", "start_time", "end_time"}, "results", func() error {
+		hasResults = true
+		return a.addResult(ctx, dec)
+	})
+	if err != nil {
+		return err
+	}
+	if err := validateReportEnvelope("bucket", bucket["object"], bucket["error"]); err != nil {
+		return err
+	}
+	// InputOffset before the opening brace may include a separator.
+	rawBucket := bytes.TrimLeft(raw[start:dec.InputOffset()], ", \t\r\n")
+	return a.window.acceptBucket(rawBucket, bucket["start_time"], bucket["end_time"], hasResults)
+}
+
+func (a *UsageAccumulator) addResult(ctx context.Context, dec *json.Decoder) error {
+	result, err := usageObject(dec, a.resultFields, "", nil)
 	if err != nil {
 		return err
 	}
@@ -169,6 +182,9 @@ func (a *UsageAccumulator) addResult(ctx context.Context, raw []byte) error {
 
 // Rows returns sorted rows and reports whether any measures are unknown.
 func (a *UsageAccumulator) Rows(ctx context.Context) ([]UsageRow, bool, error) {
+	if a.err != nil {
+		return nil, false, a.err
+	}
 	groups := make([]usageGroup, 0, len(a.totals))
 	for group := range a.totals {
 		if err := ctx.Err(); err != nil {
@@ -243,54 +259,74 @@ func UsageTotals(ctx context.Context, rows []UsageRow, metrics []UsageMetric) (m
 	return totals, nil
 }
 
-// Decode only report fields and reject duplicate spellings for those fields.
-func usageObject(ctx context.Context, raw []byte, fields ...string) (map[string]json.RawMessage, error) {
-	decoder := json.NewDecoder(&costJSONReader{ctx: ctx, source: bytes.NewReader(raw)})
-	first, err := decoder.Token()
-	if err != nil || first != json.Delim('{') {
+// encoding/json validates ignored values without retaining another copy.
+type ignoredUsageValue struct{}
+
+func (*ignoredUsageValue) UnmarshalJSON([]byte) error { return nil }
+
+// Read selected fields and stream a required array, if any. One decoder
+// spans the whole page so reads stay cancellable even within large values.
+func usageObject(dec *json.Decoder, fields []string, array string, visit func() error) (map[string]json.RawMessage, error) {
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
 		return nil, errors.New("usage data must be a JSON object")
 	}
 	result := make(map[string]json.RawMessage, len(fields))
-	for decoder.More() {
-		token, err := decoder.Token()
-		if err != nil {
-			return nil, err
-		}
+	for dec.More() {
+		token, err := dec.Token()
 		key, ok := token.(string)
-		if !ok {
+		if err != nil || !ok {
 			return nil, errors.New("invalid usage object key")
 		}
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil {
-			return nil, err
+		if visit != nil && strings.EqualFold(key, array) {
+			if _, duplicate := result[array]; duplicate {
+				return nil, fmt.Errorf("duplicate usage field %q", array)
+			}
+			if err := usageArray(dec, visit); err != nil {
+				return nil, err
+			}
+			result[array] = nil
+			continue
 		}
+		var name string
 		for _, field := range fields {
 			if strings.EqualFold(field, key) {
-				if _, duplicate := result[field]; duplicate {
-					return nil, fmt.Errorf("duplicate usage field %q", field)
-				}
-				result[field] = value
+				name = field
 				break
 			}
 		}
+		if name == "" {
+			if err := dec.Decode(&ignoredUsageValue{}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, duplicate := result[name]; duplicate {
+			return nil, fmt.Errorf("duplicate usage field %q", name)
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		result[name] = value
 	}
-	if _, err := decoder.Token(); err != nil {
+	if _, err := dec.Token(); err != nil {
 		return nil, err
 	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return nil, errors.New("unexpected data after usage JSON")
+	if _, present := result[array]; visit != nil && !present {
+		return nil, fmt.Errorf("usage data requires %s", array)
 	}
-	return result, ctx.Err()
+	return result, nil
 }
 
-func usageArray(ctx context.Context, raw []byte) ([]json.RawMessage, error) {
-	decoder := json.NewDecoder(&costJSONReader{ctx: ctx, source: bytes.NewReader(raw)})
-	var records []json.RawMessage
-	if err := decoder.Decode(&records); err != nil {
-		return nil, err
+func usageArray(dec *json.Decoder, visit func() error) error {
+	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
+		return errors.New("expected a JSON array")
 	}
-	if records == nil {
-		return nil, errors.New("expected a JSON array")
+	for dec.More() {
+		if err := visit(); err != nil {
+			return err
+		}
 	}
-	return records, ctx.Err()
+	_, err := dec.Token()
+	return err
 }

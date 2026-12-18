@@ -251,6 +251,16 @@ def capped_ranges(binary, prefix):
             navigation.finish(terminal, 0)
             assert server.paths == ["/v1/models"]
 
+    partial = {"object": "page", "data": catalog["data"][:3], "has_more": True, "next": TOKEN}
+    with command(binary, prefix, [(200, partial)], ("--pager", "--max-items", "3")) as (terminal, server):
+        wait_frame(terminal, "model-003", "c: copy ID", "i: inline")
+        quit_cleanly(terminal)
+        assert server.paths == ["/v1/models"]
+    with command(binary, prefix, [(200, partial)], ("--pager", "--max-items", "4")) as (terminal, server):
+        navigation.finish(terminal, 1)
+        assert "Output may be incomplete" in terminal.text() and TOKEN.encode() not in terminal.raw
+        assert server.paths == ["/v1/models"]
+
 
 def transient_failures(binary, prefix):
     first = (200, page("alpha-first", True, TOKEN))

@@ -160,6 +160,9 @@
       "--format_json_images_generate_--help",
       "@completion_zsh",
       "@completion_zsh_--picker",
+      "@completion_zsh_--transform=--help",
+      "@completion_zsh_--transform=--dry-run",
+      "__complete_responses_create_--input_--help_--d",
       "__complete_images_",
       "@completion_--install-picker_--help"
     ],

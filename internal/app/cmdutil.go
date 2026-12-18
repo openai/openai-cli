@@ -85,6 +85,11 @@ func WriteBinaryResponse(response *http.Response, stdout io.Writer, outfile stri
 	if handled, message, err := audio.WriteSpeech(response, stdout, outfile); handled {
 		return message, err
 	}
+	// The SDK can return a final 3xx response without an error. Check before
+	// selecting a destination, including automatic filenames and stdout.
+	if !clioutput.IsDownloadStatus(response.StatusCode) {
+		return "", clioutput.NewDownloadSaveError(fmt.Sprintf("Download failed. The server returned HTTP %d.", response.StatusCode), body.Close())
+	}
 
 	switch outfile {
 	case "-", "/dev/stdout":
@@ -467,7 +472,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	}
 	// Specialized writers recognize concrete single-response and local iterators.
 	// Their presentation-only wrapper has no cursor checks to run outside the browser.
-	if pager, ok := iter.(*listPageIterator[T]); ok && pager.history == nil && pager.err == nil {
+	if pager, ok := iter.(*listPageIterator[T]); ok && pager.history == nil && pager.err == nil && pager.errAtEOF == nil {
 		iter = pager.Iterator
 	}
 	route := transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}

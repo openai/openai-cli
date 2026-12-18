@@ -38,6 +38,13 @@ func (e *DownloadSaveError) ExitCode() int {
 	return 1
 }
 
+// IsDownloadStatus reports whether a final response can carry downloaded bytes.
+// A successful representation can be empty (200) or a requested range (206).
+// Neither 204 nor 205 provides a representation to publish.
+func IsDownloadStatus(status int) bool {
+	return status >= 200 && status < 300 && status != http.StatusNoContent && status != http.StatusResetContent
+}
+
 // DownloadResponseBody lets cancellation and ordinary completion share ownership.
 type DownloadResponseBody struct {
 	io.ReadCloser

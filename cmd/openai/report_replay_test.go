@@ -78,3 +78,35 @@ func TestMainCostReportDistinctBuckets(t *testing.T) {
 	require.EqualValues(t, 3, requests.Load())
 	require.JSONEq(t, `[{"project_id":"proj_a","currency":"usd","amount":"20"},{"project_id":"proj_b","currency":"usd","amount":"10"}]`, gjson.Get(got.stdout, "rows").Raw)
 }
+
+func TestMainReportRejectsLossyIdentity(t *testing.T) {
+	const cost = `{"object":"organization.costs.result","project_id":"proj_synthetic","amount":{"currency":"usd","value":10}}`
+	const usage = `{"object":"organization.usage.completions.result","project_id":"proj_synthetic","num_model_requests":1,"input_tokens":20,"output_tokens":4}`
+	for _, tc := range []struct {
+		name, path, page string
+		args             []string
+	}{
+		{"costs cursor", summaryCostsPath, strings.Replace(costReportPage(cost, "private", true), "private", `private\ud800`, 1), []string{"costs", "report"}},
+		{"usage cursor", summaryUsagePath, strings.Replace(costReportPage(usage, "private", true), "private", "private\xff", 1), []string{"admin", "usage", "report", "--activity", "completions"}},
+		{"summary currency", summaryCostsPath, costReportPage(strings.Replace(cost, "usd", "private\xff", 1), "", false), []string{"usage", "summary"}},
+		{"summary group", summaryUsagePath, costReportPage(strings.Replace(usage, "proj_synthetic", `private\udfff`, 1), "", false), []string{"usage", "summary"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pages atomic.Int32
+			server := usageSummaryServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tc.path && pages.Add(1) == 1 {
+					_, _ = io.WriteString(w, tc.page)
+					return
+				}
+				_, _ = io.WriteString(w, `{"data":[],"has_more":false}`)
+			})
+			args := append([]string{"openai"}, tc.args...)
+			args = append(args, "--from", costReportFrom, "--to", costReportTo, "--format", "json")
+			got := runMainDispatchWithEnv(t, "bash", usageReportEnv(server), args...)
+			require.EqualValues(t, 1, pages.Load())
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.NotContains(t, got.stderr, "private")
+		})
+	}
+}

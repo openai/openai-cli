@@ -339,10 +339,45 @@ func TestMainPickerShellSetupRefusesUnsafeConfigurationAncestry(t *testing.T) {
 	}
 }
 
+func TestMainCompletionRejectsConsumedSwitchesBeforeSetup(t *testing.T) {
+	for _, args := range [][]string{
+		{"@completion", "bash", "--install-picker", "--transform", "--dry-run"},
+		{"@completion", "bash", "--install-picker", "--profile", "--help"},
+		{"@completion", "bash", "--uninstall-picker", "--organization", "-h"},
+		{"@completion", "bash", "--install-suggestions", "--organization", "--help"},
+		{"--transform", "--dry-run", "@completion", "bash", "--uninstall-suggestions"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			home := t.TempDir()
+			// A consumed --profile value can name a file relative to the working directory.
+			t.Chdir(home)
+			const original = "# personal startup\n"
+			if err := os.WriteFile(".bashrc", []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			env := append(pickerSetupProcessEnv(home), "OPENAI_BASE_URL=invalid")
+			got := runMainDispatchWithEnv(t, "bash", env, append([]string{"openai"}, args...)...)
+			if got.code == 0 || got.stdout != "" || !strings.Contains(got.stderr, "--option=") {
+				t.Errorf("missing local flag diagnostic: %+v", got)
+			}
+			data, err := os.ReadFile(".bashrc")
+			if err != nil || string(data) != original {
+				t.Errorf("changed startup file: %q, %v", data, err)
+			}
+			entries, err := os.ReadDir(home)
+			if err != nil || len(entries) != 1 {
+				t.Errorf("unexpected setup files: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestMainPickerShellSetupReadOnlyModesDoNotWrite(t *testing.T) {
 	for _, args := range [][]string{
 		{"--help"}, {"images", "generate", "--help"}, {"--format", "json", "images", "generate", "--help"},
 		{"@completion", "zsh"}, {"@completion", "zsh", "--picker"},
+		{"@completion", "zsh", "--transform=--help"}, {"@completion", "zsh", "--transform=--dry-run"},
+		{"__complete", "responses", "create", "--input", "--help", "--d"},
 		{"__complete", "images", ""}, {"@completion", "--install-picker", "--help"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

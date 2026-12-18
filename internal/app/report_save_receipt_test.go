@@ -203,7 +203,7 @@ func TestResponseSaveReceiptCompletion(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			message, err := WriteBinaryResponse(&http.Response{Body: body, Request: request}, io.Discard, path)
+			message, err := WriteBinaryResponse(&http.Response{StatusCode: http.StatusOK, Body: body, Request: request}, io.Discard, path)
 			switch name {
 			case "source close failure":
 				if !errors.Is(err, closeFailure) || writes != 0 {

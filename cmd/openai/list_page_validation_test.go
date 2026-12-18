@@ -108,3 +108,90 @@ func TestMainNonObjectListResponses(t *testing.T) {
 		require.JSONEq(t, raw, got.stdout)
 	}
 }
+
+func TestMainListRejectsInvalidUTF8BeforeUsingCursor(t *testing.T) {
+	const bad = "{\"data\":[{\"id\":\"private-marker_\xff\"}],\"has_more\":true}"
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		later bool
+	}{
+		{"first", []string{"files", "list", "--format", "jsonl"}, false},
+		{"later", []string{"files", "list", "--format", "jsonl"}, true},
+		{"projected", []string{"files", "list", "--transform", "id", "--raw-output"}, false},
+		{"filtered", []string{"vector-stores", "list", "--name", "demo", "--format", "jsonl"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				requests.Add(1)
+				after := r.URL.Query().Get("after")
+				switch {
+				case tc.later && after == "":
+					io.WriteString(w, resourceFilePage([]string{"file_a"}, true))
+				case after == "" || after == "file_a":
+					io.WriteString(w, bad)
+				default:
+					io.WriteString(w, resourceFilePage(nil, false))
+				}
+			}))
+			defer server.Close()
+			got := runReadableCommand(t, server, tc.args...)
+			require.Equal(t, 1, got.code)
+			require.Contains(t, got.stderr, "invalid JSON list item")
+			require.NotContains(t, got.stderr+got.stdout, "private-marker")
+			if tc.later {
+				require.Equal(t, int32(2), requests.Load())
+				require.Contains(t, got.stdout, "file_a")
+			} else {
+				require.Equal(t, int32(1), requests.Load())
+				require.Empty(t, got.stdout)
+			}
+		})
+	}
+}
+
+func TestMainKeyInventoryRejectsInvalidUTF8BeforeUsingCursor(t *testing.T) {
+	const damaged = "private-marker_\xff"
+	const valid = "inventory_🗝"
+	for _, resource := range keyInventoryResources {
+		// Admin keys use the last record's ID. Project inventories use the
+		// envelope's last_id, which can be malformed even with a valid row.
+		bad := `{"data":[{"id":"` + damaged + `"}],"has_more":true}`
+		if resource.project {
+			bad = `{"data":[{"id":"private-marker"}],"last_id":"` + damaged + `","has_more":true}`
+		}
+		for _, stage := range []string{"first", "later"} {
+			t.Run(resource.name+"/"+stage, func(t *testing.T) {
+				var requests atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					requests.Add(1)
+					after := r.URL.Query().Get("after")
+					switch {
+					case stage == "later" && after == "":
+						io.WriteString(w, keyInventoryPage(`{"id":"`+valid+`"}`, valid, true))
+					case after == "" || after == valid:
+						io.WriteString(w, bad)
+					default:
+						io.WriteString(w, `{"data":[],"has_more":false}`)
+					}
+				}))
+				defer server.Close()
+				args := append([]string{"openai", "--format", "jsonl"}, resource.command(resource.routes[0], "list")...)
+				got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
+				require.Equal(t, 1, got.code)
+				require.Contains(t, got.stderr, "invalid JSON list item")
+				require.NotContains(t, got.stdout+got.stderr, "private-marker")
+				if stage == "later" {
+					require.Equal(t, int32(2), requests.Load())
+					require.JSONEq(t, `{"id":"`+valid+`"}`, got.stdout)
+				} else {
+					require.Equal(t, int32(1), requests.Load())
+					require.Empty(t, got.stdout)
+				}
+			})
+		}
+	}
+}
