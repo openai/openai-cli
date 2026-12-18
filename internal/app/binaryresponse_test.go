@@ -26,7 +26,7 @@ func TestWriteBinaryResponseStreamsLargeResponses(t *testing.T) {
 
 			body := &boundedDownloadReader{remaining: responseSize}
 			stdout := &countingDownloadWriter{}
-			message, err := WriteBinaryResponse(&http.Response{Body: body}, stdout, outfile)
+			message, err := WriteBinaryResponse(successfulDownloadResponse(body), stdout, outfile)
 			if err != nil {
 				t.Fatalf("WriteBinaryResponse(%q) returned error: %v", outfile, err)
 			}
@@ -45,7 +45,7 @@ func TestWriteBinaryResponseStreamsLargeResponses(t *testing.T) {
 	t.Run("explicit_file", func(t *testing.T) {
 		outfile := filepath.Join(t.TempDir(), "large.bin")
 		body := &boundedDownloadReader{remaining: responseSize}
-		message, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, outfile)
+		message, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, outfile)
 		if err != nil {
 			t.Fatalf("WriteBinaryResponse(%q) returned error: %v", outfile, err)
 		}
@@ -72,7 +72,7 @@ func TestWriteBinaryResponseAutomaticTerminalOutput(t *testing.T) {
 
 	t.Chdir(t.TempDir())
 	body := io.NopCloser(strings.NewReader("%PDF-1.7\nsynthetic document"))
-	response := &http.Response{Body: body, Header: http.Header{}}
+	response := successfulDownloadResponse(body)
 	var stdout bytes.Buffer
 	message, err := WriteBinaryResponse(response, &stdout, "")
 	if err != nil {
@@ -99,7 +99,7 @@ func TestWriteBinaryResponseStopsUnboundedResponseOnWriterError(t *testing.T) {
 	body := &boundedDownloadReader{remaining: 1 << 40}
 	stdout := &countingDownloadWriter{limit: 64 << 10, err: wantErr}
 
-	_, err := WriteBinaryResponse(&http.Response{Body: body}, stdout, "-")
+	_, err := WriteBinaryResponse(successfulDownloadResponse(body), stdout, "-")
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("WriteBinaryResponse(unbounded response) error = %v, want %v", err, wantErr)
 	}
@@ -121,7 +121,7 @@ func TestWriteBinaryResponsePreservesExplicitFileBehavior(t *testing.T) {
 		if err != nil {
 			t.Fatalf("os.Stat(%q) returned error: %v", outfile, err)
 		}
-		response := &http.Response{Body: io.NopCloser(strings.NewReader("new"))}
+		response := successfulDownloadResponse(io.NopCloser(strings.NewReader("new")))
 		message, err := WriteBinaryResponse(response, io.Discard, outfile)
 		if err != nil {
 			t.Fatalf("WriteBinaryResponse(%q) returned error: %v", outfile, err)
@@ -148,7 +148,7 @@ func TestWriteBinaryResponsePreservesExplicitFileBehavior(t *testing.T) {
 	t.Run("closes response when destination cannot be opened", func(t *testing.T) {
 		body := &boundedDownloadReader{remaining: 128}
 		outfile := filepath.Join(t.TempDir(), "missing", "output.bin")
-		_, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, outfile)
+		_, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, outfile)
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("WriteBinaryResponse(%q) error = %v, want missing-path error", outfile, err)
 		}
@@ -173,7 +173,7 @@ func TestWriteBinaryResponsePreservesExistingHardLinks(t *testing.T) {
 		if err := os.Link(outfile, linked); err != nil {
 			t.Skipf("filesystem does not support hard links: %v", err)
 		}
-		response := &http.Response{Body: io.NopCloser(strings.NewReader("replacement"))}
+		response := successfulDownloadResponse(io.NopCloser(strings.NewReader("replacement")))
 		if _, err := WriteBinaryResponse(response, io.Discard, outfile); err != nil {
 			t.Fatalf("WriteBinaryResponse(%q) = %v, want nil", outfile, err)
 		}
@@ -245,7 +245,7 @@ func TestDownloadFileCloseErrors(t *testing.T) {
 func TestWriteBinaryResponseDirectOutputsDoNotRequireTemporaryStorage(t *testing.T) {
 	t.Run("stdout", func(t *testing.T) {
 		setUnavailableTempDir(t)
-		response := &http.Response{Body: io.NopCloser(strings.NewReader("streamed content"))}
+		response := successfulDownloadResponse(io.NopCloser(strings.NewReader("streamed content")))
 		var stdout bytes.Buffer
 		_, err := WriteBinaryResponse(response, &stdout, "-")
 		if err != nil {
@@ -259,7 +259,7 @@ func TestWriteBinaryResponseDirectOutputsDoNotRequireTemporaryStorage(t *testing
 	t.Run("explicit file", func(t *testing.T) {
 		outfile := filepath.Join(t.TempDir(), "streamed.txt")
 		setUnavailableTempDir(t)
-		response := &http.Response{Body: io.NopCloser(strings.NewReader("streamed content"))}
+		response := successfulDownloadResponse(io.NopCloser(strings.NewReader("streamed content")))
 		_, err := WriteBinaryResponse(response, io.Discard, outfile)
 		if err != nil {
 			t.Fatalf("WriteBinaryResponse(file without temporary storage) returned error: %v", err)
@@ -281,7 +281,7 @@ func TestWriteBinaryResponsePropagatesReadErrorsAndShortWrites(t *testing.T) {
 			err:    context.Canceled,
 		})
 		stdout := &countingDownloadWriter{}
-		_, err := WriteBinaryResponse(&http.Response{Body: body}, stdout, "-")
+		_, err := WriteBinaryResponse(successfulDownloadResponse(body), stdout, "-")
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("WriteBinaryResponse(canceled stdout) error = %v, want %v", err, context.Canceled)
 		}
@@ -296,7 +296,7 @@ func TestWriteBinaryResponsePropagatesReadErrorsAndShortWrites(t *testing.T) {
 			Reader: strings.NewReader("partial response"),
 			err:    context.Canceled,
 		})
-		_, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, outfile)
+		_, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, outfile)
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("WriteBinaryResponse(canceled file) error = %v, want %v", err, context.Canceled)
 		}
@@ -307,7 +307,7 @@ func TestWriteBinaryResponsePropagatesReadErrorsAndShortWrites(t *testing.T) {
 
 	t.Run("stdout short write", func(t *testing.T) {
 		body := io.NopCloser(strings.NewReader("download content"))
-		_, err := WriteBinaryResponse(&http.Response{Body: body}, shortDownloadWriter{}, "-")
+		_, err := WriteBinaryResponse(successfulDownloadResponse(body), shortDownloadWriter{}, "-")
 		if !errors.Is(err, io.ErrShortWrite) {
 			t.Errorf("WriteBinaryResponse(short stdout write) error = %v, want %v", err, io.ErrShortWrite)
 		}

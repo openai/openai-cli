@@ -1,6 +1,7 @@
 package requestflag
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -97,6 +98,9 @@ type Flag[
 
 	// NullableObjectArray distinguishes a nullable list from a list with nullable elements.
 	NullableObjectArray bool
+
+	// RequireDocument rejects empty input and multiple documents for a typed operand.
+	RequireDocument bool
 
 	// DataAliases is a list of alternate names for this parameter recognized when parsing piped YAML/JSON
 	// input. Values keyed by any alias are translated to the canonical API name before being sent.
@@ -357,7 +361,13 @@ func (f *Flag[T]) Set(name string, val string) error {
 		}
 	}
 
-	if f.NullableObjectArray {
+	if f.RequireDocument {
+		var value T
+		if err := unmarshalRequiredDocument(context.Background(), []byte(val), &value); err != nil {
+			return structuredInputError(f.Name, "expected a single JSON or YAML document")
+		}
+		f.value = &cliValue[T]{value}
+	} else if f.NullableObjectArray {
 		if err := f.setNullableObjectArray(val); err != nil {
 			return err
 		}

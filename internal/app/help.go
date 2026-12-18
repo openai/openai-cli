@@ -443,7 +443,7 @@ func configureHelpGroups(root *cli.Command) {
 		{Owner: root, Names: []string{debugMaxEventsFlag}, Label: "COUNT"},
 	}
 	if group := root.Command("chat:completions"); group != nil {
-		// List and export share the same metadata query flag on both routes.
+		// List uses the same metadata label as the export query object.
 		labels = append(labels, clihelp.FlagLabel{Owner: group.Command("list"), Names: []string{"metadata"}, Label: "JSON"})
 	}
 	// These definitions are shared within this command tree. Clip spare

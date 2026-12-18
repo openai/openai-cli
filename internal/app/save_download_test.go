@@ -63,7 +63,7 @@ func TestManagedDownloadPreservesDestinationOnTransferFailure(t *testing.T) {
 				if kind != "read" {
 					body.closeErr = closeErr
 				}
-				message, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, path)
+				message, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, path)
 				if message != "" || err == nil {
 					t.Fatalf("result = %q, %v; want failure without receipt", message, err)
 				}
@@ -96,7 +96,7 @@ func TestManagedDownloadPreservesRegularInode(t *testing.T) {
 	}
 	before, _ := os.Stat(path)
 	payload := []byte{0, 255, 10}
-	message, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(bytes.NewReader(payload))}, io.Discard, path)
+	message, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(bytes.NewReader(payload))), io.Discard, path)
 	if err != nil || message == "" {
 		t.Fatalf("save = %q, %v", message, err)
 	}
@@ -132,7 +132,7 @@ func TestManagedDownloadRejectsConcurrentDestinationChanges(t *testing.T) {
 					return os.WriteFile(path, []byte("unrelated concurrent contents"), 0o600)
 				},
 			}
-			message, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(body)}, io.Discard, path)
+			message, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(body)), io.Discard, path)
 			if err == nil || message != "" || !errors.Is(err, clioutput.ErrDownloadDestinationChanged) {
 				t.Fatalf("save = %q, %v; want concurrent-change error", message, err)
 			}
@@ -157,7 +157,7 @@ func TestManagedDownloadRejectsDanglingSymlinkBeforeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := io.NopCloser(&errorAfterDownloadReader{Reader: strings.NewReader("partial"), err: io.ErrUnexpectedEOF})
-	if _, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, path); !errors.Is(err, clioutput.ErrDownloadSymlink) {
+	if _, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, path); !errors.Is(err, clioutput.ErrDownloadSymlink) {
 		t.Fatalf("save error = %v", err)
 	}
 	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
@@ -184,7 +184,7 @@ func TestManagedDownloadResolvesParentBeforeDotDot(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := directory + "/link/../output.bin"
-	if _, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(strings.NewReader("download"))}, io.Discard, path); err != nil {
+	if _, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(strings.NewReader("download"))), io.Discard, path); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(actualParent, "output.bin"))
@@ -222,7 +222,7 @@ func TestManagedDownloadRetainsReplacedStage(t *testing.T) {
 			return errors.New("staging file missing")
 		},
 	}
-	if _, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(body)}, io.Discard, path); !errors.Is(err, clioutput.ErrDownloadDestinationChanged) {
+	if _, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(body)), io.Discard, path); !errors.Is(err, clioutput.ErrDownloadDestinationChanged) {
 		t.Fatalf("save error = %v", err)
 	}
 	data, err := os.ReadFile(replacement)
@@ -256,7 +256,7 @@ func TestManagedDownloadCancellationClosesSource(t *testing.T) {
 	body := &blockingDownloadBody{started: make(chan struct{}), closed: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := WriteBinaryResponse(&http.Response{Body: body, Request: request}, io.Discard, path)
+		_, err := WriteBinaryResponse(&http.Response{StatusCode: http.StatusOK, Body: body, Request: request}, io.Discard, path)
 		done <- err
 	}()
 	<-body.started
@@ -319,7 +319,7 @@ func TestManagedDownloadExistingAccessPermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := &failedDownloadBody{Reader: strings.NewReader("download")}
-		if _, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, path); !errors.Is(err, os.ErrPermission) {
+		if _, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, path); !errors.Is(err, os.ErrPermission) {
 			t.Errorf("readonly save error = %v, want permission error", err)
 		}
 		data, err := os.ReadFile(path)
@@ -341,7 +341,7 @@ func TestManagedDownloadExistingAccessPermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer os.Chmod(directory, 0o700)
-		if _, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(strings.NewReader("download"))}, io.Discard, path); err != nil {
+		if _, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(strings.NewReader("download"))), io.Discard, path); err != nil {
 			t.Fatalf("writable file inside readonly parent: %v", err)
 		}
 		current, _ := os.Stat(path)
@@ -382,7 +382,7 @@ func TestBinaryResponsePreservesSourceWriteAndBodyCloseFailures(t *testing.T) {
 	closeErr := errors.New("synthetic body close failure")
 	body := &failedDownloadBody{Reader: simultaneousDownloadReader{readErr}, closeErr: closeErr}
 	output := &closeTrackingDownloadFile{writeErr: writeErr, writeLimit: 3}
-	message, err := WriteBinaryResponse(&http.Response{Body: body}, output, "-")
+	message, err := WriteBinaryResponse(successfulDownloadResponse(body), output, "-")
 	for _, expected := range []error{readErr, writeErr, closeErr} {
 		if !errors.Is(err, expected) {
 			t.Errorf("error %v lost %v", err, expected)
@@ -396,7 +396,7 @@ func TestBinaryResponsePreservesSourceWriteAndBodyCloseFailures(t *testing.T) {
 func TestManagedDownloadRestrictiveUmask(t *testing.T) {
 	const childDestination = "OPENAI_TEST_MANAGED_DOWNLOAD_UMASK_DESTINATION"
 	if path := os.Getenv(childDestination); path != "" {
-		_, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(strings.NewReader("complete download"))}, io.Discard, path)
+		_, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(strings.NewReader("complete download"))), io.Discard, path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -451,7 +451,7 @@ func TestBinaryProcessStdoutPreservesObservedSourceFailure(t *testing.T) {
 	if os.Getenv(child) == "1" {
 		sourceErr := errors.New("synthetic upstream failure returned with bytes")
 		body := &failedDownloadBody{Reader: simultaneousDownloadReader{sourceErr}}
-		_, err := WriteBinaryResponse(&http.Response{Body: body}, os.Stdout, "-")
+		_, err := WriteBinaryResponse(successfulDownloadResponse(body), os.Stdout, "-")
 		var failure *clioutput.DownloadSaveError
 		if errors.Is(err, sourceErr) && errors.Is(err, syscall.EPIPE) &&
 			errors.As(err, &failure) && body.closed == 1 {
@@ -548,7 +548,7 @@ func TestAutomaticDownloadSourceCloseFailure(t *testing.T) {
 	closeErr := errors.New("synthetic source close failure")
 	content := append([]byte{255}, bytes.Repeat([]byte("synthetic"), 128)...)
 	body := &failedDownloadBody{Reader: bytes.NewReader(content), closeErr: closeErr}
-	response := &http.Response{Body: body, Header: http.Header{"Content-Disposition": {`attachment; filename="synthetic.bin"`}}}
+	response := &http.Response{StatusCode: http.StatusOK, Body: body, Header: http.Header{"Content-Disposition": {`attachment; filename="synthetic.bin"`}}}
 	message, err := WriteBinaryResponse(response, io.Discard, "")
 	var failure *clioutput.DownloadSaveError
 	if message != "" || !errors.Is(err, closeErr) || !errors.As(err, &failure) || body.closed != 1 {

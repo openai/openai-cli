@@ -85,6 +85,11 @@ func WriteBinaryResponse(response *http.Response, stdout io.Writer, outfile stri
 	if handled, message, err := audio.WriteSpeech(response, stdout, outfile); handled {
 		return message, err
 	}
+	// The SDK can return a final 3xx response without an error. Check before
+	// selecting a destination, including automatic filenames and stdout.
+	if !clioutput.IsDownloadStatus(response.StatusCode) {
+		return "", clioutput.NewDownloadSaveError(fmt.Sprintf("Download failed. The server returned HTTP %d.", response.StatusCode), body.Close())
+	}
 
 	switch outfile {
 	case "-", "/dev/stdout":

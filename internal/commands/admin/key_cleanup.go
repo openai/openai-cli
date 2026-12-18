@@ -41,7 +41,7 @@ func keyCleanupCommand(policy Options, adminKeys bool) *cli.Command {
 			&cli.StringFlag{Name: "unused-before", Usage: "Last use strictly before this UTC date (YYYY-MM-DD)", Required: true, OnlyOnce: true},
 			&cli.StringFlag{Name: "key-id", Usage: "Review one exact key ID. Required for deletion.", OnlyOnce: true},
 			&cli.BoolFlag{Name: "apply", Usage: "Delete the selected key after confirmation and a fresh last-use check"},
-			&cli.BoolFlag{Name: "dry-run", Usage: "Show the plan without deleting keys (default)"},
+			&cli.BoolFlag{Name: "dry-run", Usage: "Show the plan without deleting keys (default)", OnlyOnce: true},
 			&cli.BoolFlag{Name: "yes", Usage: "Confirm one deletion for --apply"},
 		},
 		Metadata: map[string]any{

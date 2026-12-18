@@ -340,10 +340,12 @@ func boundListRequest(command *cli.Command) option.Middleware {
 		}
 		response, err := next(request)
 		if checkObjects && request.Method == http.MethodGet {
-			if page := observeListPage(request, response, err); page != nil && page.invalidPage == nil {
-				page.invalidPage = errMalformedListPage
-				// The SDK may use the last item ID as the next cursor before
-				// presentation can validate the selected fields.
+			if page := observeListPage(request, response, err); page != nil {
+				if page.invalidPage == nil {
+					page.invalidPage = errMalformedListPage
+				}
+				// Even lists with a custom error must validate the page before
+				// the SDK can use a record ID or last_id as the next cursor.
 				page.checkUTF8 = true
 			}
 		}

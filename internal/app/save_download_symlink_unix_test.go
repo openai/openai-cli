@@ -5,7 +5,6 @@ package app
 import (
 	"bytes"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestManagedDownloadSpecialDestinationStreamsToDevice(t *testing.T) {
-	_, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(bytes.NewReader([]byte("synthetic bytes")))}, io.Discard, os.DevNull)
+	_, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(bytes.NewReader([]byte("synthetic bytes")))), io.Discard, os.DevNull)
 	require.NoError(t, err)
 }
 
@@ -29,7 +28,7 @@ func TestManagedDownloadSpecialDestinationStreamsToFIFO(t *testing.T) {
 	defer reader.Close()
 	// A small payload fits in the pipe while the nonblocking reader waits.
 	payload := []byte{0, 255, 254, 's', 'y', 'n', 't', 'h', 'e', 't', 'i', 'c'}
-	message, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(bytes.NewReader(payload))}, io.Discard, path)
+	message, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(bytes.NewReader(payload))), io.Discard, path)
 	require.NoError(t, err)
 	require.Equal(t, "Wrote output to: "+path, message)
 	data, err := io.ReadAll(reader)

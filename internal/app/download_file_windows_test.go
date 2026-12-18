@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,7 +74,7 @@ func TestWindowsDownloadOpenerRejectsReparsePoint(t *testing.T) {
 
 func TestWindowsDownloadDeviceDestination(t *testing.T) {
 	body := &failedDownloadBody{Reader: strings.NewReader("synthetic bytes")}
-	message, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, os.DevNull)
+	message, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, os.DevNull)
 	if err != nil || message != "Wrote output to: "+os.DevNull || body.closed != 1 {
 		t.Fatalf("device output: message=%q err=%v closed=%d", message, err, body.closed)
 	}
@@ -207,7 +206,7 @@ func TestWindowsDownloadPreservesExistingDACL(t *testing.T) {
 			if failure {
 				source = &errorAfterDownloadReader{Reader: source, err: errors.New("synthetic source failure")}
 			}
-			message, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(source)}, io.Discard, destination)
+			message, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(source)), io.Discard, destination)
 			if (err != nil) != failure || (message == "") != failure {
 				t.Fatalf("save message=%q error=%v", message, err)
 			}
