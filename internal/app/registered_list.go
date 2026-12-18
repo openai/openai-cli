@@ -321,7 +321,9 @@ func boundListRequest(command *cli.Command) option.Middleware {
 	// Installed GET lists with an SDK item limit decode a data array of
 	// objects. Single-response lists such as webhook event catalogs accept
 	// other shapes. Raw mode returns the original response envelope.
-	checkObjects := pageFlags(command).hasCap && command.Root().String("format") != "raw"
+	// Batch watch validates records itself so a bad item can still yield
+	// a partial snapshot containing the valid records before it.
+	checkObjects := pageFlags(command).hasCap && command.Root().String("format") != "raw" && !command.Bool("watch")
 	return func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		source := registeredListState(request.Context())
 		if source != nil && source.command == command && source.pageSizeQuery != "" && request.Method == http.MethodGet {

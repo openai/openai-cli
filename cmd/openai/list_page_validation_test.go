@@ -4,10 +4,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 func TestMainListRejectsMalformedPages(t *testing.T) {
@@ -26,6 +28,8 @@ func TestMainListRejectsMalformedPages(t *testing.T) {
 		{"filter", []string{"vector-stores", "list", "--name", "demo"}, `{"data":null}`, false},
 		{"bounded", []string{"files", "list", "--max-items", "1", "--format", "json"}, `{"data":[{"id":"first"},false]}`, false},
 		{"project alias", []string{"projects", "list", "--format", "json"}, `{"data":["private-marker"]}`, false},
+		{"legacy project alias", []string{"admin:organization:projects", "list", "--format", "jsonl"}, `{"data":["private-marker"]}`, false},
+		{"watch disabled", []string{"batches", "list", "--watch=false", "--format", "jsonl"}, `{"data":[{"id":"batch_kept"},null],"has_more":false}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -54,6 +58,40 @@ func TestMainListRejectsMalformedPages(t *testing.T) {
 			} else {
 				assertFiniteJSONListPartial(t, result.stdout, "file_a")
 			}
+		})
+	}
+}
+
+func TestMainBatchWatchMalformedPage(t *testing.T) {
+	const partial = `{"data":[{"id":"batch_kept"},null],"has_more":false}`
+	for _, tc := range []struct {
+		name, format, body, diagnostic string
+	}{
+		{"partial JSONL", "jsonl", partial, "list item without a valid ID"},
+		{"partial text", "text", partial, "list item without a valid ID"},
+		{"first item", "jsonl", `{"data":[null],"has_more":false}`, "list item without a valid ID"},
+		{"continuation", "jsonl", `{"data":[{"id":"batch_kept"}],"has_more":1}`, "unfamiliar list response"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, tc.body)
+			got := runReadableCommand(t, server, "--format", tc.format, "batches", "list", "--watch", "--watch-count", "1")
+			require.Equal(t, "/batches", globalFlagsOneRequest(t, requests).path)
+			require.Equal(t, 1, got.code)
+			switch {
+			case tc.body != partial:
+				require.Empty(t, got.stdout)
+			case tc.format == "text":
+				require.Contains(t, got.stdout, "(partial)")
+				require.Contains(t, got.stdout, "ID: batch_kept\n")
+			default:
+				require.Equal(t, 1, strings.Count(got.stdout, "\n"))
+				require.True(t, gjson.Valid(got.stdout))
+				snapshot := gjson.Parse(got.stdout)
+				require.Equal(t, "batch.list_snapshot", snapshot.Get("object").Str)
+				require.Equal(t, gjson.False, snapshot.Get("complete").Type)
+				require.JSONEq(t, `[{"id":"batch_kept"}]`, snapshot.Get("data").Raw)
+			}
+			require.Contains(t, got.stderr, tc.diagnostic)
 		})
 	}
 }
