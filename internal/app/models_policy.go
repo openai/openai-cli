@@ -93,6 +93,11 @@ func stopModelsListLoading(opts ShowJSONOpts) {
 // nil. Check that concrete pager before collecting its already-loaded items.
 // Cursor pagers never enter this path, even with misleading operation metadata.
 func showModelsListViewer[T any](source jsonview.Iterator[T], iter *clioutput.Iterator[T], opts ShowJSONOpts) (bool, error) {
+	// Inspect the underlying pager only for viewer eligibility. Keep reading
+	// through iter so reaching EOF before the requested limit still fails.
+	if checked, ok := source.(*listPageIterator[T]); ok {
+		source = checked.Iterator
+	}
 	if !models.IsListSource(source) {
 		return false, nil
 	}
