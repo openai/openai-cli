@@ -110,6 +110,7 @@ func protectRequestValue(values map[string]any, path string) {
 }
 
 // ProtectStdinValue marks ordinary string leaves while preserving other values.
+// Typed nil maps and slices represent JSON null, distinct from empty collections.
 func ProtectStdinValue(value any) any {
 	switch value := value.(type) {
 	case requestflag.InputValue:
@@ -121,24 +122,36 @@ func ProtectStdinValue(value any) any {
 			return UntrustedStdinValue(*value)
 		}
 	case map[string]any:
+		if value == nil {
+			return value
+		}
 		result := make(map[string]any, len(value))
 		for key, element := range value {
 			result[key] = ProtectStdinValue(element)
 		}
 		return result
 	case []any:
+		if value == nil {
+			return value
+		}
 		result := make([]any, len(value))
 		for index, element := range value {
 			result[index] = ProtectStdinValue(element)
 		}
 		return result
 	case []string:
+		if value == nil {
+			return value
+		}
 		result := make([]any, len(value))
 		for index, element := range value {
 			result[index] = UntrustedStdinValue(element)
 		}
 		return result
 	case []map[string]any:
+		if value == nil {
+			return value
+		}
 		result := make([]any, len(value))
 		for index, element := range value {
 			result[index] = ProtectStdinValue(element)
