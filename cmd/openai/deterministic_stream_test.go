@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // The server cannot send its terminal event until the consumer sees output.
@@ -71,6 +73,21 @@ func TestMainDispatchOutputStructuredStreamEmitsBeforeNextEvent(t *testing.T) {
 					if err := decoder.Decode(&event); err != nil {
 						t.Fatalf("invalid JSON record: %v", err)
 					}
+				}
+				var extra any
+				if err := decoder.Decode(&extra); err != io.EOF {
+					t.Fatalf("unexpected trailing data: %v", err)
+				}
+			}
+			if format == "yaml" {
+				decoder := yaml.NewDecoder(strings.NewReader(output))
+				var delta struct{ Delta string }
+				var completion struct{ Response struct{ ID string } }
+				if err := decoder.Decode(&delta); err != nil || delta.Delta != "synthetic first event" {
+					t.Fatalf("invalid YAML delta: %v", err)
+				}
+				if err := decoder.Decode(&completion); err != nil || completion.Response.ID != "resp_synthetic" {
+					t.Fatalf("invalid YAML completion: %v", err)
 				}
 				var extra any
 				if err := decoder.Decode(&extra); err != io.EOF {
