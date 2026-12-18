@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.66.0](https://github.com/openai/openai-cli/compare/v1.65.0...v1.66.0) (2026-12-18)
+
+
+### Features
+
+* **api:** show when a project requires API keys to expire ([#997](https://github.com/openai/openai-cli/issues/997)) ([b5b16d1](https://github.com/openai/openai-cli/commit/b5b16d1b57d937d1dcd805b6f265ccb918ea3dbb))
+* **api:** support audio in Responses tool results ([#996](https://github.com/openai/openai-cli/issues/996)) ([c37eaa2](https://github.com/openai/openai-cli/commit/c37eaa2e75a02be79abd57d67c944d3b81ee715f))
+
+
+### Bug Fixes
+
+* respect retry stops in CLI error summaries ([#991](https://github.com/openai/openai-cli/issues/991)) ([adb6518](https://github.com/openai/openai-cli/commit/adb6518146dee611438173f493857a42b200a675))
+
+
+### Documentation
+
+* match CLI greeting and file examples to their workloads ([#995](https://github.com/openai/openai-cli/issues/995)) ([807ba49](https://github.com/openai/openai-cli/commit/807ba49eb822cca81bc87700f7c312e67b532c65))
+
 ## [1.65.0](https://github.com/openai/openai-cli/compare/v1.64.0...v1.65.0) (2026-12-16)
 
 
