@@ -176,6 +176,9 @@ openai responses create --model MODEL --input-structured null
 Do not combine a flag with its `-structured` alternative in one command.
 The CLI rejects that combination before reading sources, regardless of argument order.
 Whole-request JSON/YAML preserves its types and existing trust policy in both input modes.
+In a nullable string field, `"null"` sends text and `null` sends a JSON null.
+Use unquoted `true` and `false` for nested Boolean fields.
+The CLI rejects quoted Booleans in those fields before sending the request.
 
 ### Script compatibility
 

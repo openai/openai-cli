@@ -3,6 +3,7 @@ package requestflag
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -133,7 +134,29 @@ func (f *InnerFlag[T]) setInnerValue(parsedValue any) error {
 }
 
 func (f *InnerFlag[T]) setUntypedStdin(value any) (bool, error) {
-	if !acceptsParsedInput[T](f.InputPolicy) {
+	// Document fields are already decoded. Passing them through Set would
+	// interpret a quoted "null" as nil or a string containing JSON as an object.
+	var zero T
+	switch any(zero).(type) {
+	case string, *string, map[string]any, []string, []map[string]any, []any, nil:
+	case int64, *int64, float64, *float64:
+		// Keep existing numeric normalization and range checks, but reject
+		// quoted numbers like any other incompatible document value.
+		if _, text := value.(string); !text {
+			return false, nil
+		}
+	case bool, *bool:
+		if _, ok := value.(bool); ok {
+			return false, nil
+		}
+		// Keep the original syntax error for malformed text. Parseable strings
+		// and numbers (including 0 and 1) still fail the type check below.
+		if text, ok := value.(string); ok {
+			if _, err := strconv.ParseBool(text); err != nil {
+				return true, err
+			}
+		}
+	default:
 		return false, nil
 	}
 	converted, err := inputAsType(value, reflect.TypeFor[T]())

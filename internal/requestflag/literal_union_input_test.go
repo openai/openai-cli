@@ -57,3 +57,57 @@ func TestPipedInnerFieldDoesNotOverrideExplicitLiteral(t *testing.T) {
 	require.Equal(t, "literal", outer.Get())
 	require.Empty(t, recorded)
 }
+
+func nestedDocumentFlag[T any]() *InnerFlag[T] {
+	return &InnerFlag[T]{Name: "settings.value", InnerField: "value", DataAliases: []string{"alias"}}
+}
+
+func TestNestedDocumentTypesAndProvenance(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		field   HasOuterFlag
+		value   any
+		want    any
+		invalid bool
+	}{
+		{"quoted boolean as text", nestedDocumentFlag[string](), "false", "false", false},
+		{"quoted null", nestedDocumentFlag[*string](), "null", Ptr("null"), false},
+		{"null", nestedDocumentFlag[*string](), nil, (*string)(nil), false},
+		{"null integer", nestedDocumentFlag[*int64](), nil, (*int64)(nil), false},
+		{"quoted null integer", nestedDocumentFlag[*int64](), "null", nil, true},
+		{"null float", nestedDocumentFlag[*float64](), nil, (*float64)(nil), false},
+		{"quoted null float", nestedDocumentFlag[*float64](), "null", nil, true},
+		{"null non-nullable number", nestedDocumentFlag[int64](), nil, nil, true},
+		{"malformed boolean", nestedDocumentFlag[bool](), "sk-synthetic-private-marker", nil, true},
+		{"quoted integer", nestedDocumentFlag[*int64](), "42", nil, true},
+		{"quoted float", nestedDocumentFlag[float64](), "1.2", nil, true},
+		{"boolean", nestedDocumentFlag[*bool](), false, Ptr(false), false},
+		{"quoted boolean", nestedDocumentFlag[*bool](), "false", nil, true},
+		{"numeric boolean", nestedDocumentFlag[bool](), 1, nil, true},
+		{"array of objects", nestedDocumentFlag[[]map[string]any](), []any{map[string]any{"key": "null"}}, []map[string]any{{"key": "null"}}, false},
+		{"object as text", nestedDocumentFlag[map[string]any](), "{}", nil, true},
+		{"array", nestedDocumentFlag[[]string](), []any{"null", "false"}, []string{"null", "false"}, false},
+		{"array as text", nestedDocumentFlag[[]string](), `["x"]`, nil, true},
+		{"non-string array item", nestedDocumentFlag[[]string](), []any{false}, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outer := &Flag[map[string]any]{Name: "settings", BodyPath: "settings"}
+			tc.field.SetOuterFlag(outer)
+			var recorded []cli.Flag
+			data := map[string]any{"settings": map[string]any{"alias": tc.value}}
+			err := ApplyStdinDataToFlagsWithProvenance(&cli.Command{Flags: []cli.Flag{outer, tc.field}}, data, func(f cli.Flag) { recorded = append(recorded, f) })
+			if tc.invalid {
+				var invalid *StdinValueError
+				require.ErrorAs(t, err, &invalid)
+				require.Equal(t, "settings.value", invalid.FlagName())
+				require.NotContains(t, err.Error(), "private-marker")
+				require.False(t, outer.IsSet())
+				require.Empty(t, recorded)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, outer.Get().(map[string]any)["value"])
+			require.Equal(t, []cli.Flag{tc.field}, recorded)
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package request
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -15,6 +16,16 @@ func TestNewStdinSecurityRejectsInvalidBoolean(t *testing.T) {
 
 	require.ErrorContains(t, err, UntrustedStdinEnv)
 	require.ErrorContains(t, err, "expected a boolean")
+}
+
+func TestProtectStdinValuePreservesNullAndEmptyCollections(t *testing.T) {
+	input := []any{
+		map[string]any(nil), []any(nil), []string(nil), []map[string]any(nil),
+		map[string]any{}, []any{}, []string{}, []map[string]any{},
+	}
+	data, err := json.Marshal(ProtectStdinValue(input))
+	require.NoError(t, err)
+	require.JSONEq(t, `[null,null,null,null,{},[],[],[]]`, string(data))
 }
 
 func TestStdinSecurityProtectsOnlyPipedFlagValues(t *testing.T) {

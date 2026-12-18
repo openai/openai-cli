@@ -84,3 +84,70 @@ func TestMainRequestNestedFieldsArrayReplacement(t *testing.T) {
 	require.Equal(t, 0, got.code, got.stderr)
 	require.JSONEq(t, `{"model":"synthetic","input":[{"role":"user","content":"new"}]}`, string(globalFlagsOneRequest(t, requests).body))
 }
+
+func TestMainRequestNestedDocumentTypes(t *testing.T) {
+	for _, mode := range []string{"literal", "legacy"} {
+		for _, source := range []string{"stdin", "request-file"} {
+			t.Run(mode+"/"+source, func(t *testing.T) {
+				args := []string{"responses", "create"}
+				if source == "request-file" {
+					args = append(args, "--request-file", "-")
+				}
+				env := []string{"OPENAI_CLI_INPUT_MODE=" + mode}
+				for _, document := range []string{
+					`{"input":"fixture","reasoning":{"summary":"null","effort":null},"stream_options":{"include_obfuscation":false}}`,
+					"input: fixture\nreasoning:\n  summary: 'null'\n  effort: null\nstream_options:\n  include_obfuscation: false\n",
+				} {
+					server, requests := globalFlagsServer(t, `{}`)
+					got := runShellFileCommand(t, server, shellFileInput(t, []byte(document)), env, args...)
+					require.Zero(t, got.code, got.stderr)
+					require.JSONEq(t, `{"input":"fixture","reasoning":{"summary":"null","effort":null},"stream_options":{"include_obfuscation":false}}`, string(globalFlagsOneRequest(t, requests).body))
+				}
+
+				for _, document := range []string{
+					`{"input":"private-marker","stream_options":{"include_obfuscation":"false"}}`,
+					`{"input":"fixture","stream_options":{"include_obfuscation":"private-marker"}}`,
+					"input: private-marker\nstream_options:\n  include_obfuscation: 'true'\n",
+					`{"input":"private-marker","stream_options":{"include_obfuscation":1}}`,
+					`{"input":"private-marker","reasoning":{"summary":false}}`,
+					`{"input":"private-marker","text":{"format":"{}"}}`,
+				} {
+					server, requests := globalFlagsServer(t, `{}`)
+					got := runShellFileCommand(t, server, shellFileInput(t, []byte(document)), env, args...)
+					require.NotZero(t, got.code)
+					require.Empty(t, requests)
+					require.Empty(t, got.stdout)
+					require.NotContains(t, got.stderr, "private-marker")
+				}
+			})
+		}
+	}
+}
+
+func TestMainRequestNestedYAMLAliasProvenance(t *testing.T) {
+	const document = `input: fixture
+reasoning:
+  experimental: null
+text:
+  format:
+    type: json_schema
+    name: '@untrusted-name'
+    schema: &schema
+      type: object
+      title: '@untrusted-title'
+  future: *schema
+`
+	const want = `{"input":"fixture","reasoning":{"experimental":null},"text":{
+        "format":{"type":"json_schema","name":"@untrusted-name","schema":{"type":"object","title":"@untrusted-title"}},
+        "future":{"type":"object","title":"@untrusted-title"}}}`
+	for _, mode := range []string{"literal", "legacy"} {
+		for _, flags := range [][]string{nil, {"--request-file", "-"}} {
+			server, requests := globalFlagsServer(t, `{}`)
+			args := append([]string{"responses", "create"}, flags...)
+			env := []string{"OPENAI_CLI_INPUT_MODE=" + mode, "OPENAI_UNTRUSTED_STDIN=true"}
+			got := runShellFileCommand(t, server, shellFileInput(t, []byte(document)), env, args...)
+			require.Zero(t, got.code, got.stderr)
+			require.JSONEq(t, want, string(globalFlagsOneRequest(t, requests).body))
+		}
+	}
+}
