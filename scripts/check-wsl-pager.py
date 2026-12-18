@@ -32,11 +32,12 @@ import urllib.request
 
 
 # Prefer the mirror because the Canonical origin can stall in CI.
-# Use the origin for the one transport retry if the mirror is unreachable.
+# Use the origin for the one transport retry if the mirror is slow or unreachable.
 IMAGE_URL = "https://mirrors.edge.kernel.org/ubuntu-releases/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl"
 IMAGE_FALLBACK_URL = "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-wsl-amd64.wsl"
 # Canonical SHA256SUMS and Microsoft/WSL f72a0e04 DistributionInfo.json agree.
 IMAGE_SHA256 = "bb415d824822c4b878125729af451a5d18fb13d1cf5cbed9a7393ad64ac6039e"
+IMAGE_BYTES = 388_975_696  # Size of the pinned image for estimating progress only.
 IMAGE_LIMIT = 512 * 1024 * 1024
 OUTPUT_LIMIT = 8 * 1024 * 1024
 ROOT = "TestSocketPairPagerFailureKeepsReusedDescriptorOpen"
@@ -453,7 +454,9 @@ def require_owned_image(path, output):
 def download_image(path, deadline, attempts=None, *, staged_image=None):
     # One fresh retry covers opening and body reads together. Never renew end.
     # A socket read can take ten seconds. Reserve that time inside the 480-second cap.
-    end = min(deadline, time.monotonic() + 470)
+    started = time.monotonic()
+    end = min(deadline, started + 470)
+    budget = end - started
     attempts = attempts if attempts is not None else []
     opener = urllib.request.build_opener(HTTPSOnly()) if staged_image is None else None
     output = None
@@ -497,7 +500,8 @@ def download_image(path, deadline, attempts=None, *, staged_image=None):
                                 if retryable_image_transport(error):
                                     retry_error = error
                             raise
-                        if STOP or time.monotonic() >= end:
+                        now = time.monotonic()
+                        if STOP or now >= end:
                             raise RuntimeError("Ubuntu download stopped or timed out")
                         if not chunk:
                             break
@@ -506,6 +510,17 @@ def download_image(path, deadline, attempts=None, *, staged_image=None):
                             raise RuntimeError("Ubuntu image exceeds its download limit")
                         output.write(chunk)
                         hasher.update(chunk)
+                        # A trickling mirror can outlast the deadline without a socket timeout.
+                        # Allow a minute for startup and only restart in the first half of the budget.
+                        elapsed = now - started
+                        if (staged_image is None and index == 0 and 60 <= elapsed <= budget / 2
+                                and (not declared_size or size < declared_size)
+                                and size / elapsed < IMAGE_BYTES / budget):
+                            attempts[-1].update(outcome="slow_mirror", bytes_read=size,
+                                                elapsed_seconds=round(elapsed, 3))
+                            print(f"Slow Ubuntu mirror ({size} bytes in {elapsed:.1f}s)", flush=True)
+                            retry_error = TimeoutError("Ubuntu mirror too slow to finish before the deadline")
+                            raise retry_error
             except Exception as error:
                 # A close/write failure can replace a network exception. It stays terminal.
                 if error is not retry_error or index or STOP or end - time.monotonic() < 11:
