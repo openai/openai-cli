@@ -25,35 +25,6 @@ type Options struct {
 	save                  func(context.Context, string, func() ([]byte, error)) error
 }
 
-type helpOrVersionIntent struct{}
-
-// WithHelpOrVersionIntent records a local request before the parser can
-// consume it as a global flag value. Never retain the argument list.
-func WithHelpOrVersionIntent(ctx context.Context, argv []string) context.Context {
-	for i, arg := range argv {
-		// Detect padded switches even when a global string flag consumes
-		// one as data. Leave the actual arguments and attached values alone.
-		if i == 0 || !strings.HasPrefix(strings.TrimSpace(arg), "-") {
-			continue
-		}
-		rawName, value, assigned := strings.Cut(arg, "=")
-		name := strings.TrimSpace(rawName)
-		switch name {
-		case "-v", "--v", "-version", "--version":
-			// The root parser shows the version whenever the flag is set,
-			// including --version=false.
-			return context.WithValue(ctx, helpOrVersionIntent{}, true)
-		case "-h", "--h", "-help", "--help":
-			// Only an exact disabled help switch is unambiguous. Parse the
-			// original value so a trailing CR cannot turn into valid false.
-			if enabled, err := strconv.ParseBool(value); !assigned || rawName != name || err != nil || enabled {
-				return context.WithValue(ctx, helpOrVersionIntent{}, true)
-			}
-		}
-	}
-	return ctx
-}
-
 func Register(root *cli.Command, opts Options) {
 	if root.Command("schema") != nil {
 		return
@@ -168,9 +139,6 @@ func withSignals(action cli.ActionFunc) cli.ActionFunc {
 const savedBeforeCancellation = "The schema was saved. Inspect the file before generating again."
 
 func (opts Options) generate(ctx context.Context, cmd *cli.Command) error {
-	if ctx.Value(helpOrVersionIntent{}) == true {
-		return problem("A flag may have consumed a help or version switch. Check missing values or run schema generate --help. No request was sent.")
-	}
 	model, description, path := cmd.String("model"), cmd.String("description"), cmd.String("output")
 	if model == "" || len(model) > 256 || !utf8.ValidString(model) || strings.HasPrefix(model, "-") ||
 		strings.IndexFunc(model, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {

@@ -13,6 +13,8 @@ import (
 
 const vectorStoreSearchOperation = "(resource) vector_stores > (method) search"
 
+var errInvalidVectorStoreSearch = &localcommands.LocalError{Message: "The API returned an invalid vector store search response. Expected a data array."}
+
 func configureVectorStoreSearch(root *cli.Command) {
 	group := root.Command("vector-stores")
 	if group == nil {
@@ -52,7 +54,7 @@ func searchVectorStore(ctx context.Context, cmd *cli.Command) error {
 	// The SDK pager treats missing or malformed data as an empty result.
 	// Validate the first page before handing it to the same pager and renderer.
 	if page == nil || !page.JSON.Data.Valid() {
-		return &localcommands.LocalError{Message: "The API returned an invalid vector store search response. Expected a data array."}
+		return errInvalidVectorStoreSearch
 	}
 	limit := int64(-1)
 	if cmd.IsSet("max-items") {

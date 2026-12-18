@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/openai/openai-go/v4/packages/ssestream"
 	"github.com/stretchr/testify/require"
@@ -54,4 +55,46 @@ func TestRequireEventStreamPreservesTransportResults(t *testing.T) {
 	})
 	require.Nil(t, res)
 	require.ErrorIs(t, err, failure)
+}
+
+func TestEventStreamLineEndings(t *testing.T) {
+	const wire = "\ufeff: hello\r\nevent: first\rdata: one\rdata: two\r\r\ndata: three\n\r"
+	for split := 0; split <= len(wire); split++ {
+		source := io.MultiReader(strings.NewReader(wire[:split]), strings.NewReader(wire[split:]))
+		body := &streamProbeBody{Reader: source}
+		res, err := requireEventStream(nil, func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body}, nil
+		})
+		require.NoError(t, err)
+		decoder := ssestream.NewDecoder(res)
+		require.True(t, decoder.Next(), split)
+		require.Equal(t, "first", decoder.Event().Type)
+		require.Equal(t, "one\ntwo\n", string(decoder.Event().Data))
+		require.True(t, decoder.Next())
+		require.Equal(t, "three\n", string(decoder.Event().Data))
+		require.False(t, decoder.Next())
+		require.NoError(t, decoder.Err())
+		require.NoError(t, decoder.Close())
+		require.Equal(t, 1, body.closed)
+	}
+}
+
+func TestEventStreamLinesPreserveReadErrors(t *testing.T) {
+	failure := errors.New("transport failed")
+	source := io.MultiReader(iotest.OneByteReader(strings.NewReader("one\r\ntwo\r\r")), iotest.ErrReader(failure))
+	got, err := io.ReadAll(&eventStreamLines{ReadCloser: io.NopCloser(source)})
+	require.ErrorIs(t, err, failure)
+	require.Equal(t, "one\ntwo\n\n", string(got))
+}
+
+func TestEventStreamLinesDeliverBeforeNextRead(t *testing.T) {
+	const frame = "data: one\r\r"
+	next := strings.NewReader("data: two\r\r")
+	body := &eventStreamLines{ReadCloser: io.NopCloser(io.MultiReader(strings.NewReader(frame), next))}
+	defer body.Close()
+	buffer := make([]byte, 64)
+	n, err := body.Read(buffer)
+	require.NoError(t, err)
+	require.Equal(t, "data: one\n\n", string(buffer[:n]))
+	require.Equal(t, len(frame), next.Len())
 }

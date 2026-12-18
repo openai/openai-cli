@@ -10,7 +10,6 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
-	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/openai/openai-cli/internal/commandsuggest"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-cli/internal/requestflag"
@@ -99,7 +98,7 @@ func allowFirstRunSetup(argv []string, showingHelp bool) bool {
 		return true
 	}
 	switches := countRequestSwitches(argv[1:])
-	return switches.preview == 0 && (switches.help == 0 || showingHelp)
+	return switches.preview == 0 && switches.version == 0 && (switches.help == 0 || showingHelp)
 }
 
 func prepareForAutocomplete(cmd *cli.Command) {
@@ -156,6 +155,5 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		}
 	}()
-	ctx = schema.WithHelpOrVersionIntent(ctx, args)
 	return app.Run(ctx, args)
 }

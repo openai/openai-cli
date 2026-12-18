@@ -22,6 +22,9 @@ func UnmarshalYAMLOrJSON(data []byte, v any) error {
 	if json.Valid(data) {
 		return unmarshalJSONNumbers(context.Background(), data, v)
 	}
+	if bytes.Contains(data, []byte("!!str")) {
+		return UnmarshalSingleDocument(context.Background(), data, v)
+	}
 	return yaml.Unmarshal(data, v)
 }
 

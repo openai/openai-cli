@@ -13,8 +13,9 @@ import (
 const requestDocumentValidator = "openai-request-document-validator"
 
 // SetRequestDocumentValidator checks implicit stdin and explicit request files
-// before a bodyless request can discard unsupported fields. It excludes @- values.
-func SetRequestDocumentValidator(cmd *cli.Command, validate func(any) error) {
+// before merging, while the parsed command reflects only explicit overrides.
+// It excludes @- values.
+func SetRequestDocumentValidator(cmd *cli.Command, validate func(*cli.Command, any) error) {
 	if cmd.Metadata == nil {
 		cmd.Metadata = map[string]any{}
 	}
@@ -22,8 +23,8 @@ func SetRequestDocumentValidator(cmd *cli.Command, validate func(any) error) {
 }
 
 func validateRequestDocument(cmd *cli.Command, input any) error {
-	if validate, ok := cmd.Metadata[requestDocumentValidator].(func(any) error); ok {
-		return validate(input)
+	if validate, ok := cmd.Metadata[requestDocumentValidator].(func(*cli.Command, any) error); ok {
+		return validate(cmd, input)
 	}
 	return nil
 }

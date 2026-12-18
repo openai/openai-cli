@@ -78,5 +78,35 @@ func unmarshalSingleYAML(ctx context.Context, data []byte, v any) error {
 	}
 	// Decode the node we already validated. A second stream decoder would
 	// buffer the same input and build another full syntax tree.
+	return decodeYAMLNode(ctx, data, body, v)
+}
+
+func decodeYAMLNode(ctx context.Context, data []byte, body ast.Node, v any) error {
+	if bytes.Contains(data, []byte("!!str")) {
+		ast.Walk(yamlStringTags{}, body)
+	}
 	return yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNodeContext(ctx, body, v)
+}
+
+// go-yaml interprets a plain scalar before formatting it as !!str, so e.g.
+// 00123 becomes 83. Restore its token text before the decoder resolves aliases.
+type yamlStringTags struct{}
+
+func (w yamlStringTags) Visit(node ast.Node) ast.Visitor {
+	tag, ok := node.(*ast.TagNode)
+	if !ok || tag.Directive != nil || token.ReservedTagKeyword(tag.Start.Value) != token.StringTag {
+		return w
+	}
+	value := &tag.Value
+	if anchor, ok := tag.Value.(*ast.AnchorNode); ok {
+		value = &anchor.Value
+	}
+	switch (*value).(type) {
+	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode, *ast.NullNode:
+		// A bare !!str has an implicit null token with no source text.
+		if tk := (*value).GetToken(); tk.Type != token.ImplicitNullType {
+			*value = ast.String(tk)
+		}
+	}
+	return w
 }

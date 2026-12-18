@@ -34,6 +34,8 @@ type Example struct {
 	Command     string
 }
 
+const requestPipeNote = "Use --request-file - to wait for piped JSON or YAML. Automatic detection can miss delayed input."
+
 const commandHelpTemplate = `{{call (index .Metadata "complete-help")}}`
 
 // Configure callbacks now, but enumerate flags only when the framework renders help.
@@ -168,7 +170,7 @@ func commandHelpAtWidths(command *cli.Command, invocation, path string, width, n
 	writePermissionNote(&out, command, width)
 	if request.RequestFileFlag(command) != nil {
 		out.WriteByte('\n')
-		out.WriteString(wrapDescription("Read JSON or YAML from a pipe with --request-file -.", "  ", width))
+		out.WriteString(wrapDescription(requestPipeNote, "  ", width))
 		if example := requestPipeExample(native, path); example != "" {
 			fmt.Fprintf(&out, "    $ %s\n", commandsuggest.Record(command, example))
 		}
@@ -380,9 +382,13 @@ func compactCommandHelp(command *cli.Command, invocation, path, summary string, 
 		}
 	}
 	writePermissionNote(&out, command, width)
-	if request.RequestFileFlag(command) != nil && declaredFlag(command, "dry-run") != nil {
+	if request.RequestFileFlag(command) != nil {
 		out.WriteByte('\n')
-		out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
+		out.WriteString(wrapDescription(requestPipeNote, "  ", width))
+		if declaredFlag(command, "dry-run") != nil {
+			out.WriteByte('\n')
+			out.WriteString(wrapDescription("Add --dry-run to preview the redacted request without contacting the API.", "  ", width))
+		}
 	}
 	referenceTitle := "FULL REFERENCE"
 	rows, filters, complete := compactFlagRows(command, example, width, content.SearchFilters)
