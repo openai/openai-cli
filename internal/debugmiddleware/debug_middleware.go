@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // These aliases match the Go SDK middleware signatures and keep production
@@ -146,7 +148,7 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 			}
 			// Header.WriteSubset trims whitespace and rewrites newlines.
 			wire := strings.Trim(value, " \t")
-			if strings.ContainsAny(value, "\r\n") || m.reflectsCredential(value, inputs.private) ||
+			if unsafeDiagnosticHeader(value) || m.reflectsCredential(value, inputs.private) ||
 				wire != value && m.reflectsCredential(wire, inputs.private) {
 				values[i] = redactedPlaceholder
 			}
@@ -157,7 +159,7 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 	if host == "" && req.URL != nil {
 		host = req.URL.Host
 	}
-	if isSensitiveHeader(m.sensitiveHeaders, "Host") || m.reflectsCredential(host, inputs.private) {
+	if isSensitiveHeader(m.sensitiveHeaders, "Host") || unsafeDiagnosticHeader(host) || m.reflectsCredential(host, inputs.private) {
 		redacted.Host = redactedPlaceholder
 	}
 	// DumpRequest prefers RequestURI, and URL.RequestURI prefers Opaque.
@@ -177,6 +179,20 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 		}
 	}
 	return redacted, nil
+}
+
+// DumpRequest precedes transport validation. Hide values that could control
+// the terminal, reorder text, or introduce another diagnostic line.
+func unsafeDiagnosticHeader(value string) bool {
+	if !utf8.ValidString(value) {
+		return true
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
+			return true
+		}
+	}
+	return false
 }
 
 func isSensitiveHeader(names []string, header string) bool {
