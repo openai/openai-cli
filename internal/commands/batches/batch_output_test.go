@@ -72,7 +72,15 @@ func runBatchOutputLifecycleFixture(args []string) (bool, int) {
 		dir, _ := os.Getwd()
 		switch filepath.Base(dir) {
 		case "batch-writer-slow":
-			time.Sleep(350 * time.Millisecond)
+			// The parent starts this delay before launching us. Count real
+			// startup toward the target, even on a heavily loaded host.
+			for until := time.Now().Add(time.Second); time.Now().Before(until); {
+				if _, err := os.Stat("ready"); err == nil {
+					return false, 0
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			return true, 2
 		case "batch-writer-stuck":
 			time.Sleep(5 * time.Second)
 		case "batch-writer-blocked":
@@ -279,6 +287,20 @@ func TestBatchCancellationDiagnosticWriter(t *testing.T) {
 			const message = "synthetic cancellation\n"
 			sent := false
 			started := time.Now()
+			if mode == "slow" {
+				released := make(chan struct{})
+				timer := time.AfterFunc(350*time.Millisecond, func() {
+					defer close(released)
+					if err := os.Mkdir(filepath.Join(dir, "ready"), 0700); err != nil {
+						t.Error(err)
+					}
+				})
+				defer func() {
+					if !timer.Stop() {
+						<-released
+					}
+				}()
+			}
 			err = WithErrorOutput(batchContextError(context.Canceled), w, func(ctx context.Context, dst io.Writer) error {
 				deadline, ok := ctx.Deadline()
 				if !ok || time.Until(deadline) > 250*time.Millisecond {
