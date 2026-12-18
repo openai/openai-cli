@@ -287,3 +287,30 @@ func TestConfigureHelpImageLabelsAreOwnerScoped(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigureHelpLabelsStayIndependentOnAppend(t *testing.T) {
+	first, second := &cli.Command{Name: "first"}, &cli.Command{Name: "second"}
+	positional := &cli.Command{Name: "retrieve", Metadata: map[string]any{"help-positional-flags": []string{"file-id"}}}
+	list := &cli.Command{Name: "list"}
+	chat := &cli.Command{Name: "chat:completions", Commands: []*cli.Command{list}}
+	root := &cli.Command{Name: "openai", Commands: []*cli.Command{first, second, positional, chat}}
+	configureHelpGroups(root)
+
+	// Tokenizer and manpage setup append labels after the shared defaults.
+	labels := func(command *cli.Command) []clihelp.FlagLabel {
+		return command.Metadata["help-flag-labels"].([]clihelp.FlagLabel)
+	}
+	for _, command := range []*cli.Command{first, second} {
+		command.Metadata["help-flag-labels"] = append(labels(command), clihelp.FlagLabel{Owner: command, Label: command.Name})
+	}
+	for _, command := range []*cli.Command{first, second} {
+		got := labels(command)
+		if last := got[len(got)-1]; last.Owner != command || last.Label != command.Name {
+			t.Errorf("sibling append changed %s labels", command.Name)
+		}
+	}
+	got := labels(positional)
+	if last := got[len(got)-1]; last.Owner != positional || last.Label != "FILE_ID" {
+		t.Error("sibling append changed positional label")
+	}
+}

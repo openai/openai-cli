@@ -66,4 +66,17 @@ func TestMainRawAudioTerminalAndPipe(t *testing.T) {
 			require.Equal(t, tc.want, piped.stdout)
 		})
 	}
+	t.Run("reject non-event speech", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, "\x1b[31mprivate-marker")
+		}))
+		defer server.Close()
+		args := append([]string{"openai"}, speech...)
+		got := runFilesReceiptPTY(t, python, bash, work, server.URL+"/v1/", append(args, "--output", "-"))
+		require.Equal(t, 1, got.code)
+		require.Empty(t, got.stdout)
+		require.Contains(t, got.stderr, "text/event-stream")
+		require.NotContains(t, got.stderr, "private-marker")
+	})
 }

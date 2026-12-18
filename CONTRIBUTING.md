@@ -337,8 +337,9 @@ terminal:
 ```
 
 The mock server uses the checked-in OpenAPI specification by default.
-The default list fixtures return one page. An explicit local path or trusted URL
-uses the supplied specification unchanged.
+The default list fixtures return one page, and the speech event stream includes
+a delta and a completion event. An explicit local path or trusted URL uses the
+supplied specification unchanged.
 
 ```sh
 ./scripts/mock path/to/openapi.yml
