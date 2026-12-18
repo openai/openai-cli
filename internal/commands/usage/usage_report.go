@@ -293,10 +293,14 @@ func collectActivities(parent context.Context, client openai.Client, options []o
 		}
 	}
 
-	// Authenticate with the first supported activity before starting other
-	// requests. A rejected key must still cause only one request.
-	if first, ok := <-pending; ok {
-		collect(first)
+	// A missing or inaccessible activity does not confirm that the key
+	// works. Keep probing serially until a read succeeds or a fatal error
+	// cancels the report, so a rejected key causes only one failed attempt.
+	for i := range pending {
+		collect(i)
+		if ctx.Err() != nil || summaries[i].Status != "unavailable" {
+			break
+		}
 	}
 	drain := func() {
 		for i := range pending {
