@@ -456,6 +456,8 @@ def observe(config, navigation, server=None):
         else:
             error = json.loads(stderr)
             expected = "synthetic list failure" if action in ("error", "error-next") else "Request canceled."
+            if mode == "malformed-next":
+                expected = "The API returned an invalid list page. Expected a data array of objects. Output may be incomplete."
             if mode in ("repeat-cursor", "empty-continuation", "empty-next-continuation", "missing-cursor", "missing-legacy-cursor"):
                 expected = "List pagination stopped because the API returned a missing or repeated cursor. Output may be incomplete."
             assert error["message"] == expected, error

@@ -368,6 +368,7 @@ func TestMainDispatchFiniteJSONListUpstreamFailures(t *testing.T) {
 		{"later empty API error", `{"error":{}}`, http.StatusBadRequest, false},
 		{"initial malformed page", `{"data":[`, http.StatusOK, true},
 		{"later malformed page", `{"data":[`, http.StatusOK, false},
+		{"later missing comma", `{"data":[{}{}],"has_more":false}`, http.StatusOK, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

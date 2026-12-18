@@ -47,8 +47,8 @@ func TestListPageContinuationChecksInventoryObjects(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			page := &listPageContinuation{
-				ReadCloser:     io.NopCloser(iotest.OneByteReader(strings.NewReader(tc.body))),
-				checkInventory: true,
+				ReadCloser:  io.NopCloser(iotest.OneByteReader(strings.NewReader(tc.body))),
+				invalidPage: errMalformedKeyInventoryRecord,
 			}
 			got, err := io.ReadAll(page)
 			if tc.invalid {
@@ -62,13 +62,53 @@ func TestListPageContinuationChecksInventoryObjects(t *testing.T) {
 	}
 }
 
+func TestListPageContinuationRequiresObjectArray(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		valid bool
+	}{
+		{`{"object":"list","data":[]}`, true},
+		{`{"error":null,"d\u0061ta":[{"nested":{"data":1},"str":"},\"["}],"other":"data"}`, true},
+		{`{"data":[{"error":"an item may have an error","data":[true,[]]}],"has_more":true}`, true},
+		{"", false},
+		{`null`, false},
+		{`[]`, false},
+		{`{"nested":{"data":[]}}`, false},
+		{`{"data":null}`, false},
+		{`{"data":{}}`, false},
+		{`{"data":[],"error":{"message":"private"}}`, false},
+		{`{"data":[],"has_more":"false"}`, false},
+		{`{"data":[],"has_more":true,"has_more":false}`, false},
+		{`{"data":[{}],"\u0064ata":[]}`, false},
+		{`{"data":[{},[]]}`, false},
+		{`{"data":[{"id":"one"},null]}`, false},
+		{`{"data":[]}{ "data":[] }`, false},
+		{"{\"data\":[]}\x00", false},
+		{`{}{"data":[]}`, false},
+	} {
+		for _, r := range []io.Reader{
+			iotest.OneByteReader(strings.NewReader(tc.body)),
+			iotest.DataErrReader(strings.NewReader(tc.body)),
+		} {
+			page := &listPageContinuation{ReadCloser: io.NopCloser(r), invalidPage: errMalformedListPage}
+			got, err := io.ReadAll(page)
+			if tc.valid {
+				require.NoError(t, err, tc.body)
+				require.Equal(t, tc.body, string(got))
+			} else {
+				require.ErrorIs(t, err, errMalformedListPage, tc.body)
+			}
+		}
+	}
+}
+
 func BenchmarkListPageContinuationLargeRecord(b *testing.B) {
 	body := []byte(`{"data":[{"text":"` + strings.Repeat("x", 8<<20) + `"}],"has_more":true}`)
 	b.SetBytes(int64(len(body)))
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		page := &listPageContinuation{ReadCloser: io.NopCloser(bytes.NewReader(body))}
+		page := &listPageContinuation{ReadCloser: io.NopCloser(bytes.NewReader(body)), invalidPage: errMalformedListPage}
 		if _, err := io.Copy(io.Discard, page); err != nil || !page.more {
 			b.Fatal("incomplete read", err)
 		}

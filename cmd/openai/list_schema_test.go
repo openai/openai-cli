@@ -2,12 +2,15 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/openai/openai-cli/generated/commands"
 	"github.com/openai/openai-cli/internal/output/transform"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/urfave/cli/v3"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -125,8 +128,22 @@ func TestListSchemaExamples(t *testing.T) {
 			}
 			items := pageSchema.Properties.Data.Items
 			require.NotNil(t, items, "expected data.items at %s", tc.path)
+			// The page observer uses --max-items to distinguish SDK object
+			// pagers from single-response catalogs with string items.
+			resource, method, ok := strings.Cut(tc.resource, "/")
+			if !ok {
+				method = "list"
+			}
+			parent := commands.Command.Command(strings.NewReplacer(".", ":", "_", "-").Replace(resource))
+			require.NotNil(t, parent)
+			command := parent.Command(strings.ReplaceAll(method, "_", "-"))
+			require.NotNil(t, command)
+			hasCap := slices.ContainsFunc(command.Flags, func(flag cli.Flag) bool {
+				return slices.Contains(flag.Names(), "max-items")
+			})
 			organizationCatalog := tc.resource == "admin.organization.webhooks.event_types"
 			if organizationCatalog || tc.resource == "webhooks.event_types" {
+				require.False(t, hasCap)
 				// The catalog contains strings, including newly introduced event names.
 				require.Equal(t, "string", items.Type.Value)
 				input := gjson.Parse(`{"object":"list","data":["batch.completed","future.added"]}`)
@@ -160,12 +177,9 @@ func TestListSchemaExamples(t *testing.T) {
 				item = gjson.Parse(fixtures[name])
 			}
 			require.True(t, item.IsObject(), "expected a list item from %s", tc.path)
+			require.True(t, hasCap)
 			for _, field := range items.Required {
 				require.True(t, item.Get(field).Exists(), "%s requires %s", name, field)
-			}
-			resource, method, ok := strings.Cut(tc.resource, "/")
-			if !ok {
-				method = "list"
 			}
 			operation := "(resource) " + resource + " > (method) " + method
 			// One row with additional metadata must not change the rest of the page.

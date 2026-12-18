@@ -297,23 +297,19 @@ func registeredListRequest(request *http.Request, next option.MiddlewareNext) (*
 		return nil, err
 	}
 	response, err := next(request)
-	if err == nil && response != nil && response.Body != nil && response.StatusCode >= 200 && response.StatusCode < 300 {
-		response.Body = &listPageContinuation{
-			ReadCloser:     response.Body,
-			checkInventory: request.Context().Value(keyInventoryScopeKey{}) != nil,
-			accepted: func(page *listPageContinuation) {
-				metadata := &listPageMetadata{requestKey: key, hasMoreField: page.hasMoreField, more: page.more}
-				source.mu.Lock()
-				defer source.mu.Unlock()
-				if bound {
-					history.page = metadata
-				} else if history != nil && source.history == history && readNumber == history.readNumber {
-					source.pending.acceptDuringRead(history, metadata)
-				} else if source.readers == 0 || history != nil && (!history.reading || readNumber != history.readNumber) {
-					// A synchronous SDK continuation cannot finish after its Next returned.
-					source.pending.add(metadata)
-				}
-			},
+	if page := observeListPage(request, response, err); page != nil {
+		page.accepted = func(page *listPageContinuation) {
+			metadata := &listPageMetadata{requestKey: key, hasMoreField: page.hasMoreField, more: page.more}
+			source.mu.Lock()
+			defer source.mu.Unlock()
+			if bound {
+				history.page = metadata
+			} else if history != nil && source.history == history && readNumber == history.readNumber {
+				source.pending.acceptDuringRead(history, metadata)
+			} else if source.readers == 0 || history != nil && (!history.reading || readNumber != history.readNumber) {
+				// A synchronous SDK continuation cannot finish after its Next returned.
+				source.pending.add(metadata)
+			}
 		}
 	}
 	return response, err
@@ -322,6 +318,10 @@ func registeredListRequest(request *http.Request, next option.MiddlewareNext) (*
 // Apply an automatic size only to requests using the owning list's flags,
 // after the client's page boundary observer has yielded and fingerprinted the URL.
 func boundListRequest(command *cli.Command) option.Middleware {
+	// Installed GET lists with an SDK item limit decode a data array of
+	// objects. Single-response lists such as webhook event catalogs accept
+	// other shapes. Raw mode returns the original response envelope.
+	checkObjects := pageFlags(command).hasCap && command.Root().String("format") != "raw"
 	return func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 		source := registeredListState(request.Context())
 		if source != nil && source.command == command && source.pageSizeQuery != "" && request.Method == http.MethodGet {
@@ -335,7 +335,13 @@ func boundListRequest(command *cli.Command) option.Middleware {
 				request.URL.RawQuery = query.Encode()
 			}
 		}
-		return next(request)
+		response, err := next(request)
+		if checkObjects && request.Method == http.MethodGet {
+			if page := observeListPage(request, response, err); page != nil && page.invalidPage == nil {
+				page.invalidPage = errMalformedListPage
+			}
+		}
+		return response, err
 	}
 }
 

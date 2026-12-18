@@ -36,6 +36,7 @@ func TestMainResourceListActivationTerminal(t *testing.T) {
 		terminalCase{name: "max-items-one", mode: "normal", action: "one", route: files, flags: []string{"--max-items", "1"}, calls: 1},
 		terminalCase{name: "zero-error", mode: "error-first", action: "error", route: files, flags: []string{"--max-items", "0", "--format-error", "json"}, calls: 1, code: 1},
 		terminalCase{name: "later-error", mode: "error-next", action: "error-next", route: files, flags: []string{"--format-error", "json"}, calls: 2, code: 1},
+		terminalCase{name: "later-malformed", mode: "malformed-next", action: "error-next", route: files, flags: []string{"--format-error", "json"}, calls: 2, code: 1},
 		terminalCase{name: "auto-quiet", mode: "complete", action: "finish", route: files, flags: []string{"--format", "auto", "--quiet"}, calls: 1},
 	)
 	for _, stage := range []string{"blocked-first", "blocked-next"} {

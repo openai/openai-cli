@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/jsonview"
@@ -17,7 +18,7 @@ import (
 // The SDK owns decoding the page and selecting its cursor. Its iterator can
 // nevertheless return EOF when the server explicitly promised another page.
 // Observe the top-level has_more boolean as the SDK reads the original body.
-// For key inventory, also check that each data item starts with an object.
+// For typed list requests, also check that data is an array of objects.
 // The bounded name holds even the fully Unicode-escaped spelling of has_more.
 type listPageContinuation struct {
 	io.ReadCloser
@@ -27,9 +28,31 @@ type listPageContinuation struct {
 	key                     [2 + 6*len("has_more") + 1]byte
 	keyLen                  int
 	hasMoreField, more      bool
-	checkInventory, inData  bool
+	hasData, inData         bool
+	invalidPage             error
 	read                    bool
 	accepted                func(*listPageContinuation)
+}
+
+var errMalformedListPage = &localcommands.LocalError{
+	Message: "The API returned an invalid list page. Expected a data array of objects. Output may be incomplete.",
+}
+
+// Observe only successful bodies. The request-specific and client middleware
+// share a single pass when the body hasn't been wrapped in between.
+func observeListPage(request *http.Request, response *http.Response, err error) *listPageContinuation {
+	if err != nil || response == nil || response.Body == nil || response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil
+	}
+	page, ok := response.Body.(*listPageContinuation)
+	if !ok {
+		page = &listPageContinuation{ReadCloser: response.Body}
+		response.Body = page
+	}
+	if request.Context().Value(keyInventoryScopeKey{}) != nil {
+		page.invalidPage = errMalformedKeyInventoryRecord
+	}
+	return page
 }
 
 func (page *listPageContinuation) Read(p []byte) (int, error) {
@@ -39,6 +62,9 @@ func (page *listPageContinuation) Read(p []byte) (int, error) {
 		if recordErr := page.observe(p[:n]); recordErr != nil && (err == nil || err == io.EOF) {
 			return n, recordErr
 		}
+	}
+	if err == io.EOF && page.invalidPage != nil && (!page.hasData || page.depth != 0) {
+		return n, page.invalidPage
 	}
 	return n, err
 }
@@ -84,8 +110,14 @@ func (page *listPageContinuation) observe(data []byte) error {
 			continue
 		}
 		c := data[i]
-		if c <= ' ' {
+		if c == ' ' || c == '\n' || c == '\t' || c == '\r' {
 			continue
+		}
+		if page.invalidPage != nil && page.depth == 0 && (c != '{' || page.hasData) {
+			return page.invalidPage
+		}
+		if page.invalidPage != nil && page.depth == 1 && c == '}' && !page.hasData {
+			return page.invalidPage
 		}
 		if page.matchedField != "" && c == ':' {
 			page.matchedField, page.readField = "", page.matchedField
@@ -94,10 +126,21 @@ func (page *listPageContinuation) observe(data []byte) error {
 		page.matchedField = ""
 		switch page.readField {
 		case "has_more":
+			if page.invalidPage != nil && (page.hasMoreField || c != 't' && c != 'f') {
+				return page.invalidPage
+			}
 			page.hasMoreField = true
 			page.more = c == 't'
 		case "data":
-			page.inData = c == '['
+			if page.hasData || c != '[' {
+				return page.invalidPage
+			}
+			page.hasData, page.inData = true, true
+		case "error":
+			// Only JSON null is allowed beside the results.
+			if c != 'n' {
+				return page.invalidPage
+			}
 		}
 		page.readField = ""
 		if page.inData && page.depth == 2 {
@@ -108,7 +151,7 @@ func (page *listPageContinuation) observe(data []byte) error {
 				page.inData = false
 			case '{', ',':
 			default:
-				return errMalformedKeyInventoryRecord
+				return page.invalidPage
 			}
 		}
 		switch c {
@@ -141,8 +184,8 @@ func (page *listPageContinuation) observedField() string {
 	switch {
 	case field == "has_more":
 		return "has_more"
-	case page.checkInventory && field == "data":
-		return "data"
+	case page.invalidPage != nil && (field == "data" || field == "error"):
+		return field
 	}
 	return ""
 }

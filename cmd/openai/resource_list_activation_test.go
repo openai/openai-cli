@@ -111,6 +111,10 @@ func newResourceListFixture(t *testing.T, route resourceListRoute, mode string) 
 			_, _ = w.Write([]byte(`{"error":{"message":"synthetic list failure","type":"invalid_request_error"}}`))
 			return
 		}
+		if mode == "malformed-next" && request == 2 {
+			_, _ = w.Write([]byte(`{"data":[{"id":"item_003"},false],"has_more":false}`))
+			return
+		}
 		items := []map[string]any{}
 		if mode != "empty" && mode != "empty-continuation" && !(mode == "empty-next-continuation" && request == 2) {
 			for number := (request-1)*2 + 1; number <= request*2; number++ {
