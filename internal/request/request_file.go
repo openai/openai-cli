@@ -19,7 +19,7 @@ func EnableRequestFile(command *cli.Command) {
 	}
 	flag := &cli.StringFlag{
 		Name:      "request-file",
-		Usage:     "Read a JSON or YAML request from a file, or use - for piped input.",
+		Usage:     "Read a JSON or YAML request from a file. Use - to wait for the pipe to close.",
 		OnlyOnce:  true,
 		TakesFile: true,
 	}

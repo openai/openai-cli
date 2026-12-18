@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -59,4 +60,30 @@ func TestPipedDocumentCancellationLeavesBorrowedPipeOpen(t *testing.T) {
 	}
 	_, err = in.Stat()
 	require.NoError(t, err)
+}
+
+func TestRequestFileWaitsForProducerAndEOF(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer reader.Close()
+		defer writer.Close()
+		var got map[string]any
+		done := make(chan error, 1)
+		go func() {
+			var err error
+			got, err = readRequestFile(t.Context(), "-", reader, 0)
+			done <- err
+		}()
+		// Wait until the reader blocks, first on an idle pipe and then
+		// after a complete object with the producer still connected.
+		synctest.Wait()
+		require.Empty(t, done)
+		_, err := io.WriteString(writer, `{"store":false}`)
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Empty(t, done)
+		require.NoError(t, writer.Close())
+		require.NoError(t, <-done)
+		require.Equal(t, map[string]any{"store": false}, got)
+	})
 }
