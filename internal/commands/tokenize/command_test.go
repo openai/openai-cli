@@ -35,7 +35,7 @@ type tokenizerRejectReader struct{}
 func (tokenizerRejectReader) Read([]byte) (int, error) { panic("unexpected stdin read") }
 
 func TestTokenizerSourcesPreserveExactBytes(t *testing.T) {
-	for _, value := range []string{"", "Hello, world!", "a\r\nb\n", "\ufeffこんにちは 👩‍💻 e\u0301", "\x00\x1b\x7f\t", "@literal\n", "<|endoftext|>"} {
+	for _, value := range []string{"", "Hello, world!", "a\r\nb\n", "a\rb\r", "\ufeffこんにちは 👩‍💻 e\u0301", "\x00\x1b\x7f\t", "@literal\n", "<|endoftext|>"} {
 		t.Run(string([]rune(value)), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "source with spaces.txt")
 			if err := os.WriteFile(path, []byte(value), 0o600); err != nil {

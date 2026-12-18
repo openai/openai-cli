@@ -101,7 +101,7 @@ func TestMainExploreKeepsControlNamedLauncher(t *testing.T) {
 			query := terminal.ShellQuoter(shell.name)(launcher) + " explore "
 			for _, tc := range []struct{ query, command, want string }{
 				{"'tokenizer encodings'", " tokenizer encodings", "o200k_base"},
-				{"'tokenizer count'", ` tokenizer count --text "Hello, world!"`, "Tokens: 4"},
+				{"'tokenizer count'", ` tokenizer count --text 'Hello, world!'`, "Tokens: 4"},
 			} {
 				results := run(query + tc.query)
 				var copied string

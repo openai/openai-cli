@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,27 @@ func TestTokenizerEditorCountsEachWarmEditBeforeUpdateReturns(t *testing.T) {
 	}
 	p.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
 	checkExact()
+}
+
+func TestTokenizerEditorCRPasteMatchesPipedCount(t *testing.T) {
+	const diff = "@@ -1 +1 @@\n-before.\n+after.\n\n"
+	var count bytes.Buffer
+	root := tokenizerTestRoot(strings.NewReader(diff), &count)
+	require.NoError(t, root.Run(t.Context(), []string{"openai", "tokenizer", "count", "-n"}))
+
+	worker := newTokenizerPreviewWorker(t.Context(), os.Args[0])
+	t.Cleanup(func() { _ = worker.Close() })
+	m := testTokenizerEditor()
+	p := &tokenizerEditorInline{model: m, worker: worker}
+	p.Update(p.prepareEncoding()())
+	paste := strings.ReplaceAll(diff, "\n", "\r")
+	for _, msg := range collectTokenizerInput(t, []string{tokenizerPasteStart, paste, tokenizerPasteEnd}) {
+		p.Update(msg)
+	}
+
+	require.Equal(t, diff, m.text)
+	require.Len(t, m.lineStarts, 5)
+	require.Equal(t, count.String(), strconv.Itoa(len(m.tokens))+"\n")
 }
 
 func TestTokenizerEditorSwitchesBetweenInlineAndIsolatedCounts(t *testing.T) {

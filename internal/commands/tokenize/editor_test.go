@@ -29,7 +29,7 @@ func tokenizerEditorModifiedKey(m *tokenizerEditor, code rune, mod tea.KeyMod) t
 
 func TestTokenizerEditorPreservesPastedBytes(t *testing.T) {
 	m := testTokenizerEditor()
-	source := "\ufeffa\r\nb\t\x00\x1b[31m e\u0301 👩‍💻\n"
+	source := "\ufeffa\r\nb\rc\t\x00\x1b[31m e\u0301 👩‍💻\n"
 	previous := m.revision
 	_, cmd := m.Update(tea.PasteMsg{Content: source})
 	require.Nil(t, cmd)
