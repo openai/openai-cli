@@ -246,3 +246,43 @@ func TestMainRequestOptionsAfterDelimiterStayLiteral(t *testing.T) {
 		require.NotEmpty(t, globalFlagsOneRequest(t, requests))
 	}
 }
+
+func TestMainRequestOptionsAfterImplicitParserStopStayOffline(t *testing.T) {
+	for _, route := range []string{"admin projects users delete", "projects users delete", "admin:organization:projects:users delete"} {
+		for _, operands := range []string{"-1", "-?", "--organization -- -1", "-1 --"} {
+			for _, option := range []string{"--dry-run", "--help"} {
+				command := route + " " + operands + " " + option
+				t.Run(command, func(t *testing.T) {
+					server, requests := localUtilitiesRequestTrap(t)
+					env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_ADMIN_KEY=synthetic-admin"}
+					got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
+					require.Zero(t, requests.Load())
+					require.Empty(t, got.stdout)
+					require.Contains(t, got.stderr, "--option=")
+					if option == "--dry-run" {
+						require.Equal(t, 3, got.code)
+					} else {
+						require.Equal(t, 1, got.code)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestMainRequestOptionsAfterExplicitParserStopStayLiteral(t *testing.T) {
+	for _, operands := range []string{"-- -1", "--organization -- -- proj_demo", "proj_demo --format=json --", "proj_demo --quiet --"} {
+		for _, value := range []string{"--dry-run", "--help"} {
+			command := "projects users delete " + operands + " " + value
+			t.Run(command, func(t *testing.T) {
+				server, requests := globalFlagsServer(t, `{"id":"example","object":"organization.project.user.deleted","deleted":true}`)
+				env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_ADMIN_KEY=synthetic-admin"}
+				got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
+				require.Zero(t, got.code, got.stderr)
+				req := globalFlagsOneRequest(t, requests)
+				require.Equal(t, "DELETE", req.method)
+				require.True(t, strings.HasSuffix(req.path, "/users/"+value), req.path)
+			})
+		}
+	}
+}
