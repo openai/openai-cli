@@ -21,7 +21,7 @@ const requestPreviewMetadata = "openai-request-preview"
 // explicit --dry-run=false cannot conceal a missing value. An assignment
 // such as --input=--help is unambiguously literal.
 type requestSwitches struct {
-	preview, help int
+	preview, help, version int
 }
 
 func countRequestSwitches(args []string) (count requestSwitches) {
@@ -30,6 +30,9 @@ func countRequestSwitches(args []string) (count requestSwitches) {
 		switch name := strings.TrimSpace(raw); name {
 		case "--dry-run", "-dry-run":
 			count.preview++
+		case "--version", "-version", "--v", "-v":
+			// Even --version=false prints the version at the root.
+			count.version++
 		case "--help", "--h", "-help", "-h":
 			if enabled, err := strconv.ParseBool(value); !assigned || raw != name || err != nil || enabled {
 				count.help++
@@ -95,6 +98,12 @@ func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
 	}
 	if count.help > positional.help {
 		return &commands.LocalError{Message: "Check for a missing value before the help flag. For literal text, use --option=--help."}
+	}
+	// The root version switch exits before this hook. Skill commands also
+	// accept --version as a selector. Account for each parsed occurrence so
+	// a valid selector cannot hide a switch consumed by another option.
+	if count.version > positional.version+leaf.Count("version") {
+		return &commands.LocalError{Message: "Check for a missing value before the version flag. For literal text, use --option=--version."}
 	}
 	return nil
 }
