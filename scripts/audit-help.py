@@ -2,6 +2,8 @@
 """Capture every declared help path offline and report catalog/layout defects.
 
 Generate the catalog with help-catalog-audit.go in a credential-free environment.
+Check layout on compact help and declarations on full reference pages. Capture
+the hidden completion protocol with a Bash probe instead of invoking it as help.
 Usage: python3 scripts/audit-help.py CATALOG BINARY OUTPUT_DIRECTORY
 """
 import concurrent.futures
@@ -16,17 +18,48 @@ catalog_path, binary_path, output_path = map(Path, sys.argv[1:])
 catalog = json.loads(catalog_path.read_text())
 output_path.mkdir(parents=True, exist_ok=True)
 
+
+def reference_names(text, sections):
+    """Only count labels in reference rows, ignoring examples and prose."""
+    flags, children = set(), set()
+    section = ""
+    for line in text.splitlines():
+        if line and not line[0].isspace():
+            section = line.removesuffix(":")
+        elif section in {"FLAGS", "GLOBAL FLAGS"} and line.startswith(("  -", "    -")):
+            # A label may have a quoted placeholder containing spaces,
+            # as in --header='NAME: VALUE', -H='NAME: VALUE'.
+            for label in re.split(r", +(?=-)", line.lstrip()):
+                flags.add(label.split()[0].split("=", 1)[0])
+        elif section in sections and line.startswith("  ") and line[2:3].strip():
+            children.add(line.split()[0])
+    return flags, children
+
+
+child_sections = {}
+for record in catalog:
+    if record["Path"] and record.get("Section"):
+        child_sections.setdefault(tuple(record["Path"][:-1]), set()).add(record["Section"].upper())
+
 with tempfile.TemporaryDirectory() as state:
     env = {"PATH": "/usr/bin:/bin", "HOME": state, "XDG_CONFIG_HOME": state,
            "XDG_CACHE_HOME": state, "OPENAI_CLI_NO_UPDATE_CHECK": "1",
            "OPENAI_BASE_URL": "http://127.0.0.1:1/v1", "NO_COLOR": "1",
            "LANG": "en_US.UTF-8", "TERM": "dumb"}
 
+    def run(args, **extra_env):
+        return subprocess.run(["openai", *args], executable=str(binary_path.resolve()),
+                              env={**env, **extra_env}, stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=20)
+
     def capture(item):
         index, record = item
-        result = subprocess.run(["openai", *record["Path"], "--help"],
-                                executable=str(binary_path.resolve()), env=env,
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+        path = record["Path"]
+        if path == ["__complete"]:
+            # This hidden protocol expects shell state, not a help request.
+            result = run(["__complete", "--", "files", "l"], COMPLETION_STYLE="bash")
+        else:
+            result = run([*path, "--help"])
         text = result.stdout.decode()
         (output_path / f"{index:04}.txt").write_text(text)
         issues = []
@@ -40,14 +73,28 @@ with tempfile.TemporaryDirectory() as state:
                 issues.append({"kind": "escape", "line": line_number})
             if len(line) > 79:
                 issues.append({"kind": "width", "line": line_number, "width": len(line), "text": line})
-        for flag in record["Flags"] or []:
-            for name in flag["Names"]:
-                prefix = "-" if len(name) == 1 else "--"
-                if not re.search(re.escape(prefix + name) + r"(?![\w-])", text):
-                    issues.append({"kind": "missing_flag", "name": name})
-        for child in record["Children"] or []:
-            if not re.search(r"^\s+" + re.escape(child) + r"(?:\s|,|$)", text, re.M):
-                issues.append({"kind": "missing_child", "name": child})
+        if path == ["__complete"]:
+            if "list" not in text.splitlines():
+                issues.append({"kind": "completion", "expected": "list"})
+        elif (path[:1] != ["help"] and path not in (["setup"], ["setup", "admin"])
+              and not (record["Hidden"] and path and path[-1].startswith("__"))):
+            # Compact pages intentionally omit flags. The setup and help guides
+            # are authored prose. Hidden workers have no reference topic.
+            reference = run(["help", "--all", *path])
+            if reference.returncode or reference.stderr:
+                issues.append({"kind": "reference_process", "code": reference.returncode,
+                               "stderr": reference.stderr.decode()})
+            else:
+                sections = {"ACTIONS", "COMMAND GROUPS"} | child_sections.get(tuple(path), set())
+                flags, children = reference_names(reference.stdout.decode(), sections)
+                for flag in record["Flags"] or []:
+                    for name in flag["Names"]:
+                        prefix = "-" if len(name) == 1 else "--"
+                        if prefix + name not in flags:
+                            issues.append({"kind": "missing_flag", "name": name})
+                for child in record["Children"] or []:
+                    if child not in children:
+                        issues.append({"kind": "missing_child", "name": child})
         return {"index": index, "path": record["Path"], "hidden": record["Hidden"],
                 "bytes": len(result.stdout), "issues": issues}
 

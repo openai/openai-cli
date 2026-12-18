@@ -194,6 +194,14 @@ envelopes such as `webhooks:event-types list`.
 openai files retrieve --file-id file-example --transform filename --raw-output
 ```
 
+### Reading multiple YAML records
+
+With `--format yaml`, each list item or streamed event is a YAML document.
+The CLI now writes `---` between documents, including across API pages.
+Use a multi-document YAML reader to recover every record. An empty iterator
+writes nothing. Single responses keep their existing format. With
+`--raw-output`, extracted strings still print directly as text.
+
 ### Saving finite lists as JSON
 
 ```sh

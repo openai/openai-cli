@@ -18,6 +18,8 @@ import (
 	"github.com/openai/openai-cli/internal/tokenizer"
 )
 
+const tokenizerMergeObservationTimeout = 20 * time.Second
+
 // The test executable supplies the same disposable child boundary without
 // changing production startup or depending on another executable on PATH.
 func init() {
@@ -55,16 +57,29 @@ func init() {
 		os.Exit(0)
 	}
 	var output io.Writer = os.Stdout
+	encode := tokenizer.Encode
 	stopObserver := func() {}
 	if mode == "observe-work" {
 		ready := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_READY")
 		output = &tokenizerObservedOutput{Writer: os.Stdout, marker: ready + ".output"}
+		// The indexed merger can finish before the observer is scheduled.
+		// Keep doing real work throughout the observation window. An uncanceled
+		// child still returns its final result through the normal output path.
+		encode = func(text, encoding string, inspect bool) (tokenizer.Result, error) {
+			deadline := time.Now().Add(tokenizerMergeObservationTimeout)
+			for {
+				result, err := tokenizer.Encode(text, encoding, inspect)
+				if err != nil || !time.Now().Before(deadline) {
+					return result, err
+				}
+			}
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { defer close(done); observeTokenizerMerge(ctx, ready) }()
 		stopObserver = func() { cancel(); <-done }
 	}
-	err := serveTokenizerPreview(context.Background(), os.Stdin, output)
+	err := serveTokenizerPreviewWithEncoder(context.Background(), os.Stdin, output, encode)
 	stopObserver()
 	if completed := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_COMPLETED"); completed != "" {
 		_ = os.WriteFile(completed, []byte("stopped"), 0600)
@@ -196,7 +211,7 @@ func assertTokenizerCancellationDuringMerge(t *testing.T, text, encoding string)
 	}()
 	// Startup and vocabulary loading cannot satisfy this prerequisite. The
 	// test-only observer must witness the real BPE merger on the encoder stack.
-	readiness, stopReadiness := context.WithTimeout(t.Context(), 20*time.Second)
+	readiness, stopReadiness := context.WithTimeout(t.Context(), tokenizerMergeObservationTimeout)
 	defer stopReadiness()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
@@ -255,8 +270,8 @@ func observeTokenizerMerge(ctx context.Context, ready string) {
 			continue
 		}
 		for _, goroutine := range strings.Split(string(stack[:n]), "\n\n") {
-			if strings.Contains(goroutine, "github.com/pkoukk/tiktoken-go.bytePairMerge[") &&
-				strings.Contains(goroutine, "github.com/openai/openai-cli/internal/tokenizer.(*textEncoding).encodePiece(") {
+			if strings.Contains(goroutine, "github.com/openai/openai-cli/internal/tokenizer.mergeTree.update(") &&
+				strings.Contains(goroutine, "github.com/openai/openai-cli/internal/tokenizer.(*textEncoding).mergeLongPiece(") {
 				if err := os.WriteFile(ready, []byte("merging"), 0600); err != nil {
 					os.Exit(2)
 				}

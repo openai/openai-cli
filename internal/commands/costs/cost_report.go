@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openai/openai-cli/internal/clihelp"
@@ -256,6 +255,9 @@ func ReadPeriod(ctx context.Context, command *cli.Command, client *openai.Client
 		}
 		more, cursor, err := accumulator.AddPage(ctx, raw)
 		if err != nil {
+			if errors.Is(err, transform.ErrRepeatedReportBucket) {
+				return nil, &localcommands.LocalError{Message: "The Costs API repeated a bucket. To avoid double counting, no report was written.", Cause: err}
+			}
 			if errors.Is(err, transform.ErrProjectCostExpansion) {
 				groupFlag := ""
 				if group.APIField() != "" {
@@ -330,8 +332,8 @@ func writeCostReport(ctx context.Context, destination io.Writer, format string, 
 			if row.Label != nil {
 				label = *row.Label
 			}
-			label = costReportCSVText(label)
-			currency := costReportCSVText(row.Currency)
+			label = reporting.CSVText(label)
+			currency := reporting.CSVText(row.Currency)
 			if terminalCSV {
 				label = costReportCell(label)
 				currency = costReportCell(currency)
@@ -440,13 +442,4 @@ func costReportLabel(row transform.CostRow, empty string) string {
 
 func costReportCell(value string) string {
 	return readable.InlineText(value)
-}
-
-// Protect text cells when spreadsheets interpret CSV. JSON retains exact IDs.
-func costReportCSVText(value string) string {
-	trimmed := strings.TrimLeftFunc(value, unicode.IsSpace)
-	if strings.ContainsAny(value, "\t\r\n") || trimmed != "" && strings.ContainsRune("=+-@'", rune(trimmed[0])) {
-		return "'" + value
-	}
-	return value
 }

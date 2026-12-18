@@ -72,15 +72,6 @@ func TestCostReportWriterCancellation(t *testing.T) {
 	}
 }
 
-func TestCostReportCSVText(t *testing.T) {
-	for _, value := range []string{"=SUM(A1)", "+1", "-2", "@cmd", "  =x", "\tplain", "a\nb", "'quoted"} {
-		require.Equal(t, "'"+value, costReportCSVText(value))
-	}
-	for _, value := range []string{"proj_example", "usd", "", "with,comma", "with\"quote"} {
-		require.Equal(t, value, costReportCSVText(value))
-	}
-}
-
 func TestCostReportInterruptHandoffWaitsForDeliveredSignal(t *testing.T) {
 	interrupts := make(chan os.Signal, 1)
 	interrupts <- os.Interrupt

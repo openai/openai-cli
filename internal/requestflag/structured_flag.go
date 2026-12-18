@@ -146,37 +146,38 @@ func AddStructuredFlags(root *cli.Command) {
 	companions := map[structuredTarget]*structuredFlag{}
 	var visit func(*cli.Command)
 	visit = func(command *cli.Command) {
-		existing := map[string]bool{}
 		for _, flag := range command.Flags {
-			for _, name := range flag.Names() {
-				existing[name] = true
-			}
 			if companion, ok := flag.(*structuredFlag); ok {
 				companions[companion.target] = companion
 			}
 		}
-		original := append([]cli.Flag(nil), command.Flags...)
-		for _, flag := range original {
+		var names map[string][]cli.Flag
+		// Range visits only the original flags as companions are appended.
+		for _, flag := range command.Flags {
 			target, ok := flag.(structuredTarget)
 			if !ok || target.inputPolicy() != InputPolicyTextStructured || !isRequestOperand(flag) {
 				continue
 			}
-			name := flag.Names()[0] + "-structured"
-			if existing[name] {
+			if names == nil {
+				names = indexFlagNames(command.Flags)
+			}
+			spellings := flag.Names()
+			name := spellings[0] + "-structured"
+			if len(names[name]) != 0 {
 				continue
 			}
 			companion := companions[target]
 			if companion == nil {
-				aliases := make([]string, 0, len(flag.Names())-1)
-				for _, alias := range flag.Names()[1:] {
+				aliases := make([]string, 0, len(spellings)-1)
+				for _, alias := range spellings[1:] {
 					aliases = append(aliases, alias+"-structured")
 				}
-				companion = &structuredFlag{Flag: &Flag[string]{Name: name, Aliases: aliases, InputPolicy: InputPolicyText, Completion: structuredCompletion(target), Usage: "Set --" + flag.Names()[0] + " from JSON or YAML, including @file or @-."}, target: target}
+				companion = &structuredFlag{Flag: &Flag[string]{Name: name, Aliases: aliases, InputPolicy: InputPolicyText, Completion: structuredCompletion(target), Usage: "Set --" + spellings[0] + " from JSON or YAML, including @file or @-."}, target: target}
 				companions[target] = companion
 				target.describeStructured(name)
 			}
 			command.Flags = append(command.Flags, companion)
-			existing[name] = true
+			names[name] = []cli.Flag{companion}
 		}
 		for _, child := range command.Commands {
 			visit(child)

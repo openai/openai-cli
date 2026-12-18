@@ -40,6 +40,16 @@ func ConfigureCommand(root *cli.Command) {
 		return
 	}
 	root.Metadata[configuredCommandMetadata] = true
+
+	// Configure shared flags and actions before cloning the nested routes.
+	adminPolicy := configureCanonicalCommands(root)
+	registerNestedCommands(root, adminPolicy)
+	finalizeCommandTree(root)
+	configureRequestLifecycle(root)
+	cli.SuggestCommand = clihelp.SuggestCommand
+}
+
+func configureCanonicalCommands(root *cli.Command) admin.Options {
 	admin.RegisterOrganizationSettings(root, runOrganizationSettingsRequest)
 	admin.RegisterProjectServiceTiers(root, runProjectServiceTierRequest)
 	requestflag.ConfigureUnannotatedCommands(root, legacyTextUnionFields)
@@ -91,7 +101,13 @@ func ConfigureCommand(root *cli.Command) {
 	describeAgentsCommands(root)
 	configureAgentsSessionCreation(root)
 	configureDecisionsReplay(root)
-	// Configure reviewed generated actions before compatibility routes clone their flags.
+	configureRequestPreviews(root)
+	configureRegisteredLists(root)
+	configureKeyInventory(root)
+	return adminPolicy
+}
+
+func configureRequestPreviews(root *cli.Command) {
 	for _, route := range []struct{ resource, action, path string }{
 		{"responses", "create", "/responses"},
 		{"chat:completions", "create", "/chat/completions"},
@@ -104,9 +120,10 @@ func ConfigureCommand(root *cli.Command) {
 			}
 		}
 	}
-	// Cloned aliases must share the same flag definitions as their original route.
-	configureRegisteredLists(root)
-	configureKeyInventory(root)
+}
+
+// Shortcuts below depend on the nested resource paths created by ConfigureSubgroups.
+func registerNestedCommands(root *cli.Command, adminPolicy admin.Options) {
 	localcommands.ConfigureSubgroups(root)
 	registerLimitsCommands(root)
 	localcommands.ConfigureTasks(root)
@@ -126,6 +143,9 @@ func ConfigureCommand(root *cli.Command) {
 	localcommands.RegisterArchiveInstall(root)
 	localcommands.RegisterUpdates(root, writeOutputReceipt)
 	codex.Register(root)
+}
+
+func finalizeCommandTree(root *cli.Command) {
 	localcommands.RemoveFineTuningCommands(root)
 	localcommands.ConfigurePresentation(root)
 	manpages.Configure(root, func(command *cli.Command, message string) error {
@@ -139,6 +159,9 @@ func ConfigureCommand(root *cli.Command) {
 	requestflag.AddStructuredFlags(root)
 	ConfigureCommandErrors(root)
 	root.Flags = append(root.Flags, requestconfig.MTLSClientFlags()...)
+}
+
+func configureRequestLifecycle(root *cli.Command) {
 	previousBefore := root.Before
 	root.Before = func(ctx context.Context, command *cli.Command) (context.Context, error) {
 		if _, err := debugCaptureOptions(command); err != nil {
@@ -177,7 +200,6 @@ func ConfigureCommand(root *cli.Command) {
 		}
 		return ctx, withParsedMissingInputCommand(command, err)
 	}
-	cli.SuggestCommand = clihelp.SuggestCommand
 }
 
 func prepareAdminRead(command *cli.Command) ([]option.RequestOption, error) {

@@ -13,8 +13,9 @@ The supported names are `o200k_base`, `cl100k_base`, `r50k_base`, and `p50k_base
 Initialization verifies that its special-token gap at 50256 remains absent.
 It then processes exact reference pre-tokenizer matches incrementally.
 Exact ranked pieces need no BPE construction.
-For other pieces, pkoukk/tiktoken-go v0.1.8 performs BPE with an anchored match-all pattern.
-No local BPE algorithm or arbitrary chunk boundary is introduced.
+Short unranked pieces use pkoukk/tiktoken-go v0.1.8 with an anchored match-all pattern.
+Long unranked pieces use the same byte-pair ranks with a minimum tree that selects the leftmost pair on ties.
+Both paths merge a complete pre-tokenizer match. Using the vocabulary codec's public encoder here would split it again using the host Unicode version.
 
 Count retains no whole-input match or token list.
 Both count and inspect verify complete source-byte reconstruction before returning success.

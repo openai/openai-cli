@@ -64,6 +64,9 @@ The start date is inclusive. The end date is exclusive.
 
 The Usage API reports different measures for each activity.
 Use `--activity` to select one activity per report. The default is `all`.
+For combined reports, the CLI reads the first supported activity on its own, then reads up to three activities at once.
+It follows each activity’s pages in order and keeps the report in activity order.
+With `--debug`, it reads one activity at a time to keep each request with its response.
 
 | Activity | Measures | Groupings |
 | --- | --- | --- |
@@ -103,5 +106,6 @@ Combined reports identify unsupported groupings and unavailable endpoints withou
 If no activity is available, the command writes the activity statuses and exits with an error.
 The command reads every available page before writing output.
 Request failures, invalid records, and a stalled cursor exit with an error.
+If a nonempty bucket with both timestamps repeats byte for byte, the CLI stops without reporting ambiguous totals.
 Use the generated activity commands under `openai admin usage` to inspect raw API records.
 Use `openai costs report` for billed amounts.

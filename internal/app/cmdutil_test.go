@@ -730,3 +730,46 @@ func rawOutputResult(t *testing.T, value string, transformed bool) (gjson.Result
 	require.NoError(t, err)
 	return gjson.ParseBytes(encoded), transform
 }
+
+func TestShowJSONIteratorYAMLAcrossPagerBoundary(t *testing.T) {
+	outputPath := configureCapturePager(t)
+	items := make([]map[string]string, 64)
+	for i := range items {
+		items[i] = map[string]string{"id": fmt.Sprintf("record_%d", i)}
+	}
+	err := ShowJSONIterator(&sliceIterator[map[string]string]{items: items}, -1, ShowJSONOpts{
+		Format: "yaml", Stdout: os.Stdout,
+	})
+	require.NoError(t, err)
+	output, err := os.ReadFile(outputPath)
+	require.NoError(t, err)
+	var want []string
+	for _, item := range items {
+		want = append(want, "id: "+item["id"]+"\n")
+	}
+	require.Equal(t, strings.Join(want, "---\n"), string(output))
+}
+
+func TestShowJSONIteratorYAMLSeparatorFailureStopsReading(t *testing.T) {
+	for _, remaining := range []int{len("first\n"), len("first\n--"), len("first\n---\n")} {
+		source := &sliceIterator[string]{items: []string{"first", "second", "unread"}}
+		out := &finiteListFailWriter{remaining: remaining}
+		err := ShowJSONIterator(source, -1, ShowJSONOpts{Format: "yaml", Stdout: out})
+		require.ErrorIs(t, err, io.ErrShortWrite)
+		require.Equal(t, "first\n---\n"[:remaining], out.String())
+		require.Equal(t, 2, source.index)
+	}
+}
+
+func TestShowJSONIteratorYAMLRawStringsSkipFraming(t *testing.T) {
+	source := &sliceIterator[map[string]any]{items: []map[string]any{
+		{"value": "first"}, {"value": "second"}, {"value": 1}, {"value": 2},
+		{"value": "last"}, {"value": true}, {"other": "missing"},
+	}}
+	var out bytes.Buffer
+	err := ShowJSONIterator(source, -1, ShowJSONOpts{
+		Format: "YaMl", Stdout: &out, Transform: "value", RawOutput: true,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "first\nsecond\n1\n---\n2\nlast\ntrue\n---\nother: missing\n", out.String())
+}

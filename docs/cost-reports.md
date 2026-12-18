@@ -112,6 +112,7 @@ Both periods must finish successfully before the command prints any rows.
 The command requests up to 180 daily buckets per page and follows every continuation cursor.
 It continues across empty pages when the API reports more pages.
 Missing or repeated cursors fail instead of silently returning an incomplete total.
+If a nonempty bucket with both timestamps repeats byte for byte, the CLI stops without reporting ambiguous totals.
 Missing amounts, values, or currencies also fail instead of becoming zero.
 Missing or unknown result types fail; unrelated new fields are ignored.
 Repeated report fields fail, including repeated `data`, `amount`, or `value` keys.

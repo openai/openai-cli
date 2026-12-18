@@ -623,3 +623,42 @@ func TestDebugMiddleware(t *testing.T) {
 		require.NotContains(t, logBuf.String(), bodyContent)
 	})
 }
+
+func TestRequestHeaderValuesUseCredentialPolicy(t *testing.T) {
+	t.Parallel()
+	logger := NewRequestLogger("X-Private")
+	logger.ContainsCredential = func(value string) bool {
+		return ReflectsValue(value, []string{"synthetic-configured", "key"})
+	}
+	req := httptest.NewRequest(http.MethodGet, "/models", nil)
+	req.Header = http.Header{
+		"Authorization": {"Bearer synthetic-token"},
+		"X-Private":     {"synthetic-private"},
+		"Openai-Beta":   {"safe-value", "prefix-synthetic-token", "synthetic-configured", "synthetic-private"},
+		"openai-beta":   {"\tkey ", "monkey", "synthetic\nconfigured"},
+		"Content-Type":  {"application/json"},
+	}
+	original := req.Header.Clone()
+
+	got, err := logger.redactRequest(req)
+	require.NoError(t, err)
+	require.Equal(t, original, req.Header)
+	require.Equal(t, []string{"safe-value", redactedPlaceholder, redactedPlaceholder, redactedPlaceholder}, got.Header["Openai-Beta"])
+	require.Equal(t, []string{redactedPlaceholder, "monkey", redactedPlaceholder}, got.Header["openai-beta"])
+	require.Equal(t, "application/json", got.Header.Get("Content-Type"))
+	require.Equal(t, "Bearer "+redactedPlaceholder, got.Header.Get("Authorization"))
+}
+
+func TestRequestHostUsesCredentialPolicy(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{"", "synthetic-host.invalid"} {
+		req := httptest.NewRequest(http.MethodGet, "https://synthetic-host.invalid/resource", nil)
+		req.Host = host
+		req.Header.Set("X-Private", "synthetic-host")
+		got, err := NewRequestLogger("X-Private").redactRequest(req)
+		require.NoError(t, err)
+		require.Equal(t, redactedPlaceholder, got.Host)
+		require.Equal(t, host, req.Host)
+		require.Equal(t, "synthetic-host.invalid", req.URL.Host)
+	}
+}
