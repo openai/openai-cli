@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -28,6 +29,11 @@ func UnmarshalSingleDocument(ctx context.Context, data []byte, v any) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// The YAML lexer replaces malformed bytes with U+FFFD. Reject them
+	// before tokenization, just as the JSON and explicit file paths do.
+	if !utf8.Valid(data) {
+		return errors.New("invalid UTF-8 in YAML input")
 	}
 	// The YAML stream decoder skips empty documents, so count syntax nodes as
 	// UnmarshalRequestObject does, including leading and trailing empty documents.
