@@ -29,6 +29,9 @@ type imagePickerNativeTransfer struct {
 	frame        map[int]imagePickerNativeRow
 	ready        map[int]bool
 	transient    map[imagePickerNativeRow]string
+	tmuxUploads  []tmuxUpload
+	tmuxFallback bool
+	tmuxStarted  bool
 }
 
 type imagePickerNativeWritten struct{ transfer *imagePickerNativeTransfer }
@@ -39,13 +42,14 @@ func (w *imagePickerWorkspace) startNativeTransfer(ctx context.Context, parts, k
 		context: ctx, cancel: cancel, replace: make(chan struct{}, 1), done: make(chan struct{}),
 		index: w.selected, size: w.konsoleViewport, keys: keys, placements: placements,
 		frame: maps.Clone(w.nativeFrame), ready: maps.Clone(w.nativeReady), transient: maps.Clone(w.nativeTransient),
-		inlineColumn: inlineColumn, expanded: w.expanded,
+		inlineColumn: inlineColumn, expanded: w.expanded, tmuxUploads: w.tmuxUploads,
 	}
 	if inlineColumn != 0 {
 		transfer.size = interactiveImageSize{width: w.width, height: w.height}
 		transfer.scrollOffset = w.itermScrollOffset()
 	}
 	w.nativeTransfer = transfer
+	w.tmuxUploads = nil
 	out, send := w.out, w.send
 	write := func() {
 		transfer.replaced, transfer.err = writeImagePickerNativeTransfer(transfer, out, parts)
@@ -73,6 +77,25 @@ func writeImagePickerNativeTransfer(transfer *imagePickerNativeTransfer, out *os
 		defer cancel()
 		err = errors.Join(err, terminalimage.WriteControl(ctx, out, "\x00\x1b\\"))
 	}()
+	if len(transfer.tmuxUploads) > 0 {
+		// The client and pane setting can change while the gallery is open.
+		if !tmuxPreview(transfer.context, out) {
+			transfer.tmuxFallback = true
+			return true, nil
+		}
+		transfer.tmuxStarted = true
+		for _, upload := range transfer.tmuxUploads {
+			if err := upload.image.Upload(transfer.context, out, upload.png); err != nil {
+				return false, err
+			}
+		}
+		// A hidden pane can lose passthrough midway through an upload.
+		if !tmuxPreview(transfer.context, out) {
+			transfer.tmuxFallback = true
+			return true, nil
+		}
+		return false, terminalimage.WriteControl(transfer.context, out, parts[0])
+	}
 	for _, part := range parts {
 		for len(part) > 0 {
 			if err := transfer.context.Err(); err != nil {
@@ -115,6 +138,12 @@ func (w *imagePickerWorkspace) finishNativeTransfer(transfer *imagePickerNativeT
 	if canceled {
 		err = withoutInteractiveImageCancellation(err)
 	}
+	if transfer.tmuxStarted {
+		w.tmuxInterrupted = transfer.tmuxFallback
+	}
+	if transfer.tmuxFallback && !canceled {
+		w.fallbackTmuxImages()
+	}
 	if err != nil || canceled || transfer.replaced {
 		w.nativePainted = nil
 		if transfer.inlineColumn != 0 {
@@ -124,6 +153,9 @@ func (w *imagePickerWorkspace) finishNativeTransfer(transfer *imagePickerNativeT
 			w.painted = nil
 		}
 		return err
+	}
+	if len(transfer.tmuxUploads) > 0 {
+		w.tmuxImages = w.tmuxFrame
 	}
 	w.painted, w.nativePainted = transfer.keys, transfer.placements
 	if transfer.inlineColumn != 0 {

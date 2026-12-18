@@ -159,6 +159,10 @@ func writePreviewStripe(ctx context.Context, out io.Writer, img image.Image, pro
 
 func writeKittyFramesRows(ctx context.Context, out io.Writer, encoded *bytes.Buffer, columns, rows int) (err error) {
 	options := (&kitty.Options{Action: kitty.TransmitAndPut, Transmission: kitty.Direct, Format: kitty.PNG, Quite: 2, Columns: columns, Rows: rows, DoNotMoveCursor: rows > 0}).Options()
+	return writeKittyChunks(ctx, out, encoded.Bytes(), options)
+}
+
+func writeKittyChunks[T []byte | string](ctx context.Context, out io.Writer, encoded T, options []string) (err error) {
 	destination := contextWriter{ctx, out}
 	incomplete := false
 	defer func() {
@@ -173,7 +177,7 @@ func writeKittyFramesRows(ctx context.Context, out io.Writer, encoded *bytes.Buf
 		}
 	}()
 	first := true
-	for encoded.Len() > 0 {
+	for len(encoded) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -191,10 +195,12 @@ func writeKittyFramesRows(ctx context.Context, out io.Writer, encoded *bytes.Buf
 				return errors.New("Kitty frame options exceed the transport budget")
 			}
 		}
-		data := encoded.Next(rawChunk)
+		nbytes := min(len(encoded), rawChunk)
+		data := encoded[:nbytes]
+		encoded = encoded[nbytes:]
 		payload := make([]byte, base64.StdEncoding.EncodedLen(len(data)))
-		base64.StdEncoding.Encode(payload, data)
-		if encoded.Len() > 0 {
+		base64.StdEncoding.Encode(payload, []byte(data))
+		if len(encoded) > 0 {
 			opts = append(opts, "m=1")
 		} else {
 			opts = append(opts, "m=0")
@@ -202,7 +208,7 @@ func writeKittyFramesRows(ctx context.Context, out io.Writer, encoded *bytes.Buf
 		frame := ansi.KittyGraphics(payload, opts...)
 		n, writeErr := io.WriteString(destination, frame)
 		if n > 0 {
-			incomplete = n < len(frame) || encoded.Len() > 0
+			incomplete = n < len(frame) || len(encoded) > 0
 		}
 		if writeErr != nil {
 			if n > 0 && n < len(frame) {

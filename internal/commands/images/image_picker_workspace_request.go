@@ -161,7 +161,7 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 			w.selected = len(w.images) - 1
 			w.galleryJump = true
 		}
-		if msg.itermBounds.Empty() {
+		if msg.regionBounds.Empty() {
 			w.stageNativeRows(len(w.images)-1, false, msg.columns, msg.rows)
 		}
 		draw(true)
@@ -178,7 +178,7 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 				if len(msg.rows) == 1 {
 					w.nativeTransient = map[imagePickerNativeRow]string{msg.placement: msg.rows[0]}
 				} else {
-					w.invalidateITermImage(msg.index)
+					w.invalidateRegionImage(msg.index)
 				}
 				draw(false)
 				return true, nil

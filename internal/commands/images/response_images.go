@@ -68,8 +68,7 @@ func ConfigureResponseSaving(root *cli.Command, diagnosticsAllowed func(context.
 					saver.mode = "off"
 				}
 				saver.protocol = imageProgressProtocol(saver.mode, true, os.Getenv)
-				switch saver.protocol {
-				case "kitty", "iterm-auto", "iterm-konsole":
+				if needsNativeImageOutput(saver.protocol) {
 					var closeOutput func() error
 					ctx, closeOutput = terminalimage.PrepareNativeImageOutput(ctx, saver.diagnostics)
 					defer func() { result = errors.Join(result, closeOutput()) }()

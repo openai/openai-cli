@@ -69,11 +69,19 @@ func PrepareNativeImageOutput(ctx context.Context, out io.Writer) (context.Conte
 // Only a directly owned worker with kernel-default SIGINT writes graphics.
 // Terminal modes, user descriptor flags and parent signal handlers are unchanged.
 func writeKittyOutput(ctx context.Context, out io.Writer, write func(io.Writer) error) (err error) {
+	return writeKittyJob(ctx, out, write, "\x00\x1b\\\x1b_Gq=2,m=0;\x1b\\")
+}
+
+func writeTmuxOutput(ctx context.Context, out io.Writer, write func(io.Writer) error) error {
+	return writeKittyJob(ctx, out, write, "\x00\x1b\\"+TmuxFinishUpload())
+}
+
+func writeKittyJob(ctx context.Context, out io.Writer, write func(io.Writer) error, reset string) error {
 	job := byte('J')
 	if runtime.GOOS == "darwin" {
 		job = 'K'
 	}
-	return writeNativeImageOutput(ctx, out, write, "\x00\x1b\\\x1b_Gq=2,m=0;\x1b\\", job)
+	return writeNativeImageOutput(ctx, out, write, reset, job)
 }
 
 func writeITermOutput(ctx context.Context, out io.Writer, write func(io.Writer) error) error {

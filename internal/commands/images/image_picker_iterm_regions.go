@@ -26,7 +26,7 @@ func imagePickerITermFrame(content string, width int) string {
 	return ansi.SetModeAutoWrap + terminal.InlineFrame(content, width) + ansi.RestoreCursor
 }
 
-// A region identifies the source rows visible together in one iTerm2 placement.
+// A region identifies the source rows visible together in one placement.
 type imagePickerRegion struct{ first, rows int }
 
 func (row imagePickerNativeRow) payloadKey() imagePickerNativeRow {
@@ -36,44 +36,48 @@ func (row imagePickerNativeRow) payloadKey() imagePickerNativeRow {
 	return row
 }
 
-func imagePickerITermRows(bounds image.Rectangle, columns int, size interactiveImageSize) int {
+func imagePickerRegionRows(bounds image.Rectangle, columns int, size interactiveImageSize, protocol string) int {
 	if columns < 1 {
 		return 0
 	}
 	height := int64(bounds.Dy()) * int64(columns) * int64(size.cellWidth)
 	width := int64(bounds.Dx()) * int64(size.cellHeight)
-	return max(1, int((height+width-1)/width))
+	rows := max(1, int((height+width-1)/width))
+	if protocol == "tmux" {
+		return min(rows, terminalimage.TmuxMaxRows)
+	}
+	return rows
 }
 
 // Retain logical rows for scrolling. A resize refits from validated source
 // dimensions; pixel preparation stays outside the event loop.
-func (w *imagePickerWorkspace) fitITermImages(m *imagePicker) {
+func (w *imagePickerWorkspace) fitRegionImages(m *imagePicker) {
 	cw, ch := terminalimage.CellSize(w.out.Fd())
 	size := interactiveImageSize{m.width, m.height, cw, ch}
-	if size != w.itermViewport {
+	if size != w.regionViewport {
 		for index := range w.images {
-			w.fitITermImage(index, size)
+			w.fitRegionImage(index, size)
 		}
-		w.itermViewport = size
+		w.regionViewport = size
 	}
 	if w.expanded && len(w.images) > 0 && (w.expandedIndex != w.selected || w.expandedSize != size) {
-		bounds := w.images[w.selected].itermBounds
+		bounds := w.images[w.selected].regionBounds
 		if !bounds.Empty() {
 			w.expandedIndex, w.expandedSize = w.selected, size
 			w.expandedColumns = savedImagePreviewColumns(bounds, size.width-5, size.height-2, cw, ch)
-			w.expandedNativeRows = imagePickerITermRows(bounds, w.expandedColumns, size)
+			w.expandedNativeRows = imagePickerRegionRows(bounds, w.expandedColumns, size, w.images[w.selected].protocol)
 			w.expandedRows = nil
 			w.discardNativeGeometry(w.selected, true, w.expandedColumns, w.expandedNativeRows)
 		}
 	}
 }
 
-func (w *imagePickerWorkspace) fitITermImage(index int, size interactiveImageSize) {
+func (w *imagePickerWorkspace) fitRegionImage(index int, size interactiveImageSize) {
 	entry := &w.images[index]
-	if entry.itermBounds.Empty() {
+	if entry.regionBounds.Empty() {
 		return
 	}
-	columns := imagePickerInlinePreviewColumns(entry.itermBounds, size, entry.protocol)
+	columns := imagePickerInlinePreviewColumns(entry.regionBounds, size, entry.protocol)
 	if _, wide := imageStudioLayout(size.width, size.height); !wide && size.width >= 40 && size.height >= 12 {
 		// The stacked gallery scrolls. Preserve its prepared width when changing
 		// layouts, even if only a few source rows fit below the editor.
@@ -83,7 +87,7 @@ func (w *imagePickerWorkspace) fitITermImage(index int, size interactiveImageSiz
 		// A never-fitted image must retain zero columns: forcing even one
 		// column can turn an extreme aspect ratio into millions of gallery rows.
 	}
-	count := imagePickerITermRows(entry.itermBounds, columns, size)
+	count := imagePickerRegionRows(entry.regionBounds, columns, size, entry.protocol)
 	if entry.columns != columns || entry.nativeRows != count {
 		entry.columns, entry.nativeRows = columns, count
 		w.discardNativeGeometry(index, false, columns, count)
@@ -95,14 +99,22 @@ func (w *imagePickerWorkspace) fitITermImage(index int, size interactiveImageSiz
 	}
 }
 
-func prepareITermPlacement(ctx context.Context, entry imagePickerWorkspaceImage, key imagePickerNativeRow) (imagePickerExpandedRows, error) {
+func encodeImageRegion(ctx context.Context, payload *strings.Builder, img image.Image, protocol string, columns, count int, region imagePickerRegion) error {
+	if protocol == "tmux" {
+		// The placeholder coordinates select the visible region in tmux.
+		return terminalimage.EncodeTmuxImage(ctx, payload, img)
+	}
+	return terminalimage.WriteITermRegion(ctx, payload, img, columns, count, region.first, region.rows)
+}
+
+func prepareImageRegion(ctx context.Context, entry imagePickerWorkspaceImage, key imagePickerNativeRow) (imagePickerExpandedRows, error) {
 	result := imagePickerExpandedRows{placement: key}
 	img, err := terminalimage.ReadSavedMatching(ctx, entry.file.Path, entry.file.SHA256)
 	if err != nil {
 		return result, nil // An unavailable or replaced saved file cannot supply a new crop.
 	}
 	var payload strings.Builder
-	err = terminalimage.WriteITermRegion(ctx, &payload, img, key.columns, key.count, key.region.first, key.region.rows)
+	err = encodeImageRegion(ctx, &payload, img, entry.protocol, key.columns, key.count, key.region)
 	if err == nil {
 		result.rows = []string{payload.String()}
 	}
@@ -118,7 +130,7 @@ func (w *imagePickerWorkspace) groupITermRegions(lines []string, column int, rep
 	height := len(lines)
 	for top := 0; top < height; top++ {
 		first, ok := w.nativeFrame[top]
-		if !ok || w.images[first.image].itermBounds.Empty() {
+		if !ok || w.images[first.image].regionBounds.Empty() {
 			continue
 		}
 		end := top + 1
@@ -175,9 +187,9 @@ func (w *imagePickerWorkspace) itermPlacementParts(text string, height, column i
 	return parts
 }
 
-func (w *imagePickerWorkspace) invalidateITermImage(index int) {
+func (w *imagePickerWorkspace) invalidateRegionImage(index int) {
 	entry := &w.images[index]
-	entry.itermBounds, entry.columns, entry.nativeRows = image.Rectangle{}, 0, 0
+	entry.regionBounds, entry.columns, entry.nativeRows = image.Rectangle{}, 0, 0
 	entry.rows = []string{"Preview unavailable. Open the saved file; no need to generate again."}
 	w.discardNativeGeometry(index, false, 0, 0)
 	w.discardNativeGeometry(index, true, 0, 0)

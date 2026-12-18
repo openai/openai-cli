@@ -74,6 +74,9 @@ func (p *imageOutputPlan) displayEncodedProgress(ctx context.Context, encoded gj
 		return warn(unavailableMessage)
 	}
 	if protocol == "blocks" {
+		if tmuxPreview(ctx, file) {
+			return false, displayTmuxImage(ctx, file, img, columns, cellWidth, cellHeight)
+		}
 		if err := readable.WriteText(clioutput.Writer{Context: ctx, Sink: out}, "Inline preview (color approximation):"); err != nil {
 			return false, err
 		}

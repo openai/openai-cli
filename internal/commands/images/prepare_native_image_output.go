@@ -24,7 +24,7 @@ func prepareNativeImageOutput(ctx context.Context, command *cli.Command) (contex
 	}
 	out := imageCommandWriter(command)
 	protocol := savedImageProtocol(command.String("inline"), cliterminal.IsWriterTerminal(out), os.Getenv)
-	if protocol != "kitty" && protocol != "iterm-auto" && protocol != "iterm-konsole" {
+	if !needsNativeImageOutput(protocol) {
 		return skip()
 	}
 	return terminalimage.PrepareNativeImageOutput(ctx, out)

@@ -87,7 +87,7 @@ func TestImagePickerITermGroupsOnlyAdjacentVisibleRows(t *testing.T) {
 	m, w := browserForTest(t, 120, 32)
 	w.iterm = true
 	entry := recoverySavedImage(t)
-	entry.protocol, entry.itermBounds = "iterm", image.Rect(0, 0, 32, 32)
+	entry.protocol, entry.regionBounds = "iterm", image.Rect(0, 0, 32, 32)
 	w.images = []imagePickerWorkspaceImage{entry}
 	first := imagePickerNativeRow{image: 0, row: 2, columns: 8, count: 6}
 	w.nativeFrame = map[int]imagePickerNativeRow{}
@@ -98,7 +98,7 @@ func TestImagePickerITermGroupsOnlyAdjacentVisibleRows(t *testing.T) {
 		w.nativeFrame[5+i] = row
 	}
 	first.region = imagePickerRegion{first: 2, rows: 3}
-	prepared, err := prepareITermPlacement(t.Context(), entry, first)
+	prepared, err := prepareImageRegion(t.Context(), entry, first)
 	require.NoError(t, err)
 	require.Len(t, prepared.rows, 1)
 	w.nativeTransient = map[imagePickerNativeRow]string{first: prepared.rows[0]}
@@ -122,10 +122,10 @@ func TestImagePickerITermGroupsOnlyAdjacentVisibleRows(t *testing.T) {
 	require.Contains(t, lines[5], "Preparing preview…")
 
 	require.NoError(t, os.WriteFile(entry.file.Path, []byte("replacement"), 0600))
-	changed, err := prepareITermPlacement(t.Context(), entry, first)
+	changed, err := prepareImageRegion(t.Context(), entry, first)
 	require.NoError(t, err)
 	require.Empty(t, changed.rows)
-	w.invalidateITermImage(0)
+	w.invalidateRegionImage(0)
 	require.Empty(t, w.nativeCache)
 	require.Contains(t, w.images[0].rows[0], "Preview unavailable")
 }
@@ -134,12 +134,12 @@ func TestImagePickerITermPaintReservesCellsBeforeAttachment(t *testing.T) {
 	m, w := browserForTest(t, 120, 32)
 	w.iterm = true
 	entry := recoverySavedImage(t)
-	entry.protocol, entry.itermBounds = "iterm", image.Rect(0, 0, 32, 32)
+	entry.protocol, entry.regionBounds = "iterm", image.Rect(0, 0, 32, 32)
 	size := interactiveImageSize{m.width, m.height, 1, 2}
-	entry.columns = imagePickerInlinePreviewColumns(entry.itermBounds, size, "iterm")
-	entry.nativeRows = imagePickerITermRows(entry.itermBounds, entry.columns, size)
+	entry.columns = imagePickerInlinePreviewColumns(entry.regionBounds, size, "iterm")
+	entry.nativeRows = imagePickerRegionRows(entry.regionBounds, entry.columns, size, entry.protocol)
 	key := imagePickerNativeRow{columns: entry.columns, count: entry.nativeRows, region: imagePickerRegion{rows: entry.nativeRows}}
-	prepared, err := prepareITermPlacement(t.Context(), entry, key)
+	prepared, err := prepareImageRegion(t.Context(), entry, key)
 	require.NoError(t, err)
 	entry.rows = prepared.rows
 	w.appendImage(entry)

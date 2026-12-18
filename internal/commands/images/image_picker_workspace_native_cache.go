@@ -110,7 +110,10 @@ func (w *imagePickerWorkspace) storeNativeRow(row imagePickerNativeRow, text str
 }
 
 func (w *imagePickerWorkspace) nativeViewRow(row imagePickerNativeRow, screenRow int) string {
-	if w.iterm && !w.images[row.image].itermBounds.Empty() {
+	if w.tmuxImages != nil && w.images[row.image].protocol == "tmux" {
+		return w.tmuxRow(row, screenRow)
+	}
+	if w.iterm && !w.images[row.image].regionBounds.Empty() {
 		// Layout only reserves cells. Resolve the visible source rectangle after clipping.
 		w.nativeFrame[screenRow] = row
 		return ""
@@ -132,7 +135,7 @@ func (w *imagePickerWorkspace) nativeViewRow(row imagePickerNativeRow, screenRow
 func (w *imagePickerWorkspace) studioNativeRow(row imagePickerNativeRow, y int, prefix, suffix string) string {
 	text := w.nativeViewRow(row, y)
 	w.nativeChrome[y] = imagePickerStudioNativeChrome{prefix, suffix}
-	if w.nativeReady[y] {
+	if w.nativeReady[y] && w.nativeFrame[y].region.rows == 0 {
 		return prefix + suffix // Attach the payload only when this row needs a new placement.
 	}
 	return prefix + text + suffix
@@ -175,9 +178,14 @@ func (w *imagePickerWorkspace) retainNativeFrame() {
 	}
 	for y := 0; y < len(w.painted); y++ {
 		row, ok := w.nativeFrame[y]
-		if !ok || !w.nativeReady[y] || (row.region.rows > 0 && row.row != row.region.first) {
+		if !ok || !w.nativeReady[y] {
 			continue
 		}
+		row = row.payloadKey()
+		if !visible[row] {
+			continue
+		}
+		visible[row] = false
 		text, ok := w.nativePayload(row)
 		if !ok || len(text) > imagePickerNativeCacheBytes {
 			continue
@@ -190,7 +198,9 @@ func (w *imagePickerWorkspace) retainNativeFrame() {
 				if key == row {
 					continue
 				}
-				if !found || visible[oldest] && !visible[key] || visible[oldest] == visible[key] && payload.used < w.nativeCache[oldest].used {
+				_, currentVisible := visible[key]
+				_, oldestVisible := visible[oldest]
+				if !found || oldestVisible && !currentVisible || oldestVisible == currentVisible && payload.used < w.nativeCache[oldest].used {
 					oldest, found = key, true
 				}
 			}

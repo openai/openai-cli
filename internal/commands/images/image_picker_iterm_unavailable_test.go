@@ -29,14 +29,14 @@ func TestImagePickerITermUnavailableGallery(t *testing.T) {
 			require.Equal(t, image.Rect(0, 0, 1, height), decoded.Bounds())
 			m, w := browserForTest(t, 80, 24)
 			w.iterm = true
-			w.itermViewport = interactiveImageSize{80, 24, 1, 2}
-			columns := imagePickerInlinePreviewColumns(decoded.Bounds(), w.itermViewport, "iterm")
+			w.regionViewport = interactiveImageSize{80, 24, 1, 2}
+			columns := imagePickerInlinePreviewColumns(decoded.Bounds(), w.regionViewport, "iterm")
 			require.Zero(t, columns)
 			// This is the arrival state produced by saved() when columns == 0.
-			w.appendImage(imagePickerWorkspaceImage{file: saved[0], protocol: "iterm", itermBounds: decoded.Bounds(), columns: columns, rows: []string{"Preview unavailable. Open the saved file; no need to generate again."}})
+			w.appendImage(imagePickerWorkspaceImage{file: saved[0], protocol: "iterm", regionBounds: decoded.Bounds(), columns: columns, rows: []string{"Preview unavailable. Open the saved file; no need to generate again."}})
 			for _, size := range []interactiveImageSize{{80, 24, 1, 2}, {80, 24, 1, 2}, {120, 40, 1, 2}, {80, 24, 1, 2}} {
 				m.width, m.height = size.width, size.height
-				w.fitITermImage(0, size)
+				w.fitRegionImage(0, size)
 				require.Zero(t, w.images[0].columns)
 				require.Zero(t, w.images[0].nativeRows)
 				require.Equal(t, &size, w.images[0].unavailableSize)
@@ -51,12 +51,12 @@ func TestImagePickerITermUnavailableGallery(t *testing.T) {
 
 func TestImagePickerITermStackedGalleryPreservesPreparedWidth(t *testing.T) {
 	m, w := browserForTest(t, 80, 24)
-	w.itermViewport = interactiveImageSize{80, 24, 1, 2}
+	w.regionViewport = interactiveImageSize{80, 24, 1, 2}
 	w.appendImage(imagePickerWorkspaceImage{
-		protocol: "iterm", itermBounds: image.Rect(0, 0, 32, 32), columns: 32,
+		protocol: "iterm", regionBounds: image.Rect(0, 0, 32, 32), columns: 32,
 	})
 	for range 2 {
-		w.fitITermImage(0, w.itermViewport)
+		w.fitRegionImage(0, w.regionViewport)
 		require.Equal(t, 32, w.images[0].columns)
 		require.Equal(t, 16, w.images[0].nativeRows)
 		require.Nil(t, w.images[0].unavailableSize)

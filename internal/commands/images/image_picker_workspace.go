@@ -74,6 +74,9 @@ type imagePickerWorkspace struct {
 	iterm, konsole, konsoleScreen             bool
 	konsoleViewport                           interactiveImageSize
 	nativeTransfer                            *imagePickerNativeTransfer
+	tmuxImages, tmuxFrame                     map[imagePickerNativeRow]terminalimage.TmuxImage
+	tmuxUploads                               []tmuxUpload
+	tmuxInterrupted                           bool
 	transferWorkers                           sync.WaitGroup
 	mouse                                     imagePickerMouseModes
 	expandedRows                              []string
@@ -97,7 +100,7 @@ type imagePickerWorkspace struct {
 	previewReload                             bool
 	previewColumns                            int
 	previewRegion                             imagePickerNativeRow
-	itermViewport                             interactiveImageSize
+	regionViewport                            interactiveImageSize
 	previewErrorMu                            sync.Mutex
 	previewError                              error
 	prepareRows                               func(context.Context, *os.File, image.Image, string, int) ([]string, string, error)
@@ -127,6 +130,9 @@ func (w *imagePickerWorkspace) saved(ctx context.Context, files []imageoutput.Sa
 
 func (w *imagePickerWorkspace) restoreSaved(ctx context.Context, files []imageoutput.SavedImage, mode string) error {
 	selectedProtocol := savedImageProtocol(mode, true, os.Getenv)
+	if selectedProtocol == "blocks" && tmuxPreview(ctx, w.out) {
+		selectedProtocol = "tmux"
+	}
 	if selectedProtocol == "font" {
 		// Retain the gallery for the whole batch. Expanded and resized previews
 		// wait outside the input loop instead of competing for its file lock.
@@ -160,14 +166,14 @@ func (w *imagePickerWorkspace) restoreSaved(ctx context.Context, files []imageou
 		}
 		columns := imagePickerInlinePreviewColumns(img.Bounds(), size, protocol)
 		var rows []string
-		var itermBounds image.Rectangle
+		var regionBounds image.Rectangle
 		var nativeRows int
-		if w.iterm && protocol == "iterm" {
-			itermBounds = img.Bounds()
+		if w.iterm && protocol == "iterm" || protocol == "tmux" {
+			regionBounds = img.Bounds()
 			if columns > 0 {
-				nativeRows = imagePickerITermRows(itermBounds, columns, size)
+				nativeRows = imagePickerRegionRows(regionBounds, columns, size, protocol)
 				var payload strings.Builder
-				err = terminalimage.WriteITermRegion(ctx, &payload, img, columns, nativeRows, 0, nativeRows)
+				err = encodeImageRegion(ctx, &payload, img, protocol, columns, nativeRows, imagePickerRegion{rows: nativeRows})
 				rows = []string{payload.String()}
 			}
 		} else if columns > 0 {
@@ -192,7 +198,7 @@ func (w *imagePickerWorkspace) restoreSaved(ctx context.Context, files []imageou
 			}
 		}
 		g, _ := imageStudioLayout(size.width, size.height)
-		entry := imagePickerWorkspaceImage{file: file, protocol: protocol, rows: rows, columns: columns, preparedRows: g.previewRows, itermBounds: itermBounds, nativeRows: nativeRows}
+		entry := imagePickerWorkspaceImage{file: file, protocol: protocol, rows: rows, columns: columns, preparedRows: g.previewRows, regionBounds: regionBounds, nativeRows: nativeRows}
 		if columns < 1 {
 			entry.unavailableSize = &size
 		}
@@ -303,8 +309,12 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 		w.studio = nil
 	}
 	w.width, w.height = width, height
-	if w.iterm {
-		w.fitITermImages(m)
+	if w.tmuxImages != nil {
+		w.tmuxFrame = make(map[imagePickerNativeRow]terminalimage.TmuxImage)
+		w.tmuxUploads = nil
+	}
+	if w.iterm || w.tmuxImages != nil {
+		w.fitRegionImages(m)
 	}
 	w.nativeFrame = make(map[int]imagePickerNativeRow)
 	w.nativeReady = make(map[int]bool)
@@ -331,6 +341,9 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 	}
 	keys, placements := w.nativePaintKeys(lines, repaint)
 	var output strings.Builder
+	if w.tmuxImages != nil {
+		w.retireTmuxImages(&output)
+	}
 	if !w.started {
 		// The frame separates its title from the shell's prompt mark. Only
 		// unframed layouts need another logical line before their title.
@@ -420,6 +433,9 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 		output.WriteString(ansi.CursorHorizontalAbsolute(cursor.X + 1))
 		output.WriteString(ansi.SetCursorStyle(5) + ansi.SetModeTextCursorEnable)
 	}
+	if len(w.tmuxUploads) > 0 {
+		return w.startNativeTransfer(ctx, []string{output.String()}, keys, placements, column)
+	}
 	if transferImage {
 		return w.startNativeTransfer(ctx, append(parts, output.String()), keys, placements, column)
 	}
@@ -434,6 +450,7 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 		w.failedColumn, w.failedRows = column, len(lines)
 		return err
 	}
+	w.tmuxImages = w.tmuxFrame
 	w.nativeColumn = column
 	w.painted, w.nativePainted = keys, placements
 	w.retainNativeFrame()
@@ -493,6 +510,11 @@ func (w *imagePickerWorkspace) close() error {
 	}
 	w.started = false
 	var output strings.Builder
+	if w.tmuxInterrupted {
+		output.WriteString(terminalimage.TmuxFinishUpload())
+	}
+	w.tmuxFrame = nil
+	w.retireTmuxImages(&output)
 	w.clearGraphics(&output)
 	output.WriteString(ansi.RestoreCursor)
 	output.WriteString(cliterminal.InlineFrame("", w.width))
