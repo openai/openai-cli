@@ -12,6 +12,9 @@ The supported names are `o200k_base`, `cl100k_base`, `r50k_base`, and `p50k_base
 `p50k_base` adds ranks 50257 through 50280 for runs of spaces.
 Initialization verifies that its special-token gap at 50256 remains absent.
 It then processes exact reference pre-tokenizer matches incrementally.
+For all-ASCII input, the standard Go regexp engine matches the same ordered alternatives with ASCII character classes.
+The final whitespace rule uses a byte scan to leave one space before the next non-space when the run has at least two bytes.
+Any non-ASCII byte selects the full Unicode 16 matcher for the entire input.
 Exact ranked pieces need no BPE construction.
 Short unranked pieces use pkoukk/tiktoken-go v0.1.8 with an anchored match-all pattern.
 Long unranked pieces use the same byte-pair ranks with a minimum tree that selects the leftmost pair on ties.
