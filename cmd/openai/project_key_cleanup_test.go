@@ -132,6 +132,31 @@ func TestMainProjectKeyCleanupRequiresScopeAndConfirmation(t *testing.T) {
 	assert.Zero(t, requests.Load())
 }
 
+func TestMainKeyCleanupDryRunOnlyOnce(t *testing.T) {
+	for _, route := range []string{
+		"org keys cleanup --project-id proj_example",
+		"admin admin-api-keys cleanup --organization org_demo",
+		"admin organization admin-api-keys cleanup --organization org_demo",
+		"admin:organization:admin-api-keys cleanup --organization org_demo",
+	} {
+		t.Run(route, func(t *testing.T) {
+			offline := projectSetupServer(t, nil, "")
+			args := append(strings.Fields(route), "--unused-before", "2020-01-01", "--key-id", "key_a")
+			for _, flags := range []string{
+				"--apply --yes --dry-run --dry-run=false",
+				"--apply --yes --dry-run=false --dry-run",
+				"--dry-run=false --apply --yes -dry-run=false",
+				"-dry-run=true --dry-run",
+			} {
+				got := runOrgCommand(t, offline, append(args, strings.Fields(flags)...)...)
+				assert.NotZero(t, got.code, flags)
+				assert.Empty(t, got.stdout, flags)
+				assert.Contains(t, got.stderr, "dry-run", flags)
+			}
+		})
+	}
+}
+
 func TestMainProjectKeyCleanupIncompleteInventory(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "GET", r.Method)
