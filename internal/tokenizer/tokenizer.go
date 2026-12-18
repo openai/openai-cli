@@ -44,7 +44,7 @@ type Result struct {
 
 // Encode treats special-token markers as ordinary text and preserves input bytes.
 // It does not normalize Unicode, strip a BOM, or modify whitespace.
-// Calls are synchronous. The dependency does not expose context cancellation.
+// Calls are synchronous. The preview worker handles cancellation.
 func Encode(text, encoding string, inspect bool) (Result, error) {
 	if len(text) > MaxInputBytes {
 		return Result{}, errors.New("tokenizer input exceeds the 1 MiB limit")
@@ -88,6 +88,10 @@ func (e *textEncoding) encode(text, name string, inspect bool) (Result, error) {
 		piece := match.String()
 		if id, ranked := e.ranks[piece]; ranked {
 			if !yield(id) {
+				return Result{}, errors.New("tokenizer could not preserve input bytes")
+			}
+		} else if len(piece) >= longPieceBytes {
+			if !e.mergeLongPiece(piece, yield) {
 				return Result{}, errors.New("tokenizer could not preserve input bytes")
 			}
 		} else {

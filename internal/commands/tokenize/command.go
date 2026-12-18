@@ -69,7 +69,7 @@ func tokenizerInputCommand(name string, inspect bool) *cli.Command {
 		Metadata:           map[string]any{"local-help-full": help},
 		Description: "Choose --text or --file, or pipe UTF-8 text through stdin. " +
 			"Explicit input leaves piped stdin unread. --text and --file cannot be combined. " +
-			"Input is limited to 1 MiB. Long unbroken text can take minutes; Ctrl+C stops the command. " +
+			"Input is limited to 1 MiB. Press Ctrl+C to stop the command. " +
 			"Whitespace, BOM, final newlines, and Unicode normalization are preserved. " +
 			"Special-token spellings are ordinary text. Invalid UTF-8 is rejected. " +
 			"Supports --format auto, text, or json. Inspect always includes lossless hexadecimal token bytes. " +

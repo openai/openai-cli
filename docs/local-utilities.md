@@ -155,7 +155,7 @@ Compiler upgrades do not change those rules.
 Legacy encodings preserve their case-sensitive contractions and distinct whitespace tokens.
 
 The input limit is 1 MiB.
-Long unbroken text can take minutes; Ctrl+C stops the process.
+Press Ctrl+C to stop the process.
 The tokenizer processes the complete input because arbitrary chunking can change token boundaries.
 This local limit does not change API request or response limits.
 
@@ -298,7 +298,8 @@ The temporary-file example preserves an existing result when tokenization fails.
 ## Tokenizer dependencies
 
 The tokenizer reads embedded OpenAI vocabularies through `github.com/tiktoken-go/tokenizer`.
-It uses `github.com/pkoukk/tiktoken-go v0.1.8` for ordinary BPE encoding with fixed Unicode 16 rules.
+Fixed Unicode 16 rules split the input into pieces before byte-pair encoding.
+Short pieces use `github.com/pkoukk/tiktoken-go v0.1.8`. Long pieces use an indexed tree to select the same merges efficiently.
 Each encoding initializes once, and both counting and inspection validate every returned byte against the input.
 The CLI never downloads vocabulary data during execution.
 Dependency and Unicode updates must retain reference checks across supported Go versions.
