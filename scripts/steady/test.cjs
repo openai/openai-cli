@@ -116,15 +116,33 @@ async function main() {
     paths['/page' + index] = jsonGet({ schema: { type: 'object', properties, required: Object.keys(properties) } });
   }
   const input = path.join(temporary, 'input.json');
-  fs.writeFileSync(input, JSON.stringify({
-    openapi: '3.0.3', info: { title: 'Synthetic test', version: '1' },
-    paths,
-  }));
-  const generated = spawnSync(binary, ['run', '--no-code-cache', '--cached-only', '--frozen', '--config',
-    path.join(source, 'deno.json'), '--allow-read=' + input, path.join(__dirname, 'list-fixtures.mjs'), input],
-  { env: { ...process.env, DENO_DIR: deps, DENO_EMIT_CACHE_MODE: 'disable' }, encoding: 'utf8' });
-  assert.equal(generated.status, 0, generated.stderr);
-  fs.writeFileSync(path.join(temporary, spec), generated.stdout);
+  function withFixtures(paths) {
+    fs.writeFileSync(input, JSON.stringify({
+      openapi: '3.0.3', info: { title: 'Synthetic test', version: '1' }, paths,
+    }));
+    const generated = spawnSync(binary, ['run', '--no-code-cache', '--cached-only', '--frozen', '--config',
+      path.join(source, 'deno.json'), '--allow-read=' + input, path.join(__dirname, 'list-fixtures.mjs'), input],
+    { env: { ...process.env, DENO_DIR: deps, DENO_EMIT_CACHE_MODE: 'disable' }, encoding: 'utf8' });
+    assert.equal(generated.status, 0, generated.stderr);
+    return JSON.parse(generated.stdout);
+  }
+
+  const binaryMedia = { schema: { type: 'string', format: 'binary' } };
+  function speech(media) {
+    const content = { 'application/octet-stream': binaryMedia, 'text/event-stream': media };
+    return { post: { responses: { 200: { description: 'OK', content } } } };
+  }
+  paths['/audio/speech'] = speech({ schema: { type: 'object' } });
+  const generated = withFixtures(paths);
+  const content = generated.paths['/audio/speech'].post.responses[200].content;
+  assert.deepEqual(content['application/octet-stream'], binaryMedia);
+  assert.deepEqual(content['text/event-stream'].example.map(({ data }) => data.type),
+    ['speech.audio.delta', 'speech.audio.done']);
+  for (const media of [{ example: 'custom' }, { examples: { custom: { value: 'existing' } } }]) {
+    const explicit = { '/audio/speech': speech(media) };
+    assert.deepEqual(withFixtures(explicit).paths, explicit);
+  }
+  fs.writeFileSync(path.join(temporary, spec), JSON.stringify(generated));
   const listener = net.createServer();
   await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
   const port = listener.address().port;

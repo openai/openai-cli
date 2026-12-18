@@ -104,9 +104,12 @@ func TestMainSpeechStreamContentType(t *testing.T) {
 				var body struct {
 					Format string `json:"stream_format"`
 				}
-				want := "sse"
+				want, accept := "sse", "text/event-stream"
 				if tc.flag == "audio" {
-					want = "audio"
+					want, accept = "audio", "application/octet-stream"
+				}
+				if r.Header.Get("Accept") != accept {
+					t.Error("speech Accept header did not match the selected format")
 				}
 				if r.Method != http.MethodPost || r.URL.Path != "/audio/speech" || json.NewDecoder(r.Body).Decode(&body) != nil || body.Format != want {
 					t.Error("incorrect speech request")
@@ -136,6 +139,35 @@ func TestMainSpeechStreamContentType(t *testing.T) {
 			require.Equal(t, 1, got.code)
 			require.Contains(t, decodeMainStructuredError(t, "json", got.stderr)["message"], "text/event-stream")
 			require.NotContains(t, got.stderr, "private-marker")
+		})
+	}
+}
+
+func TestMainSpeechStreamAcceptOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, inherited, literal, want string
+	}{
+		{"environment", "application/env", "", "application/env"},
+		{"flag", "", "application/flag", "application/flag"},
+		{"flag overrides environment", "application/env", "application/flag", "application/flag"},
+		{"explicit binary", "", "application/octet-stream", "application/octet-stream"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, `{}`)
+			args := []string{"audio", "speak", "--model", "fake-audio-model", "--voice", "alloy", "--input", "sample", "--stream-format", "sse", "--output", "-"}
+			if tc.literal != "" {
+				args = append(args, "--header", "accept: "+tc.literal)
+			}
+			var env []string
+			if tc.inherited != "" {
+				env = []string{"OPENAI_CUSTOM_HEADERS=ACCEPT: " + tc.inherited}
+			}
+			got := runShellFileCommand(t, server, nil, env, args...)
+			require.Equal(t, []string{tc.want}, globalFlagsOneRequest(t, requests).header.Values("Accept"))
+			// A caller override does not make a JSON response a speech stream.
+			require.Equal(t, 1, got.code)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, "text/event-stream")
 		})
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/audiohistory"
 	clioutput "github.com/openai/openai-cli/internal/output"
+	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/openai/openai-go/v4/realtime"
@@ -41,6 +42,11 @@ func SpeechModelOptions(body []byte, modelFromFile bool, options []option.Reques
 	}
 	if model != realtimeSpeechModel {
 		if gjson.GetBytes(body, "stream_format").Str == "sse" {
+			// Speech.New defaults to application/octet-stream. Negotiate events
+			// unless the caller set Accept via the environment or a later --header.
+			if requestconfig.EnvironmentHeaders(os.Getenv("OPENAI_CUSTOM_HEADERS")).Values("Accept") == nil {
+				options = append([]option.RequestOption{option.WithHeader("Accept", "text/event-stream")}, options...)
+			}
 			options = append(options, option.WithMiddleware(expectSpeechEvents))
 		}
 		return options, nil
