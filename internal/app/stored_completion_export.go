@@ -64,6 +64,11 @@ func configureStoredCompletions(root *cli.Command) {
 		if query, ok := flag.(requestflag.InRequest); ok && query.GetQueryPath() != "" {
 			if metadata, ok := flag.(*requestflag.Flag[map[string]any]); ok && metadata.Name == "metadata" {
 				metadata.Usage = `Filter with one object, for example --metadata '{"run":"demo"}'. Do not repeat this flag. Use up to 16 string pairs. Keys allow 64 characters and values allow 512.`
+				// A blank operand or a discarded second document could clear the
+				// metadata filter, even when overriding a restrictive request file.
+				exportMetadata := *metadata
+				exportMetadata.RequireDocument = true
+				flag = &exportMetadata
 			}
 			// List help rewrites its page size to describe interactive browsing.
 			if limit, ok := flag.(*requestflag.Flag[int64]); ok && limit.Name == "limit" {

@@ -18,6 +18,16 @@ import (
 // discarding extra YAML documents. Both permit scalars, arrays and empty input.
 // Parser diagnostics must not expose input contents.
 func UnmarshalSingleDocument(ctx context.Context, data []byte, v any) error {
+	err := unmarshalRequiredDocument(ctx, data, v)
+	if err == errEmptyDocument {
+		return nil
+	}
+	return err
+}
+
+var errEmptyDocument = errors.New("expected a nonempty YAML document")
+
+func unmarshalRequiredDocument(ctx context.Context, data []byte, v any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -74,7 +84,7 @@ func unmarshalSingleYAML(ctx context.Context, data []byte, v any) error {
 		return errors.New("expected a single YAML/JSON document")
 	}
 	if body == nil {
-		return nil
+		return errEmptyDocument
 	}
 	// Decode the node we already validated. A second stream decoder would
 	// buffer the same input and build another full syntax tree.
