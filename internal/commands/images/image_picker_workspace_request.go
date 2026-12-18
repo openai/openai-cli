@@ -88,6 +88,11 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 		}
 	}
 	switch msg := msg.(type) {
+	case tmuxClientCheck:
+		if p.workspace.changedTmuxClient(msg) {
+			draw(false)
+		}
+		return true, p.workspace.watchTmuxClient()
 	case imagePickerNativeWritten:
 		if err := p.workspace.finishNativeTransfer(msg.transfer); err != nil {
 			p.err = errors.Join(p.err, imagePickerDisplayFailure(err))
@@ -100,7 +105,7 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 		if p.workspace.context == nil || p.workspace.context.Err() == nil {
 			draw(true)
 		}
-		return true, nil
+		return true, p.workspace.watchTmuxClient()
 	case imagePickerPreviewFailure:
 		p.err = errors.Join(p.err, msg.err)
 		p.output.cancel()

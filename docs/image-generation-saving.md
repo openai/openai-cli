@@ -369,6 +369,7 @@ or open a new tab. Earlier previews and saved originals are retained.
 In a local tmux pane on macOS or Linux, the CLI can send full-resolution previews to Ghostty.
 The pane needs color, UTF-8, one attached Ghostty client, a visible unlinked window and enabled passthrough.
 The CLI uses color blocks in copy mode or when another pane fills the window.
+After reattaching, allow a moment for the gallery to resend the preview to the new Ghostty client.
 Switching windows or resizing during transfer can interrupt a preview. Retry the saved file if this happens.
 The CLI never changes tmux settings. To retry a saved image in a trusted pane, run these commands.
 

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi/kitty"
 	"github.com/openai/openai-cli/internal/terminalimage"
 )
 
@@ -72,6 +74,7 @@ func (state *tmuxState) upload(ctx context.Context, out *os.File, view terminali
 
 type tmuxState struct {
 	pane    string
+	client  string
 	written uint64
 }
 
@@ -116,7 +119,7 @@ func tmuxPreviewState(ctx context.Context, out *os.File) tmuxState {
 	defer cancel()
 	const format = "#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} " +
 		"#{pane_in_mode} #{window_zoomed_flag} #{pane_active} #{allow-passthrough}|" +
-		"#{client_pid}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}"
+		"#{client_pid}/#{client_created}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}"
 	cmd := exec.CommandContext(ctx, "tmux", "display-message", "-p", "-t", pane, format)
 	cmd.Env = []string{"TMUX=" + os.Getenv("TMUX"), "LC_ALL=C"}
 	cmd.WaitDelay = 50 * time.Millisecond
@@ -126,15 +129,30 @@ func tmuxPreviewState(ctx context.Context, out *os.File) tmuxState {
 		return tmuxState{}
 	}
 	state, count, ok := strings.Cut(strings.TrimSpace(string(reply)), "|")
-	if !ok || !tmuxGhosttyPane(out, state) {
+	if !ok {
 		return tmuxState{}
 	}
 	identity, written, ok := strings.Cut(count, "|")
-	n, err := strconv.ParseUint(written, 10, 64)
-	if !ok || err != nil {
+	client, _, _ := strings.Cut(identity, ":")
+	pid, _, _ := strings.Cut(client, "/")
+	if !ok || pid == "" || strings.Trim(pid, "0123456789") != "" {
 		return tmuxState{}
 	}
-	return tmuxState{pane: state + "|" + identity, written: n}
+	// Wait through detachment, hidden panes and copy mode. A visible but
+	// incompatible client (including a shared session) needs color blocks.
+	fields := strings.Fields(state)
+	if len(fields) != 10 || fields[3] == "0" || fields[4] == "0" || fields[6] != "0" ||
+		fields[7] == "1" && fields[8] == "0" {
+		return tmuxState{}
+	}
+	if !tmuxGhosttyPane(out, state) {
+		return tmuxState{client: client}
+	}
+	n, err := strconv.ParseUint(written, 10, 64)
+	if err != nil {
+		return tmuxState{}
+	}
+	return tmuxState{pane: state + "|" + identity, client: client, written: n}
 }
 
 // A single format line contains only a device name and capability fields.
@@ -173,6 +191,61 @@ type tmuxUpload struct {
 	key   imagePickerNativeRow
 	image terminalimage.TmuxImage
 	png   string
+}
+
+// tmux keeps the pane's text across a detach. The terminal that received
+// the PNG owns the image IDs, even when the next client has the same size.
+func (w *imagePickerWorkspace) forgetTmuxClient() {
+	clear(w.tmuxImages)
+	w.tmuxClient, w.tmuxFrame, w.tmuxInterrupted = "", nil, false
+	w.nativePainted, w.nativeColumn = nil, 0
+}
+
+// Only frames that send graphics, cached cells or deletions need a client
+// check in the transfer worker. Editing the prompt does not start a process.
+func (w *imagePickerWorkspace) writesTmuxImages(frame string) bool {
+	return len(w.tmuxUploads) > 0 || len(w.tmuxImages) > 0 &&
+		(len(w.tmuxImages) != len(w.tmuxFrame) || strings.ContainsRune(frame, kitty.Placeholder))
+}
+
+type tmuxClientCheck struct {
+	owner string
+	state tmuxState
+}
+
+// A same-size reattach sends no resize event. Keep at most one asynchronous
+// check outstanding while the gallery has visible placements.
+func (w *imagePickerWorkspace) watchTmuxClient() tea.Cmd {
+	if w.context == nil || w.tmuxWatch != nil || w.tmuxClient == "" || len(w.tmuxImages) == 0 || w.nativeTransfer != nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(w.context)
+	w.tmuxWatch = cancel
+	owner, out := w.tmuxClient, w.out
+	return func() tea.Msg {
+		defer cancel()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(1500 * time.Millisecond):
+			return tmuxClientCheck{owner, tmuxPreviewState(ctx, out)}
+		}
+	}
+}
+
+func (w *imagePickerWorkspace) changedTmuxClient(check tmuxClientCheck) bool {
+	w.tmuxWatch = nil
+	if w.nativeTransfer != nil || check.owner != w.tmuxClient || check.state.client == "" {
+		return false
+	}
+	if check.state.client == check.owner && check.state.pane != "" {
+		return false
+	}
+	w.forgetTmuxClient()
+	if check.state.pane == "" {
+		w.fallbackTmuxImages()
+	}
+	return true
 }
 
 // Keep a placement only while it is visible. Scrolling moves ordinary cells.

@@ -76,6 +76,8 @@ type imagePickerWorkspace struct {
 	nativeTransfer                            *imagePickerNativeTransfer
 	tmuxImages, tmuxFrame                     map[imagePickerNativeRow]terminalimage.TmuxImage
 	tmuxUploads                               []tmuxUpload
+	tmuxClient                                string
+	tmuxWatch                                 context.CancelFunc
 	tmuxInterrupted                           bool
 	transferWorkers                           sync.WaitGroup
 	mouse                                     imagePickerMouseModes
@@ -433,7 +435,7 @@ func (w *imagePickerWorkspace) draw(m *imagePicker, profile colorprofile.Profile
 		output.WriteString(ansi.CursorHorizontalAbsolute(cursor.X + 1))
 		output.WriteString(ansi.SetCursorStyle(5) + ansi.SetModeTextCursorEnable)
 	}
-	if len(w.tmuxUploads) > 0 {
+	if w.writesTmuxImages(output.String()) {
 		return w.startNativeTransfer(ctx, []string{output.String()}, keys, placements, column)
 	}
 	if transferImage {
@@ -481,6 +483,9 @@ func imagePickerDeleteGraphics(column int) string {
 }
 
 func (w *imagePickerWorkspace) close() error {
+	if w.tmuxWatch != nil {
+		w.tmuxWatch()
+	}
 	if w.history != nil && w.history.cancel != nil {
 		w.history.cancel()
 	}
@@ -501,6 +506,12 @@ func (w *imagePickerWorkspace) close() error {
 	ctx := w.context
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if w.started && w.tmuxClient != "" {
+		state := tmuxPreviewState(context.WithoutCancel(ctx), w.out)
+		if state.client != w.tmuxClient || state.pane == "" {
+			w.forgetTmuxClient()
+		}
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 250*time.Millisecond)
 	defer cancel()

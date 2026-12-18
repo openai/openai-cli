@@ -42,31 +42,96 @@ func TestTmuxPreviewDetectsAttachedClient(t *testing.T) {
 	installProbe(t, `
 [ "$TMUX" = synthetic ] && [ -z "$OPENAI_API_KEY" ] || exit 1
 [ "$1 $2 $3 $4" = "display-message -p -t %17" ] || exit 1
-[ "$5" = '#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} #{pane_in_mode} #{window_zoomed_flag} #{pane_active} #{allow-passthrough}|#{client_pid}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}' ] || exit 1
-echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
+[ "$5" = '#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} #{pane_in_mode} #{window_zoomed_flag} #{pane_active} #{allow-passthrough}|#{client_pid}/#{client_created}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}' ] || exit 1
+echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321/42:120x28:0:0|1024'
 `)
-	out, err := os.Open(os.DevNull)
+	out, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	require.NoError(t, err)
 	defer out.Close()
 	require.True(t, needsNativeImageOutput(savedImageProtocol("auto", true, os.Getenv)))
 	require.False(t, needsNativeImageOutput(savedImageProtocol("off", true, os.Getenv)))
-	require.NotEmpty(t, tmuxPreviewState(t.Context(), out))
+	original := tmuxPreviewState(t.Context(), out)
+	require.Equal(t, "321/42", original.client)
+	require.NotEmpty(t, original.pane)
 	t.Setenv("SSH_TTY", "/dev/pts/5")
 	require.Empty(t, tmuxPreviewState(t.Context(), out))
 	t.Setenv("SSH_TTY", "")
+	t.Run("same-size reattach", func(t *testing.T) {
+		_, w := browserForTest(t, 120, 28)
+		w.out, w.context = out, t.Context()
+		key := imagePickerNativeRow{columns: 4, count: 2, region: imagePickerRegion{rows: 2}}
+		entry := recoverySavedImage(t)
+		entry.protocol, entry.regionBounds = "tmux", image.Rect(0, 0, 32, 32)
+		prepared, err := prepareImageRegion(t.Context(), entry, key)
+		require.NoError(t, err)
+		entry.columns, entry.nativeRows, entry.rows = key.columns, key.count, prepared.rows
+		w.appendImage(entry)
+		frame := func() string {
+			w.nativeFrame = make(map[int]imagePickerNativeRow)
+			w.nativeReady = make(map[int]bool)
+			w.tmuxFrame = make(map[imagePickerNativeRow]terminalimage.TmuxImage)
+			text := w.nativeViewRow(key, 0)
+			var deletes strings.Builder
+			w.retireTmuxImages(&deletes)
+			require.Empty(t, deletes.String())
+			require.True(t, w.writesTmuxImages(text))
+			return text
+		}
+		send := func(text string) {
+			require.NoError(t, w.startNativeTransfer(t.Context(), []string{text}, []string{key.identity()}, w.nativeFrame, 5))
+		}
+		send(frame())
+		require.Equal(t, original.client, w.tmuxClient)
+		first := w.tmuxImages[key]
+		require.NotZero(t, first.ID)
+		require.False(t, w.writesTmuxImages("editor only"))
+		require.False(t, w.changedTmuxClient(tmuxClientCheck{original.client, tmuxState{}}), "detached")
+		require.False(t, w.changedTmuxClient(tmuxClientCheck{original.client, original}))
+		cached := frame()
+		require.Empty(t, w.tmuxUploads)
+		installProbe(t, "echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|987/43:120x28:0:0|1024'")
+		send(cached)
+		require.Empty(t, w.tmuxImages, "a cached-only frame must recheck its owner")
+		require.Empty(t, w.nativePainted)
+		require.Zero(t, w.nativeColumn)
+		replacement := frame()
+		require.Len(t, w.tmuxUploads, 1)
+		require.NotEqual(t, first.ID, w.tmuxUploads[0].image.ID)
+		require.Equal(t, prepared.rows[0], w.tmuxUploads[0].png)
+		send(replacement)
+		require.Equal(t, "987/43", w.tmuxClient)
+		require.False(t, w.changedTmuxClient(tmuxClientCheck{original.client, original}), "late check")
+		require.True(t, w.changedTmuxClient(tmuxClientCheck{w.tmuxClient, original}), "idle reattach")
+		require.Empty(t, w.tmuxImages)
+		installProbe(t, "echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321/42:120x28:0:0|2048'")
+		send(frame())
+		require.Equal(t, original.client, w.tmuxClient)
+		watch := w.watchTmuxClient()
+		require.NotNil(t, watch)
+		require.Nil(t, w.watchTmuxClient(), "one pending probe per gallery")
+		w.tmuxWatch()
+		require.Nil(t, watch())
+		installProbe(t, "echo '/dev/null xterm-ghostty 1 2 2 0 0 0 1 on|321/42:120x28:0:0|2048'")
+		shared := tmuxPreviewState(t.Context(), out)
+		require.Equal(t, original.client, shared.client)
+		require.Empty(t, shared.pane)
+		installProbe(t, "echo '/dev/null xterm-256color 1 1 1 0 0 0 1 on|654/44:120x28:0:0|0'")
+		other := tmuxPreviewState(t.Context(), out)
+		require.True(t, w.changedTmuxClient(tmuxClientCheck{w.tmuxClient, other}))
+		require.Empty(t, w.tmuxImages)
+		require.Equal(t, "blocks", w.images[0].protocol)
+		require.Nil(t, w.watchTmuxClient())
+	})
 	t.Run("window switch during transfer", func(t *testing.T) {
 		installProbe(t, `
 if [ -f "$0.second" ]; then
-  echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0,1:0|2048'
+  echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321/42:120x28:0,1:0|2048'
 else
   if [ -f "$0.first" ]; then : > "$0.second"; else : > "$0.first"; fi
-  echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
+  echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321/42:120x28:0:0|1024'
 fi
 `)
-		sink, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-		require.NoError(t, err)
-		defer sink.Close()
-		shown, err := tryDisplayTmuxImage(t.Context(), sink, image.NewRGBA(image.Rect(0, 0, 8, 8)), 4, 8, 16)
+		shown, err := tryDisplayTmuxImage(t.Context(), out, image.NewRGBA(image.Rect(0, 0, 8, 8)), 4, 8, 16)
 		require.NoError(t, err)
 		require.FileExists(t, filepath.Join(dir, "tmux.second"))
 		require.False(t, shown, "the caller must render color blocks instead of placeholders")
