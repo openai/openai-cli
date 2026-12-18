@@ -1,9 +1,14 @@
 package reporting
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/openai/openai-cli/internal/jsonview"
+	"github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/terminal"
 )
 
 // DateRange displays both included days. The API end is exclusive.
@@ -47,4 +52,21 @@ func GroupLabel(value string) string {
 		return strconv.Quote(value)
 	}
 	return value
+}
+
+// WriteJSON escapes display controls on terminals while preserving the JSON
+// encoder's original output for files and pipelines.
+func WriteJSON(out output.Writer, report any) error {
+	if !terminal.IsWriterTerminal(out.Sink) {
+		return json.NewEncoder(out).Encode(report)
+	}
+	var encoded strings.Builder
+	if err := json.NewEncoder(&encoded).Encode(report); err != nil {
+		return err
+	}
+	if err := out.Context.Err(); err != nil {
+		return err
+	}
+	_, err := out.WriteString(jsonview.EscapeTerminalJSON(encoded.String()))
+	return err
 }
