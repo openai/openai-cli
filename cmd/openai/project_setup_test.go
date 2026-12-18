@@ -410,6 +410,39 @@ func TestMainProjectSetupDoesNotRetryUncertainFirstInvite(t *testing.T) {
 	require.Contains(t, got.stderr, "No matching pending invitation")
 }
 
+func TestMainProjectSetupDryRunOnlyOnce(t *testing.T) {
+	for _, route := range []string{"projects setup", "org projects bootstrap"} {
+		t.Run(route, func(t *testing.T) {
+			args := append(strings.Fields(route), "--name", "Demo", "--email", "alex@example.test", "--yes")
+			offline := projectSetupServer(t, nil, "")
+			for _, flags := range [][]string{
+				{"--dry-run", "--dry-run=false"},
+				{"--dry-run=false", "--dry-run"},
+				{"-dry-run=true", "--dry-run"},
+				{"--dry-run=false", "-dry-run=false"},
+			} {
+				got := runOrgCommand(t, offline, append(args, flags...)...)
+				require.NotZero(t, got.code, flags)
+				require.Empty(t, got.stdout, flags)
+				require.Contains(t, got.stderr, "dry-run", flags)
+			}
+
+			preview := runOrgCommand(t, offline, append(args, "--dry-run")...)
+			require.Zero(t, preview.code, preview.stderr)
+			var plan struct {
+				DryRun bool `json:"dry_run"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(preview.stdout), &plan))
+			require.True(t, plan.DryRun)
+
+			server := projectSetupServer(t, projectSetupSteps(), "Bearer "+setupAdminKey)
+			applied := runOrgCommand(t, server, append(args, "--dry-run=false")...)
+			require.Zero(t, applied.code, applied.stderr)
+			require.Contains(t, applied.stdout, "proj_created")
+		})
+	}
+}
+
 func TestMainProjectSetupDryRunAndInvalidChoices(t *testing.T) {
 	server := projectSetupServer(t, nil, "")
 	got := runProjectSetup(t, server, t.TempDir(), "", "--name", "Demo", "--email", "alex@example.test", "--invite", "--dry-run", "--format", "json")
