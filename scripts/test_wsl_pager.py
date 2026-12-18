@@ -863,6 +863,75 @@ class DownloadRetryTests(unittest.TestCase):
                 self.assertEqual(opener.open.call_args_list[1].args[0], pilot.IMAGE_FALLBACK_URL)
                 sleep.assert_called_once_with(1)
 
+    class TimedResponse(Response):
+        def __init__(self, clock, *chunks):
+            super().__init__()
+            self.clock, self.chunks = clock, iter(chunks)
+
+        def read1(self, _size):
+            self.clock[0], chunk = next(self.chunks)
+            return chunk
+
+    def test_slow_mirror_retries_before_the_shared_deadline(self):
+        data = b"verified"
+        for headers in ({}, {"Content-Length": "388975696"}):
+            with self.subTest(headers=headers):
+                self.path.unlink(missing_ok=True)
+                clock = [0.0]
+                first = self.TimedResponse(clock, *((t, b"x") for t in range(5, 471, 5)))
+                first.headers = headers
+                second = self.TimedResponse(clock, (65, data), (66, b""))
+                opener = Mock()
+                opener.open.side_effect = [first, second]
+                attempts = []
+                with patch.object(pilot.urllib.request, "build_opener", return_value=opener), \
+                        patch.object(pilot.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(pilot.time, "sleep") as sleep, \
+                        patch.object(pilot, "IMAGE_SHA256", hashlib.sha256(data).hexdigest()):
+                    self.assertEqual(pilot.download_image(self.path, 1000, attempts), len(data))
+                self.assertEqual([call.args[0] for call in opener.open.call_args_list],
+                                 [pilot.IMAGE_URL, pilot.IMAGE_FALLBACK_URL])
+                self.assertTrue(first.closed and second.closed)
+                self.assertEqual(attempts[0]["outcome"], "slow_mirror")
+                self.assertEqual(attempts[0]["elapsed_seconds"], 60)
+                self.assertEqual(attempts[0]["bytes_read"], 12)
+                sleep.assert_called_once_with(1)
+                self.assertEqual(self.path.read_bytes(), data)
+
+    def test_slow_complete_mirror_response_still_fails_checksum(self):
+        clock = [0.0]
+        response = self.TimedResponse(clock, (60, b"bad"), (61, b""))
+        response.headers = {"Content-Length": "3"}
+        opener = Mock()
+        opener.open.return_value = response
+        with patch.object(pilot.urllib.request, "build_opener", return_value=opener), \
+                patch.object(pilot.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(pilot.time, "sleep") as sleep, \
+                self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+            pilot.download_image(self.path, 470)
+        opener.open.assert_called_once()
+        sleep.assert_not_called()
+        self.assertTrue(response.closed)
+
+    def test_mirror_keeps_on_pace_or_late_progress(self):
+        data = b"x" * 470
+        for elapsed, size in ((59, 1), (60, 60), (230, 270), (300, 290)):
+            with self.subTest(elapsed=elapsed, size=size):
+                self.path.unlink(missing_ok=True)
+                clock = [0.0]
+                response = self.TimedResponse(clock, (elapsed, data[:size]), (400, data[size:]), (401, b""))
+                opener = Mock()
+                opener.open.return_value = response
+                with patch.object(pilot.urllib.request, "build_opener", return_value=opener), \
+                        patch.object(pilot.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(pilot.time, "sleep") as sleep, \
+                        patch.object(pilot, "IMAGE_BYTES", len(data)), \
+                        patch.object(pilot, "IMAGE_SHA256", hashlib.sha256(data).hexdigest()):
+                    self.assertEqual(pilot.download_image(self.path, 470), len(data))
+                opener.open.assert_called_once()
+                sleep.assert_not_called()
+                self.assertEqual(self.path.read_bytes(), data)
+
     def test_fallback_must_match_the_same_checksum(self):
         opener = Mock()
         opener.open.side_effect = [TimeoutError(), self.Response(b"wrong image")]
