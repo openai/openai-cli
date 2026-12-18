@@ -35,7 +35,7 @@ type FiniteJSONListOptions struct {
 // WriteFiniteJSONList frames a finite source as one JSON array without collecting
 // the complete result. The caller retains ownership of the source.
 func WriteFiniteJSONList[T any](source jsonview.Iterator[T], opts FiniteJSONListOptions) error {
-	iter := NewIterator(&finiteJSONSource[T]{source: source}, opts.IteratorOptions)
+	iter := NewIterator(ValidateListItems(source), opts.IteratorOptions)
 	list := &finiteJSONList{iter: iter, opts: opts}
 	if file, ok := opts.Stdout.(*os.File); ok && file == os.Stdout {
 		if opts.Terminal {
@@ -49,6 +49,15 @@ func WriteFiniteJSONList[T any](source jsonview.Iterator[T], opts FiniteJSONList
 		return StreamToStdout(func(out *os.File) error { return list.write(out) })
 	}
 	return list.write(opts.Stdout)
+}
+
+// ValidateListItems checks raw SDK records lazily, before a projection can
+// expose malformed bytes. Preserve earlier items and the caller's item limit.
+func ValidateListItems[T any](source jsonview.Iterator[T]) jsonview.Iterator[T] {
+	if _, checked := source.(*finiteJSONSource[T]); checked {
+		return source
+	}
+	return &finiteJSONSource[T]{source: source}
 }
 
 // Validate RawJSON before the shared iterator's permissive parser can discard a
