@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -88,4 +89,63 @@ func TestMainInvalidJSONBeforeImageSaving(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	require.Empty(t, entries)
+}
+
+func TestMainInvalidJSONBeforeSummary(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, method string
+		args               []string
+	}{
+		{"truncated model", `{"id":"model_synthetic","object":"model","created":17`, "GET", []string{"models", "retrieve", "model_fixture"}},
+		{"missing comma", `{"id":"model_synthetic","object":"model" "created":17}`, "GET", []string{"models", "retrieve", "model_fixture"}},
+		{"project read", strings.TrimSuffix(projectLifecycleActive, "}"), "GET", []string{"admin", "projects", "retrieve", "proj_requested"}},
+		{"project update", strings.TrimSuffix(projectLifecycleActive, "}"), "POST", []string{"admin", "projects", "update", "proj_requested", "--name", "Requested name"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, flags := range [][]string{nil, {"--format", "text", "--transform", "@this"}} {
+				server, requests := globalFlagsServer(t, tc.body)
+				args := append([]string{"openai"}, flags...)
+				got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), append(args, tc.args...)...)
+				require.Equal(t, tc.method, globalFlagsOneRequest(t, requests).method)
+				require.Equal(t, 1, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "invalid JSON")
+				for _, marker := range []string{"proj_returned", "Returned name", "model_synthetic", resourceSummaryHint} {
+					require.NotContains(t, got.stderr, marker)
+				}
+			}
+		})
+	}
+}
+
+func TestMainInvalidJSONBeforeUploadReceipt(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "fixture.txt")
+	payload := []byte("synthetic upload")
+	require.NoError(t, os.WriteFile(file, payload, 0600))
+	server, requests := filesWorkflowUploadServerWithResponse(t, filepath.Base(file), payload, http.StatusOK, filesWorkflowMetadata+"{}")
+	got := runReadableCommand(t, server, "files", "upload", file, "--purpose", "user_data")
+	require.EqualValues(t, 1, requests.Load())
+	require.Equal(t, 1, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "invalid JSON")
+	require.NotContains(t, got.stderr, filesWorkflowID)
+	require.NotContains(t, got.stderr, "Uploaded ")
+}
+
+func TestMainCredentialWriteInvalidJSON(t *testing.T) {
+	for _, route := range [][]string{
+		{"projects", "service-accounts"},
+		{"admin:organization:projects:service-accounts"},
+	} {
+		server, requests := globalFlagsServer(t, `{"id":"sa_demo","api_key":{"value":"private-marker"}} false`)
+		args := append([]string{"openai"}, route...)
+		args = append(args, "create", "--project-id", "proj_fixture", "--name", "Example", "--format-error", "text")
+		got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
+		require.Equal(t, http.MethodPost, globalFlagsOneRequest(t, requests).method)
+		require.Equal(t, 1, got.code)
+		require.Empty(t, got.stdout)
+		require.Contains(t, got.stderr, "Check the key or service-account inventory")
+		require.NotContains(t, got.stderr, "private-marker")
+		require.NotContains(t, got.stderr, "Retry this read command")
+	}
 }

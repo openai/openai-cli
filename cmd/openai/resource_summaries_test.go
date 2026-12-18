@@ -232,8 +232,6 @@ func TestMainResourceSummaryUnknownFieldsAndShapesFallBack(t *testing.T) {
 		body  string
 		local bool
 	}{
-		{`{"id":"model_synthetic","object":"model","created":17`, false},
-		{`{"id":"model_synthetic","object":"model" "created":17}`, false},
 		{`{"id":"model_synthetic","object":"model","created":17,"future_field":null}`, true},
 		{`{"id":"model_synthetic","object":"model","created":17,"future_field":{"note":"retained"}}`, true},
 		{`{"id":"model_synthetic","object":"model","created":17,"created":18}`, false},

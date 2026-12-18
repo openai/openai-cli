@@ -296,6 +296,19 @@ func assertAdminKeyCreateFailure(t *testing.T, result mainDispatchResult, exit i
 	}
 }
 
+func TestMainAdminKeyCreateRejectsInvalidJSON(t *testing.T) {
+	for _, body := range []string{
+		strings.TrimSuffix(fixtureAdminCreateResponse, "}"),
+		strings.Replace(fixtureAdminCreateResponse, "Synthetic key name", "Synthetic\xff", 1),
+	} {
+		server, requests := globalFlagsServer(t, body)
+		result := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server),
+			"openai", "--format", "json", "admin", "admin-api-keys", "create", "--name", "Synthetic", "--secret-output", "stdout")
+		assertAdminKeyCreateFailure(t, result, 1, "invalid_response", "unknown", http.StatusOK)
+		globalFlagsOneRequest(t, requests)
+	}
+}
+
 func TestMainAdminKeyCreateTreatsMissingCreatedKeyAsUnknown(t *testing.T) {
 	server, requests := globalFlagsServer(t, `{"error":{"message":"The created key could not be found."}}`, http.StatusNotFound)
 	result := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server),

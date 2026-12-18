@@ -4,14 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/commands/audio"
+	transformers "github.com/openai/openai-cli/internal/output/transform"
 	"github.com/openai/openai-go/v4/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -81,6 +82,8 @@ func (r *responseBoundsReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+var errInvalidResponseJSON = errors.New("The API returned invalid JSON. Check the request status before trying again.")
+
 func validateResponseJSON(res gjson.Result, opts ShowJSONOpts) error {
 	if opts.Context == nil || opts.OutputKind != OutputResponse {
 		return nil
@@ -109,10 +112,18 @@ func validateResponseJSON(res gjson.Result, opts ShowJSONOpts) error {
 	if _, ok := audio.TextResult(opts.Context, opts.Operation, opts.OutputKind); ok {
 		return nil
 	}
-	if err := validateSpendMutationResponse(res, opts); err != nil {
-		return err
+	// Preserve operation-specific recovery without letting a projection
+	// print an incomplete result or disclose a response field.
+	if transformers.KeyInventoryResource(transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}) != "" {
+		return transformers.ErrInvalidKeyInventoryResponse
 	}
-	return &commands.LocalError{Message: "The API returned invalid JSON. Check the request status before trying again."}
+	if isSpendMutationResponse(opts) {
+		if err := validateSpendMutationResponse(res, opts); err != nil {
+			return err
+		}
+		return &spendMutationResponseError{cause: errInvalidResponseJSON}
+	}
+	return errInvalidResponseJSON
 }
 
 func validResponseValue(ctx context.Context, raw string) bool {
