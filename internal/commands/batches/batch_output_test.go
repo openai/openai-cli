@@ -291,7 +291,7 @@ func TestBatchCancellationDiagnosticWriter(t *testing.T) {
 				released := make(chan struct{})
 				timer := time.AfterFunc(350*time.Millisecond, func() {
 					defer close(released)
-					if err := os.Mkdir(filepath.Join(dir, "ready"), 0700); err != nil {
+					if err := os.Mkdir("ready", 0700); err != nil {
 						t.Error(err)
 					}
 				})
