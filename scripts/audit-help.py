@@ -19,6 +19,10 @@ catalog = json.loads(catalog_path.read_text())
 output_path.mkdir(parents=True, exist_ok=True)
 
 
+# A placeholder can contain spaces inside quotes or commas within a word.
+flag_label = re.compile(r"""(--?[^=,\s]+)(?:=(?:'[^']*'|"[^"]*"|\S*[^,\s]))?""")
+
+
 def reference_names(text, sections):
     """Only count labels in reference rows, ignoring examples and prose."""
     flags, children = set(), set()
@@ -27,10 +31,13 @@ def reference_names(text, sections):
         if line and not line[0].isspace():
             section = line.removesuffix(":")
         elif section in {"FLAGS", "GLOBAL FLAGS"} and line.startswith(("  -", "    -")):
-            # A label may have a quoted placeholder containing spaces,
-            # as in --header='NAME: VALUE', -H='NAME: VALUE'.
-            for label in re.split(r", +(?=-)", line.lstrip()):
-                flags.add(label.split()[0].split("=", 1)[0])
+            # Only consecutive labels count. Prose can mention flags after commas.
+            labels = line.lstrip()
+            while match := flag_label.match(labels):
+                flags.add(match[1])
+                if not labels.startswith(", ", match.end()):
+                    break
+                labels = labels[match.end() + 1:].lstrip()
         elif section in sections and line.startswith("  ") and line[2:3].strip():
             children.add(line.split()[0])
     return flags, children
