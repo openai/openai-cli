@@ -142,7 +142,7 @@ func handleReport(parent context.Context, command *cli.Command, policies Options
 		names = []string{activityName}
 	}
 	err = withReportInterrupts(parent, func(ctx context.Context) error {
-		if err := collectActivities(ctx, client, options, names, dimension, &result); err != nil {
+		if err := collectActivities(ctx, client, options, names, dimension, command.Bool("debug"), &result); err != nil {
 			return err
 		}
 		secrets := request.ConfiguredCredentials(root, os.LookupEnv)
@@ -252,34 +252,85 @@ func reportFormat(command *cli.Command) (string, error) {
 	return "", &commands.LocalError{Message: "usage reports support --format auto, text, or json; use --export csv for CSV"}
 }
 
-func collectActivities(ctx context.Context, client openai.Client, options []option.RequestOption, names []string, dimension string, result *report) error {
-	for _, name := range names {
-		activity := activities[name]
-		summary := activityReport{Activity: name, Status: "complete", Rows: []transform.UsageRow{}}
-		if !activity.supportsGroup(result.GroupBy) {
-			summary.Status, summary.Reason = "unavailable", "grouping_not_supported"
-		} else {
-			rows, partial, err := readUsage(ctx, client, options, activity, dimension, result.StartTime, result.EndTime)
-			if err != nil {
-				reason := activityUnavailable(err)
-				if len(names) == 1 || reason == "" {
-					return reportReadFailure(name+" usage", err)
-				}
-				summary.Status, summary.Reason = "unavailable", reason
-			} else {
-				summary.Rows = rows
-				switch {
-				case partial:
-					summary.Status = "partial"
-				case len(rows) == 0:
-					summary.Status = "no_records"
-				}
-			}
+// Bound parallelism across activities. Each activity still follows its own
+// cursors serially and the SDK retains its retry and rate-limit policy.
+const maxConcurrentActivities = 3
+
+func collectActivities(parent context.Context, client openai.Client, options []option.RequestOption, names []string, dimension string, debug bool, result *report) error {
+	summaries := make([]activityReport, len(names))
+	pending := make(chan int, len(names))
+	for i, name := range names {
+		summaries[i] = activityReport{Activity: name, Status: "complete", Rows: []transform.UsageRow{}}
+		if !activities[name].supportsGroup(result.GroupBy) {
+			summaries[i].Status, summaries[i].Reason = "unavailable", "grouping_not_supported"
+			continue
 		}
-		result.Partial = result.Partial || summary.Status == "partial" || summary.Status == "unavailable"
-		result.Activities = append(result.Activities, summary)
+		pending <- i
 	}
-	return ctx.Err()
+	close(pending)
+
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	// Each index has a single owner. Never write output or combine partial
+	// statuses until all workers have stopped.
+	collect := func(i int) {
+		summary := &summaries[i]
+		name := summary.Activity
+		rows, partial, err := readUsage(ctx, client, options, activities[name], dimension, result.StartTime, result.EndTime)
+		if err != nil {
+			reason := activityUnavailable(err)
+			if len(names) == 1 || reason == "" {
+				cancel(reportReadFailure(name+" usage", err))
+				return
+			}
+			summary.Status, summary.Reason = "unavailable", reason
+			return
+		}
+		summary.Rows = rows
+		switch {
+		case partial:
+			summary.Status = "partial"
+		case len(rows) == 0:
+			summary.Status = "no_records"
+		}
+	}
+
+	// Authenticate with the first supported activity before starting other
+	// requests. A rejected key must still cause only one request.
+	if first, ok := <-pending; ok {
+		collect(first)
+	}
+	drain := func() {
+		for i := range pending {
+			if ctx.Err() != nil {
+				return
+			}
+			collect(i)
+		}
+	}
+	if debug || len(pending) < 2 {
+		// Keep request and response diagnostics together in debug output.
+		drain()
+	} else {
+		var workers sync.WaitGroup
+		for range min(maxConcurrentActivities, len(pending)) {
+			workers.Go(drain)
+		}
+		workers.Wait()
+	}
+	// A caller can attach a private cause to its context. Only propagate
+	// the standard cancellation error in that case.
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	for _, summary := range summaries {
+		result.Partial = result.Partial || summary.Status == "partial" || summary.Status == "unavailable"
+	}
+	result.Activities = summaries
+	return nil
 }
 
 func activityUnavailable(err error) string {
