@@ -467,7 +467,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	}
 	// Specialized writers recognize concrete single-response and local iterators.
 	// Their presentation-only wrapper has no cursor checks to run outside the browser.
-	if pager, ok := iter.(*listPageIterator[T]); ok && pager.history == nil && pager.err == nil {
+	if pager, ok := iter.(*listPageIterator[T]); ok && pager.history == nil && pager.err == nil && pager.errAtEOF == nil {
 		iter = pager.Iterator
 	}
 	route := transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}

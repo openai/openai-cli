@@ -21,7 +21,7 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	if apiAuthenticationCustomBase(cmd.Root()) {
 		opts = append(opts, option.WithMiddleware(requestconfig.GatewayErrorEnvelope))
 	}
-	if cmd.Metadata[listPagerMetadata] == true {
+	if cmd.Metadata[listPagerMetadata] == true || cmd.Metadata[singleResponsePageMetadata] == true {
 		opts = append(opts, option.WithMiddleware(registeredListRequest))
 	}
 	if isDestructiveCommand(cmd) && interactiveDestruction(cmd) {
