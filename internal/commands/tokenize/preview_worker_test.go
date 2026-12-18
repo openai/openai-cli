@@ -18,6 +18,8 @@ import (
 	"github.com/openai/openai-cli/internal/tokenizer"
 )
 
+const tokenizerMergeObservationTimeout = 20 * time.Second
+
 // The test executable supplies the same disposable child boundary without
 // changing production startup or depending on another executable on PATH.
 func init() {
@@ -61,11 +63,14 @@ func init() {
 		ready := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_READY")
 		output = &tokenizerObservedOutput{Writer: os.Stdout, marker: ready + ".output"}
 		// The indexed merger can finish before the observer is scheduled.
-		// Keep doing real work until the parent observes a merge and cancels.
+		// Keep doing real work throughout the observation window. An uncanceled
+		// child still returns its final result through the normal output path.
 		encode = func(text, encoding string, inspect bool) (tokenizer.Result, error) {
+			deadline := time.Now().Add(tokenizerMergeObservationTimeout)
 			for {
-				if _, err := tokenizer.Encode(text, encoding, inspect); err != nil {
-					return tokenizer.Result{}, err
+				result, err := tokenizer.Encode(text, encoding, inspect)
+				if err != nil || !time.Now().Before(deadline) {
+					return result, err
 				}
 			}
 		}
@@ -206,7 +211,7 @@ func assertTokenizerCancellationDuringMerge(t *testing.T, text, encoding string)
 	}()
 	// Startup and vocabulary loading cannot satisfy this prerequisite. The
 	// test-only observer must witness the real BPE merger on the encoder stack.
-	readiness, stopReadiness := context.WithTimeout(t.Context(), 20*time.Second)
+	readiness, stopReadiness := context.WithTimeout(t.Context(), tokenizerMergeObservationTimeout)
 	defer stopReadiness()
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
