@@ -8,9 +8,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"unicode/utf8"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	"github.com/openai/openai-cli/internal/jsonview"
+	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
 	"github.com/openai/openai-go/v4/packages/pagination"
 )
@@ -31,6 +33,9 @@ type listPageContinuation struct {
 	hasData, inData         bool
 	allowMissingData        bool
 	invalidPage             error
+	checkUTF8               bool
+	tail                    [utf8.UTFMax]byte
+	pending                 int
 	read                    bool
 	accepted                func(*listPageContinuation)
 }
@@ -64,6 +69,9 @@ func (page *listPageContinuation) Read(p []byte) (int, error) {
 			return n, recordErr
 		}
 	}
+	if err == io.EOF && page.pending != 0 {
+		return n, &clioutput.FiniteJSONListError{}
+	}
 	if err == io.EOF && page.allowMissingData && !page.read {
 		// Preserve the SDK's empty-response error for the activation receipt.
 		return n, err
@@ -84,7 +92,35 @@ func (page *listPageContinuation) Close() error {
 	return page.ReadCloser.Close()
 }
 
+// Keep at most one incomplete rune across reads. Validate the rest in place,
+// including large quoted fields that the envelope scanner skips.
+func (page *listPageContinuation) validUTF8(data []byte) bool {
+	for page.pending > 0 && len(data) > 0 {
+		page.tail[page.pending] = data[0]
+		page.pending++
+		data = data[1:]
+		prefix := page.tail[:page.pending]
+		if utf8.FullRune(prefix) {
+			page.pending = 0
+			if !utf8.Valid(prefix) {
+				return false
+			}
+		}
+	}
+	for i := max(0, len(data)-utf8.UTFMax+1); i < len(data); i++ {
+		if !utf8.FullRune(data[i:]) {
+			page.pending = copy(page.tail[:], data[i:])
+			data = data[:i]
+			break
+		}
+	}
+	return utf8.Valid(data)
+}
+
 func (page *listPageContinuation) observe(data []byte) error {
+	if page.checkUTF8 && !page.validUTF8(data) {
+		return &clioutput.FiniteJSONListError{}
+	}
 	for i := 0; i < len(data); i++ {
 		if page.quoted {
 			// Record strings can be large. Skip their contents without keeping

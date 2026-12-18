@@ -108,3 +108,46 @@ func TestMainNonObjectListResponses(t *testing.T) {
 		require.JSONEq(t, raw, got.stdout)
 	}
 }
+
+func TestMainListRejectsInvalidUTF8BeforeUsingCursor(t *testing.T) {
+	const bad = "{\"data\":[{\"id\":\"private-marker_\xff\"}],\"has_more\":true}"
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		later bool
+	}{
+		{"first", []string{"files", "list", "--format", "jsonl"}, false},
+		{"later", []string{"files", "list", "--format", "jsonl"}, true},
+		{"projected", []string{"files", "list", "--transform", "id", "--raw-output"}, false},
+		{"filtered", []string{"vector-stores", "list", "--name", "demo", "--format", "jsonl"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				requests.Add(1)
+				after := r.URL.Query().Get("after")
+				switch {
+				case tc.later && after == "":
+					io.WriteString(w, resourceFilePage([]string{"file_a"}, true))
+				case after == "" || after == "file_a":
+					io.WriteString(w, bad)
+				default:
+					io.WriteString(w, resourceFilePage(nil, false))
+				}
+			}))
+			defer server.Close()
+			got := runReadableCommand(t, server, tc.args...)
+			require.Equal(t, 1, got.code)
+			require.Contains(t, got.stderr, "invalid JSON list item")
+			require.NotContains(t, got.stderr+got.stdout, "private-marker")
+			if tc.later {
+				require.Equal(t, int32(2), requests.Load())
+				require.Contains(t, got.stdout, "file_a")
+			} else {
+				require.Equal(t, int32(1), requests.Load())
+				require.Empty(t, got.stdout)
+			}
+		})
+	}
+}
