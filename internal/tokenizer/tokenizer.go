@@ -81,34 +81,30 @@ func (e *textEncoding) encode(text, name string, inspect bool) (Result, error) {
 		}
 		return true
 	}
-	// Iterate exact reference pieces. Count never retains a whole-input token
-	// list. This is reference pre-tokenization, not arbitrary input chunking.
-	match, err := e.split.FindStringMatch(text)
-	for err == nil && match != nil {
-		piece := match.String()
+	err := e.eachPiece(text, func(piece string) error {
 		if id, ranked := e.ranks[piece]; ranked {
 			if !yield(id) {
-				return Result{}, errors.New("tokenizer could not preserve input bytes")
+				return errors.New("tokenizer could not preserve input bytes")
 			}
 		} else if len(piece) >= longPieceBytes {
 			if !e.mergeLongPiece(piece, yield) {
-				return Result{}, errors.New("tokenizer could not preserve input bytes")
+				return errors.New("tokenizer could not preserve input bytes")
 			}
 		} else {
 			ids, err := e.encodePiece(piece)
 			if err != nil {
-				return Result{}, errors.New("could not tokenize input")
+				return errors.New("could not tokenize input")
 			}
 			for _, id := range ids {
 				if !yield(id) {
-					return Result{}, errors.New("tokenizer could not preserve input bytes")
+					return errors.New("tokenizer could not preserve input bytes")
 				}
 			}
 		}
-		match, err = e.split.FindNextMatch(match)
-	}
+		return nil
+	})
 	if err != nil {
-		return Result{}, errors.New("could not tokenize input")
+		return Result{}, err
 	}
 	// The BPE dependency ignores regex errors internally. Both modes reject
 	// partial results, including any unmatched outer-regex suffix or gap.
@@ -116,4 +112,58 @@ func (e *textEncoding) encode(text, name string, inspect bool) (Result, error) {
 		return Result{}, errors.New("tokenizer could not preserve input bytes")
 	}
 	return result, nil
+}
+
+// Iterate exact reference pieces. Count never retains a whole-input token list.
+func (e *textEncoding) eachPiece(text string, consume func(string) error) error {
+	if e.ascii != nil && isASCII(text) {
+		for len(text) > 0 {
+			piece := e.ascii.FindString(text)
+			if piece == "" {
+				// Only the final whitespace alternatives need lookahead.
+				// Keep the last space before non-space for the next piece
+				// unless that would leave the current match empty.
+				n := 0
+				for n < len(text) && asciiSpace(text[n]) {
+					n++
+				}
+				if n == 0 {
+					return errors.New("could not tokenize input")
+				}
+				if n > 1 && n < len(text) {
+					n--
+				}
+				piece = text[:n]
+			}
+			if err := consume(piece); err != nil {
+				return err
+			}
+			text = text[len(piece):]
+		}
+		return nil
+	}
+	match, err := e.split.FindStringMatch(text)
+	for err == nil && match != nil {
+		if err := consume(match.String()); err != nil {
+			return err
+		}
+		match, err = e.split.FindNextMatch(match)
+	}
+	if err != nil {
+		return errors.New("could not tokenize input")
+	}
+	return nil
+}
+
+func isASCII(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiSpace(b byte) bool {
+	return b == ' ' || b >= '\t' && b <= '\r'
 }
