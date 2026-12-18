@@ -1,6 +1,7 @@
 package requestflag
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -19,7 +20,7 @@ type structuredTarget interface {
 // or numbers to text. The schema, not a Go interface, selects this entrypoint.
 func decodeStructuredOperand(raw string, typ reflect.Type, name string) (any, error) {
 	var value any
-	if err := UnmarshalYAMLOrJSON([]byte(raw), &value); err != nil {
+	if err := UnmarshalSingleDocument(context.Background(), []byte(raw), &value); err != nil {
 		return nil, structuredInputError(name, "expected JSON or YAML")
 	}
 	if typ.Kind() == reflect.Slice {

@@ -29,6 +29,7 @@ func TestUnmarshalRequestObject(t *testing.T) {
 		want map[string]any
 	}{
 		{"\ufeff{\"top_p\":1e-05}", map[string]any{"top_p": json.Number("1e-05")}},
+		{"%YAML 1.2\n---\ninput: hello\n", map[string]any{"input": "hello"}},
 		{"---\ninput: |\n  ---\n", map[string]any{"input": "---\n"}},
 		{"model: &name example\ninput: *name\n", map[string]any{"model": "example", "input": "example"}},
 		{"{}", map[string]any{}},

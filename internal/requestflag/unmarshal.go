@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
-	"github.com/goccy/go-yaml/parser"
 )
 
 // UnmarshalYAMLOrJSON decodes YAML or JSON input into v.
@@ -37,16 +36,13 @@ func UnmarshalRequestObjectContext(ctx context.Context, data []byte) (map[string
 		return nil, err
 	}
 	invalid := errors.New("--request-file requires one JSON or YAML object")
-	if !utf8.Valid(data) {
-		return nil, invalid
-	}
 	data = bytes.TrimPrefix(data, utf8BOM)
 	if json.Valid(data) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		// Reject non-objects before allocating a potentially large array.
-		if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
+		if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || !utf8.Valid(data) {
 			return nil, invalid
 		}
 		var value any
@@ -60,16 +56,8 @@ func UnmarshalRequestObjectContext(ctx context.Context, data []byte) (map[string
 		}
 		return object, nil
 	}
-	// The stream decoder skips empty YAML documents. Count them before decoding.
-	file, err := parser.ParseBytes(data, 0)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil || len(file.Docs) != 1 || file.Docs[0].Body == nil {
-		return nil, invalid
-	}
 	var object map[string]any
-	err = yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNodeContext(ctx, file.Docs[0].Body, &object)
+	err := unmarshalSingleYAML(ctx, data, &object)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
