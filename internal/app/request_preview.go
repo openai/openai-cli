@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/openai/openai-cli/internal/apiquery"
@@ -15,22 +16,57 @@ import (
 
 const requestPreviewMetadata = "openai-request-preview"
 
-func hasDryRunOption(argv []string) bool {
-	if len(argv) < 2 {
-		return false
-	}
-	for _, arg := range argv[1:] {
-		name, _, _ := strings.Cut(strings.TrimSpace(arg), "=")
-		if name == "--dry-run" || name == "-dry-run" {
-			return true
-		}
-	}
-	return false
+// The parser accepts switches as values. Count them separately so a later
+// explicit --dry-run=false cannot conceal a missing value. An assignment
+// such as --input=--help is unambiguously literal.
+type requestSwitches struct {
+	preview, help int
 }
 
-func invalidDryRunOption() error {
-	return &commands.LocalError{Message: "Use --dry-run on its own. Check that the preceding option has a value. For literal text, use --option=--dry-run."}
+func countRequestSwitches(args []string) (count requestSwitches) {
+	for _, arg := range args {
+		raw, value, assigned := strings.Cut(arg, "=")
+		switch name := strings.TrimSpace(raw); name {
+		case "--dry-run", "-dry-run":
+			count.preview++
+		case "--help", "--h", "-help", "-h":
+			if enabled, err := strconv.ParseBool(value); !assigned || raw != name || err != nil || enabled {
+				count.help++
+			}
+		}
+	}
+	return count
 }
+
+// Genuine help returns before the root Before hook. Exclude operands the
+// parser left positional (including those after --) and recognized previews.
+func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
+	if count == (requestSwitches{}) {
+		return nil
+	}
+	leaf, label, _ := parsedOutputCommand(root)
+	if leaf == nil {
+		return nil
+	}
+	positional := countRequestSwitches(leaf.Args().Slice())
+	if count.preview > positional.preview+leaf.Count("dry-run") {
+		if label == "schema generate" {
+			return &commands.LocalError{Message: "schema generate does not support --dry-run. Check for a missing flag value. No request was sent."}
+		}
+		// JSON request previews report ordinary local errors. Admin
+		// removal previews use exit status 3 for invalid arguments.
+		if leaf.Metadata[requestPreviewMetadata] == true {
+			return &commands.LocalError{Message: dryRunGuidance}
+		}
+		return &commands.LocalError{Message: dryRunGuidance, Cause: cli.Exit(dryRunGuidance, 3)}
+	}
+	if count.help > positional.help {
+		return &commands.LocalError{Message: "Check for a missing value before the help flag. For literal text, use --option=--help."}
+	}
+	return nil
+}
+
+const dryRunGuidance = "Use --dry-run on its own. Check that the preceding option has a value. For literal text, use --option=--dry-run."
 
 // Only opt in actions whose complete request is a single JSON POST prepared
 // by FlagOptions. Return before creating a client or starting response handlers.
@@ -46,7 +82,7 @@ func configureRequestPreview(action *cli.Command, path string) {
 			return next(ctx, cmd)
 		}
 		if !cmd.Bool("dry-run") {
-			return invalidDryRunOption()
+			return &commands.LocalError{Message: dryRunGuidance}
 		}
 		return previewRequest(ctx, cmd, path)
 	}

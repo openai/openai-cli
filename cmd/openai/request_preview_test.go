@@ -177,3 +177,72 @@ func TestMainRequestPreviewHelp(t *testing.T) {
 	}
 	require.Empty(t, requests)
 }
+
+func TestMainAmbiguousRequestOptionsStayOffline(t *testing.T) {
+	server, requests := localUtilitiesRequestTrap(t)
+	env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_API_KEY=synthetic-key", "OPENAI_ADMIN_KEY=synthetic-admin"}
+	for _, command := range []string{
+		"files delete --file-id file_1 --transform",
+		"admin org projects create Example --transform",
+		"admin org projects create --name",
+		"responses create --input",
+		"images generate --prompt",
+		"chat:completions create --model",
+	} {
+		for _, option := range []string{"--help", "-h", "--h", "-help=true", "--dry-run", "-dry-run=1"} {
+			t.Run(command+"/"+option, func(t *testing.T) {
+				args := append(strings.Fields("openai "+command), option)
+				got := runMainDispatchWithEnv(t, "bash", env, args...)
+				require.Zero(t, requests.Load())
+				require.NotZero(t, got.code)
+				if command == "responses create --input" {
+					require.Equal(t, 1, got.code)
+				}
+				require.Empty(t, got.stdout)
+				require.NotContains(t, got.stderr, "synthetic-")
+				require.Contains(t, got.stderr, "--option=")
+			})
+		}
+	}
+	for _, command := range []string{
+		"--organization --dry-run files delete --file-id file_1",
+		"--organization --help files delete --file-id file_1",
+		"admin org projects create Example --transform --dry-run --dry-run=false",
+		"responses create --input -- --transform --help",
+		"responses create --input -- --transform --dry-run",
+	} {
+		got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
+		require.Zero(t, requests.Load(), command)
+		require.NotZero(t, got.code, command)
+	}
+}
+
+func TestMainAmbiguousRequestOptionsPreserveProfiles(t *testing.T) {
+	home := t.TempDir()
+	env := profileProcessEnvironment(home)
+	got := runMainDispatchWithEnv(t, "bash", env, "openai", "profile", "create", "demo")
+	require.Zero(t, got.code, got.stderr)
+	path := profileRegistryPath(t, home)
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, command := range []string{
+		"--organization --help profile create another",
+		"profile set demo --project --dry-run",
+		"--organization -h profile delete demo",
+	} {
+		got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
+		require.NotZero(t, got.code, command)
+		after, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+	}
+}
+
+func TestMainRequestOptionsAfterDelimiterStayLiteral(t *testing.T) {
+	for _, value := range []string{"--dry-run", "--help", "-h"} {
+		server, requests := globalFlagsServer(t, `{"id":"model_test","object":"model"}`)
+		got := runShellFileCommand(t, server, shellFileInput(t, nil), nil, "models", "retrieve", "--", value)
+		require.Zero(t, got.code, got.stderr)
+		require.NotEmpty(t, globalFlagsOneRequest(t, requests))
+	}
+}

@@ -3,34 +3,12 @@ package admin
 import (
 	"context"
 	"os"
-	"strings"
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/clihelp"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/urfave/cli/v3"
 )
-
-type removalPreviewCount struct{}
-
-// WithRemovalPreviewIntent counts preview flags before parsing. A missing value
-// can consume --dry-run, even when a later flag replaces that value.
-func WithRemovalPreviewIntent(ctx context.Context, argv []string) context.Context {
-	count := 0
-	for i, arg := range argv {
-		if i == 0 || !strings.HasPrefix(arg, "-") {
-			continue
-		}
-		name, _, _ := strings.Cut(arg, "=")
-		if name == "--dry-run" || name == "-dry-run" {
-			count++
-		}
-	}
-	if count == 0 {
-		return ctx
-	}
-	return context.WithValue(ctx, removalPreviewCount{}, count)
-}
 
 // Install the preview before alias creation. Ordinary writes still use the
 // generated action and the shared destructive confirmation middleware.
@@ -46,9 +24,6 @@ func configureRemovalPreview(cmd *cli.Command, policy Options, help clihelp.Cont
 	cmd.Flags = append(cmd.Flags, orgDryRunFlag())
 	apply := cmd.Action
 	cmd.Action = func(ctx context.Context, cmd *cli.Command) error {
-		if count, _ := ctx.Value(removalPreviewCount{}).(int); count > cmd.Count("dry-run") {
-			return &SetupError{message: "The CLI could not parse --dry-run. Check for a missing flag value.", code: 3}
-		}
 		if !cmd.Bool("dry-run") {
 			return apply(ctx, cmd)
 		}

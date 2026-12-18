@@ -9,8 +9,6 @@ import (
 	"os"
 
 	"github.com/openai/openai-cli/internal/clihelp"
-	localcommands "github.com/openai/openai-cli/internal/commands"
-	"github.com/openai/openai-cli/internal/commands/admin"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
 	"github.com/openai/openai-cli/internal/commands/schema"
 	"github.com/openai/openai-cli/internal/commandsuggest"
@@ -64,7 +62,7 @@ func Run(ctx context.Context, argv []string, app *cli.Command) int {
 	ConfigureCommandErrors(app)
 
 	if err == nil {
-		if !hasDryRunOption(argv) {
+		if len(argv) < 2 || countRequestSwitches(argv[1:]) == (requestSwitches{}) {
 			SetupImagePickerShellOnFirstRun(ctx, argv, app)
 		}
 		err = RunWithOutputPolicy(ctx, app, func(ctx context.Context) error {
@@ -115,17 +113,6 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			return ctx, nil
 		}
 		localUtility := IsLocalUtilityCommand(command)
-		// An option missing its value can swallow a following --dry-run.
-		// Never let that turn a preview into a live request.
-		if hasDryRunOption(args) {
-			leaf, label, _ := parsedOutputCommand(command)
-			if label == "schema generate" {
-				return ctx, &localcommands.LocalError{Message: "schema generate does not support --dry-run. Check for a missing flag value. No request was sent."}
-			}
-			if leaf != nil && leaf.Metadata[requestPreviewMetadata] == true && !leaf.Bool("dry-run") {
-				return ctx, invalidDryRunOption()
-			}
-		}
 		doctor := app.Command("doctor")
 		onlineDoctor := doctor != nil && app.Command(app.Args().First()) == doctor && doctor.Bool("online")
 		if explicitURL := command.Root().String("base-url"); (!localUtility || onlineDoctor) && explicitURL != "" {
@@ -138,6 +125,11 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 			}
 		} else if !localUtility && baseURLSet {
 			if err := requestconfig.ValidateBaseURL(baseURL, "OPENAI_BASE_URL"); err != nil {
+				return ctx, err
+			}
+		}
+		if len(args) > 1 {
+			if err := checkRequestSwitches(command, countRequestSwitches(args[1:])); err != nil {
 				return ctx, err
 			}
 		}
@@ -155,5 +147,5 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 		}
 	}()
 	ctx = schema.WithHelpOrVersionIntent(ctx, args)
-	return app.Run(admin.WithRemovalPreviewIntent(ctx, args), args)
+	return app.Run(ctx, args)
 }
