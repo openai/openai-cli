@@ -23,6 +23,9 @@ func UnmarshalYAMLOrJSON(data []byte, v any) error {
 	if json.Valid(data) {
 		return unmarshalJSONNumbers(context.Background(), data, v)
 	}
+	if bytes.Contains(data, []byte("!!str")) {
+		return UnmarshalSingleDocument(context.Background(), data, v)
+	}
 	return yaml.Unmarshal(data, v)
 }
 
@@ -69,7 +72,7 @@ func UnmarshalRequestObjectContext(ctx context.Context, data []byte) (map[string
 		return nil, invalid
 	}
 	var object map[string]any
-	err = yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNodeContext(ctx, file.Docs[0].Body, &object)
+	err = decodeYAMLNode(ctx, data, file.Docs[0].Body, &object)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

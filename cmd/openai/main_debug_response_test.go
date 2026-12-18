@@ -309,3 +309,28 @@ func TestMainDebugModeledRequestHeader(t *testing.T) {
 		})
 	}
 }
+
+func TestMainDebugModeledRequestHeaderControls(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, wire string
+	}{
+		{"bidi", `{"openai-beta":"\u202eprobe"}`, "\u202eprobe"},
+		{"escape", `{"openai-beta":"\u001b[31mprobe"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, `{"id":"resp_synthetic","object":"response","output":[]}`)
+			env := globalFlagsEnv(server, "OPENAI_UNTRUSTED_STDIN=1")
+			got := runMainDispatchWithStdin(t, "bash", env, shellFileInput(t, []byte(tc.input)), "openai", "--debug", "beta", "responses", "create", "--input", "hello")
+			if tc.wire == "" {
+				if got.code == 0 || len(requests) != 0 {
+					t.Fatal("expected the transport to reject the invalid header")
+				}
+			} else if got.code != 0 || globalFlagsOneRequest(t, requests).header.Get("OpenAI-Beta") != tc.wire {
+				t.Fatal("debugging changed the modeled header")
+			}
+			if strings.ContainsAny(got.stderr, "\x1b\u202e") || strings.Contains(got.stderr, "probe") || !strings.Contains(got.stderr, "Openai-Beta: <REDACTED>") {
+				t.Error("expected the unsafe header to be masked on the diagnostic copy")
+			}
+		})
+	}
+}

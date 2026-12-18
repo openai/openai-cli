@@ -7,7 +7,25 @@ import (
 	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
+	"github.com/openai/openai-go/v4/packages/pagination"
 )
+
+// The SDK's single-response pagers also feed JSONL and projections. Check
+// their raw items lazily so a bad result cannot erase a valid mutation receipt.
+// Model selection requires the concrete pager and validates its page on read.
+func validateSinglePageItems[T any](source jsonview.Iterator[T], opts ShowJSONOpts) jsonview.Iterator[T] {
+	if opts.OutputKind != OutputPageItem || opts.Operation == "(resource) models > (method) list" {
+		return source
+	}
+	pager := source
+	if checked, ok := source.(*listPageIterator[T]); ok {
+		pager = checked.Iterator
+	}
+	if _, ok := pager.(*pagination.PageAutoPager[T]); ok {
+		return clioutput.ValidateListItems(source)
+	}
+	return source
+}
 
 // Only finite-item boundaries produce arrays. Extraction and raw output retain
 // their record contracts, even when their selected format is JSON.

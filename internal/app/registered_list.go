@@ -350,6 +350,38 @@ func boundListRequest(command *cli.Command) option.Middleware {
 	}
 }
 
+// These operations return typed SDK pages without a list action or an
+// interactive pager. Check the envelope before decoding can drop the entire
+// array on a bad item. Raw mode keeps the original response.
+func typedPageResponse(cmd *cli.Command) option.Middleware {
+	if cmd.Root().String("format") == "raw" {
+		return nil
+	}
+	resource := localcommands.ResourceName(cmd)
+	var invalid error
+	switch {
+	case resource == "vector-stores:files" && cmd.Name == "content":
+		invalid = errMalformedListPage
+	case resource == "vector-stores" && cmd.Name == "search":
+		invalid = errInvalidVectorStoreSearch
+	case (resource == "admin:organization:certificates" || resource == "admin:organization:projects:certificates") &&
+		(cmd.Name == "activate" || cmd.Name == "deactivate"):
+		invalid = &localcommands.LocalError{Message: "The API returned an invalid certificate response. Expected a data array of objects. Check certificate status before retrying."}
+	default:
+		return nil
+	}
+	return func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		response, err := next(request)
+		if page := observeListPage(request, response, err); page != nil && page.invalidPage == nil {
+			page.invalidPage = invalid
+			// A readable activation receipt explicitly warns when the API
+			// omits the returned certificates. Still reject malformed arrays.
+			page.allowMissingData = certificateRequestFrom(request.Context()) != nil
+		}
+		return response, err
+	}
+}
+
 // Local iterators have no HTTP boundary. Backpressure keeps even an unlimited
 // producer responsive and lets quit stop it after at most one lookahead item.
 const localListPageSize = 32

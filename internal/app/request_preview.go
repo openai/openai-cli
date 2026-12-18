@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,7 +21,7 @@ const requestPreviewMetadata = "openai-request-preview"
 // explicit --dry-run=false cannot conceal a missing value. An assignment
 // such as --input=--help is unambiguously literal.
 type requestSwitches struct {
-	preview, help int
+	preview, help, version int
 }
 
 func countRequestSwitches(args []string) (count requestSwitches) {
@@ -29,6 +30,9 @@ func countRequestSwitches(args []string) (count requestSwitches) {
 		switch name := strings.TrimSpace(raw); name {
 		case "--dry-run", "-dry-run":
 			count.preview++
+		case "--version", "-version", "--v", "-v":
+			// Even --version=false prints the version at the root.
+			count.version++
 		case "--help", "--h", "-help", "-h":
 			if enabled, err := strconv.ParseBool(value); !assigned || raw != name || err != nil || enabled {
 				count.help++
@@ -38,8 +42,40 @@ func countRequestSwitches(args []string) (count requestSwitches) {
 	return count
 }
 
-// Genuine help returns before the root Before hook. Exclude operands the
-// parser left positional (including those after --) and recognized previews.
+// urfave also stops parsing flags implicitly on operands such as -1 or -?.
+// Only a real -- on this command makes later switches literal. Its parent
+// retains the original command arguments, including any consumed flag values.
+func literalRequestSwitches(leaf *cli.Command) requestSwitches {
+	positional := countRequestSwitches(leaf.Args().Slice())
+	if positional == (requestSwitches{}) || leaf == leaf.Root() {
+		return positional
+	}
+	lineage := leaf.Lineage()
+	args := lineage[1].Args().Tail()
+	slices.Reverse(lineage) // firstRunFlag resolves flags from a root-first path.
+	for i := 0; i < len(args); i++ {
+		arg := strings.TrimSpace(args[i])
+		if arg == "--" {
+			return positional
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		name, _, assigned := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		flag := firstRunFlag(lineage, name)
+		if flag == nil {
+			// The parser left this operand and everything after it positional.
+			break
+		}
+		boolean, ok := flag.(interface{ IsBoolFlag() bool })
+		if !assigned && (!ok || !boolean.IsBoolFlag()) {
+			i++ // A flag value may itself be "--".
+		}
+	}
+	return requestSwitches{}
+}
+
+// Genuine help returns before the root Before hook.
 func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
 	if count == (requestSwitches{}) {
 		return nil
@@ -48,7 +84,7 @@ func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
 	if leaf == nil {
 		return nil
 	}
-	positional := countRequestSwitches(leaf.Args().Slice())
+	positional := literalRequestSwitches(leaf)
 	if count.preview > positional.preview+leaf.Count("dry-run") {
 		if label == "schema generate" {
 			return &commands.LocalError{Message: "schema generate does not support --dry-run. Check for a missing flag value. No request was sent."}
@@ -62,6 +98,12 @@ func checkRequestSwitches(root *cli.Command, count requestSwitches) error {
 	}
 	if count.help > positional.help {
 		return &commands.LocalError{Message: "Check for a missing value before the help flag. For literal text, use --option=--help."}
+	}
+	// The root version switch exits before this hook. Skill commands also
+	// accept --version as a selector. Account for each parsed occurrence so
+	// a valid selector cannot hide a switch consumed by another option.
+	if count.version > positional.version+leaf.Count("version") {
+		return &commands.LocalError{Message: "Check for a missing value before the version flag. For literal text, use --option=--version."}
 	}
 	return nil
 }

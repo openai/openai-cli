@@ -163,7 +163,8 @@ func TestMainRequestFileRejectsInvalidInputsBeforeDispatch(t *testing.T) {
 
 func TestMainRequestFileHelp(t *testing.T) {
 	for _, args := range [][]string{
-		{"responses", "create"}, {"chat", "completions", "create"},
+		{"responses", "create"}, {"decisions", "create"},
+		{"chat", "completions", "create"}, {"chat:completions", "create"},
 		{"responses", "input-tokens", "count"}, {"responses:input-tokens", "count"},
 		{"chat", "completions", "export"}, {"chat:completions", "export"},
 	} {
@@ -173,10 +174,18 @@ func TestMainRequestFileHelp(t *testing.T) {
 		require.Equal(t, 0, got.code, got.stderr)
 		require.Empty(t, got.stderr)
 		require.Contains(t, got.stdout, "help --all "+strings.Join(args, " "))
+		full := runShellFileCommand(t, server, stdin, nil, append([]string{"help", "--all"}, args...)...)
+		require.Zero(t, full.code, full.stderr)
+		for _, help := range []string{got.stdout, full.stdout} {
+			text := strings.Join(strings.Fields(help), " ")
+			require.Contains(t, text, "--request-file - to wait for piped JSON or YAML")
+			require.Contains(t, text, "Automatic detection can miss delayed input")
+		}
 		detail := runShellFileCommand(t, server, stdin, nil, append(args, "-h", "--request-file")...)
 		require.Equal(t, 0, detail.code, detail.stderr)
 		require.Empty(t, detail.stderr)
 		require.Contains(t, detail.stdout, "--request-file=PATH|-")
+		require.Contains(t, strings.Join(strings.Fields(detail.stdout), " "), "Use - to wait for the pipe to close")
 		require.Empty(t, requests)
 		left, err := io.ReadAll(stdin)
 		require.NoError(t, err)

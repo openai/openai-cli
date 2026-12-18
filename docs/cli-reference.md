@@ -228,14 +228,18 @@ a separate token that the CLI rejects to prevent accidental requests.
 
 ## Whole-request input and retries
 
-`responses create --request-file PATH` reads a JSON or YAML request object;
-use `--request-file -` for stdin. It buffers the full input before validation and
-waits for **EOF**, even after a complete JSON object. Pipe producers must close
-their output. There is no input-read timeout flag; use your process supervisor
-if you need to bound the invocation. HTTP timeouts do not cover input reading.
+Use `--request-file PATH` for a JSON or YAML request object with `responses create`,
+`responses input-tokens count`, `chat completions create` and `decisions create`.
+[`chat completions export`](stored-completion-export.md) also accepts filter objects this way.
 
-[`decisions create`](decisions-playground.md) also accepts `--request-file PATH` or `--request-file -`.
-This command treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
+**Use `--request-file -` in pipelines.** Automatic detection can skip an idle pipe
+before the producer writes, omitting request settings or export filters.
+With `--request-file -`, the CLI waits for **EOF**, even after a complete JSON
+object. The producer must close its output. The CLI buffers the full input before
+validation. There is no input-read timeout flag. Use your process supervisor to
+bound the invocation if needed. HTTP timeouts do not cover input reading.
+
+[`decisions create`](decisions-playground.md) treats `@` strings in the request document literally. Explicit flags retain their usual file syntax.
 Use `--image PATH` once per missing image in the saved request. List input images first, then question images.
 
 - **`responses create`** uses the SDK default of up to two retries for eligible

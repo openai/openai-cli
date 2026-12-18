@@ -189,7 +189,7 @@ func TestMainAmbiguousRequestOptionsStayOffline(t *testing.T) {
 		"images generate --prompt",
 		"chat:completions create --model",
 	} {
-		for _, option := range []string{"--help", "-h", "--h", "-help=true", "--dry-run", "-dry-run=1"} {
+		for _, option := range []string{"--help", "-h", "--h", "-help=true", "--dry-run", "-dry-run=1", "--version", "-v"} {
 			t.Run(command+"/"+option, func(t *testing.T) {
 				args := append(strings.Fields("openai "+command), option)
 				got := runMainDispatchWithEnv(t, "bash", env, args...)
@@ -207,6 +207,13 @@ func TestMainAmbiguousRequestOptionsStayOffline(t *testing.T) {
 	for _, command := range []string{
 		"--organization --dry-run files delete --file-id file_1",
 		"--organization --help files delete --file-id file_1",
+		"--transform --version files delete file_1",
+		"--project --version=false files delete file_1",
+		"files --organization -version delete file_1",
+		"files delete file_1 --transform --v",
+		"responses create --input -- --transform -v",
+		"skills download skill_demo --transform --version --version 2",
+		"skills:versions delete --skill-id skill_demo --version -v",
 		"admin org projects create Example --transform --dry-run --dry-run=false",
 		"responses create --input -- --transform --help",
 		"responses create --input -- --transform --dry-run",
@@ -229,6 +236,7 @@ func TestMainAmbiguousRequestOptionsPreserveProfiles(t *testing.T) {
 		"--organization --help profile create another",
 		"profile set demo --project --dry-run",
 		"--organization -h profile delete demo",
+		"--organization --version profile delete demo",
 	} {
 		got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
 		require.NotZero(t, got.code, command)
@@ -239,10 +247,50 @@ func TestMainAmbiguousRequestOptionsPreserveProfiles(t *testing.T) {
 }
 
 func TestMainRequestOptionsAfterDelimiterStayLiteral(t *testing.T) {
-	for _, value := range []string{"--dry-run", "--help", "-h"} {
+	for _, value := range []string{"--dry-run", "--help", "-h", "--version", "-v"} {
 		server, requests := globalFlagsServer(t, `{"id":"model_test","object":"model"}`)
 		got := runShellFileCommand(t, server, shellFileInput(t, nil), nil, "models", "retrieve", "--", value)
 		require.Zero(t, got.code, got.stderr)
 		require.NotEmpty(t, globalFlagsOneRequest(t, requests))
+	}
+}
+
+func TestMainRequestOptionsAfterImplicitParserStopStayOffline(t *testing.T) {
+	for _, route := range []string{"admin projects users delete", "projects users delete", "admin:organization:projects:users delete"} {
+		for _, operands := range []string{"-1", "-?", "--organization -- -1", "-1 --"} {
+			for _, option := range []string{"--dry-run", "--help"} {
+				command := route + " " + operands + " " + option
+				t.Run(command, func(t *testing.T) {
+					server, requests := localUtilitiesRequestTrap(t)
+					env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_ADMIN_KEY=synthetic-admin"}
+					got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
+					require.Zero(t, requests.Load())
+					require.Empty(t, got.stdout)
+					require.Contains(t, got.stderr, "--option=")
+					if option == "--dry-run" {
+						require.Equal(t, 3, got.code)
+					} else {
+						require.Equal(t, 1, got.code)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestMainRequestOptionsAfterExplicitParserStopStayLiteral(t *testing.T) {
+	for _, operands := range []string{"-- -1", "--organization -- -- proj_demo", "proj_demo --format=json --", "proj_demo --quiet --"} {
+		for _, value := range []string{"--dry-run", "--help"} {
+			command := "projects users delete " + operands + " " + value
+			t.Run(command, func(t *testing.T) {
+				server, requests := globalFlagsServer(t, `{"id":"example","object":"organization.project.user.deleted","deleted":true}`)
+				env := []string{"OPENAI_BASE_URL=" + server.URL, "OPENAI_ADMIN_KEY=synthetic-admin"}
+				got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
+				require.Zero(t, got.code, got.stderr)
+				req := globalFlagsOneRequest(t, requests)
+				require.Equal(t, "DELETE", req.method)
+				require.True(t, strings.HasSuffix(req.path, "/users/"+value), req.path)
+			})
+		}
 	}
 }

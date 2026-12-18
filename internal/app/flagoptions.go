@@ -177,7 +177,8 @@ func flagOptionsWithStdin(
 	// Generated streaming actions use bool for query parameters and *bool
 	// for bodies after request files, stdin and flags have merged.
 	if stream, _ := cmd.Value("stream").(*bool); cmd.Bool("stream") || stream != nil && *stream {
-		options = append(options, option.WithMiddleware(requireEventStream))
+		// Decode line endings outside diagnostics so captures see the original wire bytes.
+		options = append([]option.RequestOption{option.WithMiddleware(requireEventStream)}, options...)
 	}
 	if fileTranslation {
 		options = translation.Options(cmd, audio.TranslationOptions{
@@ -193,7 +194,9 @@ func flagOptionsWithStdin(
 		// The same SDK client can also perform independently bound lookups.
 		options = append(options, option.WithMiddleware(boundListRequest(cmd)))
 	}
-	if singleJSONResponse(cmd) {
+	if validate := typedPageResponse(cmd); validate != nil {
+		options = append(options, option.WithMiddleware(validate))
+	} else if singleJSONResponse(cmd) {
 		options = append(options, option.WithMiddleware(observeResponseBounds))
 	}
 	return options, nil
