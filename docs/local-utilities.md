@@ -305,7 +305,7 @@ The temporary-file example preserves an existing result when tokenization fails.
 
 ## Tokenizer dependencies
 
-The tokenizer reads embedded OpenAI vocabularies through `github.com/tiktoken-go/tokenizer`.
+The CLI embeds OpenAI vocabularies generated from `github.com/tiktoken-go/tokenizer` and unpacks each one on first use.
 Fixed Unicode 16 rules split the input into pieces before byte-pair encoding.
 Short pieces use `github.com/pkoukk/tiktoken-go v0.1.8`. Long pieces use an indexed tree to select the same merges efficiently.
 Each encoding initializes once, and both counting and inspection validate every returned byte against the input.

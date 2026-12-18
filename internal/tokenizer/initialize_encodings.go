@@ -1,15 +1,17 @@
 package tokenizer
 
 import (
+	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/dlclark/regexp2"
 	tokenizerdata "github.com/openai/openai-cli/generated/tokenizer"
 	bpe "github.com/pkoukk/tiktoken-go"
-	"github.com/tiktoken-go/tokenizer/codec"
 )
 
 const unsupportedEncodingMessage = "unsupported encoding; choose o200k_base, cl100k_base, r50k_base, or p50k_base"
@@ -33,20 +35,38 @@ type encodingCache struct {
 }
 
 type encodingDefinition struct {
-	name    string
-	source  func() *codec.Codec
-	maximum int
-	gap     int
-	cache   encodingCache
+	name       string
+	prefix     string
+	vocabulary string
+	rawSize    int
+	maximum    int
+	gap        int
+	cache      encodingCache
 }
 
 // p50k's ordinary vocabulary skips the end-of-text special token at 50256.
 // These explicit bounds come from the embedded, fingerprinted vocabularies.
 var encodingDefinitions = [...]encodingDefinition{
-	{name: DefaultEncoding, source: codec.NewO200kBase, maximum: 199997, gap: -1},
-	{name: "cl100k_base", source: codec.NewCl100kBase, maximum: 100255, gap: -1},
-	{name: "r50k_base", source: codec.NewR50kBase, maximum: 50255, gap: -1},
-	{name: "p50k_base", source: codec.NewP50kBase, maximum: 50280, gap: 50256},
+	{
+		name: DefaultEncoding, maximum: 199997, gap: -1,
+		vocabulary: tokenizerdata.O200kVocabulary,
+		rawSize:    tokenizerdata.O200kVocabularySize,
+	},
+	{
+		name: "cl100k_base", maximum: 100255, gap: -1,
+		vocabulary: tokenizerdata.Cl100kVocabulary,
+		rawSize:    tokenizerdata.Cl100kVocabularySize,
+	},
+	{
+		name: "r50k_base", maximum: 50255, gap: -1,
+		vocabulary: tokenizerdata.R50kVocabulary,
+		rawSize:    tokenizerdata.R50kVocabularySize,
+	},
+	{
+		name: "p50k_base", maximum: 50280, gap: 50256,
+		prefix: tokenizerdata.R50kVocabulary, vocabulary: tokenizerdata.P50kVocabulary,
+		rawSize: tokenizerdata.P50kVocabularySize,
+	},
 }
 
 func encodingDefinitionFor(name string) *encodingDefinition {
@@ -85,40 +105,9 @@ func initializeEncoding(name string) (*textEncoding, error) {
 	if definition == nil {
 		return nil, errors.New(unsupportedEncodingMessage)
 	}
-	source, maximum := definition.source(), definition.maximum
-	// Individual tokens can contain only part of a UTF-8 character. Keep their original bytes.
-	source.SetErrorMode(codec.ErrorModeNone)
-
-	ranks := make(map[string]int, maximum+1)
-	fragments := make([]string, maximum+1)
-	for id := 0; id <= maximum; id++ {
-		piece, err := source.Decode([]uint{uint(id)})
-		if id == definition.gap {
-			if err == nil {
-				return nil, fmt.Errorf("unexpected embedded token %d", id)
-			}
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("invalid embedded token %d: %w", id, err)
-		}
-		if piece == "" {
-			return nil, fmt.Errorf("empty embedded token %d", id)
-		}
-		if _, duplicate := ranks[piece]; duplicate {
-			return nil, fmt.Errorf("duplicate embedded token %d", id)
-		}
-		ranks[piece], fragments[id] = id, piece
-	}
-	for _, id := range []uint{uint(maximum + 1), uint(maximum + 2), ^uint(0)} {
-		if _, err := source.Decode([]uint{id}); err == nil {
-			return nil, fmt.Errorf("unexpected embedded token %d", id)
-		}
-	}
-	for value := 0; value < 256; value++ {
-		if _, ok := ranks[string([]byte{byte(value)})]; !ok {
-			return nil, fmt.Errorf("missing embedded byte token %d", value)
-		}
+	ranks, fragments, err := loadVocabulary(definition)
+	if err != nil {
+		return nil, err
 	}
 	pattern, err := encodingPattern(name)
 	if err != nil {
@@ -137,6 +126,66 @@ func initializeEncoding(name string) (*textEncoding, error) {
 		return nil, err
 	}
 	return &textEncoding{split: split, ascii: ascii, ranks: ranks, fragments: fragments}, nil
+}
+
+// Each record stores a byte count followed by the original token bytes.
+// Rank is positional. Zero marks the gap reserved for a special token.
+func loadVocabulary(def *encodingDefinition) (map[string]int, []string, error) {
+	// Gzip reads concatenated members. Only P50k shares a prefix with R50k.
+	var packed io.Reader = strings.NewReader(def.vocabulary)
+	if def.prefix != "" {
+		packed = io.MultiReader(strings.NewReader(def.prefix), packed)
+	}
+	source, err := gzip.NewReader(packed)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open embedded vocabulary: %w", err)
+	}
+	defer source.Close()
+	// Keep the fragments in one immutable string. Reading one extra byte
+	// forces gzip to verify its checksum even when the size matches exactly.
+	var decoded strings.Builder
+	decoded.Grow(def.rawSize)
+	size, err := io.Copy(&decoded, io.LimitReader(source, int64(def.rawSize)+1))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read embedded vocabulary: %w", err)
+	}
+	if size != int64(def.rawSize) {
+		return nil, nil, errors.New("unexpected embedded vocabulary size")
+	}
+	raw := decoded.String()
+	ranks := make(map[string]int, def.maximum+1)
+	fragments := make([]string, def.maximum+1)
+	for id := range fragments {
+		if len(raw) == 0 {
+			return nil, nil, fmt.Errorf("missing embedded token %d", id)
+		}
+		n := int(raw[0])
+		raw = raw[1:]
+		if id == def.gap {
+			if n != 0 {
+				return nil, nil, fmt.Errorf("unexpected embedded token %d", id)
+			}
+			continue
+		}
+		if n == 0 || n > len(raw) {
+			return nil, nil, fmt.Errorf("invalid embedded token length at rank %d", id)
+		}
+		piece := raw[:n]
+		raw = raw[n:]
+		if _, duplicate := ranks[piece]; duplicate {
+			return nil, nil, fmt.Errorf("duplicate embedded token %d", id)
+		}
+		ranks[piece], fragments[id] = id, piece
+	}
+	if len(raw) != 0 {
+		return nil, nil, errors.New("extra data in embedded vocabulary")
+	}
+	for value := 0; value < 256; value++ {
+		if _, ok := ranks[string([]byte{byte(value)})]; !ok {
+			return nil, nil, fmt.Errorf("missing embedded byte token %d", value)
+		}
+	}
+	return ranks, fragments, nil
 }
 
 func (e *textEncoding) prepareBPE() error {
