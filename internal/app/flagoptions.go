@@ -50,34 +50,12 @@ func FlagOptions(
 	return flagOptionsWithStdin(cmd, nestedFormat, arrayFormat, bodyType, ignoreStdin, os.Stdin, observeJSON...)
 }
 
-// Keep request parsing and stdin ownership shared when a local workflow needs
-// a cancellable reader. Generated callers retain their ordinary stdin reader.
-func flagOptionsWithStdin(
-	cmd *cli.Command,
-	nestedFormat apiquery.NestedQueryFormat,
-	arrayFormat apiquery.ArrayQueryFormat,
-	bodyType BodyContentType,
-	ignoreStdin bool,
-	stdin io.Reader,
-	observeJSON ...func([]byte),
-) (options []option.RequestOption, err error) {
-	stdin = files.RequestInput(cmd, stdin)
-	captureOptions, err := debugCaptureOptions(cmd)
-	if err != nil {
-		return nil, err
-	}
-	if prepared, ok, err := images.ConsumeSavingRequest(cmd, nestedFormat, arrayFormat, bodyType, ignoreStdin); ok {
-		return prepared, err
-	}
-	ctx, _ := cmd.Metadata[requestInputContextKey].(context.Context)
-	decisions := cmd.Name == "create" && localcommands.ResourceName(cmd) == "decisions"
-	if decisions && cmd.IsSet("image") && !cmd.IsSet("request-file") {
-		return nil, &localcommands.LocalError{Message: "Use --image with --request-file PATH or --request-file -."}
-	}
+// Start with the common request hooks, then select the overrides for this
+// route. The request package owns when they run and the lifetime of uploads.
+func requestPreparationHooks(ctx context.Context, cmd *cli.Command, bodyType BodyContentType, decisions bool) requestconfig.PreparationHooks {
 	hooks := requestconfig.PreparationHooks{
 		InputContext:        ctx,
 		LiteralRequestFile:  decisions,
-		DebugCapture:        captureOptions,
 		PreflightMultipart:  func(body map[string]any) error { return audio.PreflightVoiceBody(cmd, body) },
 		ValidateFileInputs:  files.ValidateUploadPath,
 		ValidateCredentials: func() error { return admin.CheckCredentials(cmd) },
@@ -111,7 +89,6 @@ func flagOptionsWithStdin(
 				}
 				return validateProjectAPIKeyUpdate(cmd, body)
 			},
-			ObserveJSON:      observeJSON,
 			ObserveMultipart: func(body io.Closer) { images.ObserveMultipart(cmd, body) },
 		},
 	}
@@ -137,6 +114,39 @@ func flagOptionsWithStdin(
 			return embedSkillZIP(cmd, body, stdin)
 		}
 	}
+	return hooks
+}
+
+// Keep request parsing and stdin ownership shared when a local workflow needs
+// a cancellable reader. Generated callers retain their ordinary stdin reader.
+func flagOptionsWithStdin(
+	cmd *cli.Command,
+	nestedFormat apiquery.NestedQueryFormat,
+	arrayFormat apiquery.ArrayQueryFormat,
+	bodyType BodyContentType,
+	ignoreStdin bool,
+	stdin io.Reader,
+	observeJSON ...func([]byte),
+) (options []option.RequestOption, err error) {
+	stdin = files.RequestInput(cmd, stdin)
+	captureOptions, err := debugCaptureOptions(cmd)
+	if err != nil {
+		return nil, err
+	}
+	if prepared, ok, err := images.ConsumeSavingRequest(cmd, nestedFormat, arrayFormat, bodyType, ignoreStdin); ok {
+		return prepared, err
+	}
+	ctx, _ := cmd.Metadata[requestInputContextKey].(context.Context)
+	decisions := cmd.Name == "create" && localcommands.ResourceName(cmd) == "decisions"
+	if decisions && cmd.IsSet("image") && !cmd.IsSet("request-file") {
+		return nil, &localcommands.LocalError{Message: "Use --image with --request-file PATH or --request-file -."}
+	}
+	hooks := requestPreparationHooks(ctx, cmd, bodyType, decisions)
+	hooks.DebugCapture = captureOptions
+	hooks.Encoding.ObserveJSON = observeJSON
+
+	// Translation and speech retain per-request state for the SDK options
+	// applied after preparation. Keep it local to this invocation.
 	var translation audio.FileTranslation
 	fileTranslation := bodyType == MultipartFormEncoded && localcommands.ResourceName(cmd) == "audio:translations" && (cmd.Name == "create" || cmd.Name == "translate")
 	if fileTranslation {
