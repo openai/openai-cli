@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	requestconfig "github.com/openai/openai-cli/internal/request"
+	"github.com/openai/openai-cli/internal/requestflag"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
 )
@@ -64,4 +65,61 @@ func TestConfigureCommandPreservesMTLSValidation(t *testing.T) {
 	}
 	ConfigureCommand(root)
 	require.EqualError(t, root.Run(t.Context(), []string{root.Name, "--mtls-client-cert-file", "synthetic.pem"}), "mTLS client certificate and key files must be configured together")
+}
+
+// Commands are cloned for nested invocation, but their request flags and
+// list controls must stay shared with the original colon routes.
+func TestConfigureCommandSharesFlagsAcrossRoutes(t *testing.T) {
+	action := func(context.Context, *cli.Command) error { return nil }
+	root := &cli.Command{Commands: []*cli.Command{
+		{Name: "responses:input-tokens", Category: "API RESOURCE", Commands: []*cli.Command{{
+			Name: "count", Action: action,
+			Flags: []cli.Flag{&requestflag.Flag[any]{Name: "input", BodyPath: "input"}},
+		}}},
+		{Name: "future:items", Category: "API RESOURCE", Commands: []*cli.Command{{
+			Name: "list", Action: action,
+		}}},
+	}}
+	ConfigureCommand(root)
+	ConfigureCommand(root)
+	for _, tc := range []struct {
+		group, resource, method string
+		flags                   []string
+	}{
+		{"responses", "input-tokens", "count", []string{"input", "request-file", "dry-run", "input-structured"}},
+		{"future", "items", "list", []string{"browse", "pager"}},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			canonical := root.Command(tc.group + ":" + tc.resource).Command(tc.method)
+			nested := root.Command(tc.group).Command(tc.resource).Command(tc.method)
+			require.NotSame(t, canonical, nested)
+			require.Len(t, nested.Flags, len(canonical.Flags))
+			var names []string
+			for i, flag := range canonical.Flags {
+				require.Same(t, flag, nested.Flags[i])
+				names = append(names, flag.Names()[0])
+			}
+			require.Equal(t, tc.flags, names)
+			require.NotNil(t, nested.OnUsageError)
+			require.NotNil(t, canonical.OnUsageError)
+		})
+	}
+}
+
+func TestFinalizeCommandTreeDecoratesLateListsOnce(t *testing.T) {
+	action := func(context.Context, *cli.Command) error { return nil }
+	early := &cli.Command{Name: "list", Action: action}
+	late := &cli.Command{Name: "list-items", Action: action}
+	root := &cli.Command{Commands: []*cli.Command{early}}
+	configureRegisteredLists(root)
+	root.Commands = append(root.Commands, late)
+	finalizeCommandTree(root)
+	for _, cmd := range []*cli.Command{early, late} {
+		var names []string
+		for _, flag := range cmd.Flags {
+			names = append(names, flag.Names()[0])
+		}
+		require.Equal(t, []string{"browse", "pager"}, names)
+		require.NotNil(t, cmd.OnUsageError)
+	}
 }
