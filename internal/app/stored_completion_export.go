@@ -113,15 +113,20 @@ func configureStoredCompletions(root *cli.Command) {
 }
 
 // Silently ignoring an unknown filter could export the entire project.
-func validateStoredCompletionFilters(input any) error {
+func validateStoredCompletionFilters(cmd *cli.Command, input any) error {
 	invalid := &commands.LocalError{Message: "Supply a JSON or YAML object with only model, metadata, after, limit and order. Choose the destination with --output."}
 	fields, ok := input.(map[string]any)
 	if !ok {
 		return invalid
 	}
-	for name := range fields {
+	for name, value := range fields {
 		switch name {
-		case "model", "metadata", "after", "limit", "order":
+		case "model", "after", "limit", "order":
+		case "metadata":
+			// Re-parsing a string such as "null" as flag text could remove the filter.
+			if _, object := value.(map[string]any); !object && value != nil && !cmd.IsSet("metadata") {
+				return &commands.LocalError{Message: "Supply metadata as an object of string pairs or null in the export filters."}
+			}
 		default:
 			return invalid
 		}
