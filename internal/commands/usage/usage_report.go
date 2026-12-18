@@ -345,6 +345,9 @@ func readUsage(ctx context.Context, client openai.Client, options []option.Reque
 			if ctx.Err() != nil {
 				return nil, false, ctx.Err()
 			}
+			if errors.Is(err, transform.ErrRepeatedReportBucket) {
+				return nil, false, &commands.LocalError{Message: "The Usage API repeated a bucket. To avoid double counting, no report was written.", Cause: err}
+			}
 			return nil, false, &commands.LocalError{Message: "The Usage API returned invalid report data. No report was written.", Cause: err}
 		}
 		if !more {

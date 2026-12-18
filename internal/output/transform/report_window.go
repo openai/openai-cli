@@ -2,12 +2,17 @@ package transform
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 )
 
+// ErrRepeatedReportBucket indicates that counting a bucket again could inflate a report.
+var ErrRepeatedReportBucket = errors.New("repeated report bucket")
+
 type reportWindow struct {
 	start, end int64
+	seen       map[[sha256.Size]byte]struct{}
 }
 
 // Older responses can omit the discriminator. An explicit error or a different
@@ -24,7 +29,7 @@ func validateReportEnvelope(want string, object, failure json.RawMessage) error 
 }
 
 // Some responses omit bucket metadata. Check each boundary the API supplies.
-func (w reportWindow) validateBucket(start, end json.RawMessage) error {
+func (w *reportWindow) acceptBucket(raw, start, end json.RawMessage, hasResults bool) error {
 	var from, to int64
 	if start != nil && (bytes.Equal(start, []byte("null")) || json.Unmarshal(start, &from) != nil || from < w.start || from >= w.end) {
 		return errors.New("invalid report bucket start time")
@@ -32,8 +37,24 @@ func (w reportWindow) validateBucket(start, end json.RawMessage) error {
 	if end != nil && (bytes.Equal(end, []byte("null")) || json.Unmarshal(end, &to) != nil || to <= w.start || to > w.end) {
 		return errors.New("invalid report bucket end time")
 	}
-	if start != nil && end != nil && from >= to {
+	if start == nil || end == nil {
+		return nil
+	}
+	if from >= to {
 		return errors.New("report bucket end must follow its start")
+	}
+	// There is no bucket ID. A day can have distinct groups on different
+	// pages, so only an exact replay of the entire nonempty bucket is
+	// ambiguous. Keep a digest rather than retaining response bytes.
+	if hasResults {
+		if w.seen == nil {
+			w.seen = make(map[[sha256.Size]byte]struct{})
+		}
+		digest := sha256.Sum256(raw)
+		if _, repeated := w.seen[digest]; repeated {
+			return ErrRepeatedReportBucket
+		}
+		w.seen[digest] = struct{}{}
 	}
 	return nil
 }

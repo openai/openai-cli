@@ -56,7 +56,7 @@ func NewUsageAccumulator(object, dimension string, metrics []UsageMetric, start,
 		fields = append(fields, metricField(metric))
 	}
 	return &UsageAccumulator{
-		window: reportWindow{start, end}, object: object, dimension: dimension, metrics: metrics, resultFields: fields,
+		window: reportWindow{start: start, end: end}, object: object, dimension: dimension, metrics: metrics, resultFields: fields,
 		totals: make(map[usageGroup][]usageTotal),
 	}
 }
@@ -99,12 +99,12 @@ func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, strin
 		if err := validateReportEnvelope("bucket", bucket["object"], bucket["error"]); err != nil {
 			return false, "", err
 		}
-		if err := a.window.validateBucket(bucket["start_time"], bucket["end_time"]); err != nil {
-			return false, "", err
-		}
 		results, err := usageArray(ctx, bucket["results"])
 		if err != nil {
 			return false, "", fmt.Errorf("invalid usage bucket results: %w", err)
+		}
+		if err := a.window.acceptBucket(rawBucket, bucket["start_time"], bucket["end_time"], len(results) > 0); err != nil {
+			return false, "", err
 		}
 		for _, rawResult := range results {
 			if err := a.addResult(ctx, rawResult); err != nil {

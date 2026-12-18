@@ -103,5 +103,6 @@ Combined reports identify unsupported groupings and unavailable endpoints withou
 If no activity is available, the command writes the activity statuses and exits with an error.
 The command reads every available page before writing output.
 Request failures, invalid records, and a stalled cursor exit with an error.
+If a nonempty bucket with both timestamps repeats byte for byte, the CLI stops without reporting ambiguous totals.
 Use the generated activity commands under `openai admin usage` to inspect raw API records.
 Use `openai costs report` for billed amounts.

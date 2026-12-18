@@ -82,7 +82,7 @@ type CostAccumulator struct {
 }
 
 func NewCostAccumulator(grouping CostGrouping, start, end int64) *CostAccumulator {
-	return &CostAccumulator{grouping: grouping, window: reportWindow{start, end}, totals: make(map[costKey]costDecimal)}
+	return &CostAccumulator{grouping: grouping, window: reportWindow{start: start, end: end}, totals: make(map[costKey]costDecimal)}
 }
 
 // AddPage validates a complete page and returns its pagination fields.
@@ -129,7 +129,7 @@ func (a *CostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, n
 		if err = validateReportEnvelope("bucket", bucket.Object, bucket.Error); err != nil {
 			return false, "", err
 		}
-		if err = a.window.validateBucket(bucket.Start, bucket.End); err != nil {
+		if err = a.window.acceptBucket(rawBucket, bucket.Start, bucket.End, len(bucket.Results) > 0); err != nil {
 			return false, "", fmt.Errorf("invalid costs bucket %d: %w", bucketIndex, err)
 		}
 		if bucket.Results == nil {
