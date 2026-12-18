@@ -296,6 +296,9 @@ func (o *ShowJSONOpts) setDefaults() {
 }
 
 func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
+	if err := validateResponseJSON(res, opts); err != nil {
+		return err
+	}
 	if list := currentRegisteredList(opts.Context); list != nil && opts.OutputKind != OutputStreamEvent {
 		return list.collectResponse(res, opts)
 	}

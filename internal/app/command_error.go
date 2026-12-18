@@ -66,6 +66,7 @@ func ConfigureCommandErrors(root *cli.Command) {
 			if command.Action != nil {
 				next := command.Action
 				command.Action = func(ctx context.Context, command *cli.Command) error {
+					ctx = withResponseBounds(ctx)
 					// Generated request actions pass the command to FlagOptions without a context.
 					old, nested := command.Metadata[requestInputContextKey]
 					command.Metadata[requestInputContextKey] = ctx
