@@ -180,7 +180,8 @@ API errors keep their existing nonzero status and error output.
 See the [test reference](https://developers.openai.com/api/reference/cli/resources/webhooks/methods/test).
 
 The CLI also explains minimal results containing only `success: true` and a valid `status_code`.
-Unknown fields, missing outcome fields, duplicate keys, and malformed results retain the complete generic readable output.
+For valid JSON, unknown fields, missing outcome fields, duplicate keys, and unexpected field types retain the complete generic readable output.
+Invalid JSON produces an error. Check receiver logs before sending another test.
 The CLI does not infer a delivery outcome from an unexpected result.
 
 ## Preserve machine output

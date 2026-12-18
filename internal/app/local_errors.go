@@ -152,6 +152,11 @@ func localErrorMessageForDisplay(root *cli.Command, failure error, human bool, o
 		return "The API returned an invalid key inventory response.\nRetry this read command."
 	case responseRecovery != "":
 		return responseRecovery
+	case errors.Is(failure, errInvalidResponseJSON):
+		if human && command != nil && admin.IsCredentialWrite(command) {
+			return credentialWriteRecovery
+		}
+		return errInvalidResponseJSON.Error()
 	case errors.As(failure, &modelsListFailure):
 		return modelsListFailure.Error()
 	case errors.As(failure, &finiteListFailure):

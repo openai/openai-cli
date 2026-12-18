@@ -228,12 +228,20 @@ func TestMainResourceSummaryEmptyList(t *testing.T) {
 }
 
 func TestMainResourceSummaryUnknownFieldsAndShapesFallBack(t *testing.T) {
+	// Only valid JSON can fall back to the full result. Check both
+	// malformed shapes with and without explicit field extraction.
+	for _, body := range []string{
+		`{"id":"model_synthetic","object":"model","created":17`,
+		`{"id":"model_synthetic","object":"model" "created":17}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			assertInvalidJSONBeforeSummary(t, http.MethodGet, body, "models", "retrieve", "model_fixture")
+		})
+	}
 	for _, test := range []struct {
 		body  string
 		local bool
 	}{
-		{`{"id":"model_synthetic","object":"model","created":17`, false},
-		{`{"id":"model_synthetic","object":"model" "created":17}`, false},
 		{`{"id":"model_synthetic","object":"model","created":17,"future_field":null}`, true},
 		{`{"id":"model_synthetic","object":"model","created":17,"future_field":{"note":"retained"}}`, true},
 		{`{"id":"model_synthetic","object":"model","created":17,"created":18}`, false},

@@ -2269,3 +2269,21 @@ func TestLimitsWorkspaceShortDetailsFitContent(t *testing.T) {
 	require.True(t, m.viewport.AtBottom())
 	require.Len(t, strings.Split(ansi.Strip(m.View().Content), "\n"), 7)
 }
+
+func TestLimitsWorkspaceReceiptAfterRefresh(t *testing.T) {
+	ctx := withResponseBounds(t.Context())
+	m, _ := newLimitsController(t, 80, 24)
+	m.lastSaved = gjson.Parse("\n" + limitsTestLimit)
+	m.lastSavedOperation = limitsChangeOperation("limit_set", false)
+
+	// Refreshing another part of the workspace reads a different document.
+	body := observedResponse(t, ctx, http.StatusOK, strings.NewReader(`{"data":[]}`))
+	_, err := io.Copy(io.Discard, body)
+	require.NoError(t, err)
+	require.NoError(t, body.Close())
+
+	var out bytes.Buffer
+	opts := ShowJSONOpts{Context: ctx, Format: "json", ExplicitFormat: true, Stdout: &out, Stderr: io.Discard}
+	require.NoError(t, finishLimitsWorkspace(ctx, m, nil, opts))
+	require.JSONEq(t, limitsTestLimit, out.String())
+}

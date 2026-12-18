@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	clioutput "github.com/openai/openai-cli/internal/output"
@@ -130,7 +131,7 @@ func (creation keyCreation) run(ctx context.Context, command *cli.Command, polic
 		Role   string     `json:"role"`
 		APIKey *issuedKey `json:"api_key"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil || strings.TrimSpace(result.ID) == "" {
+	if !utf8.Valid(body) || json.Unmarshal(body, &result) != nil || strings.TrimSpace(result.ID) == "" {
 		return creation.unknown("invalid_response", "The API returned an incomplete "+creation.requestLabel()+" response.", status)
 	}
 	if keyless {

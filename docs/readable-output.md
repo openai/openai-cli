@@ -188,6 +188,11 @@ Commands returning a single response object keep that object, including list
 envelopes such as `webhooks:event-types list`.
 `explore` keeps its interactive viewer and falls back to JSON off a terminal.
 
+The CLI checks single JSON responses before extracting fields, printing results,
+or saving images. If the response contains invalid UTF-8, incomplete JSON, or
+more than one value, the command exits with an error. Check whether a write
+completed before repeating it.
+
 `--transform` and `--raw-output` keep their extraction behavior:
 
 ```sh

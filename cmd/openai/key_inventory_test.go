@@ -79,13 +79,15 @@ func keyInventoryEmptyOutput(resource keyInventoryResource) string {
 func TestMainKeyInventoryInvalidResponseRecovery(t *testing.T) {
 	const guidance = "The API returned an invalid key inventory response.\nRetry this read command."
 	for _, resource := range keyInventoryResources {
-		for _, shape := range []string{"malformed", "nonobject"} {
+		for _, shape := range []string{"malformed", "nonobject", "trailing"} {
 			for _, errorFormat := range []string{"text", "json"} {
 				t.Run(resource.name+"/"+shape+"/"+errorFormat, func(t *testing.T) {
 					record := keyInventoryRecord(resource, "inventory_001")
 					invalid := record[:len(record)-1]
 					if shape == "nonobject" {
 						invalid = "[" + record + "]"
+					} else if shape == "trailing" {
+						invalid = record + " false"
 					}
 					var state struct {
 						sync.Mutex
@@ -111,6 +113,9 @@ func TestMainKeyInventoryInvalidResponseRecovery(t *testing.T) {
 					}))
 					t.Cleanup(server.Close)
 					args := append([]string{"openai"}, resource.command(resource.routes[len(resource.routes)-1], "retrieve")...)
+					if shape == "trailing" {
+						args = append(args, "--format", "json", "--transform", "id", "--raw-output")
+					}
 					args = append(args, "--format-error", errorFormat)
 					got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), args...)
 					if got.code != 1 || got.stdout != "" {

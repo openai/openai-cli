@@ -180,10 +180,10 @@ func flagOptionsWithStdin(
 		options = append(options, option.WithMiddleware(requireEventStream))
 	}
 	if fileTranslation {
-		return translation.Options(cmd, audio.TranslationOptions{
+		options = translation.Options(cmd, audio.TranslationOptions{
 			DefaultRequestOptions:  GetDefaultRequestOptions,
 			AuthenticationGuidance: translationAuthenticationGuidance,
-		}, options), nil
+		}, options)
 	}
 	if speechRequest {
 		return audio.SpeechModelOptions(speechBody, speechModelFile, options, func() []option.RequestOption { return GetDefaultRequestOptions(cmd) })
@@ -192,6 +192,9 @@ func flagOptionsWithStdin(
 		// Scope the automatic size to requests that use the owning command's flags.
 		// The same SDK client can also perform independently bound lookups.
 		options = append(options, option.WithMiddleware(boundListRequest(cmd)))
+	}
+	if singleJSONResponse(cmd) {
+		options = append(options, option.WithMiddleware(observeResponseBounds))
 	}
 	return options, nil
 }
