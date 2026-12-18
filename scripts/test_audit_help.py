@@ -6,11 +6,10 @@ import runpy
 import subprocess
 import sys
 import tempfile
-import unittest
-from unittest import mock
+from unittest import TestCase, mock
 
 
-class HelpAuditTests(unittest.TestCase):
+class HelpAuditTests(TestCase):
     def capture(self, record, reply):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
