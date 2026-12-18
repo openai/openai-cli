@@ -58,6 +58,7 @@ func configureCanonicalCommands(root *cli.Command) admin.Options {
 	configureCertificateResults(root)
 	configureAudioVoices(root)
 	configureVectorStoreSearch(root)
+	observeSingleResponsePages(root)
 	configureVectorStoreNames(root)
 	requestconfig.ConfigureRootFlags(root)
 	root.Flags = append(root.Flags, requestconfig.NewProfileFlag())

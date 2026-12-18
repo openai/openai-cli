@@ -302,6 +302,10 @@ func withListHistory(ctx context.Context, list *registeredList) (context.Context
 	return ctx, history
 }
 
+var errIncompleteSinglePage = &localcommands.LocalError{
+	Message: "The API reported more results than this command can retrieve. Output may be incomplete.",
+}
+
 // SDK pagers can report EOF despite a promised continuation. Check EOF in
 // Next so every output writer sees the failure before finalizing its output.
 // Writers that stop at an item limit never ask for that next item.
@@ -314,6 +318,7 @@ type listPageIterator[T any] struct {
 	bound      bool
 	hadItems   bool
 	err        error
+	errAtEOF   error
 }
 
 // This unnamed struct can only forward the embedded methods. Named decorators
@@ -353,10 +358,9 @@ func checkListPagination[T any](source jsonview.Iterator[T], list *registeredLis
 	checked := &listPageIterator[T]{Iterator: underlying, list: list, history: history, bound: history != nil}
 	switch underlying.(type) {
 	case *pagination.PageAutoPager[T]:
-		// This SDK pager already holds its only page and has no cursor to check.
-		checked.history = nil
+		// This SDK pager already holds its only page. It cannot follow
+		// has_more, so retain any promised continuation for the EOF check.
 		checked.loadedPage = true
-		return checked
 	case *pagination.ConversationCursorPageAutoPager[T]:
 		checked.usesLastID = true
 	case *pagination.CursorPageAutoPager[T], *pagination.NextCursorPageAutoPager[T], *pagination.TokenPageAutoPager[T]:
@@ -376,6 +380,17 @@ func checkListPagination[T any](source jsonview.Iterator[T], list *registeredLis
 			list.pending.claim(checked.history)
 		}
 	}
+	if checked.loadedPage {
+		// A single-response pager never issues requests inside Next.
+		// Save only the EOF error so capped writers can stop successfully.
+		if page := checked.history.page; page != nil && page.more {
+			checked.errAtEOF = errIncompleteSinglePage
+		} else if page == nil && checked.history.unboundMore {
+			checked.errAtEOF = listSourceOwnershipError()
+		}
+		checked.history = nil
+		return checked
+	}
 	// Without an observed SDK page the middleware cannot signal its end.
 	checked.loadedPage = checked.history.page != nil
 	_, checked.history.rowIDCursor = underlying.(*pagination.CursorPageAutoPager[T])
@@ -391,7 +406,11 @@ func (it *listPageIterator[T]) Next() bool {
 		return false
 	}
 	if it.history == nil {
-		return it.Iterator.Next()
+		advanced := it.Iterator.Next()
+		if !advanced && it.errAtEOF != nil && it.Iterator.Err() == nil {
+			it.err = it.errAtEOF
+		}
+		return advanced
 	}
 	// The SDK issues follow-up requests synchronously inside Next. A separate
 	// iterator in the same command, including one with the same URL, starts fresh.

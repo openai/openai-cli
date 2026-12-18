@@ -477,3 +477,32 @@ func (list *registeredList) collectResponse(value gjson.Result, opts ShowJSONOpt
 	list.rows = append(list.rows, value)
 	return nil
 }
+
+const singleResponsePageMetadata = "single-response-page"
+
+// These single-response pagers bypass registerListPager. Install this before
+// model selection and browsing so interactive model pages retain their own
+// continuation handling. Vector operations have no interactive list browser.
+func observeSingleResponsePages(root *cli.Command) {
+	for _, route := range [][2]string{{"models", "list"}, {"vector-stores:files", "content"}, {"vector-stores", "search"}} {
+		group := root.Command(route[0])
+		if group == nil {
+			continue
+		}
+		command := group.Command(route[1])
+		if command == nil || command.Action == nil {
+			continue
+		}
+		if command.Metadata == nil {
+			command.Metadata = make(map[string]any)
+		}
+		command.Metadata[singleResponsePageMetadata] = true
+		next := command.Action
+		command.Action = func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Root().String("format") != "raw" {
+				ctx = context.WithValue(ctx, registeredListKey{}, &registeredList{command: cmd})
+			}
+			return next(ctx, cmd)
+		}
+	}
+}
