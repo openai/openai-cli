@@ -165,6 +165,10 @@ func TestMainVectorStoreNameRejectsAmbiguousInventory(t *testing.T) {
 		{"data", `{"data":` + stores + `,"data":[],"has_more":false}`},
 		{"escaped continuation", `{"data":` + stores + `,"has_more":false,"has_\u006dore":true}`},
 		{"continuation type", `{"data":` + stores + `,"has_more":0}`},
+		{"escaped error", `{"data":` + stores + `,"has_more":false,"err\u006fr":false}`},
+		{"duplicate error", `{"data":` + stores + `,"has_more":false,"error":null,"erro\u0072":{}}`},
+		{"reversed errors", `{"data":` + stores + `,"has_more":false,"error":{},"error":null}`},
+		{"trailing data", `{"data":` + stores + `,"has_more":false} {}`},
 		{"cursor", `{"data":` + stores + `,"last_id":"vs_one","last_id":"vs_two","has_more":false}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,6 +186,73 @@ func TestMainVectorStoreNameRejectsAmbiguousInventory(t *testing.T) {
 			assert.Empty(t, got.stdout)
 			assert.True(t, json.Valid([]byte(got.stderr)), got.stderr)
 			assert.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
+
+func TestMainVectorStoreNameRequiresCompletePagesBeforeDelete(t *testing.T) {
+	const first = `{"data":[{"id":"vs_one","name":"Docs"}],"has_more":true}`
+	const last = `{"data":[],"has_more":false,`
+	const failure = `"error":{"message":"private lookup detail"}}`
+	const single = `{"data":[{"id":"vs_one","name":"Docs"}],"has_more":false,`
+	for _, tc := range []struct {
+		name     string
+		pages    []string
+		file, ok bool
+	}{
+		{"first page error", []string{single + failure}, false, false},
+		{"first page error on file", []string{single + failure}, true, false},
+		{"later page error", []string{first, last + failure}, false, false},
+		{"later page error on file", []string{first, last + failure}, true, false},
+		{"later duplicate", []string{first, `{"data":[{"id":"vs_two","name":"Docs"}],"has_more":false}`}, false, false},
+		{"later malformed name", []string{first, `{"data":[{"id":"vs_two","name":"\ud800"}],"has_more":false}`}, true, false},
+		{"later invalid bytes", []string{first, last + `"unknown":"` + "\xff" + `"}`}, false, false},
+		{"unique with null error", []string{first, last + `"error":null}`}, false, true},
+		{"nested error only", []string{single + `"extra":{"error":"other"}}`}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"vector-stores", "delete", "--name", "Docs", "--format", "json"}
+			path := "/vector_stores/vs_one"
+			if tc.file {
+				args = []string{"vector-stores", "files", "delete", "--name", "Docs", "--file-id", "file-one", "--format", "raw"}
+				path += "/files/file-one"
+			}
+			var reads, writes atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method != http.MethodGet {
+					writes.Add(1)
+					assert.Equal(t, http.MethodDelete, r.Method)
+					assert.Equal(t, path, r.URL.Path)
+					_, _ = io.WriteString(w, `{"deleted":true}`)
+					return
+				}
+				assert.Equal(t, "/vector_stores", r.URL.Path)
+				i := int(reads.Add(1)) - 1
+				if i >= len(tc.pages) {
+					t.Error("unexpected extra page")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if i == 0 {
+					assert.Empty(t, r.URL.Query().Get("after"))
+				} else {
+					assert.Equal(t, "vs_one", r.URL.Query().Get("after"))
+				}
+				_, _ = io.WriteString(w, tc.pages[i])
+			}))
+			defer server.Close()
+			got := runVectorStoreCommand(t, server, nil, args...)
+			assert.EqualValues(t, len(tc.pages), reads.Load())
+			if tc.ok {
+				assert.Zero(t, got.code, got.stderr)
+				assert.EqualValues(t, 1, writes.Load())
+				return
+			}
+			assert.Zero(t, writes.Load())
+			assert.NotZero(t, got.code)
+			assert.Empty(t, got.stdout)
+			assert.NotContains(t, got.stderr, "private lookup detail")
 		})
 	}
 }

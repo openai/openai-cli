@@ -167,8 +167,6 @@ func (f *InnerFlag[T]) setUntypedStdin(value any) (bool, error) {
 	return true, f.setParsedValue(parsed)
 }
 
-func (f *InnerFlag[T]) isUntyped() bool { return reflect.TypeFor[T]().Kind() == reflect.Interface }
-
 func (f *InnerFlag[T]) Get() any {
 	var zeroValue T
 	return zeroValue
