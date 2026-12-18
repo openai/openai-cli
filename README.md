@@ -241,6 +241,8 @@ openai responses create --model gpt-6.2-sol --input @prompt.txt
 For a complete request, `responses create`, `chat completions create`, `decisions create`, and
 `responses input-tokens count` accept `--request-file request.json`.
 Use `--request-file -` to wait for a pipeline, including delayed producers.
+This also works with [`chat completions export` filters](docs/stored-completion-export.md).
+Automatic pipe detection can miss delayed data and send a request without your settings or filters.
 For [Decisions Playground exports](docs/decisions-playground.md), use `--image PATH` for each missing image.
 For API token counting, use `openai responses input-tokens count --request-file request.json`;
 the local `tokenize` command counts text without an API request.

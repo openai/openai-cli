@@ -147,6 +147,9 @@ func FlagOptions(
 		if err != nil {
 			return nil, err
 		}
+		if err := validateRequestDocument(cmd, object); err != nil {
+			return nil, err
+		}
 		if err := mergeRequestObject(cmd, object, &requestContents, stdinSecurity, bodyType != EmptyBody); err != nil {
 			return nil, errors.New("invalid request parameters in --request-file")
 		}
