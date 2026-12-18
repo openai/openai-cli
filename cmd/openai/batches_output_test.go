@@ -390,17 +390,26 @@ else:
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE)
     os.close(slave)
+    deadline = time.monotonic() + 5
     errors = []
     reader = threading.Thread(target=lambda: errors.append(child.stderr.read()), daemon=True)
     reader.start()
     try:
-        ready, _, _ = select.select([master], [], [], 5)
-        assert ready, "terminal output never started"
-        prefix = os.read(master, 32)
+        # For a timeout, confirm the large response started, then leave the
+        # remainder undrained. Keep the signal probes on the first write.
+        prefix = b""
+        minimum = 1024 if mode == "timeout" else 1
+        while len(prefix) < minimum:
+            ready, _, _ = select.select([master], [], [], max(0, deadline - time.monotonic()))
+            assert ready, "terminal output never started"
+            chunk = os.read(master, 1024 if mode == "timeout" else 32)
+            assert chunk, "terminal closed before the response started"
+            prefix += chunk
         if mode != "timeout":
             child.send_signal(signal.SIGINT)
+            deadline = time.monotonic() + 2
         try:
-            child.wait(timeout=2)
+            child.wait(timeout=max(0, deadline - time.monotonic()))
             blocked = False
         except subprocess.TimeoutExpired:
             blocked = True
@@ -454,7 +463,8 @@ func TestMainBatchesBlockedTerminalCancellation(t *testing.T) {
 			case "wait_raw_string":
 				args = []string{"batches", "retrieve", "batch_synthetic", "--wait", "--transform", "padding", "--raw-output", "--format-error", "json"}
 			case "wait_timeout":
-				args = append(args, "--wait-timeout", "500ms")
+				// The wait deadline includes fetching and formatting 4 MiB before the first PTY write.
+				args = append(args, "--wait-timeout", "3s")
 				mode, wantCode = "timeout", 124
 			case "download":
 				args = []string{"batches", "download", "batch_synthetic", "--output", "-", "--format", "json"}

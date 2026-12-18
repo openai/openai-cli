@@ -363,14 +363,28 @@ func WithErrorOutput(failure error, out io.Writer, render func(context.Context, 
 	if errors.As(failure, &batch) && batch.message == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	// A busy host can take longer than the delivery window just to start
+	// the helper. Cap the whole attempt, including startup and shutdown.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
+	delivery := ctx
+	var finish context.CancelFunc
+	var stop func() bool
 	var renderErr error
 	err := writeBatchStdout(ctx, out, func(destination io.Writer) error {
-		renderErr = render(ctx, destination)
+		// The helper is ready. Keep this deadline active through Wait so
+		// even a small diagnostic queued to a blocked sink stays bounded.
+		delivery, finish = context.WithTimeout(ctx, 250*time.Millisecond)
+		stop = context.AfterFunc(delivery, cancel)
+		renderErr = render(delivery, destination)
 		return renderErr
 	})
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(err, context.DeadlineExceeded) &&
+	if stop != nil {
+		stop()
+		defer finish()
+	}
+	if delivery.Err() == context.DeadlineExceeded &&
+		(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) &&
 		batchDeliveryDeadlineOnly(renderErr) {
 		return nil
 	}
