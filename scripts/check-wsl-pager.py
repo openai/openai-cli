@@ -636,7 +636,7 @@ def load_local_cases():
     raw = LOCAL_CASES_PATH.read_bytes()
     suites = json.loads(raw, object_pairs_hook=unique_object)
     counts = {"imageprefs": (9, 30), "custom": (12, 29), "autocomplete": (5, 59),
-              "process": (29, 149), "clihelp": (5, 6)}
+              "process": (29, 152), "clihelp": (5, 6)}
     if not isinstance(suites, dict) or set(suites) != set(counts):
         raise RuntimeError("Invalid local-state packages")
     excluded = set(PROCESS_CASES) | {ROOT, "TestMainDispatchProcess", "TestImagePreferenceWaitingWriterProcess"}
