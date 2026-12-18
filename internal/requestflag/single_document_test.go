@@ -2,7 +2,7 @@ package requestflag
 
 import (
 	"context"
-	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -30,7 +30,22 @@ func TestPipedJSONStopsValidationOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	reader := &cancelAfterFirstJSONRead{Reader: strings.NewReader(`[1,2,3]`), cancel: cancel}
-	require.ErrorIs(t, checkJSONKeys(ctx, json.NewDecoder(reader)), context.Canceled)
+	var value any
+	require.ErrorIs(t, readSingleJSON(ctx, reader, &value), context.Canceled)
+	require.Nil(t, value)
+}
+
+func TestPipedJSONCanceledAtEOF(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// Cancel while checking for trailing input, after building the value.
+	reader := io.MultiReader(
+		strings.NewReader(`[null,{"a":1}]`),
+		&cancelAfterFirstJSONRead{Reader: strings.NewReader(""), cancel: cancel},
+	)
+	var value any
+	require.ErrorIs(t, readSingleJSON(ctx, reader, &value), context.Canceled)
+	require.Nil(t, value)
 }
 
 type cancelAfterFirstJSONRead struct {
