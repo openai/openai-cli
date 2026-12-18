@@ -193,7 +193,9 @@ func flagOptionsWithStdin(
 		// The same SDK client can also perform independently bound lookups.
 		options = append(options, option.WithMiddleware(boundListRequest(cmd)))
 	}
-	if singleJSONResponse(cmd) {
+	if validate := typedPageResponse(cmd); validate != nil {
+		options = append(options, option.WithMiddleware(validate))
+	} else if singleJSONResponse(cmd) {
 		options = append(options, option.WithMiddleware(observeResponseBounds))
 	}
 	return options, nil

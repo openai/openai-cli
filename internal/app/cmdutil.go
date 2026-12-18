@@ -481,6 +481,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, opts ShowJSONOpts, selectTransformer transformerSelector) (resultErr error) {
 	opts.setDefaults()
 	stopModelsListLoading(opts)
+	source = validateSinglePageItems(source, opts)
 	if handled, err := showCertificateDeactivation(source, itemsToDisplay, opts); handled {
 		return err
 	}
