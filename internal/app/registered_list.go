@@ -15,6 +15,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/output/listview"
 	transformers "github.com/openai/openai-cli/internal/output/transform"
@@ -393,10 +394,14 @@ func collectListIterator[T any](list *registeredList, source PreparedListIterato
 	if maximum == 0 {
 		return source.Err()
 	}
+	history, loadedPage := source.listPageSource()
+	return collectRows(list, jsonview.Erase(source), maximum, opts, history, loadedPage)
+}
+
+func collectRows(list *registeredList, source jsonview.Iterator[any], maximum int64, opts ShowJSONOpts, history *listCursorHistory, loadedPage bool) error {
 	rows := clioutput.NewIterator(source, clioutput.IteratorOptions{
 		Context: opts.Context, Transform: transformers.Identity, Limit: maximum,
 	})
-	history, loadedPage := source.listPageSource()
 	list.mu.Lock()
 	previous := list.display
 	list.display = history
