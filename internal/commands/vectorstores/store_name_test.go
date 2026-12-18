@@ -99,6 +99,9 @@ func TestResolveNameChecksOriginalPage(t *testing.T) {
 		{"partial", docs, "Docs", 206, "application/json", false},
 		{"accepted", docs, "Docs", 202, "application/json", false},
 		{"unexpected content type", docs, "Docs", 200, "text/plain", false},
+		{"malformed parameters", docs, "Docs", 200, "application/json; charset", false},
+		{"invalid media type", docs, "Docs", 200, "suffix+json", false},
+		{"JSON with charset", docs, "Docs", 200, "application/json; charset=utf-8", true},
 		{"vendor JSON", docs, "Docs", 200, "application/vnd.fixture+json", true},
 		{"lone surrogate", `{"data":[{"id":"vs_one","name":"\uD800"}],"has_more":false}`, "�", 200, "application/json", false},
 		{"invalid bytes", `{"data":[{"id":"vs_one","name":"` + "\xff" + `"}],"has_more":false}`, "�", 200, "application/json", false},
@@ -120,4 +123,15 @@ func TestResolveNameChecksOriginalPage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestResolveNameRejectsConflictingContentTypes(t *testing.T) {
+	service := testService(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Add("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(`{"data":[{"id":"vs_one","name":"Docs"}],"has_more":false}`))
+	})
+	id, err := ResolveName(t.Context(), service, "Docs")
+	require.Error(t, err)
+	require.Empty(t, id)
 }

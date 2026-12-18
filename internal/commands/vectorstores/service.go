@@ -104,8 +104,13 @@ func (r *inventoryResponse) decode(out any) bool {
 	if r.response == nil || r.response.StatusCode != http.StatusOK {
 		return false
 	}
-	media, _, _ := mime.ParseMediaType(r.response.Header.Get("Content-Type"))
-	if media != "application/json" && !strings.HasSuffix(media, "+json") {
+	values := r.response.Header.Values("Content-Type")
+	if len(values) != 1 {
+		return false
+	}
+	media, _, err := mime.ParseMediaType(values[0])
+	_, subtype, _ := strings.Cut(media, "/")
+	if err != nil || (media != "application/json" && !strings.HasSuffix(subtype, "+json")) {
 		return false
 	}
 	return jsoncheck.ValidUnicode(r.body) && json.Unmarshal(r.body, out) == nil
