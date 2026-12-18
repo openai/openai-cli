@@ -24,6 +24,14 @@ func TestStructuredOperandRejectsInvalidDocuments(t *testing.T) {
 	}
 }
 
+func TestRequiredDocumentRejectsMalformedUTF8(t *testing.T) {
+	flag := &Flag[map[string]any]{Name: "metadata", RequireDocument: true}
+	err := flag.Set("metadata", "key: private\xff")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "private")
+	require.False(t, flag.IsSet())
+}
+
 func TestPipedYAMLMatchesDirectDecoding(t *testing.T) {
 	for _, document := range []string{
 		"# comment\n",

@@ -132,6 +132,44 @@ func TestStoredCompletionExportRejectsMetadataText(t *testing.T) {
 	}
 }
 
+func TestStoredCompletionExportRejectsInvalidMetadataFlag(t *testing.T) {
+	filters := filepath.Join(t.TempDir(), "filters.json")
+	require.NoError(t, os.WriteFile(filters, []byte(`{"metadata":{"run":"demo"}}`), 0600))
+	for _, tc := range []struct {
+		name, value string
+	}{
+		{"empty", ""},
+		{"whitespace", "  \n"},
+		{"comment", "# private-marker"},
+		{"empty document", "---\n...\n"},
+		{"leading empty document", "---\n---\nrun: private-marker"},
+		{"extra object", "{}\n---\nrun: private-marker"},
+		{"trailing empty document", "run: private-marker\n---\n"},
+		{"trailing document after null", "null\n---\nrun: private-marker"},
+		{"quoted null", `"null"`},
+		{"tilde", "~"},
+		{"uppercase null", "NULL"},
+		{"duplicate key", `{"run":"private-marker","run":"demo"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, completionLastPage)
+			dest := filepath.Join(t.TempDir(), "out.jsonl")
+			for _, args := range [][]string{
+				{"chat", "completions", "export", "--metadata", tc.value},
+				{"chat:completions", "export", "--request-file", filters, "--metadata=" + tc.value},
+			} {
+				got := runReadableCommand(t, server, append(args, "-o", dest)...)
+				require.Empty(t, requests)
+				require.NoFileExists(t, dest)
+				require.NotZero(t, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "metadata")
+				require.NotContains(t, got.stderr, "private-marker")
+			}
+		})
+	}
+}
+
 func TestStoredCompletionExportEffectiveMetadata(t *testing.T) {
 	for _, tc := range []struct {
 		document string
@@ -141,6 +179,10 @@ func TestStoredCompletionExportEffectiveMetadata(t *testing.T) {
 		{`{"metadata":null}`, nil, url.Values{}},
 		{`{"metadata":{}}`, nil, url.Values{}},
 		{`{"metadata":{"run":"null"}}`, nil, url.Values{"metadata[run]": {"null"}}},
+		{`{"metadata":{"run":"clear-with-null"}}`, []string{"--metadata", "null"}, url.Values{}},
+		{`{"metadata":{"run":"clear-with-object"}}`, []string{"--metadata", "{}"}, url.Values{}},
+		{`{"metadata":{"run":"tagged"}}`, []string{"--metadata", "---\nrun: !!str 00123\n..."}, url.Values{"metadata[run]": {"00123"}}},
+		{`{"metadata":{"run":"block"}}`, []string{"--metadata", "run: |-\n  demo\n  ---\n  next"}, url.Values{"metadata[run]": {"demo\n---\nnext"}}},
 		{`{"metadata":"#ignored"}`, []string{"--metadata", `{"run":"demo"}`}, url.Values{"metadata[run]": {"demo"}}},
 	} {
 		t.Run(tc.document, func(t *testing.T) {
