@@ -106,10 +106,13 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	if group != transform.CostByProject && group != transform.CostByLineItem {
 		return &localcommands.LocalError{Message: "cost reports support --group-by project or line-item"}
 	}
-	for _, project := range command.StringSlice("project-id") {
+	projects := command.StringSlice("project-id")
+	selected := make(map[string]bool, len(projects))
+	for _, project := range projects {
 		if project == "" {
 			return &localcommands.LocalError{Message: "--project-id requires a nonempty project ID"}
 		}
+		selected[project] = true
 	}
 	from, to, err := reporting.ResolveDates(command, "")
 	if err != nil {
@@ -156,13 +159,13 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 		}
 	}()
 	client := openai.NewClient(policies.DefaultRequestOptions(command)...)
-	current, err := ReadPeriod(ctx, command, &client, options, command.StringSlice("project-id"), group, period)
+	current, err := ReadPeriod(ctx, command, &client, options, projects, group, period)
 	if err != nil {
 		return err
 	}
 	var baseline *transform.CostAccumulator
 	if comparison != nil {
-		baseline, err = ReadPeriod(ctx, command, &client, options, command.StringSlice("project-id"), group, *comparison)
+		baseline, err = ReadPeriod(ctx, command, &client, options, projects, group, *comparison)
 		if err != nil {
 			return err
 		}
@@ -187,6 +190,11 @@ func handleCostReport(parent context.Context, command *cli.Command, policies Opt
 	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		// The comparison rows include projects present in either period.
+		if group == transform.CostByProject && len(selected) > 0 && (row.Label == nil || !selected[*row.Label]) {
+			return &localcommands.LocalError{Message: "The Costs API returned a row outside the selected projects. The CLI wrote no report. " +
+				"Check --project-id and any --base-url or OPENAI_BASE_URL override before retrying."}
 		}
 		if request.ReflectsCredential(row.Currency, secrets) ||
 			(row.Label != nil && request.ReflectsCredential(*row.Label, secrets)) {
