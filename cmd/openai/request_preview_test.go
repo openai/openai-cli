@@ -189,7 +189,7 @@ func TestMainAmbiguousRequestOptionsStayOffline(t *testing.T) {
 		"images generate --prompt",
 		"chat:completions create --model",
 	} {
-		for _, option := range []string{"--help", "-h", "--h", "-help=true", "--dry-run", "-dry-run=1"} {
+		for _, option := range []string{"--help", "-h", "--h", "-help=true", "--dry-run", "-dry-run=1", "--version", "-v"} {
 			t.Run(command+"/"+option, func(t *testing.T) {
 				args := append(strings.Fields("openai "+command), option)
 				got := runMainDispatchWithEnv(t, "bash", env, args...)
@@ -207,6 +207,13 @@ func TestMainAmbiguousRequestOptionsStayOffline(t *testing.T) {
 	for _, command := range []string{
 		"--organization --dry-run files delete --file-id file_1",
 		"--organization --help files delete --file-id file_1",
+		"--transform --version files delete file_1",
+		"--project --version=false files delete file_1",
+		"files --organization -version delete file_1",
+		"files delete file_1 --transform --v",
+		"responses create --input -- --transform -v",
+		"skills download skill_demo --transform --version --version 2",
+		"skills:versions delete --skill-id skill_demo --version -v",
 		"admin org projects create Example --transform --dry-run --dry-run=false",
 		"responses create --input -- --transform --help",
 		"responses create --input -- --transform --dry-run",
@@ -229,6 +236,7 @@ func TestMainAmbiguousRequestOptionsPreserveProfiles(t *testing.T) {
 		"--organization --help profile create another",
 		"profile set demo --project --dry-run",
 		"--organization -h profile delete demo",
+		"--organization --version profile delete demo",
 	} {
 		got := runMainDispatchWithEnv(t, "bash", env, strings.Fields("openai "+command)...)
 		require.NotZero(t, got.code, command)
@@ -239,7 +247,7 @@ func TestMainAmbiguousRequestOptionsPreserveProfiles(t *testing.T) {
 }
 
 func TestMainRequestOptionsAfterDelimiterStayLiteral(t *testing.T) {
-	for _, value := range []string{"--dry-run", "--help", "-h"} {
+	for _, value := range []string{"--dry-run", "--help", "-h", "--version", "-v"} {
 		server, requests := globalFlagsServer(t, `{"id":"model_test","object":"model"}`)
 		got := runShellFileCommand(t, server, shellFileInput(t, nil), nil, "models", "retrieve", "--", value)
 		require.Zero(t, got.code, got.stderr)
