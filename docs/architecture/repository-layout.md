@@ -11,7 +11,7 @@ details, not a supported library API.
 | `cmd/openai/` | Handwritten startup, invocation, process exit, and executable tests. |
 | `generated/commands/` | Castiron API commands, runtime bindings, and generated tests. |
 | `scripts/castiron/generated-files.json` | Castiron-generated ownership inventory. |
-| `generated/tokenizer/` | Unicode tables produced by `scripts/generate-tokenizer-unicode.go`. |
+| `generated/tokenizer/` | Unicode tables and packed vocabularies. See [regeneration instructions](../../internal/tokenizer/UNICODE.md). |
 | `internal/app/` | Handwritten assembly, global request/output policy, invocation lifecycle, and ordered feature registration. |
 | `internal/commands/` | Command-tree routing, aliases, shortcuts, help groups, and shared feature contracts. |
 | `internal/commands/<feature>/` | Handwritten audio, images, files, batches, models, admin, tokenizer, Codex, and manpage workflows. |

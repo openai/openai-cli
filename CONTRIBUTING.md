@@ -48,9 +48,10 @@ below describes the current layout as the migration proceeds.
 
 - `cmd/openai/` contains startup, minimal wiring, and executable tests.
 - `generated/commands/` contains generated API commands and their integration tests.
-- `generated/tokenizer/` contains Unicode tables emitted by
-  `scripts/generate-tokenizer-unicode.go`; the handwritten tokenizer stays in
-  `internal/tokenizer/`.
+- `generated/tokenizer/` contains Unicode tables and packed vocabularies from
+  `scripts/generate-tokenizer-unicode.go` and `scripts/generate-tokenizer-vocabulary.go`.
+  The handwritten tokenizer and [regeneration instructions](internal/tokenizer/UNICODE.md)
+  stay in `internal/tokenizer/`.
 - `tests/cli/` contains handwritten command and request contracts.
 - `tests/largepayload/` exercises the CLI with large JSON responses and streaming events.
 - `internal/commands/codex/` owns the complete Codex guide, presentation, and tests.
