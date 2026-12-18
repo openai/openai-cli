@@ -2,12 +2,9 @@ package transform
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-
-	"github.com/openai/openai-cli/internal/jsoncheck"
 )
 
 // ErrRepeatedReportBucket indicates that counting a bucket again could inflate a report.
@@ -16,18 +13,6 @@ var ErrRepeatedReportBucket = errors.New("repeated report bucket")
 type reportWindow struct {
 	start, end int64
 	seen       map[[sha256.Size]byte]struct{}
-}
-
-// Check the original bytes before decoding can merge unrelated totals or
-// change a continuation cursor by replacing malformed characters with U+FFFD.
-func validateReportUnicode(ctx context.Context, raw []byte) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if !jsoncheck.ValidUnicode(raw) {
-		return errors.New("invalid Unicode in report page")
-	}
-	return nil
 }
 
 // Older responses can omit the discriminator. An explicit error or a different

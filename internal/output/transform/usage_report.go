@@ -10,6 +10,8 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+
+	"github.com/openai/openai-cli/internal/jsoncheck"
 )
 
 // UsageMetric defines a projected API counter or a reported bucket maximum.
@@ -70,7 +72,7 @@ func metricField(metric UsageMetric) string {
 
 // AddPage adds validated records and returns the API continuation information.
 func (a *UsageAccumulator) AddPage(ctx context.Context, raw []byte) (bool, string, error) {
-	if err := validateReportUnicode(ctx, raw); err != nil {
+	if err := jsoncheck.CheckUnicode(ctx, raw); err != nil {
 		return false, "", err
 	}
 	page, err := usageObject(ctx, raw, "object", "error", "data", "has_more", "next_page")

@@ -3,6 +3,7 @@ package transform
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -77,6 +78,22 @@ func TestReportUnicodeIdentity(t *testing.T) {
 				}
 				require.Equal(t, "key_"+tc.want, got)
 			})
+		}
+	}
+}
+
+func TestReportUnicodeCancellation(t *testing.T) {
+	for _, token := range []string{"x", `\n`} {
+		// Cancellation must win over the unpaired surrogate at the end.
+		raw := []byte(`{"data":[],"extra":"` + strings.Repeat(token, 1<<20) + `\ud800","has_more":false}`)
+		// Exercise cancellation during both the UTF-8 and escape scans.
+		for _, checks := range []int{10, len(raw)/(32<<10) + 10} {
+			ctx := costTestCancelAfter(t, checks)
+			_, _, err := NewCostAccumulator(CostByProject, 1, 2).AddPage(ctx, raw)
+			require.ErrorIs(t, err, context.Canceled)
+			ctx = costTestCancelAfter(t, checks)
+			_, _, err = NewUsageAccumulator("usage", "", nil, 1, 2).AddPage(ctx, raw)
+			require.ErrorIs(t, err, context.Canceled)
 		}
 	}
 }

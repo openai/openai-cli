@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/openai/openai-cli/internal/jsoncheck"
 )
 
 type CostGrouping string
@@ -96,7 +98,7 @@ func (a *CostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, n
 	if a.err != nil {
 		return false, "", a.err
 	}
-	if err := validateReportUnicode(ctx, raw); err != nil {
+	if err := jsoncheck.CheckUnicode(ctx, raw); err != nil {
 		return false, "", err
 	}
 	var page struct {
