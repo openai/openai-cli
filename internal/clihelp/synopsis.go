@@ -14,19 +14,32 @@ import (
 func commandSynopsis(command *cli.Command, name, invocation string, width int) string {
 	style := commandHelpStyle(command)
 	if command.UsageText != "" {
-		var lines []string
+		var out strings.Builder
 		for _, line := range strings.Split(command.UsageText, "\n") {
 			if suffix, found := strings.CutPrefix(line, "openai "); found {
 				line = invocation + " " + suffix
+				if args, ok := strings.CutPrefix(line, name+" "); ok && 2+ansi.StringWidth(line) > width {
+					// Authored synopses group optional arguments in brackets.
+					// Keep each choice together and the launcher outside the split.
+					parts := strings.Split(args, " [")
+					for i, part := range parts {
+						if i > 0 {
+							part = "[" + part
+						}
+						parts[i] = style.render(style.value, part)
+					}
+					out.WriteString(style.synopsis(style.render(style.title, name), parts, width))
+					continue
+				}
 				title := invocation
 				if line == name || strings.HasPrefix(line, name+" ") {
 					title = name
 				}
 				line = style.render(style.title, title) + style.render(style.value, strings.TrimPrefix(line, title))
 			}
-			lines = append(lines, "  "+line)
+			out.WriteString("  " + line + "\n")
 		}
-		return strings.Join(lines, "\n") + "\n"
+		return out.String()
 	}
 	var arguments []string
 	var groups, actions bool

@@ -125,7 +125,7 @@ func TestSynopsisPreservesAuthoredUsageAndSafeInvocation(t *testing.T) {
 	invocation := "'/tmp/CLI build/openai'"
 	command := &cli.Command{UsageText: "openai images preview [--inline auto|on] FILE\nAn openai token inside prose stays unchanged."}
 	got := commandSynopsis(command, invocation+" images preview", invocation, 40)
-	want := "  " + invocation + " images preview [--inline auto|on] FILE\n  An openai token inside prose stays unchanged.\n"
+	want := "  " + invocation + " images preview\n    [--inline auto|on] FILE\n  An openai token inside prose stays unchanged.\n"
 	if got != want {
 		t.Fatalf("authored usage changed: %q", got)
 	}
@@ -134,6 +134,30 @@ func TestSynopsisPreservesAuthoredUsageAndSafeInvocation(t *testing.T) {
 	got = commandSynopsis(command, invocation+" items create", invocation, 40)
 	if !strings.Contains(got, invocation) || !strings.Contains(got, "\n    [--first=TEXT]") || !strings.Contains(got, "[--second=TEXT]") {
 		t.Fatalf("synopsis split the invocation or failed to wrap options: %s", got)
+	}
+}
+
+func TestSynopsisWrapsAuthoredOptionsAsUnits(t *testing.T) {
+	for _, tc := range []struct{ name, usage string }{
+		{"openai images edit", "[--image=PATH | --reference=SOURCE]... [--prompt=TEXT] [FLAGS]"},
+		{"openai admin org projects create", "NAME [--geography eu | --residency CONFIG] [--dry-run | --yes] [FLAGS]"},
+		{"openai org members invite", "EMAIL --project NAME_OR_ID [--role ROLE] [--dry-run | --yes]"},
+	} {
+		command := &cli.Command{UsageText: tc.name + " " + tc.usage}
+		for _, width := range []int{40, 79, 120} {
+			got := commandSynopsis(command, tc.name, "openai", width)
+			if strings.Join(strings.Fields(got), " ") != command.UsageText {
+				t.Errorf("width %d changed command syntax: %q", width, got)
+			}
+			for _, line := range strings.Split(got, "\n") {
+				if len(line) > width {
+					t.Errorf("width %d exceeded by %q", width, line)
+				}
+			}
+			if strings.Contains(tc.usage, "--dry-run") && !strings.Contains(got, "[--dry-run | --yes]") {
+				t.Errorf("width %d split a short alternative: %q", width, got)
+			}
+		}
 	}
 }
 
