@@ -328,6 +328,11 @@ func TestMainProjectLifecycleRecoveryReads(t *testing.T) {
 }
 
 func TestMainProjectLifecycleUncertainResponses(t *testing.T) {
+	t.Run("malformed response", func(t *testing.T) {
+		body := strings.TrimSuffix(projectLifecycleActive, "}")
+		assertInvalidJSONBeforeSummary(t, http.MethodGet, body, "admin", "projects", "retrieve", "proj_requested")
+		assertInvalidJSONBeforeSummary(t, http.MethodPost, body, "admin", "projects", "update", "proj_requested", "--name", "Requested name")
+	})
 	for _, tc := range []struct{ name, response, retained string }{
 		{"unknown field", strings.TrimSuffix(projectLifecycleActive, "}") + `,"future_field":"preserved value"}`, "preserved value"},
 		{"error-bearing response", strings.TrimSuffix(projectLifecycleActive, "}") + `,"error":{"message":"synthetic failure"}}`, "synthetic failure"},

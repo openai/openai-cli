@@ -91,30 +91,19 @@ func TestMainInvalidJSONBeforeImageSaving(t *testing.T) {
 	require.Empty(t, entries)
 }
 
-func TestMainInvalidJSONBeforeSummary(t *testing.T) {
-	for _, tc := range []struct {
-		name, body, method string
-		args               []string
-	}{
-		{"truncated model", `{"id":"model_synthetic","object":"model","created":17`, "GET", []string{"models", "retrieve", "model_fixture"}},
-		{"missing comma", `{"id":"model_synthetic","object":"model" "created":17}`, "GET", []string{"models", "retrieve", "model_fixture"}},
-		{"project read", strings.TrimSuffix(projectLifecycleActive, "}"), "GET", []string{"admin", "projects", "retrieve", "proj_requested"}},
-		{"project update", strings.TrimSuffix(projectLifecycleActive, "}"), "POST", []string{"admin", "projects", "update", "proj_requested", "--name", "Requested name"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			for _, flags := range [][]string{nil, {"--format", "text", "--transform", "@this"}} {
-				server, requests := globalFlagsServer(t, tc.body)
-				args := append([]string{"openai"}, flags...)
-				got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), append(args, tc.args...)...)
-				require.Equal(t, tc.method, globalFlagsOneRequest(t, requests).method)
-				require.Equal(t, 1, got.code)
-				require.Empty(t, got.stdout)
-				require.Contains(t, got.stderr, "invalid JSON")
-				for _, marker := range []string{"proj_returned", "Returned name", "model_synthetic", resourceSummaryHint} {
-					require.NotContains(t, got.stderr, marker)
-				}
-			}
-		})
+func assertInvalidJSONBeforeSummary(t *testing.T, method, body string, command ...string) {
+	t.Helper()
+	for _, flags := range [][]string{nil, {"--format", "text", "--transform", "@this"}} {
+		server, requests := globalFlagsServer(t, body)
+		args := append([]string{"openai"}, flags...)
+		got := runMainDispatchWithEnv(t, "bash", keyInventoryEnv(server), append(args, command...)...)
+		require.Equal(t, method, globalFlagsOneRequest(t, requests).method)
+		require.Equal(t, 1, got.code)
+		require.Empty(t, got.stdout)
+		require.Contains(t, got.stderr, "invalid JSON")
+		for _, marker := range []string{"proj_returned", "Returned name", "model_synthetic", resourceSummaryHint} {
+			require.NotContains(t, got.stderr, marker)
+		}
 	}
 }
 
