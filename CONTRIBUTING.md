@@ -34,7 +34,8 @@ scripts before running:
 `./scripts/bootstrap` checks `go.mod` and `go.sum` with `go mod tidy -diff`.
 If changes are needed, it prints a diff and exits without rewriting the files.
 After a successful check, it downloads Go dependencies with `go mod download`
-and verifies them with `go mod verify`. `./scripts/lint` builds the CLI. The OpenAPI mock
+and verifies them with `go mod verify`. `./scripts/lint` builds and vets every
+package in the main Go module, including test files during vet. The OpenAPI mock
 server's pinned source and runtime are installed automatically when running integration
 tests; they are not required to build the CLI.
 
@@ -271,6 +272,15 @@ go test ./tests/largepayload
 go test ./... -run '^$'
 go mod verify
 ./scripts/lint
+```
+
+For changes to concurrent request handling, diagnostics, or report collection,
+run the focused race checks on a platform that supports Go's race detector.
+These checks require cgo and a C compiler.
+
+```sh
+go test -race ./internal/input ./internal/requestflag ./internal/debugmiddleware \
+  ./internal/request ./internal/output/transform ./internal/commands/usage
 ```
 
 Run the complete test workflow with:
