@@ -23,7 +23,7 @@ import (
 
 type imagePickerWorkspaceImage struct {
 	file                 imageoutput.SavedImage
-	itermBounds          image.Rectangle
+	regionBounds         image.Rectangle
 	nameOrdinal          int
 	protocol             string
 	rows                 []string
@@ -214,7 +214,7 @@ func (p *imagePickerInline) prepareExpanded() {
 	if w.previewPending && w.previewIndex == index && w.previewSize == size && w.previewExpanded == expanded && w.previewReload == reload && w.previewColumns == columns && w.previewRegion == missing {
 		return
 	}
-	if expanded && !cacheMiss && w.iterm && entry.protocol == "iterm" {
+	if expanded && !cacheMiss && (w.iterm && entry.protocol == "iterm" || entry.protocol == "tmux") {
 		// Region layout owns both the expanded fit and the unavailable-file fallback.
 		return
 	}
@@ -271,7 +271,7 @@ func (p *imagePickerInline) prepareExpanded() {
 		var prepared imagePickerExpandedRows
 		var failure error
 		if missing.region.rows > 0 {
-			prepared, failure = prepareITermPlacement(ctx, entry, missing)
+			prepared, failure = prepareImageRegion(ctx, entry, missing)
 		} else if reload {
 			prepared, failure = imagePickerPrepareReload(ctx, w.out, entry, columns, prepare)
 		} else {
@@ -387,7 +387,10 @@ func (w *imagePickerWorkspace) appendImage(entry imagePickerWorkspaceImage) {
 	name := imagePickerLine(filepath.Base(entry.file.Path))
 	w.nameCounts[name]++
 	entry.nameOrdinal = w.nameCounts[name]
-	if !entry.itermBounds.Empty() {
+	if entry.protocol == "tmux" && w.tmuxImages == nil {
+		w.tmuxImages = make(map[imagePickerNativeRow]terminalimage.TmuxImage)
+	}
+	if !entry.regionBounds.Empty() {
 		if len(entry.rows) == 1 && entry.nativeRows > 0 {
 			key := imagePickerNativeRow{image: len(w.images), columns: entry.columns, count: entry.nativeRows, region: imagePickerRegion{rows: entry.nativeRows}}
 			w.nativeTransient = map[imagePickerNativeRow]string{key: entry.rows[0]}
@@ -402,8 +405,8 @@ func (w *imagePickerWorkspace) appendImage(entry imagePickerWorkspaceImage) {
 		entry.rows = nil
 	}
 	w.images = append(w.images, entry)
-	if !entry.itermBounds.Empty() && w.itermViewport.width > 0 {
-		w.fitITermImage(len(w.images)-1, w.itermViewport)
+	if !entry.regionBounds.Empty() && w.regionViewport.width > 0 {
+		w.fitRegionImage(len(w.images)-1, w.regionViewport)
 	}
 	w.galleryRevision++
 }
@@ -653,7 +656,7 @@ func imagePickerPrepareResize(ctx context.Context, out *os.File, entry imagePick
 func (w *imagePickerWorkspace) inlineResizeIndex(size interactiveImageSize) int {
 	needs := func(i int) bool {
 		entry := &w.images[i]
-		if !entry.itermBounds.Empty() {
+		if !entry.regionBounds.Empty() {
 			return false
 		}
 		if entry.unavailableSize != nil {

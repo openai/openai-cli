@@ -51,7 +51,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 		var closeOutput func() error
 		konsole := interactiveImageEligible(true, true, os.Getenv, runtime.GOOS)
 		iterm := imagePickerUsesITerm(os.Getenv)
-		if konsole || iterm {
+		if konsole || iterm || os.Getenv("TMUX") != "" && os.Getenv("TMUX_PANE") != "" {
 			// Bind before any nested writer so group signals leave a helper
 			// available to restore the temporary screen and terminal modes.
 			ctx, closeOutput = terminalimage.PrepareInteractiveImageOutput(ctx, out)

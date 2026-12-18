@@ -366,11 +366,25 @@ registration may have succeeded, the CLI retains that attempt and falls back
 for different images or font settings. Retry the same saved image and settings,
 or open a new tab. Earlier previews and saved originals are retained.
 
+In a local tmux pane on macOS or Linux, the CLI can send full-resolution previews to Ghostty.
+The pane needs color, UTF-8, one attached Ghostty client, a visible unlinked window and enabled passthrough.
+The CLI uses color blocks in copy mode or when another pane fills the window.
+After reattaching, allow a moment for the gallery to resend the preview to the new Ghostty client.
+Switching windows or resizing during transfer can interrupt a preview. Retry the saved file if this happens.
+The CLI never changes tmux settings. To retry a saved image in a trusted pane, run these commands.
+
+```sh
+tmux set-option -p allow-passthrough on
+openai images preview ~/Downloads/gpt-images/example.png
+```
+
+Passthrough lets programs in that pane send control sequences directly to your terminal.
+Other multiplexed sessions, including tmux over SSH, use color blocks when available.
+Apple image fonts require a local session without a multiplexer.
+Native Kitty rendering can work over SSH when the terminal forwards its identity.
+
 Pipes, CI and `TERM=dumb` never render previews, even with `--inline on`.
-Multiplexers use a color-block fallback when supported; they do not receive
-native graphics or Apple font activation. Apple image fonts are unavailable over
-SSH. Native Kitty rendering can work over SSH when the terminal identity is
-forwarded. Explicit API formats and other saving opt-outs never render graphics.
+Explicit API formats and other saving opt-outs never render graphics.
 
 Optional previews are limited to 64 MiB and 16 megapixels. Except for VS Code's
 terminal-controlled sizing, they must fit at a width of at least one cell.

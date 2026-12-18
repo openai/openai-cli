@@ -87,7 +87,7 @@ func handleImagesPreview(ctx context.Context, command *cli.Command, opts Preview
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	if protocol == "kitty" || protocol == "iterm-auto" || protocol == "iterm-konsole" {
+	if needsNativeImageOutput(protocol) {
 		var closeOutput func() error
 		ctx, closeOutput = terminalimage.PrepareNativeImageOutput(ctx, out)
 		defer func() { resultErr = errors.Join(resultErr, closeOutput()) }()

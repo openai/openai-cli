@@ -11,6 +11,10 @@ func writeKittyOutput(_ context.Context, out io.Writer, write func(io.Writer) er
 	return write(out)
 }
 
+func writeTmuxOutput(_ context.Context, out io.Writer, write func(io.Writer) error) error {
+	return write(out)
+}
+
 func writeITermOutput(_ context.Context, out io.Writer, write func(io.Writer) error) error {
 	return write(out)
 }

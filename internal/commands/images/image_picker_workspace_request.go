@@ -88,6 +88,11 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 		}
 	}
 	switch msg := msg.(type) {
+	case tmuxClientCheck:
+		if p.workspace.changedTmuxClient(msg) {
+			draw(false)
+		}
+		return true, p.workspace.watchTmuxClient()
 	case imagePickerNativeWritten:
 		if err := p.workspace.finishNativeTransfer(msg.transfer); err != nil {
 			p.err = errors.Join(p.err, imagePickerDisplayFailure(err))
@@ -100,7 +105,7 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 		if p.workspace.context == nil || p.workspace.context.Err() == nil {
 			draw(true)
 		}
-		return true, nil
+		return true, p.workspace.watchTmuxClient()
 	case imagePickerPreviewFailure:
 		p.err = errors.Join(p.err, msg.err)
 		p.output.cancel()
@@ -161,7 +166,7 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 			w.selected = len(w.images) - 1
 			w.galleryJump = true
 		}
-		if msg.itermBounds.Empty() {
+		if msg.regionBounds.Empty() {
 			w.stageNativeRows(len(w.images)-1, false, msg.columns, msg.rows)
 		}
 		draw(true)
@@ -178,7 +183,7 @@ func (p *imagePickerInline) updateWorkspace(msg tea.Msg) (bool, tea.Cmd) {
 				if len(msg.rows) == 1 {
 					w.nativeTransient = map[imagePickerNativeRow]string{msg.placement: msg.rows[0]}
 				} else {
-					w.invalidateITermImage(msg.index)
+					w.invalidateRegionImage(msg.index)
 				}
 				draw(false)
 				return true, nil
