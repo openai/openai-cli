@@ -9,6 +9,14 @@
       "mode": "100644",
       "sha256": "e1de713bb3e5220e6243058a607a53c1b1fc3086a800ad662383f79d86b6c1e2"
     },
+    "generated/commands/adminorganizationapikeyexpirypolicy.go": {
+      "mode": "100644",
+      "sha256": "c4058441367c93e38de0ff01b093d3e701e16c91491b9edea3bbe7b4e201eeb9"
+    },
+    "generated/commands/adminorganizationapikeyexpirypolicy_test.go": {
+      "mode": "100644",
+      "sha256": "c34b32bd5910ef786c30a625ea61e0827c92f23a719054f1ed7afca9541de7cf"
+    },
     "generated/commands/adminorganizationauditlog.go": {
       "mode": "100644",
       "sha256": "7b4079937efc63a1618e31e225f3a269afc741d7cbd3ea707fe80091ae2faa91"
@@ -112,6 +120,14 @@
     "generated/commands/adminorganizationprojectapikey_test.go": {
       "mode": "100644",
       "sha256": "8a652d6d4a6f143a03ae829d6980e12765e9a0811bab08095c4029fabd460fcb"
+    },
+    "generated/commands/adminorganizationprojectapikeyexpirypolicy.go": {
+      "mode": "100644",
+      "sha256": "10f9b1614c2a90e19e996fbf636c5023d8bbb883a7e8e76e669e66afd467ddae"
+    },
+    "generated/commands/adminorganizationprojectapikeyexpirypolicy_test.go": {
+      "mode": "100644",
+      "sha256": "d03e05bb5cda4fcab173a0e5ddbe4061c0bb8e1116b2ba55d438a54b7a49731d"
     },
     "generated/commands/adminorganizationprojectcertificate.go": {
       "mode": "100644",
@@ -443,7 +459,7 @@
     },
     "generated/commands/cmd.go": {
       "mode": "100644",
-      "sha256": "e0f0c207fa31a8e4cc5d3aa65f42ba64410a2b7a1d2bc49640203595fec46798"
+      "sha256": "d765bf36d592fcf107fa264f616e3427d533c3ce3bab2d42031db00841cd22f0"
     },
     "generated/commands/completion.go": {
       "mode": "100644",

@@ -36,6 +36,8 @@ The CLI uses public API paths. Replace each placeholder with the corresponding r
 | Inspect project roles | `openai admin projects roles list` | `GET /v1/projects/{project_id}/roles` | Role definitions differ from assignments. |
 | Explain a user's access | `openai org access explain` | `GET /v1/projects/{project_id}/users/{user_id}/roles` | Also reads organization roles. Use `--group-id` to explain group access. |
 | Find service accounts | `openai admin projects service-accounts list` | `GET /v1/organization/projects/{project_id}/service_accounts` | Match the owner ID before rotating keys. |
+| Check the organization key expiry limit | `openai admin api-key-expiry-policy retrieve` | `GET /v1/organization/api_key_expiry_policy` | Projects can set a shorter limit. |
+| Check whether project keys must expire | `openai admin projects api-key-expiry-policy retrieve` | `GET /v1/organization/projects/{project_id}/api_key_expiry_policy` | Pass `--project-id` to see the [effective limit and its source](project-lifecycle.md#check-whether-project-api-keys-must-expire). |
 | Review key owners | `openai org keys list` | `GET /v1/organization/projects/{project_id}/api_keys` | Only visible project keys appear. Missing usage data stays unknown. |
 | Review stale keys | `openai org keys cleanup` | `DELETE /v1/organization/projects/{project_id}/api_keys/{api_key_id}` | The default preview only reads. Applying checks one exact ID again. |
 | Replace a service account key | `openai admin projects service-accounts api-keys create` | `POST /v1/organization/projects/{project_id}/service_accounts/{service_account_id}/api_keys` | Protect the response. Test the replacement before retiring the old key. |

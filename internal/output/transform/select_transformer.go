@@ -38,6 +38,10 @@ const ProjectRateLimitList = "(resource) admin.organization.projects.rate_limits
 // Only known API fields are summarized; unfamiliar routes preserve their values.
 func Select(route Route) Transformer {
 	switch route {
+	case Route{"(resource) admin.organization.api_key_expiry_policy > (method) retrieve", OutputResponse}:
+		return apiKeyExpiryPolicy("organization")
+	case Route{"(resource) admin.organization.projects.api_key_expiry_policy > (method) retrieve", OutputResponse}:
+		return apiKeyExpiryPolicy("project")
 	case Route{ProjectRateLimitList, OutputPageItem}, Route{"(resource) admin.organization.projects.rate_limits > (method) update_rate_limit", OutputResponse}:
 		return projectLimitsOverviewRate
 	}

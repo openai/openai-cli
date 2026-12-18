@@ -75,7 +75,7 @@ func projectBatchMetadata(ctx context.Context, value gjson.Result, table bool) (
 		if key.Str == "completed_at" && status.Str == "completed" && hasCreated && hasCompleted && completed >= created {
 			out.WriteString(`,"completion_duration":`)
 			// The accepted year range keeps this subtraction within int64.
-			out.WriteString(strconv.Quote(formatBatchDuration(completed - created)))
+			out.WriteString(strconv.Quote(formatDuration(completed - created)))
 		}
 		return true
 	})
@@ -86,7 +86,7 @@ func projectBatchMetadata(ctx context.Context, value gjson.Result, table bool) (
 	return gjson.Parse(out.String()), omitted, nil
 }
 
-func formatBatchDuration(seconds int64) string {
+func formatDuration(seconds int64) string {
 	var parts []string
 	for _, unit := range []struct {
 		seconds int64

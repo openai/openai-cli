@@ -270,9 +270,32 @@ openai admin projects retrieve --project-id proj_example
 If the lookup succeeds, check whether that API supports project service tier settings.
 Organization settings apply more broadly. Do not use them to retry a project update.
 
-## Other project settings
+## Check whether project API keys must expire
 
-Residency support does not imply support for project key policy or other dashboard settings.
-Project create/update expose only their documented fields.
-The CLI does not provide a project key-policy command through this lifecycle workflow.
-Do not add undocumented policy fields to a project update body.
+Use an Admin API key with `api.management.read`. Replace `proj_example` with your project ID.
+
+```sh
+openai admin projects api-key-expiry-policy retrieve --project-id proj_example
+```
+
+In this example, the project has no saved limit. The organization still
+requires keys to expire within 7 days.
+
+```text
+Key expiration: Required
+Maximum interval: 7d (604800 seconds)
+Source: organization
+Saved project limit: None
+```
+
+The interval starts when you create a key or update its expiration. If both the
+organization and project set limits, the shorter one applies. If the limits
+match, the API reports `project` as the source.
+
+For scripts, add `--format json` and read `effective_max_expiry_seconds`.
+If it's null, expiration is optional. Otherwise, `value` gives the limit in
+seconds and `source` is `organization` or `project`. The project's own
+`max_expiry_seconds` can be null even when the organization sets a limit.
+
+Run `openai admin api-key-expiry-policy retrieve` to check the organization limit
+alone. Both commands are read-only. You cannot set a policy with a project update.
