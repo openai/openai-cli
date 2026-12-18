@@ -486,6 +486,12 @@ func TestMainHelpWordsRemainRequestValues(t *testing.T) {
 					args = append(args, "--prompt", value)
 				}
 				got := runMainDispatch(t, "bash", args...)
+				if !equals && (value == "--help" || value == "-h" || value == "--h") {
+					if got.code == 0 || requests.Load() != 0 || !strings.Contains(got.stderr, "--option=--help") {
+						t.Errorf("ambiguous prompt must fail locally: %+v, requests=%d", got, requests.Load())
+					}
+					return
+				}
 				if got.code != 0 || requests.Load() != 1 {
 					t.Errorf("literal prompt was treated as help: %+v, requests=%d", got, requests.Load())
 				}
@@ -504,7 +510,7 @@ func TestMainHelpDoesNotBypassRequestValidation(t *testing.T) {
 	} {
 		for _, value := range []string{"help", "--help", "-h"} {
 			t.Run(tc.name+"/"+value, func(t *testing.T) {
-				got := runMainDispatchWithEnv(t, "bash", tc.env, "openai", "models", "retrieve", "--model", value)
+				got := runMainDispatchWithEnv(t, "bash", tc.env, "openai", "models", "retrieve", "--model="+value)
 				if got.code == 0 || !strings.Contains(got.stderr, tc.want) {
 					t.Errorf("request configuration was bypassed: %+v", got)
 				}

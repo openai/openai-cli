@@ -265,7 +265,8 @@ func TestMainNativeShell(t *testing.T) {
 			})
 			for _, tc := range []struct{ args, path, response string }{
 				{"models list", "/models", `{"object":"list","data":[{"id":"shell-test-model","object":"model","created":1,"owned_by":"test"}]}`},
-				{`models retrieve --model "--help"`, "/models/--help", `{"id":"--help","object":"model","created":1,"owned_by":"test"}`},
+				{`models retrieve --model "--help"`, "", ""},
+				{`models retrieve --model="--help"`, "/models/--help", `{"id":"--help","object":"model","created":1,"owned_by":"test"}`},
 			} {
 				t.Run(tc.args, func(t *testing.T) {
 					var requests atomic.Int32
@@ -282,7 +283,12 @@ func TestMainNativeShell(t *testing.T) {
 					}))
 					defer server.Close()
 					got := runNativeShell(t, shell, work, home, server.URL, shell.setKey+shell.binary+" --format json "+tc.args)
-					if got.code != 0 || got.stderr != "" || requests.Load() != 1 {
+					if tc.path == "" {
+						// Shell quotes do not distinguish a separate switch from missing input.
+						if got.code == 0 || requests.Load() != 0 || got.stdout != "" || !strings.Contains(got.stderr, "--option=--help") {
+							t.Errorf("ambiguous request must fail before HTTP: code=%d requests=%d stderr=%q", got.code, requests.Load(), got.stderr)
+						}
+					} else if got.code != 0 || got.stderr != "" || requests.Load() != 1 {
 						t.Fatalf("shell request failed: code=%d requests=%d stderr=%q", got.code, requests.Load(), got.stderr)
 					}
 					if strings.Contains(got.stdout+got.stderr, "fake-native-shell-key") {

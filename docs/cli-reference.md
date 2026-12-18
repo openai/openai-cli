@@ -222,7 +222,9 @@ It counts undeclared fields in `additional_redacted_fields` and omits their name
 Use `--format json` for compact output. Omit response extraction and saving options.
 
 Remove `--dry-run` to send a request. The CLI reads its inputs again.
-To pass the text `--dry-run` as a value, use an assignment such as `--input=--dry-run`.
+To send a help or preview switch as literal text, attach it to the option with
+`=`, as in `--input=--dry-run` or `--prompt=--help`. Quoting alone still leaves
+a separate token that the CLI rejects to prevent accidental requests.
 
 ## Whole-request input and retries
 
