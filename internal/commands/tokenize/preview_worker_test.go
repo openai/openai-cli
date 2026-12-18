@@ -55,16 +55,26 @@ func init() {
 		os.Exit(0)
 	}
 	var output io.Writer = os.Stdout
+	encode := tokenizer.Encode
 	stopObserver := func() {}
 	if mode == "observe-work" {
 		ready := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_READY")
 		output = &tokenizerObservedOutput{Writer: os.Stdout, marker: ready + ".output"}
+		// The indexed merger can finish before the observer is scheduled.
+		// Keep doing real work until the parent observes a merge and cancels.
+		encode = func(text, encoding string, inspect bool) (tokenizer.Result, error) {
+			for {
+				if _, err := tokenizer.Encode(text, encoding, inspect); err != nil {
+					return tokenizer.Result{}, err
+				}
+			}
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { defer close(done); observeTokenizerMerge(ctx, ready) }()
 		stopObserver = func() { cancel(); <-done }
 	}
-	err := serveTokenizerPreview(context.Background(), os.Stdin, output)
+	err := serveTokenizerPreviewWithEncoder(context.Background(), os.Stdin, output, encode)
 	stopObserver()
 	if completed := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_COMPLETED"); completed != "" {
 		_ = os.WriteFile(completed, []byte("stopped"), 0600)
