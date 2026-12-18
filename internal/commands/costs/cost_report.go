@@ -256,6 +256,9 @@ func ReadPeriod(ctx context.Context, command *cli.Command, client *openai.Client
 		}
 		more, cursor, err := accumulator.AddPage(ctx, raw)
 		if err != nil {
+			if errors.Is(err, transform.ErrRepeatedReportBucket) {
+				return nil, &localcommands.LocalError{Message: "The Costs API repeated a bucket. To avoid double counting, no report was written.", Cause: err}
+			}
 			if errors.Is(err, transform.ErrProjectCostExpansion) {
 				groupFlag := ""
 				if group.APIField() != "" {
