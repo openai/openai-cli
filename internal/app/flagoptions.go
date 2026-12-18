@@ -174,6 +174,11 @@ func flagOptionsWithStdin(
 	if err != nil {
 		return nil, err
 	}
+	// Generated streaming actions use bool for query parameters and *bool
+	// for bodies after request files, stdin and flags have merged.
+	if stream, _ := cmd.Value("stream").(*bool); cmd.Bool("stream") || stream != nil && *stream {
+		options = append(options, option.WithMiddleware(requireEventStream))
+	}
 	if fileTranslation {
 		return translation.Options(cmd, audio.TranslationOptions{
 			DefaultRequestOptions:  GetDefaultRequestOptions,
