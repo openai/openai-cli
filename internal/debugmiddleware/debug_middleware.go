@@ -136,6 +136,30 @@ func (m *RequestLogger) Middleware() Middleware {
 func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) {
 	redacted := req.Clone(req.Context())
 	redacted.Header = m.redactHeaders(req.Header)
+	inputs := collectHeaderInputs(m.sensitiveHeaders, req, nil)
+	// A modeled header can repeat a private value under a different name.
+	// Check the copy after name-based masking so ordinary auth schemes survive.
+	for _, values := range redacted.Header {
+		for i, value := range values {
+			if value == redactedPlaceholder {
+				continue
+			}
+			// Header.WriteSubset trims whitespace and rewrites newlines.
+			wire := strings.Trim(value, " \t")
+			if strings.ContainsAny(value, "\r\n") || m.reflectsCredential(value, inputs.private) ||
+				wire != value && m.reflectsCredential(wire, inputs.private) {
+				values[i] = redactedPlaceholder
+			}
+		}
+	}
+	// DumpRequest writes Host separately from the header map.
+	host := req.Host
+	if host == "" && req.URL != nil {
+		host = req.URL.Host
+	}
+	if isSensitiveHeader(m.sensitiveHeaders, "Host") || m.reflectsCredential(host, inputs.private) {
+		redacted.Host = redactedPlaceholder
+	}
 	// DumpRequest prefers RequestURI, and URL.RequestURI prefers Opaque.
 	// Discard both alternate targets so only the escaped path is logged.
 	redacted.RequestURI = ""
@@ -145,7 +169,6 @@ func (m *RequestLogger) redactRequest(req *http.Request) (*http.Request, error) 
 		// Omit the whole query, including sensitive keys and malformed values.
 		redacted.URL.RawQuery = ""
 		redacted.URL.ForceQuery = false
-		inputs := collectHeaderInputs(m.sensitiveHeaders, req, nil)
 		// DumpRequest writes the escaped path, which can itself contain a literal credential.
 		path, escaped := redacted.URL.Path, redacted.URL.EscapedPath()
 		if m.reflectsCredential(path, inputs.private) || escaped != path && m.reflectsCredential(escaped, inputs.private) {

@@ -282,3 +282,30 @@ func TestMainDebugResponseHeaderPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestMainDebugModeledRequestHeader(t *testing.T) {
+	const marker = "synthetic-duplicate-marker"
+	for _, tc := range []struct {
+		name, input string
+		flags       []string
+	}{
+		{"flag", "", []string{"--beta", marker}},
+		{"document", `{"openai-beta":"` + marker + `"}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, requests := globalFlagsServer(t, `{"id":"resp_synthetic","object":"response","output":[]}`)
+			env := globalFlagsEnv(server, "OPENAI_ADMIN_KEY="+marker)
+			args := append([]string{"openai", "--debug", "beta", "responses", "create", "--input", "hello"}, tc.flags...)
+			got := runMainDispatchWithStdin(t, "bash", env, shellFileInput(t, []byte(tc.input)), args...)
+			if got.code != 0 || !strings.Contains(got.stdout, "resp_synthetic") {
+				t.Fatal("expected a successful synthetic response")
+			}
+			if globalFlagsOneRequest(t, requests).header.Get("OpenAI-Beta") != marker {
+				t.Fatal("debugging changed the modeled header")
+			}
+			if strings.Contains(got.stderr, marker) || !strings.Contains(got.stderr, "Openai-Beta: <REDACTED>") {
+				t.Error("expected the repeated marker to be masked on the diagnostic copy")
+			}
+		})
+	}
+}
