@@ -64,7 +64,7 @@ func TestImagesEdit(t *testing.T) {
 			"--input-fidelity", "high",
 			"--markup", mocktest.TestFile(t, "Example data"),
 			"--mask", mocktest.TestFile(t, "Example data"),
-			"--model", "gpt-image-1.5",
+			"--model", "gpt-image-2.6-flare",
 			"--n", "1",
 			"--output-compression", "100",
 			"--output-format", "png",
@@ -91,7 +91,7 @@ func TestImagesEdit(t *testing.T) {
 			"input_fidelity: high\n" +
 			"markup: Example data\n" +
 			"mask: Example data\n" +
-			"model: gpt-image-1.5\n" +
+			"model: gpt-image-2.6-flare\n" +
 			"'n': 1\n" +
 			"output_compression: 100\n" +
 			"output_format: png\n" +
@@ -127,7 +127,7 @@ func TestImagesGenerate(t *testing.T) {
 			"--complexity", "low",
 			"--frame-count", "2",
 			"--frame-duration-ms", "20",
-			"--model", "gpt-image-2.5-flare",
+			"--model", "gpt-image-2.6-flare",
 			"--moderation", "low",
 			"--n", "1",
 			"--output-compression", "100",
@@ -160,7 +160,7 @@ func TestImagesGenerate(t *testing.T) {
 			"--complexity", "low",
 			"--frame-count", "2",
 			"--frame-duration-ms", "20",
-			"--model", "gpt-image-2.5-flare",
+			"--model", "gpt-image-2.6-flare",
 			"--moderation", "low",
 			"--n", "1",
 			"--output-compression", "100",
@@ -186,7 +186,7 @@ func TestImagesGenerate(t *testing.T) {
 			"complexity: low\n" +
 			"frame_count: 2\n" +
 			"frame_duration_ms: 20\n" +
-			"model: gpt-image-2.5-flare\n" +
+			"model: gpt-image-2.6-flare\n" +
 			"moderation: low\n" +
 			"'n': 1\n" +
 			"output_compression: 100\n" +

@@ -583,7 +583,7 @@
     },
     "generated/commands/image_test.go": {
       "mode": "100644",
-      "sha256": "2c1e83442c56df6eab257c973bf311a08f55045d894e51b9483fd99a44636f5d"
+      "sha256": "edc28c84df7546cd34a83cb3a3669caf34b71cd3a4f9f882033997658aafa541"
     },
     "generated/commands/inputitem.go": {
       "mode": "100644",
@@ -619,7 +619,7 @@
     },
     "generated/commands/model_test.go": {
       "mode": "100644",
-      "sha256": "28af1962d56cd5d10b7e38c2c4ea345a397bdbb8f66991de7bbe2c5e0b56f373"
+      "sha256": "bdfc059db015165e2ef726f7b4bedfcf55ebde2197f0eab0577debbc7bf4a324"
     },
     "generated/commands/moderation.go": {
       "mode": "100644",
