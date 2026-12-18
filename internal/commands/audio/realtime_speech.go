@@ -40,6 +40,9 @@ func SpeechModelOptions(body []byte, modelFromFile bool, options []option.Reques
 		}
 	}
 	if model != realtimeSpeechModel {
+		if gjson.GetBytes(body, "stream_format").Str == "sse" {
+			options = append(options, option.WithMiddleware(expectSpeechEvents))
+		}
 		return options, nil
 	}
 	settings := audioDefaultSettings()
