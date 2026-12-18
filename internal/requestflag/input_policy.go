@@ -85,6 +85,18 @@ func operandBodyPath(flag cli.Flag) string {
 	return ""
 }
 
+// Only commands with a structured operand need to check companion names.
+// Include aliases and all occupants so a later collision cannot be hidden.
+func indexFlagNames(flags []cli.Flag) map[string][]cli.Flag {
+	names := make(map[string][]cli.Flag, len(flags))
+	for _, flag := range flags {
+		for _, name := range flag.Names() {
+			names[name] = append(names[name], flag)
+		}
+	}
+	return names
+}
+
 // ConfigureInputMode captures one process's policy before argument parsing.
 // It never changes the environment or shares mutable process-global state.
 func ConfigureInputMode(root *cli.Command, mode string) error {
@@ -94,14 +106,12 @@ func ConfigureInputMode(root *cli.Command, mode string) error {
 	seen := map[cli.Flag]bool{}
 	var visit func(*cli.Command) error
 	visit = func(command *cli.Command) error {
-		names := map[string][]cli.Flag{}
-		for _, flag := range command.Flags {
-			for _, name := range flag.Names() {
-				names[name] = append(names[name], flag)
-			}
-		}
+		var names map[string][]cli.Flag
 		for _, flag := range command.Flags {
 			if target, ok := flag.(structuredTarget); ok && target.inputPolicy() == InputPolicyTextStructured && isRequestOperand(flag) {
+				if names == nil {
+					names = indexFlagNames(command.Flags)
+				}
 				for _, name := range flag.Names() {
 					for _, occupied := range names[name+"-structured"] {
 						companion, ok := occupied.(*structuredFlag)
