@@ -89,24 +89,37 @@ func getBatchFile(ctx context.Context, client openai.Client, options []option.Re
 	return batch, fileID, nil
 }
 
+// openBatchFile checks the final response before publishing bytes or parsing
+// results. A bodyless response must not become a successful empty result set.
+func openBatchFile(ctx context.Context, client openai.Client, fileID string, options []option.RequestOption) (io.ReadCloser, error) {
+	response, err := client.Files.Content(ctx, fileID, options...)
+	if err != nil {
+		return nil, err
+	}
+	if !clioutput.IsDownloadStatus(response.StatusCode) {
+		return nil, &WorkflowError{message: fmt.Sprintf("Batch file download failed. The server returned HTTP %d.", response.StatusCode), cause: response.Body.Close()}
+	}
+	return response.Body, nil
+}
+
 // downloadBatchFile preserves exact-byte downloads and the existing no-overwrite publication.
 func (w workflow) downloadBatchFile(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption, batchID, selection, path string) error {
 	_, fileID, err := getBatchFile(ctx, client, options, batchID, selection)
 	if err != nil {
 		return err
 	}
-	response, err := client.Files.Content(ctx, fileID, options...)
+	body, err := openBatchFile(ctx, client, fileID, options)
 	if err != nil {
 		return err
 	}
 	if path == "-" {
 		copyErr := writeBatchStdout(ctx, command.Root().Writer, func(out io.Writer) error {
-			_, copyErr := io.Copy(clioutput.Writer{Context: ctx, Sink: out}, response.Body)
+			_, copyErr := io.Copy(clioutput.Writer{Context: ctx, Sink: out}, body)
 			return copyErr
 		})
-		return errors.Join(copyErr, response.Body.Close(), ctx.Err())
+		return errors.Join(copyErr, body.Close(), ctx.Err())
 	}
-	written, err := writeBatchDownload(ctx, path, response.Body)
+	written, err := writeBatchDownload(ctx, path, body)
 	if err != nil {
 		return err
 	}
@@ -324,10 +337,10 @@ func (w workflow) collectBatchFiles(ctx context.Context, cmd *cli.Command, clien
 			}
 			continue
 		}
-		response, err := client.Files.Content(ctx, fileID, options...)
+		body, err := openBatchFile(ctx, client, fileID, options)
 		name := selection + ".jsonl"
 		if err == nil {
-			_, err = writeBatchDownloadInDirectory(ctx, destination.path, name, response.Body, destination.info)
+			_, err = writeBatchDownloadInDirectory(ctx, destination.path, name, body, destination.info)
 		}
 		if err != nil {
 			message := fmt.Sprintf("Could not save %s.jsonl. ", selection)

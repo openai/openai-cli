@@ -230,6 +230,8 @@ func TestSpeechHookLeavesOtherResponsesUntouched(t *testing.T) {
 	}{
 		{"binary audio", "audio/mpeg", 200, true},
 		{"invalid media type", "text/event-stream; broken", 200, true},
+		{"no content", "text/event-stream", http.StatusNoContent, true},
+		{"reset content", "text/event-stream", http.StatusResetContent, true},
 		{"HTTP error", "text/event-stream", 400, true},
 		{"another endpoint", "text/event-stream", 200, false},
 	} {
