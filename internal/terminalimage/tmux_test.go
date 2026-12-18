@@ -48,7 +48,7 @@ func TestTmuxImageRetainsSourcePixels(t *testing.T) {
 				return len(frame), nil
 			})}
 			view := TmuxImage{ID: 127<<24 | 255, Columns: 64, Rows: TmuxMaxRows}
-			require.NoError(t, view.Upload(t.Context(), w, encoded.String()))
+			require.NoError(t, view.Upload(t.Context(), w, encoded.String(), nil))
 			require.Equal(t, "\x1b_Ga=p,U=1,i=2130706687,c=64,r=297,q=2;\x1b\\", placement)
 			require.Empty(t, state.pending)
 			require.Len(t, state.completed, 1)
@@ -78,11 +78,11 @@ func TestTmuxImageStopsBeforePlacement(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var out bytes.Buffer
-	require.ErrorIs(t, view.Upload(ctx, &out, "data"), context.Canceled)
+	require.ErrorIs(t, view.Upload(ctx, &out, "data", nil), context.Canceled)
 	require.Empty(t, out.Bytes())
 	require.ErrorIs(t, view.Upload(t.Context(), writerFunc(func(p []byte) (int, error) {
 		return len(p) - 1, nil
-	}), "data"), io.ErrShortWrite)
+	}), "data", nil), io.ErrShortWrite)
 
 	writes := 0
 	sink := writerFunc(func(p []byte) (int, error) {
@@ -92,7 +92,20 @@ func TestTmuxImageStopsBeforePlacement(t *testing.T) {
 		}
 		return out.Write(p)
 	})
-	require.ErrorIs(t, view.Upload(t.Context(), sink, strings.Repeat("x", 8192)), io.ErrClosedPipe)
+	require.ErrorIs(t, view.Upload(t.Context(), sink, strings.Repeat("x", 8192), nil), io.ErrClosedPipe)
 	require.NotContains(t, out.String(), "a=p")
 	require.True(t, strings.HasSuffix(out.String(), ansi.TmuxPassthrough("\x1b_Gq=2,m=0;\x1b\\")))
+}
+
+func TestTmuxImageChecksPaneOnceDuringLargeUpload(t *testing.T) {
+	var out bytes.Buffer
+	var checks []int
+	view := NewTmuxImage(38, 18)
+	err := view.Upload(t.Context(), &out, strings.Repeat("x", 256<<10), func() {
+		checks = append(checks, out.Len())
+	})
+	require.NoError(t, err)
+	require.Len(t, checks, 1)
+	require.Positive(t, checks[0])
+	require.Less(t, checks[0], strings.Index(out.String(), "a=p"))
 }

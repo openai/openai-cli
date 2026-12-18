@@ -31,8 +31,8 @@ func TestTmuxPreviewDetectsAttachedClient(t *testing.T) {
 	const probe = `#!/bin/sh
 [ "$TMUX" = synthetic ] && [ -z "$OPENAI_API_KEY" ] || exit 1
 [ "$1 $2 $3 $4" = "display-message -p -t %17" ] || exit 1
-[ "$5" = '#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} #{allow-passthrough}' ] || exit 1
-echo '/dev/null xterm-ghostty 1 1 1 0 on'
+[ "$5" = '#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} #{pane_in_mode} #{window_zoomed_flag} #{pane_active} #{allow-passthrough}|#{client_pid}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}' ] || exit 1
+echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(probe), 0700))
 	out, err := os.Open(os.DevNull)
@@ -40,12 +40,46 @@ echo '/dev/null xterm-ghostty 1 1 1 0 on'
 	defer out.Close()
 	require.True(t, needsNativeImageOutput(savedImageProtocol("auto", true, os.Getenv)))
 	require.False(t, needsNativeImageOutput(savedImageProtocol("off", true, os.Getenv)))
-	require.True(t, tmuxPreview(t.Context(), out))
+	require.NotEmpty(t, tmuxPreviewState(t.Context(), out))
 	t.Setenv("SSH_TTY", "/dev/pts/5")
-	require.False(t, tmuxPreview(t.Context(), out))
+	require.Empty(t, tmuxPreviewState(t.Context(), out))
 	t.Setenv("SSH_TTY", "")
+	t.Run("window switch during transfer", func(t *testing.T) {
+		const switchWindow = `#!/bin/sh
+if [ -f "$0.second" ]; then
+  echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0,1:0|2048'
+else
+  if [ -f "$0.first" ]; then : > "$0.second"; else : > "$0.first"; fi
+  echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
+fi
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(switchWindow), 0700))
+		sink, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		require.NoError(t, err)
+		defer sink.Close()
+		shown, err := tryDisplayTmuxImage(t.Context(), sink, image.NewRGBA(image.Rect(0, 0, 8, 8)), 4, 8, 16)
+		require.NoError(t, err)
+		require.FileExists(t, filepath.Join(dir, "tmux.second"))
+		require.False(t, shown, "the caller must render color blocks instead of placeholders")
+	})
 	t.Setenv("PATH", t.TempDir())
-	require.False(t, tmuxPreview(t.Context(), out))
+	require.Empty(t, tmuxPreviewState(t.Context(), out))
+}
+
+func TestTmuxConsecutiveUploadsDetectLostChunks(t *testing.T) {
+	sample := func(n uint64) tmuxState { return tmuxState{pane: "visible", written: n} }
+	state := sample(0)
+	first, second := sample(1<<20), sample(3<<20)
+	require.True(t, state.advance(&first, sample(2<<20)))
+	require.True(t, state.advance(&second, sample(4<<20)))
+
+	// The same pane can return after a copy-mode or window switch.
+	partial := sample(4<<20 + 64<<10)
+	require.False(t, state.advance(&partial, sample(5<<20)))
+	state = sample(0)
+	require.False(t, state.advance(&tmuxState{}, sample(2<<20)))
+	state = sample(0)
+	require.False(t, state.advance(&first, tmuxState{pane: "resized", written: 2 << 20}))
 }
 
 func TestTmuxGhosttyPane(t *testing.T) {
@@ -58,19 +92,24 @@ func TestTmuxGhosttyPane(t *testing.T) {
 	require.NoError(t, err)
 	defer out.Close()
 	for _, value := range []string{"on", "all"} {
-		require.True(t, tmuxGhosttyPane(out, "/dev/null xterm-ghostty 1 1 1 0 "+value+"\n"))
+		for _, flags := range []string{"0 1", "0 0", "1 1"} {
+			require.True(t, tmuxGhosttyPane(out, "/dev/null xterm-ghostty 1 1 1 0 0 "+flags+" "+value+"\n"))
+		}
 	}
 	for _, reply := range []string{
-		"/dev/null xterm-ghostty 1 1 1 0 off",
-		"/dev/null xterm-256color 1 1 1 0 on",
-		"/dev/null xterm-ghostty 0 1 1 0 on",
-		"/dev/null xterm-ghostty 1 0 1 0 on",
-		"/dev/null xterm-ghostty 1 2 2 0 on",
-		"/dev/null xterm-ghostty 1 1 2 0 all",
-		"/dev/null xterm-ghostty 1 1 1 1 all",
-		"/dev/zero xterm-ghostty 1 1 1 0 on",
-		"/dev/null xterm-ghostty 1 1 1 0",
-		"/dev/null xterm-ghostty 1 1 1 0 on\nother",
+		"/dev/null xterm-ghostty 1 1 1 0 0 0 1 off",
+		"/dev/null xterm-256color 1 1 1 0 0 0 1 on",
+		"/dev/null xterm-ghostty 0 1 1 0 0 0 1 on",
+		"/dev/null xterm-ghostty 1 0 1 0 0 0 1 on",
+		"/dev/null xterm-ghostty 1 2 2 0 0 0 1 on",
+		"/dev/null xterm-ghostty 1 1 2 0 0 0 1 all",
+		"/dev/null xterm-ghostty 1 1 1 1 0 0 1 all",
+		"/dev/null xterm-ghostty 1 1 1 0 1 0 1 on", // Copy mode.
+		"/dev/null xterm-ghostty 1 1 1 0 0 1 0 on", // Another pane is zoomed.
+		"/dev/null xterm-ghostty 1 1 1 0 0 1 0 all",
+		"/dev/zero xterm-ghostty 1 1 1 0 0 0 1 on",
+		"/dev/null xterm-ghostty 1 1 1 0 0 0 1",
+		"/dev/null xterm-ghostty 1 1 1 0 0 0 1 on\nother",
 		"",
 	} {
 		require.False(t, tmuxGhosttyPane(out, reply), reply)

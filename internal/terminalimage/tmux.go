@@ -62,23 +62,22 @@ func EncodeTmuxImage(ctx context.Context, out io.Writer, img image.Image) error 
 	return imagefont.EncodePNG(ctx, &png.Encoder{}, out, img)
 }
 
-func (img TmuxImage) Upload(ctx context.Context, out io.Writer, data string) error {
+func (img TmuxImage) Upload(ctx context.Context, out io.Writer, data string, checkPane func()) error {
 	return writeTmuxOutput(ctx, out, func(destination io.Writer) error {
-		return img.upload(ctx, destination, data)
+		return img.upload(ctx, tmuxWriter{destination}, data, checkPane)
 	})
 }
 
-func (img TmuxImage) upload(ctx context.Context, out io.Writer, data string) error {
+func (img TmuxImage) upload(ctx context.Context, w tmuxWriter, data string, checkPane func()) error {
 	// Separate transmit and placement so even the first wrapped chunk
 	// fits the small atomic tty write budget on macOS.
 	options := (&kitty.Options{ID: int(img.ID), Format: kitty.PNG, Quiet: 2}).Options()
-	w := tmuxWriter{out}
 	// tmux can silently drop the final chunk when a window becomes
 	// hidden. Finish any interrupted transfer before starting a new PNG.
 	if _, err := io.WriteString(contextWriter{ctx, w}, tmuxEndChunk); err != nil {
 		return err
 	}
-	if err := writeKittyChunks(ctx, w, data, options); err != nil {
+	if err := writeKittyChunks(ctx, w, data, options, checkPane); err != nil {
 		return err
 	}
 	placement := fmt.Sprintf("\x1b_Ga=p,U=1,i=%d,c=%d,r=%d,q=2;\x1b\\", img.ID, img.Columns, img.Rows)

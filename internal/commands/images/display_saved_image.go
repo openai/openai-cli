@@ -97,8 +97,8 @@ func displayDecodedSavedImage(ctx context.Context, img image.Image, out, diagnos
 		return reportImagePreviewUnavailable(diagnostics, "Inline preview unavailable: the image is too tall for this terminal. Open the saved file to view it.")
 	}
 	if protocol == "blocks" {
-		if tmuxPreview(ctx, file) {
-			return displayTmuxImage(ctx, file, img, columns, cellWidth, cellHeight)
+		if shown, err := tryDisplayTmuxImage(ctx, file, img, columns, cellWidth, cellHeight); shown || err != nil {
+			return err
 		}
 		if err := readable.WriteText(out, "Inline preview (color approximation):"); err != nil {
 			return err

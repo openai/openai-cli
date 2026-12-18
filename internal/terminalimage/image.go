@@ -159,10 +159,11 @@ func writePreviewStripe(ctx context.Context, out io.Writer, img image.Image, pro
 
 func writeKittyFramesRows(ctx context.Context, out io.Writer, encoded *bytes.Buffer, columns, rows int) (err error) {
 	options := (&kitty.Options{Action: kitty.TransmitAndPut, Transmission: kitty.Direct, Format: kitty.PNG, Quite: 2, Columns: columns, Rows: rows, DoNotMoveCursor: rows > 0}).Options()
-	return writeKittyChunks(ctx, out, encoded.Bytes(), options)
+	return writeKittyChunks(ctx, out, encoded.Bytes(), options, nil)
 }
 
-func writeKittyChunks[T []byte | string](ctx context.Context, out io.Writer, encoded T, options []string) (err error) {
+func writeKittyChunks[T []byte | string](ctx context.Context, out io.Writer, encoded T, options []string, halfway func()) (err error) {
+	midpoint := len(encoded) / 2
 	destination := contextWriter{ctx, out}
 	incomplete := false
 	defer func() {
@@ -224,6 +225,10 @@ func writeKittyChunks[T []byte | string](ctx context.Context, out io.Writer, enc
 				return errors.Join(writeErr, cleanupErr)
 			}
 			return writeErr
+		}
+		if halfway != nil && len(encoded) > 0 && len(encoded) <= midpoint {
+			halfway()
+			halfway = nil
 		}
 		first = false
 	}

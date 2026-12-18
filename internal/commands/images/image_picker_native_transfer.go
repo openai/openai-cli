@@ -79,20 +79,21 @@ func writeImagePickerNativeTransfer(transfer *imagePickerNativeTransfer, out *os
 	}()
 	if len(transfer.tmuxUploads) > 0 {
 		// The client and pane setting can change while the gallery is open.
-		if !tmuxPreview(transfer.context, out) {
+		state := tmuxPreviewState(transfer.context, out)
+		if state.pane == "" {
 			transfer.tmuxFallback = true
 			return true, nil
 		}
 		transfer.tmuxStarted = true
 		for _, upload := range transfer.tmuxUploads {
-			if err := upload.image.Upload(transfer.context, out, upload.png); err != nil {
+			visible, err := state.upload(transfer.context, out, upload.image, upload.png)
+			if err != nil {
 				return false, err
 			}
-		}
-		// A hidden pane can lose passthrough midway through an upload.
-		if !tmuxPreview(transfer.context, out) {
-			transfer.tmuxFallback = true
-			return true, nil
+			if !visible {
+				transfer.tmuxFallback = true
+				return true, nil
+			}
 		}
 		return false, terminalimage.WriteControl(transfer.context, out, parts[0])
 	}

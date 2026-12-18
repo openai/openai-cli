@@ -130,7 +130,7 @@ func (w *imagePickerWorkspace) saved(ctx context.Context, files []imageoutput.Sa
 
 func (w *imagePickerWorkspace) restoreSaved(ctx context.Context, files []imageoutput.SavedImage, mode string) error {
 	selectedProtocol := savedImageProtocol(mode, true, os.Getenv)
-	if selectedProtocol == "blocks" && tmuxPreview(ctx, w.out) {
+	if selectedProtocol == "blocks" && tmuxPreviewState(ctx, w.out).pane != "" {
 		selectedProtocol = "tmux"
 	}
 	if selectedProtocol == "font" {

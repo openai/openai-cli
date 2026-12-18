@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,50 +23,118 @@ func needsNativeImageOutput(protocol string) bool {
 
 // A static preview remains in terminal history. Studio instead owns and
 // deletes its live placements as the user changes images.
-func displayTmuxImage(ctx context.Context, out *os.File, img image.Image, columns, cw, ch int) error {
+func tryDisplayTmuxImage(ctx context.Context, out *os.File, img image.Image, columns, cw, ch int) (bool, error) {
+	before := tmuxPreviewState(ctx, out)
+	if before.pane == "" {
+		return false, ctx.Err()
+	}
 	size := interactiveImageSize{cellWidth: cw, cellHeight: ch}
 	rows := imagePickerRegionRows(img.Bounds(), columns, size, "tmux")
 	view := terminalimage.NewTmuxImage(columns, rows)
 	var data strings.Builder
 	if err := terminalimage.EncodeTmuxImage(ctx, &data, img); err != nil {
-		return err
+		return false, err
 	}
-	if err := view.Upload(ctx, out, data.String()); err != nil {
-		return err
+	current := tmuxPreviewState(ctx, out)
+	if current.pane != before.pane {
+		return false, ctx.Err()
+	}
+	visible, err := current.upload(ctx, out, view, data.String())
+	if err != nil {
+		return false, err
+	}
+	// tmux may drop chunks while the user switches windows. Keep the
+	// color fallback in history instead of cells for a missing image.
+	if !visible {
+		return false, terminalimage.WriteControl(ctx, out, terminalimage.TmuxFinishUpload()+view.Delete())
 	}
 	var text strings.Builder
 	for y := range rows {
 		text.WriteString(view.Row(y))
 		text.WriteByte('\n')
 	}
-	return terminalimage.WriteControl(ctx, out, text.String())
+	return true, terminalimage.WriteControl(ctx, out, text.String())
+}
+
+// A quick switch to copy mode can drop chunks even if the pane becomes
+// visible again. Finish the graphics command before falling back to text.
+func (state *tmuxState) upload(ctx context.Context, out *os.File, view terminalimage.TmuxImage, png string) (bool, error) {
+	var middle *tmuxState
+	err := view.Upload(ctx, out, png, func() {
+		sample := tmuxPreviewState(ctx, out)
+		middle = &sample
+	})
+	if err != nil {
+		return false, err
+	}
+	return state.advance(middle, tmuxPreviewState(ctx, out)), ctx.Err()
+}
+
+type tmuxState struct {
+	pane    string
+	written uint64
+}
+
+func (state *tmuxState) advance(middle *tmuxState, after tmuxState) bool {
+	before := *state
+	if before.pane == "" || before.pane != after.pane || after.written < before.written {
+		return false
+	}
+	// Each visible image starts where the previous upload finished.
+	*state = after
+	if middle == nil {
+		return true
+	}
+	if middle.pane != before.pane || middle.written < before.written || middle.written > after.written {
+		return false
+	}
+	// tmux can lose part of the PNG and restore the same pane between
+	// checks. Compare equal halves without assuming a fixed number of
+	// terminal control bytes per frame. This is a loss heuristic, not an
+	// acknowledgement. The tolerance covers queued writes and redraws.
+	first, second := middle.written-before.written, after.written-middle.written
+	const redrawAllowance = 256 << 10
+	return max(first, second)-min(first, second) <= redrawAllowance
 }
 
 // tmux replaces TERM_PROGRAM. Inherited Ghostty variables can describe a
 // previous client, so ask the server about the client displaying this pane.
-func tmuxPreview(ctx context.Context, out *os.File) bool {
+// Compare the client, geometry and recent window order across an upload.
+// A pane can disappear and return before the final chunk is written.
+func tmuxPreviewState(ctx context.Context, out *os.File) tmuxState {
 	if (runtime.GOOS != "darwin" && runtime.GOOS != "linux") ||
 		os.Getenv("TMUX") == "" || os.Getenv("STY") != "" || os.Getenv("ZELLIJ") != "" ||
 		imageTerminalRemote(os.Getenv) {
-		return false
+		return tmuxState{}
 	}
 	pane := os.Getenv("TMUX_PANE")
 	if len(pane) < 2 || pane[0] != '%' || strings.Trim(pane[1:], "0123456789") != "" {
-		return false
+		return tmuxState{}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	const format = "#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} #{allow-passthrough}"
+	const format = "#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} " +
+		"#{pane_in_mode} #{window_zoomed_flag} #{pane_active} #{allow-passthrough}|" +
+		"#{client_pid}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}"
 	cmd := exec.CommandContext(ctx, "tmux", "display-message", "-p", "-t", pane, format)
 	cmd.Env = []string{"TMUX=" + os.Getenv("TMUX"), "LC_ALL=C"}
 	cmd.WaitDelay = 50 * time.Millisecond
 	var reply tmuxReply
 	cmd.Stdout = &reply
 	if cmd.Run() != nil {
-		return false
+		return tmuxState{}
 	}
-	return tmuxGhosttyPane(out, string(reply))
+	state, count, ok := strings.Cut(strings.TrimSpace(string(reply)), "|")
+	if !ok || !tmuxGhosttyPane(out, state) {
+		return tmuxState{}
+	}
+	identity, written, ok := strings.Cut(count, "|")
+	n, err := strconv.ParseUint(written, 10, 64)
+	if !ok || err != nil {
+		return tmuxState{}
+	}
+	return tmuxState{pane: state + "|" + identity, written: n}
 }
 
 // A single format line contains only a device name and capability fields.
@@ -81,10 +150,15 @@ func (r *tmuxReply) Write(data []byte) (int, error) {
 
 func tmuxGhosttyPane(out *os.File, reply string) bool {
 	fields := strings.Fields(reply)
-	if len(fields) != 7 || !strings.HasPrefix(fields[0], "/dev/") ||
+	if len(fields) != 10 || !strings.HasPrefix(fields[0], "/dev/") ||
 		(fields[1] != "xterm-ghostty" && fields[1] != "ghostty") ||
 		fields[2] != "1" || fields[3] != "1" || fields[4] != "1" || fields[5] != "0" ||
-		(fields[6] != "on" && fields[6] != "all") {
+		fields[6] != "0" || (fields[9] != "on" && fields[9] != "all") {
+		return false
+	}
+	// A visible window may still hide this pane behind a zoomed sibling.
+	zoomed, active := fields[7], fields[8]
+	if (zoomed != "0" && zoomed != "1") || (active != "0" && active != "1") || (zoomed == "1" && active == "0") {
 		return false
 	}
 	pane, err := os.Stat(fields[0])
