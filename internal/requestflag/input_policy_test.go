@@ -183,3 +183,36 @@ func TestInputPolicyStructuredOverridesLegacyAndRejectsAliases(t *testing.T) {
 		}
 	}
 }
+
+// A shared operand can acquire a name collision on just its nested route.
+// Check each command's names, even after configuring the operand once.
+func TestInputPolicyRejectsCollisionOnSharedRoute(t *testing.T) {
+	input := &Flag[any]{Name: "input", Aliases: []string{"q"}, BodyPath: "input", InputPolicy: InputPolicyTextStructured}
+	first := &cli.Command{Name: "first", Flags: []cli.Flag{input}}
+	alias := &cli.Command{Name: "alias", Flags: []cli.Flag{
+		&cli.StringFlag{Name: "other", Aliases: []string{"q-structured"}}, input,
+	}}
+	root := &cli.Command{Commands: []*cli.Command{first, alias}}
+	AddStructuredFlags(root)
+	require.ErrorContains(t, ConfigureInputMode(root, "literal"), "--q-structured")
+}
+
+// Most commands have no structured companion. Measure the work across a
+// catalog of those commands without timing command construction or parsing.
+func BenchmarkInputPolicyOrdinaryCommands(b *testing.B) {
+	root := &cli.Command{}
+	for range 512 {
+		cmd := &cli.Command{}
+		for _, name := range []string{"after", "before", "limit", "order", "filter", "project"} {
+			cmd.Flags = append(cmd.Flags, &Flag[string]{Name: name, QueryPath: name, InputPolicy: InputPolicyTyped})
+		}
+		root.Commands = append(root.Commands, cmd)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		AddStructuredFlags(root)
+		if err := ConfigureInputMode(root, "literal"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
