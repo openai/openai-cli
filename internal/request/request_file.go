@@ -1,6 +1,7 @@
 package request
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -48,12 +49,18 @@ func readRequestFile(ctx context.Context, path string, stdin io.Reader, explicit
 			return nil, errors.New("cannot read --request-file input")
 		}
 	} else {
-		file, err := openRequestFile(path, explicitStdin != 0)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		file, size, err := openRequestFile(path, explicitStdin != 0)
 		if err != nil {
 			return nil, err
 		}
 		defer file.Close()
-		data, err = io.ReadAll(file)
+		data, err = readNamedDocument(ctx, file, size)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			return nil, errors.New("cannot read --request-file input")
 		}
@@ -61,30 +68,48 @@ func readRequestFile(ctx context.Context, path string, stdin io.Reader, explicit
 	return requestflag.UnmarshalRequestObjectContext(ctx, data)
 }
 
-func openRequestFile(path string, fieldUsesStdin bool) (*os.File, error) {
+// Size is only an allocation hint. Keep incremental reads for streams,
+// small files and very large or unrepresentative sizes. Always read to EOF
+// so a stale stat cannot truncate the request or zero-pad a shortened file.
+func readNamedDocument(ctx context.Context, src io.Reader, size int64) ([]byte, error) {
+	const maxInitialBuffer = 64 << 20
+	reader := pipedDocumentReader{ctx, src}
+	if size < bytes.MinRead || size > maxInitialBuffer {
+		return io.ReadAll(reader)
+	}
+	var buf bytes.Buffer
+	// ReadFrom needs MinRead spare capacity for its final EOF probe.
+	buf.Grow(int(size) + bytes.MinRead)
+	_, err := buf.ReadFrom(reader)
+	return buf.Bytes(), err
+}
+
+func openRequestFile(path string, fieldUsesStdin bool) (*os.File, int64, error) {
 	cannotRead := errors.New("cannot read --request-file input")
 	var expected os.FileInfo
 	if fieldUsesStdin {
 		// A device path can duplicate stdin, even when stdin points to a regular file.
 		info, err := os.Stat(path)
 		if err != nil {
-			return nil, cannotRead
+			return nil, 0, cannotRead
 		}
 		if !info.Mode().IsRegular() {
-			return nil, errors.New("use a regular --request-file when a request parameter reads stdin")
+			return nil, 0, errors.New("use a regular --request-file when a request parameter reads stdin")
 		}
 		expected = info
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, cannotRead
+		return nil, 0, cannotRead
 	}
-	if expected != nil {
-		opened, err := file.Stat()
-		if err != nil || !os.SameFile(expected, opened) {
-			file.Close()
-			return nil, cannotRead
-		}
+	// Use the same descriptor to check the file and obtain an allocation hint.
+	opened, err := file.Stat()
+	if expected != nil && (err != nil || !os.SameFile(expected, opened)) {
+		file.Close()
+		return nil, 0, cannotRead
 	}
-	return file, nil
+	if err == nil && opened.Mode().IsRegular() {
+		return file, opened.Size(), nil
+	}
+	return file, 0, nil
 }

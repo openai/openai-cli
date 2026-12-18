@@ -38,6 +38,8 @@ The CLI waits for the producer to close the pipe, even after a complete object.
 Without this option, automatic pipe detection can miss a delayed producer and export every record.
 Use `--request-file filters.yaml` to read a file instead. These documents accept only
 `model`, `metadata`, `after`, `limit` and `order`. Explicit flags take precedence.
+Use `{"metadata":{"run":"demo"}}` to filter by run. The CLI rejects a string
+in place of the object, including `{"metadata":"null"}`.
 Set `OPENAI_UNTRUSTED_STDIN=true` for untrusted documents to keep `@` values literal.
 
 ```sh

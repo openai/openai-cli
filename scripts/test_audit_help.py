@@ -40,6 +40,19 @@ class HelpAuditTests(TestCase):
                                   {"kind": "missing_flag", "name": "two"},
                                   {"kind": "missing_child", "name": "delete"}])
 
+    def test_description_cannot_supply_a_missing_alias(self):
+        def reply(args, **kwargs):
+            full = (b"FLAGS\n  --one, -o   With this flag, --two is unavailable.\n"
+                    b"    --header='NAME: VALUE', -H='NAME: VALUE'  See also, -t\n"
+                    b"    --pair=A,B, -p=A,B\n"
+                    b"GLOBAL FLAGS\n  --alpha, --bravo,\n  --charlie\n")
+            return subprocess.CompletedProcess(args, 0, full if "--all" in args else b"compact\n", b"")
+
+        names = ["one", "o", "header", "H", "pair", "p", "alpha", "bravo", "charlie", "two", "t"]
+        issues, _ = self.capture({"Path": ["example"], "Flags": [{"Names": names}]}, reply)
+        self.assertEqual(issues, [{"kind": "missing_flag", "name": "two"},
+                                  {"kind": "missing_flag", "name": "t"}])
+
     def test_failed_reference_has_one_diagnostic(self):
         def reply(args, **kwargs):
             if "--all" in args:

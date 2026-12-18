@@ -101,6 +101,65 @@ func TestStoredCompletionExportRejectsInvalidFilterDocument(t *testing.T) {
 	}
 }
 
+func TestStoredCompletionExportRejectsMetadataText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "filters.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"metadata":""}`), 0600))
+	for _, tc := range []struct {
+		name, document string
+		args           []string
+	}{
+		{"implicit", `{"metadata":"null"}`, []string{"chat", "completions", "export"}},
+		{"explicit", `metadata: "#private-marker"`, []string{"chat:completions", "export", "--request-file", "-"}},
+		{"named", "", []string{"chat", "completions", "export", "--request-file", path}},
+		{"encoded object", `{"metadata":"{run: private-marker}"}`, []string{"chat:completions", "export"}},
+	} {
+		for _, untrusted := range []string{"false", "true"} {
+			t.Run(tc.name+"/untrusted="+untrusted, func(t *testing.T) {
+				server, requests := globalFlagsServer(t, completionLastPage)
+				env := globalFlagsEnv(server, "OPENAI_UNTRUSTED_STDIN="+untrusted)
+				args := append([]string{"openai"}, tc.args...)
+				stdin := shellFileInput(t, []byte(tc.document))
+				dest := filepath.Join(t.TempDir(), "out.jsonl")
+				got := runMainDispatchWithStdin(t, "bash", env, stdin, append(args, "-o", dest)...)
+				require.Empty(t, requests)
+				require.NoFileExists(t, dest)
+				require.Equal(t, 1, got.code)
+				require.Empty(t, got.stdout)
+				require.Contains(t, got.stderr, "metadata")
+				require.NotContains(t, got.stderr, "private-marker")
+			})
+		}
+	}
+}
+
+func TestStoredCompletionExportEffectiveMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		document string
+		flags    []string
+		want     url.Values
+	}{
+		{`{"metadata":null}`, nil, url.Values{}},
+		{`{"metadata":{}}`, nil, url.Values{}},
+		{`{"metadata":{"run":"null"}}`, nil, url.Values{"metadata[run]": {"null"}}},
+		{`{"metadata":"#ignored"}`, []string{"--metadata", `{"run":"demo"}`}, url.Values{"metadata[run]": {"demo"}}},
+	} {
+		t.Run(tc.document, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.Equal(t, tc.want, r.URL.Query())
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, completionLastPage)
+			}))
+			defer server.Close()
+			args := append([]string{"openai", "chat", "completions", "export", "--request-file", "-", "-o", "-"}, tc.flags...)
+			got := runMainDispatchWithStdin(t, "bash", globalFlagsEnv(server), shellFileInput(t, []byte(tc.document)), args...)
+			require.Zero(t, got.code, got.stderr)
+			require.EqualValues(t, 1, calls.Load())
+		})
+	}
+}
+
 func TestStoredCompletionExportRejectsCompetingInputs(t *testing.T) {
 	server, requests := globalFlagsServer(t, completionLastPage)
 	for _, flags := range [][]string{{"--model", "@-"}, {"--request-file", "-"}} {

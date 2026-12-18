@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"testing"
 
@@ -131,4 +132,44 @@ func TestStdinValueErrorPreservesExplicitAndRawBodyBoundaries(t *testing.T) {
 	require.False(t, body.IsSet())
 	require.Equal(t, []cli.Flag{header, path}, reported)
 	require.Equal(t, "synthetic-private-raw", data["raw"])
+}
+
+func TestDecodedStdinValidationPrecedesMutation(t *testing.T) {
+	doc, err := UnmarshalRequestObject([]byte("schema:\n  items: [.inf, .nan]"))
+	require.NoError(t, err)
+	cycle := map[string]any{}
+	cycle["self"] = cycle
+	for _, tc := range []struct {
+		name  string
+		value any
+	}{
+		{"scalar", math.NaN()},
+		{"yaml", doc["schema"]},
+		{"number-leading-space", json.Number(" 2")},
+		{"number-trailing-space", json.Number("3\n")},
+		{"not-a-number", json.Number("true")},
+		{"nested", map[string]any{"items": []any{"synthetic-private", math.Inf(1)}}},
+		{"unsupported", []any{map[string]any{"value": make(chan int)}}},
+		{"number", map[string]any{"value": json.Number("synthetic-private")}},
+		{"cycle", cycle},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			outer := &Flag[map[string]any]{Name: "options", BodyPath: "options"}
+			sibling := &InnerFlag[string]{Name: "options.keep", OuterFlag: outer, InnerField: "keep"}
+			field := &InnerFlag[any]{Name: "options.input", OuterFlag: outer, InnerField: "input"}
+			require.NoError(t, sibling.Set(sibling.Name, "explicit"))
+			target := &Flag[any]{Name: "value", QueryPath: "value"}
+			for _, flag := range []cli.Flag{target, field} {
+				err := setRequestFlagFromStdin(flag, tc.value, func(cli.Flag) {
+					t.Fatal("invalid flag reported as set")
+				})
+				var typed *StdinValueError
+				require.ErrorAs(t, err, &typed)
+				require.NotContains(t, err.Error(), "synthetic-private")
+				require.Equal(t, flag.Names()[0], typed.FlagName())
+				require.False(t, target.IsSet())
+				require.Equal(t, map[string]any{"keep": "explicit"}, outer.Get())
+			}
+		})
+	}
 }
