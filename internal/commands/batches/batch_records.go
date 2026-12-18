@@ -106,12 +106,12 @@ func (w workflow) showBatchRecords(ctx context.Context, command *cli.Command, cl
 func (w workflow) showStreamedBatchRecords(ctx context.Context, command *cli.Command, client openai.Client, options []option.RequestOption, batchID, fileID, selection, filter string) (err error) {
 	sourceCtx, stopSource := context.WithCancelCause(ctx)
 	defer stopSource(nil)
-	response, err := client.Files.Content(sourceCtx, fileID, options...)
+	body, err := openBatchFile(sourceCtx, client, fileID, options)
 	if err != nil {
 		return err
 	}
-	stream := newBatchRecordStream(sourceCtx, response.Body, selection, filter)
-	defer func() { err = errors.Join(err, response.Body.Close(), stream.close()) }()
+	stream := newBatchRecordStream(sourceCtx, body, selection, filter)
+	defer func() { err = errors.Join(err, body.Close(), stream.close()) }()
 	// Validate the first selected record before metadata or formatter output.
 	if err := stream.next(); err != nil {
 		return err
@@ -147,12 +147,12 @@ func (w workflow) presentBatchRecords(ctx context.Context, command *cli.Command,
 }
 
 func readBatchRecordsFile(ctx context.Context, client openai.Client, options []option.RequestOption, fileID, selection, filter string, input, match bool, store *batchRecordStore) (err error) {
-	response, err := client.Files.Content(ctx, fileID, options...)
+	body, err := openBatchFile(ctx, client, fileID, options)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, response.Body.Close()) }()
-	err = store.readJSONL(response.Body, selection, filter, input, match)
+	defer func() { err = errors.Join(err, body.Close()) }()
+	err = store.readJSONL(body, selection, filter, input, match)
 	return batchRecordReadError(ctx, err)
 }
 

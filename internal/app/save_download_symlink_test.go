@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +37,7 @@ func TestWriteBinaryResponseRejectsSymlinkDestinations(t *testing.T) {
 			}
 			reader := bytes.NewReader([]byte("synthetic download"))
 			body := &failedDownloadBody{Reader: reader}
-			message, err := WriteBinaryResponse(&http.Response{Body: body}, io.Discard, path)
+			message, err := WriteBinaryResponse(successfulDownloadResponse(body), io.Discard, path)
 			require.Error(t, err)
 			require.Empty(t, message)
 			require.Equal(t, len("synthetic download"), reader.Len(), "rejected destinations must not consume the download")
@@ -81,7 +80,7 @@ func TestManagedDownloadRejectsSymlinkSwapDuringTransfer(t *testing.T) {
 				}
 				return os.Symlink(target, path)
 			}}
-			message, err := WriteBinaryResponse(&http.Response{Body: io.NopCloser(body)}, io.Discard, path)
+			message, err := WriteBinaryResponse(successfulDownloadResponse(io.NopCloser(body)), io.Discard, path)
 			require.Error(t, err)
 			require.Empty(t, message)
 			data, err := os.ReadFile(target)

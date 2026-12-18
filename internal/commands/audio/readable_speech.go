@@ -115,7 +115,7 @@ func WriteSpeech(response *http.Response, stdout io.Writer, outfile string) (boo
 		return false, "", nil
 	}
 	kind, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	success := response.StatusCode >= 200 && response.StatusCode < 300
+	success := clioutput.IsDownloadStatus(response.StatusCode)
 	events := success && err == nil && kind == "text/event-stream"
 	if expectEvents {
 		if !events || len(response.Header.Values("Content-Type")) != 1 {
