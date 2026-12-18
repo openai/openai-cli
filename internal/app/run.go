@@ -119,10 +119,13 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 	requestSetup := app.Before
 	app.Before = func(ctx context.Context, command *cli.Command) (context.Context, error) {
 		// Inspect parsed command selection, never arbitrary flag values.
-		if completing || command.Args().First() == "@completion" || command.Args().First() == "help" {
+		if completing || command.Args().First() == "help" {
 			return ctx, nil
 		}
-		localUtility := IsLocalUtilityCommand(command)
+		// Public completion setup can edit shell profiles. It must check for
+		// consumed switches even though it skips API configuration.
+		completion := command.Args().First() == "@completion"
+		localUtility := completion || IsLocalUtilityCommand(command)
 		doctor := app.Command("doctor")
 		onlineDoctor := doctor != nil && app.Command(app.Args().First()) == doctor && doctor.Bool("online")
 		if explicitURL := command.Root().String("base-url"); (!localUtility || onlineDoctor) && explicitURL != "" {
@@ -143,7 +146,7 @@ func runWithRequestConfiguration(ctx context.Context, app *cli.Command, args []s
 				return ctx, err
 			}
 		}
-		if requestSetup != nil {
+		if !completion && requestSetup != nil {
 			return requestSetup(ctx, command)
 		}
 		return ctx, nil
