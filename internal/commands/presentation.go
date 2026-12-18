@@ -90,6 +90,7 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization projects service-accounts":          "Manage project service accounts and their API keys.",
 	"admin organization projects service-accounts api-keys": "Create service account API keys.",
 	"admin organization projects api-keys":                  "Inspect, update, and delete project API keys.",
+	"admin organization projects api-key-expiry-policy":     "Check whether API keys must expire and which limit applies.",
 	"admin organization projects rate-limits":               "Inspect and update project rate limits.",
 	"admin organization projects model-permissions":         "Manage project model permissions.",
 	"admin organization projects hosted-tool-permissions":   "Manage project hosted-tool permissions.",
@@ -105,6 +106,7 @@ var commandGroupDescriptions = map[string]string{
 	"admin organization projects health alert-rules":        "Create and manage project API health alert rules.",
 	"admin organization projects health alerts":             "Retrieve project API health alert notifications.",
 	"admin organization projects certificates":              "Manage project certificates.",
+	"admin organization api-key-expiry-policy":              "Check the organization's API key expiry limit.",
 	"admin organization webhooks":                           "Manage organization webhook endpoints and signing secrets.",
 	"admin organization webhooks event-types":               "List the webhook event types available to your organization.",
 }
@@ -143,13 +145,13 @@ var commandDisplaySections = map[string][]commandDisplaySection{
 		{"Access", "admin-api-keys users groups roles invites"},
 		{"Projects", "projects"},
 		{"Usage and spending", "limits usage spend-limit spend-alerts"},
-		{"Security and data", "audit audit-logs certificates data-retention external-storage external-keys text-watermarking webhooks"},
+		{"Security and data", "api-key-expiry-policy audit audit-logs certificates data-retention external-storage external-keys text-watermarking webhooks"},
 	},
 	"admin organization projects": {
 		{"Access", "users groups roles service-accounts api-keys"},
 		{"Limits and permissions", "rate-limits model-permissions hosted-tool-permissions service-tier-settings"},
 		{"Spending", "spend-limit spend-alerts"},
-		{"Security and data", "certificates data-retention text-watermarking"},
+		{"Security and data", "api-key-expiry-policy certificates data-retention text-watermarking"},
 	},
 }
 

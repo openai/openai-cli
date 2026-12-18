@@ -804,6 +804,14 @@ func init() {
 				},
 			},
 			{
+				Name:     "admin:organization:projects:api-key-expiry-policy",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationProjectsAPIKeyExpiryPolicyRetrieve,
+				},
+			},
+			{
 				Name:     "admin:organization:external-keys",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -842,6 +850,14 @@ func init() {
 				Commands: []*cli.Command{
 					&adminOrganizationTextWatermarkingRetrieve,
 					&adminOrganizationTextWatermarkingUpdate,
+				},
+			},
+			{
+				Name:     "admin:organization:api-key-expiry-policy",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&adminOrganizationAPIKeyExpiryPolicyRetrieve,
 				},
 			},
 			{
