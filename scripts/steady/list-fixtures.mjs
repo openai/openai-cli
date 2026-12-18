@@ -41,4 +41,18 @@ for (const path of Object.values(spec.paths)) {
   }
   media.schema = { ...page, properties };
 }
+
+// Steady repeats the first speech event variant (a delta) for every sample.
+// A successful speech stream ends with a done event.
+const speech = spec.paths["/audio/speech"]?.post?.responses?.["200"]?.content
+  ?.["text/event-stream"];
+if (speech && speech.example === undefined && speech.examples === undefined) {
+  speech.example = [
+    { type: "speech.audio.delta", audio: "AA==" },
+    {
+      type: "speech.audio.done",
+      usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+    },
+  ].map((data) => ({ event: data.type, data }));
+}
 console.log(JSON.stringify(spec));
