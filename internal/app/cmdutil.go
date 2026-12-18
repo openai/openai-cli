@@ -327,25 +327,8 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 	if err := opts.Context.Err(); err != nil {
 		return err
 	}
-	if handled, err := showDestructiveResult(res, opts); handled {
+	if handled, err := showResourceResult(res, opts); handled {
 		return err
-	}
-	if handled, err := webhooks.ShowResult(res, webhooks.ResultOptions{ReadableOptions: readableOutputOptions(opts), WriteHint: writeWebhookHint}); handled {
-		return err
-	}
-	if handled, err := filecommands.ShowResult(res, filecommands.ResultOptions{ReadableOptions: fileResultOptions(opts), Quiet: quietOutput(opts.Context)}); handled {
-		return err
-	}
-	if handled, err := showCertificateUpload(res, opts); handled {
-		return err
-	}
-	if handled, err := showProjectLifecycleResult(res, opts); handled {
-		return err
-	}
-	if isSavedImageRoute(opts, OutputResponse) {
-		if handled, err := images.ShowSavedResponse(opts.Context, []byte(res.Raw)); handled {
-			return err
-		}
 	}
 	if text, ok := audio.TextResult(opts.Context, opts.Operation, opts.OutputKind); ok {
 		if opts.Transform == "" && (strings.EqualFold(opts.Format, "raw") || opts.RawOutput) {
@@ -376,6 +359,34 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 		}
 	}
 	opts.Format = format
+	return renderJSON(res, opts)
+}
+
+// These handlers consume the validated response before generic transformation
+// or path extraction. The first handler to claim it owns the result.
+func showResourceResult(res gjson.Result, opts ShowJSONOpts) (bool, error) {
+	if handled, err := showDestructiveResult(res, opts); handled {
+		return true, err
+	}
+	if handled, err := webhooks.ShowResult(res, webhooks.ResultOptions{ReadableOptions: readableOutputOptions(opts), WriteHint: writeWebhookHint}); handled {
+		return true, err
+	}
+	if handled, err := filecommands.ShowResult(res, filecommands.ResultOptions{ReadableOptions: fileResultOptions(opts), Quiet: quietOutput(opts.Context)}); handled {
+		return true, err
+	}
+	if handled, err := showCertificateUpload(res, opts); handled {
+		return true, err
+	}
+	if handled, err := showProjectLifecycleResult(res, opts); handled {
+		return true, err
+	}
+	if isSavedImageRoute(opts, OutputResponse) {
+		return images.ShowSavedResponse(opts.Context, []byte(res.Raw))
+	}
+	return false, nil
+}
+
+func renderJSON(res gjson.Result, opts ShowJSONOpts) error {
 	projectAudio := opts.Transform == "" && !opts.RawOutput
 	res = clioutput.ApplyJSONPath(res, opts.Transform)
 
