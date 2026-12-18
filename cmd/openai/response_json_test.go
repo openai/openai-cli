@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -58,6 +59,22 @@ func TestMainValidJSONResponses(t *testing.T) {
 		require.Zero(t, got.code, got.stderr)
 		require.JSONEq(t, raw, got.stdout)
 	}
+}
+
+func TestMainDeepRawJSONResponse(t *testing.T) {
+	const depth = 10_001
+	body := strings.Repeat("[", depth) + `{"value":1e9999}` + strings.Repeat("]", depth)
+	server, _ := globalFlagsServer(t, body)
+	args := []string{"files", "retrieve", "file_fixture", "--format", "raw"}
+	got := runReadableCommand(t, server, args...)
+	require.Zero(t, got.code, got.stderr)
+	require.Equal(t, body+"\n", got.stdout)
+
+	bad, _ := globalFlagsServer(t, body+" false")
+	got = runReadableCommand(t, bad, args...)
+	require.Equal(t, 1, got.code)
+	require.Empty(t, got.stdout)
+	require.Contains(t, got.stderr, "invalid JSON")
 }
 
 func TestMainInvalidJSONBeforeImageSaving(t *testing.T) {

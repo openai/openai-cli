@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -99,8 +100,11 @@ func validateResponseJSON(res gjson.Result, opts ShowJSONOpts) error {
 	// several requests. Only scalars need a check for a discarded suffix.
 	if (res.Index == 0 || res.Index == bounds.first) &&
 		(res.Type == gjson.JSON || res.Index+len(res.Raw) == bounds.end) &&
-		utf8.ValidString(res.Raw) && json.Valid([]byte(res.Raw)) {
+		utf8.ValidString(res.Raw) && validResponseValue(opts.Context, res.Raw) {
 		return opts.Context.Err()
+	}
+	if err := opts.Context.Err(); err != nil {
+		return err
 	}
 	if _, ok := audio.TextResult(opts.Context, opts.Operation, opts.OutputKind); ok {
 		return nil
@@ -109,4 +113,36 @@ func validateResponseJSON(res gjson.Result, opts ShowJSONOpts) error {
 		return err
 	}
 	return &commands.LocalError{Message: "The API returned invalid JSON. Check the request status before trying again."}
+}
+
+func validResponseValue(ctx context.Context, raw string) bool {
+	if json.Valid([]byte(raw)) {
+		return true
+	}
+	// encoding/json's scanner rejects nesting beyond 10,000 levels.
+	// Retry only potential depth failures. Token tracks delimiters on
+	// an explicit stack and uses the scanner only for scalar values.
+	const scannerDepth = 10_000
+	if strings.Count(raw, "[")+strings.Count(raw, "{") <= scannerDepth {
+		return false
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	depth := 0
+	for ctx.Err() == nil {
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		switch token {
+		case json.Delim('['), json.Delim('{'):
+			depth++
+		case json.Delim(']'), json.Delim('}'):
+			depth--
+		}
+		if depth == 0 {
+			return strings.Trim(raw[decoder.InputOffset():], " \r\n\t") == ""
+		}
+	}
+	return false
 }

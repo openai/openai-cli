@@ -89,6 +89,25 @@ func TestResponseJSONScope(t *testing.T) {
 	require.NoError(t, validateResponseJSON(gjson.Result{}, opts))
 }
 
+func TestResponseJSONDeepValues(t *testing.T) {
+	const depth = 5100
+	open := strings.Repeat(`{"value":[`, depth)
+	closing := strings.Repeat("]}", depth)
+	// Preserve duplicate keys and numbers outside float64's range.
+	raw := open + `{"x":1e9999,"x":null}` + closing
+	require.True(t, validResponseValue(t.Context(), raw+" \t\r\n"))
+	for _, malformed := range []string{
+		raw[:len(raw)-1], raw + "[]", raw + "\x00", open + "}" + closing,
+		open + "1, " + closing, open + "1 2" + closing, open + `{"x" 1}` + closing,
+		open + `{"x":1,}` + closing, open + `"\q"` + closing, open + "01" + closing,
+	} {
+		require.False(t, validResponseValue(t.Context(), malformed))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.False(t, validResponseValue(ctx, raw))
+}
+
 func BenchmarkResponseJSON(b *testing.B) {
 	raw := []byte(`{"data":"` + strings.Repeat("x", 8<<20) + `"}`)
 	ctx := withResponseBounds(b.Context())
