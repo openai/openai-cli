@@ -4,6 +4,7 @@ import (
 	"image"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -28,13 +29,22 @@ func TestTmuxPreviewDetectsAttachedClient(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-fake-not-for-tmux")
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	const probe = `#!/bin/sh
+	installProbe := func(t *testing.T, script string) {
+		t.Helper()
+		// Start each new test executable once before the 250 ms client query.
+		// A cold launch on a busy Mac can consume the entire query timeout.
+		const header = "#!/bin/sh\nif [ \"$1\" = -V ]; then exit 0; fi\n"
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(header+script), 0700))
+		cmd := exec.CommandContext(t.Context(), "tmux", "-V")
+		cmd.Env = []string{}
+		require.NoError(t, cmd.Run())
+	}
+	installProbe(t, `
 [ "$TMUX" = synthetic ] && [ -z "$OPENAI_API_KEY" ] || exit 1
 [ "$1 $2 $3 $4" = "display-message -p -t %17" ] || exit 1
 [ "$5" = '#{pane_tty} #{client_termname} #{client_utf8} #{window_active_clients} #{session_attached} #{window_linked} #{pane_in_mode} #{window_zoomed_flag} #{pane_active} #{allow-passthrough}|#{client_pid}:#{pane_width}x#{pane_height}:#{session_stack}:#{client_discarded}|#{client_written}' ] || exit 1
 echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
-`
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(probe), 0700))
+`)
 	out, err := os.Open(os.DevNull)
 	require.NoError(t, err)
 	defer out.Close()
@@ -45,15 +55,14 @@ echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
 	require.Empty(t, tmuxPreviewState(t.Context(), out))
 	t.Setenv("SSH_TTY", "")
 	t.Run("window switch during transfer", func(t *testing.T) {
-		const switchWindow = `#!/bin/sh
+		installProbe(t, `
 if [ -f "$0.second" ]; then
   echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0,1:0|2048'
 else
   if [ -f "$0.first" ]; then : > "$0.second"; else : > "$0.first"; fi
   echo '/dev/null xterm-ghostty 1 1 1 0 0 0 1 on|321:120x28:0:0|1024'
 fi
-`
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(switchWindow), 0700))
+`)
 		sink, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 		require.NoError(t, err)
 		defer sink.Close()
