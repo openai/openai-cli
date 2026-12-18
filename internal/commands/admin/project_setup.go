@@ -49,7 +49,7 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 			&cli.StringSliceFlag{Name: "model-id", Usage: "Model ID for the replacement policy. Repeat for each model."},
 			&cli.StringSliceFlag{Name: "enable-tool", Usage: "Enable a hosted tool. Repeat for each tool."},
 			&cli.StringSliceFlag{Name: "disable-tool", Usage: "Disable a hosted tool. Repeat for each tool."},
-			&cli.BoolFlag{Name: "dry-run", Usage: "Preview the requested steps without contacting the API."},
+			&cli.BoolFlag{Name: "dry-run", Usage: "Preview the requested steps without contacting the API.", OnlyOnce: true},
 			&cli.StringFlag{Name: "role", Value: "member", Usage: "Project role: member or owner."},
 			&cli.BoolFlag{Name: "yes", Usage: "Apply the displayed setup steps without a confirmation prompt."},
 		},

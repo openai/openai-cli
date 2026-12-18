@@ -29,6 +29,7 @@ type listPageContinuation struct {
 	keyLen                  int
 	hasMoreField, more      bool
 	hasData, inData         bool
+	allowMissingData        bool
 	invalidPage             error
 	read                    bool
 	accepted                func(*listPageContinuation)
@@ -62,6 +63,10 @@ func (page *listPageContinuation) Read(p []byte) (int, error) {
 		if recordErr := page.observe(p[:n]); recordErr != nil && (err == nil || err == io.EOF) {
 			return n, recordErr
 		}
+	}
+	if err == io.EOF && page.allowMissingData && !page.read {
+		// Preserve the SDK's empty-response error for the activation receipt.
+		return n, err
 	}
 	if err == io.EOF && page.invalidPage != nil && (!page.hasData || page.depth != 0) {
 		return n, page.invalidPage
@@ -117,7 +122,12 @@ func (page *listPageContinuation) observe(data []byte) error {
 			return page.invalidPage
 		}
 		if page.invalidPage != nil && page.depth == 1 && c == '}' && !page.hasData {
-			return page.invalidPage
+			if !page.allowMissingData {
+				return page.invalidPage
+			}
+			// Treat an unconfirmed activation receipt as an empty result.
+			// Further top-level values are still invalid.
+			page.hasData = true
 		}
 		if page.matchedField != "" && c == ':' {
 			page.matchedField, page.readField = "", page.matchedField

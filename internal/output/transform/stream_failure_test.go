@@ -42,7 +42,7 @@ func TestStreamFailureDoesNotInferFailureFromUserOrUnknownData(t *testing.T) {
 	for _, route := range []Route{
 		{"(resource) responses > (method) create", OutputResponse},
 		{"(resource) responses > (method) list", OutputStreamEvent},
-		{"(resource) images > (method) generate", OutputStreamEvent},
+		{"(resource) images > (method) create_variation", OutputStreamEvent},
 		{"(resource) beta.threads.runs > (method) create", OutputStreamEvent},
 		{OutputKind: OutputStreamEvent},
 	} {

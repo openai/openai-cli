@@ -116,6 +116,10 @@ func TestFirstRunSetupWithRequestSwitches(t *testing.T) {
 		{[]string{"openai", "models", "retrieve", "--help"}, true},
 		{[]string{"openai", "models", "retrieve", "--model", "--help"}, false},
 		{[]string{"openai", "models", "retrieve", "--model=--help"}, true},
+		{[]string{"openai", "--version"}, false},
+		{[]string{"openai", "models", "retrieve", "--model", "-v"}, false},
+		{[]string{"openai", "models", "retrieve", "--model", " --version=false "}, false},
+		{[]string{"openai", "models", "retrieve", "--model=--version"}, true},
 		{[]string{"openai", "models", "retrieve", "--model", "--dry-run"}, false},
 		{[]string{"openai", "models", "retrieve", "--dry-run", "--help"}, false},
 	} {

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -947,6 +948,49 @@ func TestMainCostReportOutputFailureReturnsNonzero(t *testing.T) {
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.Empty(t, data)
+		})
+	}
+}
+
+func TestMainCostReportChecksProjectFilterAcrossPagesAndPeriods(t *testing.T) {
+	const first = `"project_id":"proj_first",`
+	const other = `"project_id":"proj_unrequested",`
+	for _, tc := range []struct {
+		name, second string
+		flags        []string
+		ok           bool
+	}{
+		{"later page", other, []string{"--format", "json"}, false},
+		{"comparison only", other, []string{"--compare", "previous", "--export", "csv"}, false},
+		{"missing", "", nil, false},
+		{"null", `"project_id":null,`, nil, false},
+		{"empty", `"project_id":"",`, nil, false},
+		{"case mismatch", `"project_id":"proj_FIRST",`, nil, false},
+		{"both selected", `"project_id":"proj_second",`, []string{"--format", "json"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			comparison := slices.Contains(tc.flags, "--compare")
+			server, requests := costReportServer(t, func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				assert.Equal(t, []string{"proj_first", "proj_second"}, q["project_ids[]"])
+				label := first
+				if q.Get("page") == "next" || q.Get("start_time") != costReportStart {
+					label = tc.second
+				}
+				_, _ = fmt.Fprintf(w, `{"data":[{"results":[{"object":"organization.costs.result",%s"amount":{"currency":"usd","value":1}}]}],"has_more":%t,"next_page":"next"}`, label, !comparison && q.Get("page") == "")
+			})
+			args := append(costReportArgs("--project-id", "proj_first", "--project-id", "proj_second"), tc.flags...)
+			got := runMainDispatchWithEnv(t, "bash", costReportEnv(server), args...)
+			require.EqualValues(t, 2, requests.Load())
+			if tc.ok {
+				require.Zero(t, got.code, got.stderr)
+				require.JSONEq(t, `[{"project_id":"proj_first","currency":"usd","amount":"1"},{"project_id":"proj_second","currency":"usd","amount":"1"}]`, gjson.Get(got.stdout, "rows").Raw)
+				return
+			}
+			require.NotZero(t, got.code)
+			require.Empty(t, got.stdout)
+			require.Contains(t, got.stderr, "--project-id")
+			require.NotContains(t, got.stderr, "proj_unrequested")
 		})
 	}
 }
