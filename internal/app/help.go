@@ -345,7 +345,7 @@ func configureLocalHelpContent(root *cli.Command) {
 			content.Examples = []clihelp.Example{{Description: "Explore a UTF-8 file in Bash or zsh", Command: "tokenizer view < draft.txt"}}
 		case "tokenizer count", "tokenizer inspect":
 			content.CompactNote = "Supply UTF-8 with --text, --file, or stdin. Input is limited to 1 MiB. Ctrl+C stops long inputs."
-			content.Examples = []clihelp.Example{{Description: "Tokenize literal text:", Command: strings.Join(path, " ") + ` --text "Hello, world!"`}}
+			content.Examples = []clihelp.Example{{Description: "Tokenize literal text:", Command: strings.Join(path, " ") + ` --text 'Hello, world!'`}}
 			if command.Name == "count" {
 				const countFormat = "Count supports --format auto, text, or json."
 				const transform = "Use --transform to select token_count, input_bytes, or encoding."
@@ -355,7 +355,7 @@ func configureLocalHelpContent(root *cli.Command) {
 					"format": countFormat, "transform": transform, "raw-output": raw,
 					"format-error": "", "transform-error": "",
 				}
-				content.Examples = append(content.Examples, clihelp.Example{Description: "Print only the token count:", Command: `tokenizer count -n --text "Hello, world!"`})
+				content.Examples = append(content.Examples, clihelp.Example{Description: "Print only the token count:", Command: `tokenizer count -n --text 'Hello, world!'`})
 			}
 			labels, _ := command.Metadata["help-flag-labels"].([]clihelp.FlagLabel)
 			command.Metadata["help-flag-labels"] = append(labels, clihelp.FlagLabel{Owner: command, Names: []string{"encoding"}, Label: "ENCODING"})

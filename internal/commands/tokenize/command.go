@@ -60,7 +60,7 @@ func tokenizerInputCommand(name string, inspect bool) *cli.Command {
 		usage = "Inspect token IDs and exact byte boundaries locally"
 	}
 	help := `{{$bin := or (index .Root.Metadata "help-invocation") "openai"}}EXAMPLE
-  {{$bin}} tokenizer {{.Name}} --text "Hello, world!"
+  {{$bin}} tokenizer {{.Name}} --text 'Hello, world!'
 
 ` + cli.CommandHelpTemplate + localcommands.LocalUtilityGlobalHelp
 	cmd := &cli.Command{

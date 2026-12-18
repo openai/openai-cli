@@ -109,6 +109,11 @@ func (m *tokenizerEditor) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.PasteMsg:
 		if m.focus == tokenizerFocusText && m.modal == tokenizerModalNone && m.usable() {
+			// Some terminals send CR for every pasted newline. Leave CRLF
+			// and mixed line endings intact when the paste already contains LF.
+			if !strings.Contains(msg.Content, "\n") {
+				msg.Content = strings.ReplaceAll(msg.Content, "\r", "\n")
+			}
 			m.insert(msg.Content)
 			return m, nil
 		}
