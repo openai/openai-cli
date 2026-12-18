@@ -26,6 +26,12 @@ func TestPipedYAMLMatchesDirectDecoding(t *testing.T) {
 	}
 }
 
+func TestPipedYAMLPreservesReplacementCharacter(t *testing.T) {
+	var actual map[string]any
+	require.NoError(t, UnmarshalSingleDocument(t.Context(), []byte("\ufeffinput: 世界\ufffd\n"), &actual))
+	require.Equal(t, "世界\ufffd", actual["input"])
+}
+
 func TestPipedJSONStopsValidationOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
