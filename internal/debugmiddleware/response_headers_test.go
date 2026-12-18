@@ -147,3 +147,35 @@ func TestResponseOperationalValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeRequestIDAlphabetAndLength(t *testing.T) {
+	for b := 0; b < 256; b++ {
+		id := "req-" + string([]byte{byte(b)})
+		want := ""
+		if strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-", rune(b)) {
+			want = id
+		}
+		if got := SafeRequestID(id, nil, nil); got != want {
+			t.Errorf("byte %02x: got %q, want %q", b, got, want)
+		}
+	}
+	for _, id := range []string{"A", strings.Repeat("x", 256)} {
+		if got := SafeRequestID(id, nil, nil); got != id {
+			t.Errorf("rejected valid ID of length %d", len(id))
+		}
+	}
+	for _, id := range []string{"", "réq", strings.Repeat("x", 257)} {
+		if got := SafeRequestID(id, nil, nil); got != "" {
+			t.Errorf("accepted invalid ID %q", got)
+		}
+	}
+}
+
+func TestSafeRequestIDRejectsReflectedHeaders(t *testing.T) {
+	const id = "req-fixture-marker"
+	caller := &http.Request{Header: http.Header{"X-Request-Id": {"unrelated"}}}
+	final := &http.Request{Header: http.Header{"Authorization": {"Bearer fixture-marker"}}}
+	if SafeRequestID(id, caller, nil) != "" || SafeRequestID(id, nil, final) != "" {
+		t.Fatal("expected caller-provided and reflected request IDs to be suppressed")
+	}
+}
