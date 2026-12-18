@@ -27,10 +27,14 @@ def reference_names(text, sections):
         if line and not line[0].isspace():
             section = line.removesuffix(":")
         elif section in {"FLAGS", "GLOBAL FLAGS"} and line.startswith(("  -", "    -")):
-            # A label may have a quoted placeholder containing spaces,
-            # as in --header='NAME: VALUE', -H='NAME: VALUE'.
-            for label in re.split(r", +(?=-)", line.lstrip()):
-                flags.add(label.split()[0].split("=", 1)[0])
+            # Read only the leading list of labels. A description can also
+            # mention flags after commas. Quoted placeholders can contain spaces.
+            labels = line.lstrip()
+            while match := re.match(r"""(--?[^=,\s]+)(?:=(?:'[^']*'|"[^"]*"|[^,\s]+))?""", labels):
+                flags.add(match[1])
+                if not labels.startswith(", ", match.end()):
+                    break
+                labels = labels[match.end() + 1:].lstrip()
         elif section in sections and line.startswith("  ") and line[2:3].strip():
             children.add(line.split()[0])
     return flags, children
