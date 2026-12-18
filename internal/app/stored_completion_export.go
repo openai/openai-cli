@@ -76,14 +76,15 @@ func configureStoredCompletions(root *cli.Command) {
 	}
 	filters := storedCompletionFilterFlags()
 	export.Flags = append(export.Flags, filters...)
-	request.SetPipedInputValidator(export, validateStoredCompletionFilters)
+	request.EnableRequestFile(export)
+	request.SetRequestDocumentValidator(export, validateStoredCompletionFilters)
 	const formatHelp = "Export accepts --format auto or jsonl. Use chat completions list for other formats or field extraction."
 	setCompleteHelpContent(export, clihelp.Content{
 		Summary: "Export all matching stored Chat Completions as JSONL.",
 		Description: "Export includes completions stored with store=true or by default through the project's API call logging setting. The API filters by model and metadata. " +
 			"The CLI checks dates, text and tool calls locally on every page. Text searches ignore case. All filters must match. " +
 			"Each line preserves the returned choices, metadata and other fields. Input messages stay separate. A failed export can leave partial stdout.",
-		CompactNote:       "Export saves all replies in each matching record, including completions stored by default. Input messages stay separate. Use --order desc for newest first.",
+		CompactNote:       "Export saves all replies in each matching record, including completions stored by default. Input messages stay separate. Use --order desc for newest first. Use --request-file - to wait for piped filters.",
 		SearchFilters:     filters,
 		InheritedFlagHelp: map[string]string{"format": formatHelp, "transform": formatHelp, "raw-output": formatHelp},
 		Examples: []clihelp.Example{
@@ -93,6 +94,7 @@ func configureStoredCompletions(root *cli.Command) {
 	})
 	setBriefFlagDescriptions(export, map[string]string{
 		"output":             "New JSONL file or - for stdout. Never overwrites.",
+		"request-file":       "Read JSON or YAML filters from a file or - for stdin.",
 		"model":              "Filter by model ID.",
 		"limit":              "Items per page. Export reads every page.",
 		"after":              "Start after this completion ID.",
@@ -112,7 +114,7 @@ func configureStoredCompletions(root *cli.Command) {
 
 // Silently ignoring an unknown filter could export the entire project.
 func validateStoredCompletionFilters(input any) error {
-	invalid := &commands.LocalError{Message: "Pipe a JSON or YAML object with only model, metadata, after, limit and order. Choose the destination with --output."}
+	invalid := &commands.LocalError{Message: "Supply a JSON or YAML object with only model, metadata, after, limit and order. Choose the destination with --output."}
 	fields, ok := input.(map[string]any)
 	if !ok {
 		return invalid

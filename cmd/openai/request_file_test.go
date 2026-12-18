@@ -162,7 +162,11 @@ func TestMainRequestFileRejectsInvalidInputsBeforeDispatch(t *testing.T) {
 }
 
 func TestMainRequestFileHelp(t *testing.T) {
-	for _, args := range [][]string{{"responses", "create"}, {"chat", "completions", "create"}, {"responses", "input-tokens", "count"}, {"responses:input-tokens", "count"}} {
+	for _, args := range [][]string{
+		{"responses", "create"}, {"chat", "completions", "create"},
+		{"responses", "input-tokens", "count"}, {"responses:input-tokens", "count"},
+		{"chat", "completions", "export"}, {"chat:completions", "export"},
+	} {
 		server, requests := globalFlagsServer(t, `{}`)
 		stdin := shellFileInput(t, []byte("for the next command"))
 		got := runShellFileCommand(t, server, stdin, nil, append(args, "--request-file", "-", "--help")...)

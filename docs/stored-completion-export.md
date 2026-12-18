@@ -33,7 +33,17 @@ openai chat completions export --after chatcmpl_example --output - --quiet
 - `--after` starts after a completion ID in the selected order.
 - `--limit` controls the API page size. The CLI follows all pages, even when one page fills the limit.
 
-You can pipe a single JSON or YAML object with these query fields. Explicit flags take precedence.
+Use `--request-file -` to read one JSON or YAML filter object from a pipeline.
+The CLI waits for the producer to close the pipe, even after a complete object.
+Without this option, automatic pipe detection can miss a delayed producer and export every record.
+Use `--request-file filters.yaml` to read a file instead. These documents accept only
+`model`, `metadata`, `after`, `limit` and `order`. Explicit flags take precedence.
+Set `OPENAI_UNTRUSTED_STDIN=true` for untrusted documents to keep `@` values literal.
+
+```sh
+printf '%s\n' '{"model":"model-demo"}' | openai chat completions export --request-file - -o -
+```
+
 Set the destination separately with `--output` or `-o`.
 Concurrent changes to stored records can affect paginated results.
 
