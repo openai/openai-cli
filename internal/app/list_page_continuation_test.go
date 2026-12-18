@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/stretchr/testify/require"
 )
 
@@ -90,7 +91,7 @@ func TestListPageContinuationRequiresObjectArray(t *testing.T) {
 			iotest.OneByteReader(strings.NewReader(tc.body)),
 			iotest.DataErrReader(strings.NewReader(tc.body)),
 		} {
-			page := &listPageContinuation{ReadCloser: io.NopCloser(r), invalidPage: errMalformedListPage}
+			page := &listPageContinuation{ReadCloser: io.NopCloser(r), invalidPage: errMalformedListPage, checkUTF8: true}
 			got, err := io.ReadAll(page)
 			if tc.valid {
 				require.NoError(t, err, tc.body)
@@ -108,9 +109,59 @@ func BenchmarkListPageContinuationLargeRecord(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		page := &listPageContinuation{ReadCloser: io.NopCloser(bytes.NewReader(body)), invalidPage: errMalformedListPage}
+		page := &listPageContinuation{ReadCloser: io.NopCloser(bytes.NewReader(body)), invalidPage: errMalformedListPage, checkUTF8: true}
 		if _, err := io.Copy(io.Discard, page); err != nil || !page.more {
 			b.Fatal("incomplete read", err)
 		}
+	}
+}
+
+func TestListPageContinuationUTF8(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		valid       bool
+	}{
+		{"all widths", "Aé€𐐀�", true},
+		{"bad lead", "\xff", false},
+		{"orphan continuation", "\x80", false},
+		{"bad continuation", "\xf0\x90\x80A", false},
+		{"surrogate", "\xed\xa0\x80", false},
+		{"overlong", "\xe0\x80\x80", false},
+		{"incomplete", "\xf0\x90\x80", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const prefix = `{"data":[{"id":"`
+			body := prefix + tc.value + `"}],"has_more":true}`
+			check := func(r io.Reader) {
+				t.Helper()
+				page := &listPageContinuation{ReadCloser: io.NopCloser(r), invalidPage: errMalformedListPage, checkUTF8: true}
+				got, err := io.ReadAll(page)
+				if !tc.valid {
+					require.Error(t, err)
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, body, string(got))
+				require.True(t, page.more)
+			}
+			check(iotest.OneByteReader(strings.NewReader(body)))
+			check(iotest.DataErrReader(strings.NewReader(body)))
+			for i := len(prefix); i <= len(prefix)+len(tc.value); i++ {
+				check(io.MultiReader(strings.NewReader(body[:i]), strings.NewReader(body[i:])))
+			}
+		})
+	}
+}
+
+func TestListPageContinuationTruncatedUTF8(t *testing.T) {
+	const body = "{\"data\":[{\"id\":\"\xf0\x90"
+	for _, r := range []io.Reader{
+		iotest.OneByteReader(strings.NewReader(body)),
+		iotest.DataErrReader(strings.NewReader(body)),
+	} {
+		page := &listPageContinuation{ReadCloser: io.NopCloser(r), invalidPage: errMalformedListPage, checkUTF8: true}
+		_, err := io.ReadAll(page)
+		var invalid *clioutput.FiniteJSONListError
+		require.ErrorAs(t, err, &invalid)
 	}
 }

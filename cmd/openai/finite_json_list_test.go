@@ -405,8 +405,8 @@ func TestMainDispatchFiniteJSONListUpstreamFailures(t *testing.T) {
 
 func TestMainDispatchFiniteJSONListInvalidItemRecovery(t *testing.T) {
 	const message = "The API returned an invalid JSON list item. Output may be incomplete. Check the response source before repeating the command."
-	// The JSON syntax remains valid. Invalid UTF-8 must reach list-item validation,
-	// rather than failing in the SDK's page decoder before presentation starts.
+	// Invalid UTF-8 must retain the list-item diagnostic whether caught while
+	// reading the page or validating individual records.
 	const invalidItem = "{\"id\":\"file_invalid\",\"object\":\"file\",\"filename\":\"synthetic-private-file_\xff\",\"private_note\":\"sk-fake-private-list-marker https://synthetic.invalid/?token=fake\\u001b]52;c;synthetic-private-secret\\u0007\\u202e\"}"
 	for _, partial := range []bool{false, true} {
 		for _, tc := range []struct {

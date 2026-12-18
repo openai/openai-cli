@@ -341,6 +341,9 @@ func boundListRequest(command *cli.Command) option.Middleware {
 		if checkObjects && request.Method == http.MethodGet {
 			if page := observeListPage(request, response, err); page != nil && page.invalidPage == nil {
 				page.invalidPage = errMalformedListPage
+				// The SDK may use the last item ID as the next cursor before
+				// presentation can validate the selected fields.
+				page.checkUTF8 = true
 			}
 		}
 		return response, err
