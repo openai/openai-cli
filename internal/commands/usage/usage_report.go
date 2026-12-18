@@ -16,7 +16,6 @@ import (
 	"sync"
 	"text/tabwriter"
 	"time"
-	"unicode"
 
 	"github.com/openai/openai-cli/internal/clihelp"
 	"github.com/openai/openai-cli/internal/commands"
@@ -485,11 +484,7 @@ func writeActivityCSV(ctx context.Context, writer *csv.Writer, tty bool, summary
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		group := valueOr(row.GroupID, "")
-		trimmed := strings.TrimLeftFunc(group, unicode.IsSpace)
-		if strings.ContainsAny(group, "\t\r\n") || trimmed != "" && strings.ContainsRune("=+-@'", rune(trimmed[0])) {
-			group = "'" + group
-		}
+		group := reporting.CSVText(valueOr(row.GroupID, ""))
 		if tty {
 			group = safeCell(group)
 		}
