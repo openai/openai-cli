@@ -96,6 +96,9 @@ func (a *CostAccumulator) AddPage(ctx context.Context, raw []byte) (more bool, n
 	if a.err != nil {
 		return false, "", a.err
 	}
+	if err := validateReportUnicode(ctx, raw); err != nil {
+		return false, "", err
+	}
 	var page struct {
 		Object   json.RawMessage   `json:"object"`
 		Error    json.RawMessage   `json:"error"`
