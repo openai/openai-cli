@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/openai/openai-cli/internal/jsoncheck"
 	"github.com/openai/openai-cli/internal/request"
 )
 
@@ -337,40 +337,7 @@ func stringField(raw json.RawMessage) (string, bool) {
 // encoding/json replaces unpaired surrogates with U+FFFD. Check the original
 // escapes only when decoding could have introduced a replacement character.
 func losslessCursor(raw json.RawMessage, decoded string) bool {
-	if !strings.ContainsRune(decoded, utf8.RuneError) {
-		return true
-	}
-	// stringField checked JSON syntax. Keep bounds checks local to the scanner.
-	for len(raw) > 0 {
-		if raw[0] != '\\' {
-			raw = raw[1:]
-			continue
-		}
-		if len(raw) < 2 {
-			return false
-		}
-		if raw[1] != 'u' {
-			raw = raw[2:] // Skip the entire escape, including escaped backslashes.
-			continue
-		}
-		if len(raw) < 6 {
-			return false
-		}
-		first, _ := strconv.ParseUint(string(raw[2:6]), 16, 16)
-		raw = raw[6:]
-		if !utf16.IsSurrogate(rune(first)) {
-			continue
-		}
-		if len(raw) < 6 || string(raw[:2]) != `\u` {
-			return false
-		}
-		second, _ := strconv.ParseUint(string(raw[2:6]), 16, 16)
-		if utf16.DecodeRune(rune(first), rune(second)) == utf8.RuneError {
-			return false
-		}
-		raw = raw[6:]
-	}
-	return true
+	return !strings.ContainsRune(decoded, utf8.RuneError) || jsoncheck.ValidUnicode(raw)
 }
 
 func decodePage(body io.Reader, f family, project string, secrets []string, remaining int) ([]map[string]any, bool, string, error) {

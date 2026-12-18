@@ -3,6 +3,7 @@ package tokenizer
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sync"
 
 	"github.com/dlclark/regexp2"
@@ -17,6 +18,7 @@ const unsupportedEncodingMessage = "unsupported encoding; choose o200k_base, cl1
 // Library BPE construction is lazy because exact ranked pieces need no merge.
 type textEncoding struct {
 	split     *regexp2.Regexp
+	ascii     *regexp.Regexp
 	ranks     map[string]int
 	fragments []string
 	bpeOnce   sync.Once
@@ -126,7 +128,15 @@ func initializeEncoding(name string) (*textEncoding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &textEncoding{split: split, ranks: ranks, fragments: fragments}, nil
+	asciiPattern, err := piecePattern(name, true)
+	if err != nil {
+		return nil, err
+	}
+	ascii, err := regexp.Compile("^(?:" + asciiPattern + ")")
+	if err != nil {
+		return nil, err
+	}
+	return &textEncoding{split: split, ascii: ascii, ranks: ranks, fragments: fragments}, nil
 }
 
 func (e *textEncoding) prepareBPE() error {
@@ -152,23 +162,38 @@ func (e *textEncoding) encodePiece(piece string) ([]int, error) {
 }
 
 func encodingPattern(name string) (string, error) {
-	// Unicode16 simple-casefold closures for the reference's contraction letters.
-	// Explicit classes avoid regexp2's compiler-dependent Unicode case folding.
+	return piecePattern(name, false)
+}
+
+// Both engines use the same ordered alternatives and quantifiers. The ASCII
+// path supplies smaller classes and handles the final lookahead in Go.
+func piecePattern(name string, ascii bool) (string, error) {
+	letter, number, whitespace := tokenizerdata.Unicode16Letters, tokenizerdata.Unicode16Numbers, tokenizerdata.Unicode16Whitespace
+	upper, lower := tokenizerdata.Unicode16Upper, tokenizerdata.Unicode16Lower
+	if ascii {
+		letter, number, whitespace = "A-Za-z", "0-9", `\x09-\x0D `
+		upper, lower = "A-Z", "a-z"
+	}
+	// Explicit classes avoid compiler-dependent Unicode case folding.
 	contraction := `'(?:[sSſ]|[tT]|[rR][eE]|[vV][eE]|[mM]|[lL][lL]|[dD])`
-	letters, numbers := "["+tokenizerdata.Unicode16Letters+"]", "["+tokenizerdata.Unicode16Numbers+"]"
-	space, notSpace := "["+tokenizerdata.Unicode16Whitespace+"]", "[^"+tokenizerdata.Unicode16Whitespace+"]"
-	other := "[^" + tokenizerdata.Unicode16Whitespace + tokenizerdata.Unicode16Letters + tokenizerdata.Unicode16Numbers + "]"
-	prefix := `[^\r\n` + tokenizerdata.Unicode16Letters + tokenizerdata.Unicode16Numbers + `]`
-	suffix := space + `*[\r\n]+|` + space + `+(?!` + notSpace + `)|` + space + `+`
+	letters, numbers := "["+letter+"]", "["+number+"]"
+	upper, lower = "["+upper+"]", "["+lower+"]"
+	space := "[" + whitespace + "]"
+	other := "[^" + whitespace + letter + number + "]"
+	prefix := `[^\r\n` + letter + number + `]`
+	spaces := ""
+	if !ascii {
+		spaces = "|" + space + `+(?![^` + whitespace + `])|` + space + `+`
+	}
+	suffix := space + `*[\r\n]+` + spaces
 	switch name {
 	case "r50k_base", "p50k_base":
 		// Legacy contractions are case-sensitive. Numbers have no three-digit cap.
 		return `'s|'t|'re|'ve|'m|'ll|'d| ?` + letters + `+| ?` + numbers + `+| ?` +
-			other + `+|` + space + `+(?!` + notSpace + `)|` + space + `+`, nil
+			other + `+` + spaces, nil
 	case "cl100k_base":
 		return contraction + `|` + prefix + `?` + letters + `+|` + numbers + `{1,3}| ?` + other + `+[\r\n]*|` + suffix, nil
 	case "o200k_base":
-		upper, lower := "["+tokenizerdata.Unicode16Upper+"]", "["+tokenizerdata.Unicode16Lower+"]"
 		return prefix + `?` + upper + `*` + lower + `+(?:` + contraction + `)?|` +
 			prefix + `?` + upper + `+` + lower + `*(?:` + contraction + `)?|` +
 			numbers + `{1,3}| ?` + other + `+[\r\n/]*|` + suffix, nil
