@@ -71,6 +71,31 @@ func showInteractiveModelsList(ctx context.Context, cmd *cli.Command) (bool, err
 	})
 }
 
+// Model selection and the viewer check for specific SDK pagers. Retain the
+// original source for those checks and let the shared writer decide when to
+// invoke them, after cancellation, stream ownership and output limits.
+type modelActions struct {
+	selectRows func() (bool, error)
+	view       func(*clioutput.Iterator[any]) (bool, error)
+}
+
+func modelsListActions[T any](source jsonview.Iterator[T], maximum int64, opts ShowJSONOpts) modelActions {
+	if opts.Operation != "(resource) models > (method) list" || opts.OutputKind != OutputPageItem {
+		return modelActions{}
+	}
+	return modelActions{
+		selectRows: func() (bool, error) { return showModelsListSelection(source, maximum, opts) },
+		view:       func(iter *clioutput.Iterator[any]) (bool, error) { return showModelsListViewer(source, iter, opts) },
+	}
+}
+
+func (m modelActions) selectItems() (bool, error) {
+	if m.selectRows == nil {
+		return false, nil
+	}
+	return m.selectRows()
+}
+
 func showModelsListSelection[T any](source jsonview.Iterator[T], maximum int64, opts ShowJSONOpts) (bool, error) {
 	if opts.Operation != "(resource) models > (method) list" || opts.OutputKind != OutputPageItem {
 		return false, nil
@@ -92,7 +117,7 @@ func stopModelsListLoading(opts ShowJSONOpts) {
 // Models use the SDK's single-response Page, whose GetNextPage always returns
 // nil. Check that concrete pager before collecting its already-loaded items.
 // Cursor pagers never enter this path, even with misleading operation metadata.
-func showModelsListViewer[T any](source jsonview.Iterator[T], iter *clioutput.Iterator[T], opts ShowJSONOpts) (bool, error) {
+func showModelsListViewer[T, V any](source jsonview.Iterator[T], iter *clioutput.Iterator[V], opts ShowJSONOpts) (bool, error) {
 	// Inspect the underlying pager only for viewer eligibility. Keep reading
 	// through iter so reaching EOF before the requested limit still fails.
 	if checked, ok := source.(*listPageIterator[T]); ok {
@@ -101,6 +126,10 @@ func showModelsListViewer[T any](source jsonview.Iterator[T], iter *clioutput.It
 	if !models.IsListSource(source) {
 		return false, nil
 	}
+	return showModelsListRecords(iter, opts)
+}
+
+func showModelsListRecords[T any](iter *clioutput.Iterator[T], opts ShowJSONOpts) (bool, error) {
 	if opts.Operation != "(resource) models > (method) list" || opts.OutputKind != OutputPageItem ||
 		opts.Format != "" && !strings.EqualFold(opts.Format, "auto") || opts.Transform != "" || opts.RawOutput ||
 		os.Getenv("CI") != "" || os.Getenv("TERM") == "dumb" || !isTerminal(opts.Stdout) || !term.IsTerminal(os.Stdin.Fd()) {

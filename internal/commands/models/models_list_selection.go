@@ -20,6 +20,10 @@ func Select[T any](ctx context.Context, source jsonview.Iterator[T], maximum int
 	if _, singlePage := source.(*pagination.PageAutoPager[T]); !singlePage {
 		return ctx, nil, true, &ListError{"Model selection requires a single models response. The returned catalog may be incomplete."}
 	}
+	return selectRecords(ctx, jsonview.Erase(source), maximum, options)
+}
+
+func selectRecords(ctx context.Context, source jsonview.Iterator[any], maximum int64, options modelsListOptions) (context.Context, jsonview.Iterator[clioutput.JSON], bool, error) {
 	iter := clioutput.NewIterator(source, clioutput.IteratorOptions{
 		Context:   ctx,
 		Transform: transformers.Identity,

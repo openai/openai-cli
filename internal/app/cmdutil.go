@@ -478,15 +478,24 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	route := transformers.Route{Operation: opts.Operation, OutputKind: opts.OutputKind}
 	if transformers.IsAgentsStream(route) {
 		state := transformers.AgentsStreamState{AllowNoInputSessionCreation: agentsSessionCreationWithoutInput(opts.Context)}
-		return showJSONIterator(&agentsStream[T]{source: iter, route: route, state: state}, itemsToDisplay, opts, transformers.Select)
+		return showJSONIterator(&agentsStream[any]{source: jsonview.Erase(iter), route: route, state: state}, itemsToDisplay, opts, transformers.Select)
 	}
 	return showJSONIterator(iter, itemsToDisplay, opts, transformers.Select)
 }
 
-func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, opts ShowJSONOpts, selectTransformer transformerSelector) (resultErr error) {
+func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, opts ShowJSONOpts, selectTransformer transformerSelector) error {
 	opts.setDefaults()
 	stopModelsListLoading(opts)
-	source = validateSinglePageItems(source, opts)
+	// Keep SDK pagination checks typed. Everything after this boundary only
+	// needs each item's dynamic type to read RawJSON or marshal it.
+	records := jsonview.Erase(source)
+	if needsItemValidation(source, opts) {
+		records = clioutput.ValidateListItems(records)
+	}
+	return showRecords(records, itemsToDisplay, opts, selectTransformer, modelsListActions(source, itemsToDisplay, opts))
+}
+
+func showRecords(source jsonview.Iterator[any], itemsToDisplay int64, opts ShowJSONOpts, selectTransformer transformerSelector, modelsList modelActions) (resultErr error) {
 	if handled, err := showCertificateDeactivation(source, itemsToDisplay, opts); handled {
 		return err
 	}
@@ -503,13 +512,13 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 			defer func() { resultErr = errors.Join(resultErr, closer.Close()) }()
 		}
 	}
-	if handled, err := showFiniteJSONList(source, itemsToDisplay, opts, selectTransformer); handled {
+	if handled, err := showFiniteJSONList(source, itemsToDisplay, opts, selectTransformer, modelsList); handled {
 		return err
 	}
 	if itemsToDisplay == 0 {
 		return errors.Join(opts.Context.Err(), source.Err())
 	}
-	if handled, err := showModelsListSelection(source, itemsToDisplay, opts); handled {
+	if handled, err := modelsList.selectItems(); handled {
 		return err
 	}
 	render := selectOutputTransformer(opts, selectTransformer)
@@ -536,8 +545,10 @@ func showJSONIterator[T any](source jsonview.Iterator[T], itemsToDisplay int64, 
 		}
 		return write()
 	}
-	if handled, err := showModelsListViewer(source, iter, opts); handled {
-		return err
+	if modelsList.view != nil {
+		if handled, err := modelsList.view(iter); handled {
+			return err
+		}
 	}
 	opts.Format = resolvedOutputFormat(opts)
 	if opts.Format == "text" {

@@ -5,8 +5,9 @@ They use Unicode 16.0.0 categories and whitespace.
 Modern encodings use explicit contraction case-fold closures; legacy encodings preserve case-sensitive contractions.
 Explicit regex classes keep results independent of the Go compiler's Unicode version.
 
-The adapter extracts ordinary vocabulary bytes with `Decode` in `codec.ErrorModeNone` mode.
-It builds immutable rank and fragment tables once per encoding.
+The vocabulary generator extracts ordinary token bytes with `Decode` in `codec.ErrorModeNone` mode.
+This preserves partial UTF-8 sequences. The CLI unpacks the requested vocabulary
+on first use and builds immutable rank and fragment tables once per encoding.
 The supported names are `o200k_base`, `cl100k_base`, `r50k_base`, and `p50k_base`.
 `r50k_base` has ordinary ranks 0 through 50255.
 `p50k_base` adds ranks 50257 through 50280 for runs of spaces.
@@ -38,10 +39,23 @@ GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
   -data /path/to/UnicodeData-16.0.0.txt
 ```
 
-Run this command from the repository root with its supported Go toolchain.
-Create `generated/tokenizer/` first if it is absent. This directory contains only
-tables emitted by the generator; the tokenizer implementation and tests remain
-in `internal/tokenizer/`.
-The generated file identifies its source digest and generator.
+The generated Unicode file identifies its source digest and generator.
+
+Regenerate the embedded vocabularies from the pinned `github.com/tiktoken-go/tokenizer`
+module in the local Go module cache. Run both generators from the repository root
+with the supported Go toolchain and an existing `generated/tokenizer/` directory.
+
+```sh
+GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go run scripts/generate-tokenizer-vocabulary.go
+go test ./internal/tokenizer
+```
+
+Each gzip member contains records in rank order. A one-byte length precedes
+each token's raw bytes. Zero marks the gap at rank 50256. The generator verifies
+that `p50k_base` starts with the entire `r50k_base` vocabulary and writes only
+the suffix as a second gzip member. The loader checks the decompressed size,
+gzip checksum and record boundaries before publishing either table.
+Tests compare every rank against the source module.
+
 The embedded `LICENSES.txt` retains the Unicode, BPE, vocabulary, and dependency notices.
 Vocabulary fingerprint tests use independently generated tiktoken 0.14.0 public decoder results.
