@@ -300,6 +300,7 @@ func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.
 }
 
 func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, requestID string, output ...io.Writer) string {
+	const billingSupport = "https://help.openai.com/en/articles/6614161-how-can-i-contact-support"
 	if apierr.StatusCode == http.StatusBadRequest || apierr.StatusCode == http.StatusUnauthorized || apierr.StatusCode == http.StatusForbidden {
 		var project string
 		switch apierr.Code {
@@ -366,6 +367,13 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 			message = guidance
 		}
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		if apierr.StatusCode == http.StatusBadRequest && apierr.Code == "billing_hard_limit_reached" && apierr.Type == "billing_limit_user_error" {
+			message = "The API reported a billing problem.\nAsk your billing administrator to confirm which organization and funding source pay for this request and what needs to change."
+			if fromOpenAIEndpoint(root, apierr) {
+				message += "\n" + billingSupport
+			}
+			break
+		}
 		var contextual *commandError
 		var command *cli.Command
 		if errors.As(failure, &contextual) {
@@ -396,7 +404,7 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 		case apierr.Code == "billing_not_active":
 			message = "The API reported inactive billing.\n" + funding +
 				"Select that organization and review payment details."
-			billingHelp = "https://help.openai.com/en/articles/6614161-how-can-i-contact-support"
+			billingHelp = billingSupport
 		case apierr.Code == "project_spend_limit_exceeded":
 			message = "The API reported a project spend limit.\nCheck the affected project's billing and enforced spend limit."
 			billingHelp = spendGuide

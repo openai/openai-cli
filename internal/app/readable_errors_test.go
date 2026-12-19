@@ -100,6 +100,49 @@ func TestReadableAPIErrorSummaryDoesNotEchoResponseDetails(t *testing.T) {
 	}
 }
 
+func TestReadableBillingLimit(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	const code = "billing_hard_limit_reached"
+	const kind = "billing_limit_user_error"
+	for _, test := range []struct {
+		name        string
+		status      int
+		code, kind  string
+		foreign     bool
+		wantBilling bool
+	}{
+		{"images", 400, code, kind, false, true},
+		{"other provider", 400, code, kind, true, true},
+		{"wrong type", 400, code, "invalid_request_error", false, false},
+		{"wrong code", 400, "invalid_argument", kind, false, false},
+		{"wrong status", 422, code, kind, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			u := "https://api.openai.com/v1/images/generations"
+			if test.foreign {
+				u = "https://synthetic-private.invalid/v1/images/generations"
+			}
+			request, err := http.NewRequest(http.MethodPost, u, nil)
+			require.NoError(t, err)
+			failure := &openai.Error{
+				StatusCode: test.status, Code: test.code, Type: test.kind,
+				Message: "synthetic-private", Response: &http.Response{Request: request},
+			}
+			var out bytes.Buffer
+			require.NoError(t, ShowCommandError(readableErrorTestCommand(t), failure, &out))
+			message := out.String()
+			require.Equal(t, test.wantBilling, strings.Contains(message, "funding source"))
+			require.Equal(t, test.wantBilling && !test.foreign, strings.Contains(message, "https://help.openai.com/en/articles/6614161-how-can-i-contact-support"))
+			require.NotContains(t, message, "synthetic-private")
+			if test.wantBilling {
+				require.Contains(t, message, "billing administrator")
+				require.NotContains(t, message, "add credits")
+				require.NotContains(t, message, "inactive")
+			}
+		})
+	}
+}
+
 func TestReadable429Guidance(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	const wait = "Wait before trying again."
