@@ -15,6 +15,18 @@ type organizationSettingsRequest func(context.Context, *cli.Command, string, str
 
 // RegisterOrganizationSettings adds any organization settings commands missing from the generated CLI.
 func RegisterOrganizationSettings(root *cli.Command, request organizationSettingsRequest) {
+	if logs := root.Command("admin:organization:audit-logs"); logs != nil && logs.Command("status") == nil {
+		logs.Commands = append(logs.Commands, &cli.Command{
+			Name: "status", Usage: "Check whether the organization has enabled audit log collection without listing events.",
+			HideHelpCommand: true,
+			Action: func(ctx context.Context, command *cli.Command) error {
+				if command.Args().Present() {
+					return &localcommands.LocalError{Message: "This command takes no positional arguments."}
+				}
+				return request(ctx, command, http.MethodGet, "organization/audit_log_settings", nil)
+			},
+		})
+	}
 	registerOrganizationSetting(root, request, "admin:organization", "organization", "organization profile", []cli.Flag{
 		&cli.StringFlag{Name: "title", Usage: "Organization display name", OnlyOnce: true},
 		&cli.StringFlag{Name: "description", Usage: "Organization description. Use an empty string to clear it.", OnlyOnce: true},

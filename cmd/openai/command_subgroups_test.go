@@ -146,7 +146,7 @@ func TestMainCommandSubgroupsLegacyPrefixCompletion(t *testing.T) {
 		"auth":                          "Inspect authentication configuration locally",
 		"audio:transcriptions":          "Convert audio to text.",
 		"audio:translations":            "Translate a saved recording.",
-		"admin:organization:audit-logs": "List organization actions and configuration changes.",
+		"admin:organization:audit-logs": "Check audit log collection and list organization events.",
 	}
 	for _, style := range []string{"bash", "zsh", "fish", "pwsh"} {
 		t.Run(style, func(t *testing.T) {

@@ -337,6 +337,11 @@ func showJSON(res gjson.Result, opts ShowJSONOpts, selectTransformer transformer
 		return showOnlyResponseAnswer(res, opts)
 	}
 	// Validate before projections or extraction can conceal an invalid response.
+	if opts.Operation == auditLogStatusOperation && opts.OutputKind == OutputResponse {
+		if handled, err := showAuditLogStatus(res, opts); handled {
+			return errors.Join(err, opts.Context.Err())
+		}
+	}
 	if err := validateSpendMutationResponse(res, opts); err != nil {
 		return errors.Join(err, opts.Context.Err())
 	}

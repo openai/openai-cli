@@ -64,7 +64,7 @@ var commandGroupDescriptions = map[string]string{
 	"beta chatkit threads":                    "Inspect and manage ChatKit threads and items.",
 	"admin":                                   "Manage organization access, projects, usage, and settings.",
 	"admin organization":                      "Browse organization resources and settings.",
-	"admin organization audit-logs":           "List organization actions and configuration changes.",
+	"admin organization audit-logs":           "Check audit log collection and list organization events.",
 	"admin organization admin-api-keys":       "Create and manage organization admin API keys.",
 	"admin organization usage":                "Inspect organization API usage and costs.",
 	"admin organization invites":              "Invite users and manage organization invitations.",

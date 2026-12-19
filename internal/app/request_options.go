@@ -21,6 +21,9 @@ func GetDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	if apiAuthenticationCustomBase(cmd.Root()) {
 		opts = append(opts, option.WithMiddleware(requestconfig.GatewayErrorEnvelope))
 	}
+	if isAuditLogStatus(cmd) {
+		opts = append(opts, option.WithHTTPClient(requestconfig.DiagnosticClient(cmd.Root())), option.WithMiddleware(requireAuditLogStatusOK))
+	}
 	if cmd.Metadata[listPagerMetadata] == true || cmd.Metadata[singleResponsePageMetadata] == true {
 		opts = append(opts, option.WithMiddleware(registeredListRequest))
 	}

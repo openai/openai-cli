@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	localcommands "github.com/openai/openai-cli/internal/commands"
+	clioutput "github.com/openai/openai-cli/internal/output"
 	requestconfig "github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v4"
 	"github.com/openai/openai-go/v4/option"
@@ -163,9 +164,57 @@ func enabledProjectTiersMatch(value gjson.Result, update *openai.AdminOrganizati
 
 func showAdminSettings(ctx context.Context, command *cli.Command, settings gjson.Result) error {
 	root := command.Root()
-	return ShowJSON(settings, ShowJSONOpts{
+	opts := ShowJSONOpts{
 		Context: ctx, OutputKind: OutputResponse, Format: command.String("format"),
 		ExplicitFormat: command.IsSet("format"), RawOutput: command.Bool("raw-output"),
 		Transform: command.String("transform"), Stdout: root.Writer, Stderr: root.ErrWriter,
-	})
+	}
+	if isAuditLogStatus(command) {
+		opts.Operation = auditLogStatusOperation
+	}
+	return ShowJSON(settings, opts)
+}
+
+const auditLogStatusOperation = "(resource) admin.organization.audit_logs > (method) status"
+
+func isAuditLogStatus(command *cli.Command) bool {
+	return command.Name == "status" && localcommands.ResourceName(command) == "admin:organization:audit-logs"
+}
+
+// The SDK handles HTTP errors. Do not interpret an interim or redirect body
+// as the organization's current setting, even if it contains a boolean.
+func requireAuditLogStatusOK(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	res, err := next(req)
+	if err == nil && res != nil && res.StatusCode < http.StatusBadRequest && res.StatusCode != http.StatusOK {
+		if res.Body != nil {
+			_ = res.Body.Close()
+		}
+		return res, &localcommands.LocalError{Message: fmt.Sprintf("Expected HTTP 200 for audit log status, received HTTP %d.", res.StatusCode)}
+	}
+	return res, err
+}
+
+// Validate both generated and handwritten reads before a transform or output
+// format can turn a missing or ambiguous setting into a successful result.
+func showAuditLogStatus(value gjson.Result, opts ShowJSONOpts) (bool, error) {
+	invalid := &localcommands.LocalError{Message: "The API did not return a valid audit log collection status."}
+	if !utf8.ValidString(value.Raw) || !gjson.Valid(value.Raw) || !value.IsObject() ||
+		limitsUniqueObjectContext(opts.Context, value) != nil || value.Get("error").Exists() ||
+		value.Get("object").Str != "organization.audit_log_settings" {
+		return true, invalid
+	}
+	var status string
+	switch value.Get("enabled").Type {
+	case gjson.True:
+		status = "enabled"
+	case gjson.False:
+		status = "disabled"
+	default:
+		return true, invalid
+	}
+	if resolvedOutputFormat(opts) != "text" || opts.Transform != "" || opts.RawOutput {
+		return false, nil
+	}
+	_, err := fmt.Fprintln(clioutput.Writer{Context: opts.Context, Sink: opts.Stdout}, status)
+	return true, err
 }

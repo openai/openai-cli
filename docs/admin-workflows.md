@@ -203,3 +203,22 @@ openai admin audit --format json
 
 The audit reads visible projects and checks for keys whose owners lost access. Inspect the unknown checks before interpreting an empty result.
 Use `openai admin audit-logs list` for organization events. See [organization audit](organization-audit.md) for the scope and exit codes.
+
+## Check audit log collection
+
+An empty event list can mean that no events matched your filters or that the organization has collection turned off.
+Check the current setting with an Admin API key that has `api.audit_logs.read`.
+
+```sh
+openai admin audit-logs status
+openai admin audit-logs status --format json
+```
+
+The command reads `GET /v1/organization/audit_log_settings` without listing events or changing settings.
+Both `enabled` and `disabled` are successful results. JSON includes the boolean `enabled`.
+If access is denied or the setting is unavailable, the command exits with an error. Treat the state as unknown.
+To verify the target separately, use `openai admin retrieve --transform id --raw-output` with a key that also has `organization.read`.
+
+If the result is `disabled`, an organization owner can select **Enable audit logging** under
+[Data retention](https://platform.openai.com/settings/organization/data-controls/data-retention) in the dashboard.
+The Admin API and CLI have no enable action. Once enabled, disabling collection requires contacting OpenAI.
