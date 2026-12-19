@@ -26,6 +26,10 @@ type textEncoding struct {
 	bpeOnce   sync.Once
 	bpe       *bpe.Tiktoken
 	bpeErr    error
+
+	// ASCII word boundaries from piecePattern.
+	splitCase bool // o200k splits at lowercase followed by uppercase.
+	legacy    bool // r50k and p50k allow unlimited digits.
 }
 
 type encodingCache struct {
@@ -125,7 +129,11 @@ func initializeEncoding(name string) (*textEncoding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &textEncoding{split: split, ascii: ascii, ranks: ranks, fragments: fragments}, nil
+	return &textEncoding{
+		split: split, ascii: ascii, ranks: ranks, fragments: fragments,
+		splitCase: name == "o200k_base",
+		legacy:    name == "p50k_base" || name == "r50k_base",
+	}, nil
 }
 
 // Each record stores a byte count followed by the original token bytes.

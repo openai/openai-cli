@@ -118,7 +118,7 @@ func (e *textEncoding) encode(text, name string, inspect bool) (Result, error) {
 func (e *textEncoding) eachPiece(text string, consume func(string) error) error {
 	if e.ascii != nil && isASCII(text) {
 		for len(text) > 0 {
-			piece := e.ascii.FindString(text)
+			piece := e.asciiPiece(text)
 			if piece == "" {
 				// Only the final whitespace alternatives need lookahead.
 				// Keep the last space before non-space for the next piece
@@ -166,4 +166,46 @@ func isASCII(text string) bool {
 
 func asciiSpace(b byte) bool {
 	return b == ' ' || b >= '\t' && b <= '\r'
+}
+
+// Scan words directly to avoid running the regexp over long letter runs.
+// All four patterns allow a single leading space before a word. Leave other
+// prefixes and non-word alternatives to the usual matcher.
+func (e *textEncoding) asciiPiece(text string) string {
+	start := 0
+	if text[0] == ' ' && len(text) > 1 {
+		start++
+	}
+	n := start
+	switch {
+	case e.splitCase:
+		// Both o200k word alternatives accept capitals followed by lowercase.
+		for n < len(text) && 'A' <= text[n] && text[n] <= 'Z' {
+			n++
+		}
+		for n < len(text) && 'a' <= text[n] && text[n] <= 'z' {
+			n++
+		}
+	case e.legacy && '0' <= text[n] && text[n] <= '9':
+		for n < len(text) && '0' <= text[n] && text[n] <= '9' {
+			n++
+		}
+	default:
+		for n < len(text) && asciiLetter(text[n]) {
+			n++
+		}
+	}
+	if n == start {
+		return e.ascii.FindString(text)
+	}
+	if e.splitCase && n < len(text) && text[n] == '\'' {
+		// Replay the last letter so the pattern decides whether to
+		// include a trailing contraction.
+		n += len(e.ascii.FindString(text[n-1:])) - 1
+	}
+	return text[:n]
+}
+
+func asciiLetter(b byte) bool {
+	return 'A' <= b && b <= 'Z' || 'a' <= b && b <= 'z'
 }
