@@ -20,6 +20,18 @@ func TestASCIIPiecesMatchPinnedPattern(t *testing.T) {
 		" \t  a\t \v\f123  \r\n \r  z\r\n ", "==>\r/\n/\r\n\n 123...//\n",
 		strings.Repeat("Z", 32768), strings.Repeat(" ", 4096) + "!", strings.Repeat(" \n ", 4096) + "x",
 	}
+	for _, n := range []int{1, 2, 3, 4, longPieceBytes - 1, longPieceBytes, longPieceBytes + 1} {
+		lower, upper := strings.Repeat("a", n), strings.Repeat("B", n)
+		for _, prefix := range []string{"", " ", "\t", "\n", ".", "'s"} {
+			inputs = append(inputs,
+				prefix+lower+upper+"'VE!",
+				prefix+upper+lower+"'ll\n",
+				prefix+upper+"'Re"+lower,
+				prefix+strings.Repeat("Ab", n)+"'x",
+				prefix+strings.Repeat("9", n)+lower,
+			)
+		}
+	}
 	const alphabet = "AaZdSLrRetv'1?+/._ \t\v\r\n\f"
 	rng := rand.New(rand.NewPCG(16, 42))
 	for range 256 {
@@ -54,7 +66,10 @@ func TestASCIIPiecesMatchPinnedPattern(t *testing.T) {
 				}
 			}
 			reference := &textEncoding{split: enc.split, ranks: enc.ranks, fragments: enc.fragments}
-			for _, input := range []string{pairs.String(), strings.Repeat("x[1]=f(i+2);\n", 100), strings.Repeat("A1 ", 4096) + "世界\nA1"} {
+			for _, input := range []string{
+				pairs.String(), strings.Repeat("x[1]=f(i+2);\n", 100), strings.Repeat("A1 ", 4096) + "世界\nA1",
+				" " + strings.Repeat("A", 300) + strings.Repeat("b", 300) + "'VE " + strings.Repeat("123", 100),
+			} {
 				for _, inspect := range []bool{false, true} {
 					want, err := reference.encode(input, name, inspect)
 					if err != nil {
@@ -64,6 +79,41 @@ func TestASCIIPiecesMatchPinnedPattern(t *testing.T) {
 					if err != nil || !reflect.DeepEqual(got, want) {
 						t.Fatalf("encoding mismatch for %d bytes with inspect=%t: %v", len(input), inspect, err)
 					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkSplitLongASCII(b *testing.B) {
+	for _, sample := range []struct{ name, encoding, pattern string }{
+		{"lowercase", "o200k_base", "a"},
+		{"capitals", "o200k_base", "ABC"},
+		{"mixed-case", "cl100k_base", "AbCd"},
+		{"digits", "p50k_base", "0123456789"},
+	} {
+		b.Run(sample.name, func(b *testing.B) {
+			enc, err := loadEncoding(sample.encoding)
+			if err != nil {
+				b.Fatal(err)
+			}
+			text := strings.Repeat(sample.pattern, MaxInputBytes/len(sample.pattern))
+			b.SetBytes(int64(len(text)))
+			b.ReportAllocs()
+			for b.Loop() {
+				pieces := 0
+				err := enc.eachPiece(text, func(piece string) error {
+					pieces++
+					if len(piece) != len(text) {
+						b.Fatalf("unexpected piece of %d bytes", len(piece))
+					}
+					return nil
+				})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if pieces != 1 {
+					b.Fatalf("got %d pieces, want 1", pieces)
 				}
 			}
 		})

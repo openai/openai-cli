@@ -14,6 +14,8 @@ The supported names are `o200k_base`, `cl100k_base`, `r50k_base`, and `p50k_base
 Initialization verifies that its special-token gap at 50256 remains absent.
 It then processes exact reference pre-tokenizer matches incrementally.
 For all-ASCII input, the standard Go regexp engine matches the same ordered alternatives with ASCII character classes.
+Words and legacy digit runs with an optional leading space use a direct byte scan.
+The scan preserves o200k's case boundaries and lets the pattern match any trailing contraction.
 The final whitespace rule uses a byte scan to leave one space before the next non-space when the run has at least two bytes.
 Any non-ASCII byte selects the full Unicode 16 matcher for the entire input.
 Exact ranked pieces need no BPE construction.
