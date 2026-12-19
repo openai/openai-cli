@@ -143,10 +143,25 @@ func (e *textEncoding) eachPiece(text string, consume func(string) error) error 
 		return nil
 	}
 	match, err := e.split.FindStringMatch(text)
+	runeOffset := 0
 	for err == nil && match != nil {
-		if err := consume(match.String()); err != nil {
+		// regexp2 measures matches in runes. Count each rune's UTF-8 width
+		// once to slice the validated input without allocating match.String().
+		if match.Index != runeOffset || match.Length == 0 {
+			return errors.New("tokenizer could not preserve input bytes")
+		}
+		byteLen := 0
+		for _, r := range match.Runes() {
+			byteLen += utf8.RuneLen(r)
+		}
+		if byteLen > len(text) {
+			return errors.New("tokenizer could not preserve input bytes")
+		}
+		if err := consume(text[:byteLen]); err != nil {
 			return err
 		}
+		text = text[byteLen:]
+		runeOffset += match.Length
 		match, err = e.split.FindNextMatch(match)
 	}
 	if err != nil {
