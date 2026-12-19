@@ -100,10 +100,56 @@ func TestReadableAPIErrorSummaryDoesNotEchoResponseDetails(t *testing.T) {
 	}
 }
 
+func TestReadableBillingLimit(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	const code = "billing_hard_limit_reached"
+	const kind = "billing_limit_user_error"
+	for _, test := range []struct {
+		name        string
+		status      int
+		code, kind  string
+		foreign     bool
+		wantBilling bool
+	}{
+		{"images", 400, code, kind, false, true},
+		{"other provider", 400, code, kind, true, true},
+		{"wrong type", 400, code, "invalid_request_error", false, false},
+		{"wrong code", 400, "invalid_argument", kind, false, false},
+		{"wrong status", 422, code, kind, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			u := "https://api.openai.com/v1/images/generations"
+			if test.foreign {
+				u = "https://synthetic-private.invalid/v1/images/generations"
+			}
+			request, err := http.NewRequest(http.MethodPost, u, nil)
+			require.NoError(t, err)
+			failure := &openai.Error{
+				StatusCode: test.status, Code: test.code, Type: test.kind,
+				Message: "synthetic-private", Response: &http.Response{Request: request},
+			}
+			var out bytes.Buffer
+			require.NoError(t, ShowCommandError(readableErrorTestCommand(t), failure, &out))
+			message := out.String()
+			require.Equal(t, test.wantBilling, strings.Contains(message, "funding source"))
+			require.Equal(t, test.wantBilling && !test.foreign, strings.Contains(message, "https://help.openai.com/en/articles/6614161-how-can-i-contact-support"))
+			require.NotContains(t, message, "synthetic-private")
+			if test.wantBilling {
+				require.Contains(t, message, "billing administrator")
+				require.NotContains(t, message, "add credits")
+				require.NotContains(t, message, "inactive")
+			}
+		})
+	}
+}
+
 func TestReadable429Guidance(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
 	const wait = "Wait before trying again."
-	const inactive = "Check billing for the selected organization and project."
-	const key = "Check the spending limit for this API key."
+	const credit = "add credits only if that balance is depleted.\nhttps://developers.openai.com/api/docs/guides/rate-limits#handle-a-429-after-sdk-retries"
+	const inactive = "review payment details.\nhttps://help.openai.com/en/articles/6614161-how-can-i-contact-support"
+	const key = "Check the spending limit for this API key.\nhttps://developers.openai.com/api/docs/guides/spend-limits"
+	const project = "Check the affected project's billing and enforced spend limit.\nhttps://developers.openai.com/api/docs/guides/spend-limits"
 	const stop = "The API asked this client to stop retrying."
 	for _, test := range []struct {
 		name, code, kind, directive, want string
@@ -112,10 +158,13 @@ func TestReadable429Guidance(t *testing.T) {
 		{"inactive without a directive", "billing_not_active", "billing_not_active", "", inactive},
 		{"key cap", "api_key_spend_limit_exceeded", "insufficient_quota", "false", key},
 		{"key cap without a directive", "api_key_spend_limit_exceeded", "insufficient_quota", "", key},
+		{"project cap", "project_spend_limit_exceeded", "insufficient_quota", "", project},
+		{"organization cap", "organization_spend_limit_exceeded", "insufficient_quota", "", "https://developers.openai.com/api/docs/guides/spend-limits"},
 		{"type alone", "synthetic-private-code", "billing_not_active", "", wait},
 		{"stop with delay", "rate_limit_exceeded", "rate_limit_error", "false", stop},
 		{"unknown stop", "synthetic-private-code", "synthetic-private-type", "false", stop},
-		{"credit", "credit_balance_exhausted", "insufficient_quota", "false", "Check your project's billing and limits."},
+		{"credit", "credit_balance_exhausted", "insufficient_quota", "false", credit},
+		{"credit without a directive", "credit_balance_exhausted", "insufficient_quota", "", credit},
 		{"temporary", "rate_limit_exceeded", "rate_limit_error", "", wait},
 		{"positive directive", "rate_limit_exceeded", "rate_limit_error", "true", wait},
 		{"invalid directive", "rate_limit_exceeded", "rate_limit_error", "FALSE", wait},
@@ -125,18 +174,51 @@ func TestReadable429Guidance(t *testing.T) {
 			if test.directive != "" {
 				headers.Set("X-Should-Retry", test.directive)
 			}
-			err := &openai.Error{
+			request, err := http.NewRequest(http.MethodPost, "https://api.openai.com/v1/embeddings", nil)
+			require.NoError(t, err)
+			failure := &openai.Error{
 				StatusCode: http.StatusTooManyRequests, Code: test.code, Type: test.kind,
-				Message: "synthetic-private-message", Response: &http.Response{Header: headers},
+				Message: "https://synthetic-private.invalid/", Response: &http.Response{Header: headers, Request: request},
 			}
 			var out bytes.Buffer
-			require.NoError(t, ShowCommandError(readableErrorTestCommand(t), err, &out))
+			require.NoError(t, ShowCommandError(readableErrorTestCommand(t), failure, &out))
 			message := out.String()
 			require.Contains(t, message, test.want)
+			if test.want == credit || test.want == inactive {
+				require.Contains(t, message, "organization and funding source pay for this request")
+				require.Contains(t, message, "ask whoever manages billing for this project")
+				require.Contains(t, message, "Select that organization")
+			}
+			if test.code == "organization_spend_limit_exceeded" {
+				require.Contains(t, message, "Ask an organization owner to inspect that limit")
+			}
 			require.Equal(t, test.want == wait, strings.Contains(message, wait))
 			require.Contains(t, message, "HTTP 429")
 			require.Contains(t, message, "Request ID: req_synthetic")
 			require.NotContains(t, message, "synthetic-private")
+		})
+	}
+}
+
+func TestReadableBillingLinksRequireTheOpenAIEndpoint(t *testing.T) {
+	for _, tc := range []struct{ name, base, destination, host string }{
+		{"custom provider", "https://synthetic-private.invalid/v1", "https://synthetic-private.invalid/v1/embeddings", ""},
+		{"redirect", "", "https://synthetic-private.invalid/v1/embeddings", ""},
+		{"host override", "", "https://api.openai.com/v1/embeddings", "synthetic-private.invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OPENAI_BASE_URL", tc.base)
+			first, err := http.NewRequest(http.MethodPost, "https://api.openai.com/v1/embeddings", nil)
+			require.NoError(t, err)
+			last, err := http.NewRequest(http.MethodPost, tc.destination, nil)
+			require.NoError(t, err)
+			last.Host = tc.host
+			failure := &openai.Error{StatusCode: 429, Code: "credit_balance_exhausted", Request: first, Response: &http.Response{Request: last}}
+			var out bytes.Buffer
+			require.NoError(t, ShowCommandError(readableErrorTestCommand(t), failure, &out))
+			require.Contains(t, out.String(), "funding source")
+			require.NotContains(t, out.String(), "https://")
+			require.NotContains(t, out.String(), "synthetic-private")
 		})
 	}
 }
