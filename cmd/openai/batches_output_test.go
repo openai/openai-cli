@@ -810,8 +810,16 @@ func TestMainBatchesProgressWorkerPreservesAPIExit(t *testing.T) {
 		}
 		t.Skip("native worker regression requires python3 and pgrep")
 	}
-	for _, status := range []int{http.StatusForbidden, http.StatusInternalServerError} {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"403", http.StatusForbidden, "HTTP 403"},
+		{"500", http.StatusInternalServerError, "HTTP 500"},
+		{"connection", 0, "Could not connect to the API."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			directory := t.TempDir()
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -839,8 +847,12 @@ func TestMainBatchesProgressWorkerPreservesAPIExit(t *testing.T) {
 					case <-ticker.C:
 					}
 				}
+				if tc.status == 0 {
+					// Drop the second poll and any SDK retries before sending headers.
+					panic(http.ErrAbortHandler)
+				}
 				w.Header().Set("x-should-retry", "false")
-				w.WriteHeader(status)
+				w.WriteHeader(tc.status)
 				fmt.Fprint(w, `{"error":{"message":"synthetic failure","type":"api_error","code":"synthetic_test"}}`)
 			}))
 			defer server.Close()
@@ -862,8 +874,11 @@ func TestMainBatchesProgressWorkerPreservesAPIExit(t *testing.T) {
 			if err := json.Unmarshal(output, &got); err != nil {
 				t.Fatalf("invalid worker result: %s (%v)", output, err)
 			}
-			if got.Code != 1 || got.Stdout != "" || !strings.Contains(got.Stderr, fmt.Sprint(status)) || got.WorkerExists || requests.Load() != 2 {
-				t.Fatalf("private worker exit replaced the API error: %+v requests=%d", got, requests.Load())
+			if n := requests.Load(); got.Code != 1 || got.Stdout != "" || got.WorkerExists || n < 2 || (tc.status != 0 && n != 2) {
+				t.Fatalf("unexpected poll failure: %+v requests=%d", got, n)
+			}
+			if !strings.Contains(got.Stderr, tc.want) || !strings.Contains(got.Stderr, "Output may be incomplete.") || strings.Contains(got.Stderr, server.URL) {
+				t.Fatalf("expected both %q and the output warning: %q", tc.want, got.Stderr)
 			}
 		})
 	}

@@ -228,9 +228,16 @@ func (w workflow) pollBatch(ctx context.Context, cmd *cli.Command, options []opt
 	return w.pollBatchID(ctx, cmd, options, cmd.String("batch-id"), interval, progress, destination, nil)
 }
 
-func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []option.RequestOption, id string, interval time.Duration, progress io.Writer, destination *batchOutputDirectory, state *batchWaitState) error {
+func (w workflow) pollBatchID(ctx context.Context, cmd *cli.Command, options []option.RequestOption, id string, interval time.Duration, progress io.Writer, destination *batchOutputDirectory, state *batchWaitState) (err error) {
 	client := openai.NewClient(w.options.DefaultRequestOptions(cmd)...)
 	var previous string
+	defer func() {
+		// A successful progress write may still be in the helper's pipe when
+		// the next poll fails. Allow bounded delivery unless the caller stopped.
+		if previous != "" && err != nil && ctx.Err() == nil {
+			err = &batchOutputDrainError{err}
+		}
+	}()
 	for {
 		var raw []byte
 		requestOptions := append(options[:len(options):len(options)], option.WithResponseBodyInto(&raw))

@@ -158,19 +158,18 @@ func showCommandError(ctx context.Context, root *cli.Command, failure error, out
 					message += "\n" + readableAPIErrorMessageTo(root, failure, apierr, surface, presenter)
 				}
 			}
-			// Workflow outcomes must not hide safe, known transport guidance.
-			// Keep API details and explicit machine error contracts unchanged.
+			// A failed poll and an expired output drain can be joined as
+			// siblings. Look for transport guidance across the whole failure.
 			if !isAPI && !errors.Is(failure, context.Canceled) && message != "" {
 				var transport *url.Error
 				var network *net.OpError
 				var timeout net.Error
-				cause := batchFailure.Unwrap()
 				switch {
-				case errors.As(cause, &transport):
+				case errors.As(failure, &transport):
 					message += "\n" + localErrorMessage(root, transport, presenter)
-				case errors.As(cause, &network):
+				case errors.As(failure, &network):
 					message += "\n" + localErrorMessage(root, network, presenter)
-				case errors.As(cause, &timeout) && timeout.Timeout():
+				case errors.As(failure, &timeout) && timeout.Timeout():
 					message += "\n" + localErrorMessage(root, timeout, presenter)
 				}
 			}
