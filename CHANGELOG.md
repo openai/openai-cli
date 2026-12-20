@@ -1,5 +1,85 @@
 # Changelog
 
+## [1.66.1](https://github.com/openai/openai-cli/compare/v1.66.0...v1.66.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* apply consistent value masking to request header diagnostics ([#1002](https://github.com/openai/openai-cli/issues/1002)) ([0c36df5](https://github.com/openai/openai-cli/commit/0c36df58be6b1139080f79082a24e56a085b2c8b))
+* confirm usage access before starting parallel reads ([#1023](https://github.com/openai/openai-cli/issues/1023)) ([4592de6](https://github.com/openai/openai-cli/commit/4592de64b182d3e3dffa32da8ff88b48ba4e1c91))
+* escape display controls in usage report JSON on terminals ([#1043](https://github.com/openai/openai-cli/issues/1043)) ([0cfc307](https://github.com/openai/openai-cli/commit/0cfc3074176f3e3bff58478d67a9a9ef9f135173))
+* guard request switches after implicit parser stops ([#1030](https://github.com/openai/openai-cli/issues/1030)) ([b065357](https://github.com/openai/openai-cli/commit/b065357f1b8439cfc3a0111635c5af2769ca65aa))
+* guard shell setup when options consume help or dry-run flags ([#1031](https://github.com/openai/openai-cli/issues/1031)) ([3e86842](https://github.com/openai/openai-cli/commit/3e86842bbc76fb9bbca68bcf9c3a55a406789c88))
+* mask terminal controls in debug request headers ([#1034](https://github.com/openai/openai-cli/issues/1034)) ([fb6f522](https://github.com/openai/openai-cli/commit/fb6f5226255294216ef2045165c0e138220505e7))
+* preserve batch cancellation diagnostics when the output helper starts slowly ([#1060](https://github.com/openai/openai-cli/issues/1060)) ([18eff02](https://github.com/openai/openai-cli/commit/18eff02d5e9d0f140de8f5948d30569572cf7af3))
+* preserve decoded types in nested request fields ([#1015](https://github.com/openai/openai-cli/issues/1015)) ([45593f3](https://github.com/openai/openai-cli/commit/45593f38b69b725d074fc3a383b60baf6cd50a13))
+* preserve downloads when the server returns no representation ([#1054](https://github.com/openai/openai-cli/issues/1054)) ([cf8e693](https://github.com/openai/openai-cli/commit/cf8e69338385a60ba18a5e9490ad42173aea698c))
+* preserve queued Batch progress when polling fails ([#1067](https://github.com/openai/openai-cli/issues/1067)) ([0cd5de3](https://github.com/openai/openai-cli/commit/0cd5de3be47f3a3f5d598ed564e0d8f491e2c291))
+* preserve streamed events delimited by carriage returns ([#1033](https://github.com/openai/openai-cli/issues/1033)) ([2f7ec9b](https://github.com/openai/openai-cli/commit/2f7ec9b86a66af64a708d62637116b98aa6147ea))
+* preserve the spelling of YAML scalars tagged as strings ([#1041](https://github.com/openai/openai-cli/issues/1041)) ([f665247](https://github.com/openai/openai-cli/commit/f66524709638feb1fff58fde68285aa8c1efbfcc))
+* reject consumed help and dry-run switches before dispatch ([#1017](https://github.com/openai/openai-cli/issues/1017)) ([d71035d](https://github.com/openai/openai-cli/commit/d71035dab6de93472b5d6466ca313f30113c383a))
+* reject consumed version switches before dispatch ([#1042](https://github.com/openai/openai-cli/issues/1042)) ([96a1fc8](https://github.com/openai/openai-cli/commit/96a1fc863b6f0aaf3fafb6948882130516c70797))
+* reject costs outside the requested projects ([#1044](https://github.com/openai/openai-cli/issues/1044)) ([b9641e2](https://github.com/openai/openai-cli/commit/b9641e29d440e998ec68d3a8ce72a872481b566a))
+* reject empty and multi-document metadata filters on export ([#1053](https://github.com/openai/openai-cli/issues/1053)) ([1e41169](https://github.com/openai/openai-cli/commit/1e41169703ffb5b5326740db73d22016a26830dc))
+* reject malformed JSON before rendering API responses ([#1008](https://github.com/openai/openai-cli/issues/1008)) ([39730e4](https://github.com/openai/openai-cli/commit/39730e47b48e8bf9df75b4e65518dfc560117dbd))
+* reject malformed list pages before SDK iteration ([#1010](https://github.com/openai/openai-cli/issues/1010)) ([2cdf0d7](https://github.com/openai/openai-cli/commit/2cdf0d7d277620d4e97c6e5f0bdd53f018b18c54))
+* reject malformed UTF-8 before decoding piped YAML requests ([#1001](https://github.com/openai/openai-cli/issues/1001)) ([1e2ba43](https://github.com/openai/openai-cli/commit/1e2ba438be08bb1f6ebed2780f41662c452f16b5))
+* reject mismatched speech streams before saving audio ([#1029](https://github.com/openai/openai-cli/issues/1029)) ([6d3aed5](https://github.com/openai/openai-cli/commit/6d3aed5d8ce7f236089440841cc2da694cf3b902))
+* reject non-event responses to streaming commands ([#1014](https://github.com/openai/openai-cli/issues/1014)) ([0980e0b](https://github.com/openai/openai-cli/commit/0980e0b01e5f34f1df07bde07f2c362ff7fe3137))
+* reject repeated dry-run flags during key cleanup ([#1052](https://github.com/openai/openai-cli/issues/1052)) ([d731876](https://github.com/openai/openai-cli/commit/d7318767769145674aa980587b1d4753cb8968ba))
+* reject repeated dry-run flags during project setup ([#1035](https://github.com/openai/openai-cli/issues/1035)) ([3b39e5e](https://github.com/openai/openai-cli/commit/3b39e5efea893ad6d9ba1f28a5413aa0c3301958))
+* reject text metadata in stored completion export filters ([#1028](https://github.com/openai/openai-cli/issues/1028)) ([b3534ee](https://github.com/openai/openai-cli/commit/b3534eed326f4becc4f65052fe8588f3c593658b))
+* report failed and incomplete image event streams ([#1036](https://github.com/openai/openai-cli/issues/1036)) ([610987e](https://github.com/openai/openai-cli/commit/610987e08d2ce2321e7447ddb8bdc1971b6b1315))
+* report incomplete single-response pages at EOF ([#1049](https://github.com/openai/openai-cli/issues/1049)) ([927faa7](https://github.com/openai/openai-cli/commit/927faa78d43f48dc2af6a45e6477f3ad001803b2))
+* **request:** preserve piped query bounds when overriding a nested flag ([#1040](https://github.com/openai/openai-cli/issues/1040)) ([491d180](https://github.com/openai/openai-cli/commit/491d1809bea9390ff247397021d6daea5c89ca72))
+* require complete vector store inventories before name-based operations ([#1027](https://github.com/openai/openai-cli/issues/1027)) ([73b5db7](https://github.com/openai/openai-cli/commit/73b5db71e1e31b2efb7c4b9fe8553af964f28177))
+* separate YAML documents in list and event output ([#1004](https://github.com/openai/openai-cli/issues/1004)) ([786232b](https://github.com/openai/openai-cli/commit/786232b0ff75f3eb257bfee14e6d95f6cd09a86d))
+* stop cost and usage reports on repeated timestamped buckets ([#1012](https://github.com/openai/openai-cli/issues/1012)) ([45be954](https://github.com/openai/openai-cli/commit/45be954ff691f777da0bc7f8694a6aaeaf231ae8))
+* validate list page UTF-8 before following cursors ([#1046](https://github.com/openai/openai-cli/issues/1046)) ([ff90386](https://github.com/openai/openai-cli/commit/ff903866527664ed33291edd5ab0d47ccd03d02d))
+* validate report identities and cursors before JSON decoding ([#1047](https://github.com/openai/openai-cli/issues/1047)) ([16be744](https://github.com/openai/openai-cli/commit/16be744649ec94fa1a4ecf7e214be68bbf24a9d3))
+* validate structured YAML as a single UTF-8 document ([#1039](https://github.com/openai/openai-cli/issues/1039)) ([2f2d9fa](https://github.com/openai/openai-cli/commit/2f2d9fab39ccbff669cbd538e04e8ca472cd9417))
+* validate UTF-8 before paging through key inventories ([#1051](https://github.com/openai/openai-cli/issues/1051)) ([9bfa24e](https://github.com/openai/openai-cli/commit/9bfa24e54f90838b0ad45f6fedbed249f5d83cd2))
+* validate vector and certificate pages before rendering ([#1048](https://github.com/openai/openai-cli/issues/1048)) ([8341c04](https://github.com/openai/openai-cli/commit/8341c04c403781df613c44056d898409a8df1feb))
+* wait for explicit filters on stored completion exports ([#1006](https://github.com/openai/openai-cli/issues/1006)) ([6d4b289](https://github.com/openai/openai-cli/commit/6d4b2895c77f3350c95f74621d9006afbe6c4e3c))
+* wrap long authored help synopses between options ([#1032](https://github.com/openai/openai-cli/issues/1032)) ([0363aa4](https://github.com/openai/openai-cli/commit/0363aa47b3e204b34da453c600d7225b7f34c167))
+
+
+### Performance Improvements
+
+* avoid compiling the diagnostic request ID regex at startup ([#1022](https://github.com/openai/openai-cli/issues/1022)) ([e8b9ed1](https://github.com/openai/openai-cli/commit/e8b9ed1590c4a52630ff9f6760b92521dbd8ddfa))
+* avoid repeated copies of usage report pages ([#1038](https://github.com/openai/openai-cli/issues/1038)) ([e8e4b2b](https://github.com/openai/openai-cli/commit/e8e4b2b6a48ec22792ad4d889b9e021dc3b3ea00))
+* bound concurrent activity reads in usage reports ([#1016](https://github.com/openai/openai-cli/issues/1016)) ([954b18e](https://github.com/openai/openai-cli/commit/954b18e84c3c0a0194896548b387f2c4a7f26b2b))
+* **cli:** index flag names only for commands with structured operands ([#1011](https://github.com/openai/openai-cli/issues/1011)) ([16f78ad](https://github.com/openai/openai-cli/commit/16f78ade4fcde48f5f8e71a5785847423d53fffa))
+* pack offline tokenizer vocabularies in rank order ([#1055](https://github.com/openai/openai-cli/issues/1055)) ([9899789](https://github.com/openai/openai-cli/commit/98997891f36726790bc9cfbc8cbd9f2725229e7b))
+* **request:** avoid decoding JSON twice and copying redacted fields ([#1005](https://github.com/openai/openai-cli/issues/1005)) ([04c7765](https://github.com/openai/openai-cli/commit/04c7765b8a887b8bfc66eb64e7cbd1e98cc00e64))
+* **request:** preallocate buffers for regular request files ([#1024](https://github.com/openai/openai-cli/issues/1024)) ([0a5f68e](https://github.com/openai/openai-cli/commit/0a5f68ea02541cefe9eb709e19f28470bc27782c))
+* **request:** validate decoded flag values without reformatting ([#1025](https://github.com/openai/openai-cli/issues/1025)) ([ae8f7fb](https://github.com/openai/openai-cli/commit/ae8f7fb917cdb9b72890cff4322677213f7d1fc0))
+* reuse input slices for Unicode tokenizer matches ([#1062](https://github.com/openai/openai-cli/issues/1062)) ([7306d33](https://github.com/openai/openai-cli/commit/7306d33401dc2eb03a9c39b7b86943b44f621412))
+* scan ASCII words and legacy digit runs directly in the tokenizer ([#1063](https://github.com/openai/openai-cli/issues/1063)) ([1cc4b45](https://github.com/openai/openai-cli/commit/1cc4b4579546d32f922877bc5455bb5304f77939))
+* share default help groups and labels across commands ([#1037](https://github.com/openai/openai-cli/issues/1037)) ([2029078](https://github.com/openai/openai-cli/commit/2029078aa240ff9c2ee5eddef7366821cc93aff8))
+* share list and stream rendering across SDK item types ([#1056](https://github.com/openai/openai-cli/issues/1056)) ([a3ef3ee](https://github.com/openai/openai-cli/commit/a3ef3eeef60c6e0f3c74663965f842d247ded6df))
+* **tokenizer:** avoid per-match allocations on ASCII input ([#1026](https://github.com/openai/openai-cli/issues/1026)) ([b70f693](https://github.com/openai/openai-cli/commit/b70f6938ee6edd19b599516c262a3757fbe70979))
+* **tokenizer:** index adjacent merges for long pieces ([#1003](https://github.com/openai/openai-cli/issues/1003)) ([b89aaa7](https://github.com/openai/openai-cli/commit/b89aaa77002324de499b2771d64567926f59289a))
+
+
+### Chores
+
+* **api:** correct audio and image reference examples ([#1058](https://github.com/openai/openai-cli/issues/1058)) ([7c63f8f](https://github.com/openai/openai-cli/commit/7c63f8f357283035380dd7b7526505fdf21e4778))
+* **api:** refresh model IDs in CLI reference examples ([#1020](https://github.com/openai/openai-cli/issues/1020)) ([feec0ad](https://github.com/openai/openai-cli/commit/feec0ad745e4a3620d2d49851600dcaea1f7c955))
+* **deps:** update openai-go to v4.14.0 ([#1019](https://github.com/openai/openai-cli/issues/1019)) ([eb82d53](https://github.com/openai/openai-cli/commit/eb82d5340656fbff86cbb62ffe3083921e3bc156))
+
+
+### Documentation
+
+* explain delayed pipe handling in request command help ([#1045](https://github.com/openai/openai-cli/issues/1045)) ([899f996](https://github.com/openai/openai-cli/commit/899f99620040e51dd6ec1ffb67b466245a81e03d))
+
+
+### Refactors
+
+* **cli:** isolate request hooks and response rendering ([#1013](https://github.com/openai/openai-cli/issues/1013)) ([04d7896](https://github.com/openai/openai-cli/commit/04d7896b5b6149501f0ba4ac36a490139c38b4b9))
+* **cli:** separate the stages of command assembly ([#1009](https://github.com/openai/openai-cli/issues/1009)) ([1f5a3a5](https://github.com/openai/openai-cli/commit/1f5a3a56edcb21965c06eacb0fd22561ad80eca2))
+* share CSV text protection across cost and usage reports ([#999](https://github.com/openai/openai-cli/issues/999)) ([5ee03ca](https://github.com/openai/openai-cli/commit/5ee03cad24c386e29f9d371be69dd6fb45422dff))
+
 ## [1.66.0](https://github.com/openai/openai-cli/compare/v1.65.0...v1.66.0) (2026-12-18)
 
 
