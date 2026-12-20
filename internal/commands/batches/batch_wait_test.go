@@ -226,6 +226,11 @@ func TestPollBatchIdentityBeforeProgressAndState(t *testing.T) {
 				if !errors.As(err, &identity) || state != (batchWaitState{}) {
 					t.Fatalf("error=%v state=%+v", err, state)
 				}
+				// Only a previous, validated response can have queued progress.
+				var drain *batchOutputDrainError
+				if errors.As(err, &drain) != matchingFirst {
+					t.Fatalf("progress drain requested = %v, want %v", drain != nil, matchingFirst)
+				}
 				wantProgress := ""
 				wantRequests := 1
 				if matchingFirst {

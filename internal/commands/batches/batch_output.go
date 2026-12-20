@@ -25,7 +25,7 @@ type batchOwnedPipeClosed struct{ error }
 
 func (e *batchOwnedPipeClosed) Unwrap() error { return e.error }
 
-// A record read can fail after the formatter queued earlier valid output.
+// A record read or poll can fail after the formatter queued valid output.
 // Permit bounded delivery without hiding that failure or its exit status.
 type batchOutputDrainError struct{ error }
 
