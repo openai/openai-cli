@@ -130,7 +130,7 @@ func uploadBatchCount(n int) int {
 func (m *workspace) resetLocalUpload() {
 	m.uploadSelection = uploadSelection{}
 	m.attachOptions = AttachOptions{}
-	m.uploadPath, m.selectedUploadPath, m.uploadFromFiles = "", "", false
+	m.uploadPath, m.pickedUpload, m.uploadFromFiles = "", pickedUpload{}, false
 }
 
 func (m *workspace) finishBatches(note string) tea.Cmd {

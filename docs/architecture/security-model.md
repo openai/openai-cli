@@ -179,10 +179,11 @@ essential.
 
 ### Actors and starting capabilities
 
-- A local operator controls the invocation, arguments, environment, working
-  directory, local files, stdin, proxy/CA settings, `PATH`, and `PAGER`. If the
-  operator already controls these, choosing a malicious pager, backend, or
-  executable is not a new privilege granted by the CLI.
+- A local operator chooses the invocation, arguments, environment, working
+  directory, local paths, stdin source, proxy/CA settings, `PATH`, and `PAGER`.
+  If the operator selects a malicious pager, backend, or executable, account
+  for the authority already granted by that choice. Identify separately who
+  supplies the data at the selected location.
 - A lower-trust runtime producer may control piped YAML/JSON, filenames,
   response data, API/network data, or wrapper-forwarded arguments without
   controlling the operator's environment or local files. Those inputs remain
@@ -205,6 +206,21 @@ essential.
 - A pull-request author controls candidate repository contents. They do not
   control protected release credentials, trusted workflow code from `main`, or
   repository settings unless a workflow crosses that boundary.
+
+### Local files and shared directories
+
+An operator can run an installed CLI in a checkout without running any of the
+checkout's code. In that case a contributor can supply directory entries,
+including symbolic links, before the first invocation. Choosing a folder for
+output or selecting a named file for upload grants authority for that operation.
+It does not authorize access to unrelated files through those entries.
+
+Distinguish an entry supplied in advance from a change after selection or
+approval. For a later change, identify a writer with continued access, such as a
+collaborator on a shared volume. A static checkout alone cannot make a timed
+replacement. For a private cache or credential directory, show how a separate
+writer can change the relevant entry without already controlling the account.
+A test that replaces a file as the invoking user establishes the behavior only.
 
 ### Suggested command insertion
 
@@ -342,11 +358,17 @@ automation path. A wrapper that deliberately forwards lower-trust values into
 CLI flags can raise severity when it creates a concrete boundary, but the
 wrapper's behavior must be evidenced rather than assumed.
 
+For resource exhaustion, record who controls the input, what the service or
+wrapper allows, and how memory, output size or runtime grows with input size.
+Distinguish the expected cost of processing a large requested result from
+disproportionate work triggered by a small input. Verify that a real producer
+can supply the required shape, including through normal pagination or stdin.
+
 ### Low
 
 Low findings include malformed local inputs that crash only one invocation,
 limited resource leaks, or issues requiring prior control of the operator's
-shell, `PATH`, `PAGER`, proxy/CA configuration, custom backend, or local
-checkout. Findings whose only premise is that reviewed tracked executable
+shell, `PATH`, `PAGER`, proxy/CA configuration, custom backend, or code the
+operator already executes from a local checkout. Findings whose only premise is that reviewed tracked executable
 repository code can be changed by its contributor are unsupported: they show
 repository-code authority, not a new security boundary.
