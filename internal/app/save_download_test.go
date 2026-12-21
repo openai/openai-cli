@@ -505,10 +505,11 @@ func TestAutomaticDownloadFailureMessagesPreserveState(t *testing.T) {
 			var source io.Reader = &errorAfterDownloadReader{Reader: bytes.NewReader(content), err: io.ErrUnexpectedEOF}
 			if kind == "destination replaced" {
 				source = &inspectingDownloadReader{Reader: source, inspect: func() error {
-					if err := os.Rename("synthetic.bin", "original.bin"); err != nil {
+					destination := automaticDownloadName(t)
+					if err := os.Rename(destination, "original.bin"); err != nil {
 						return err
 					}
-					return os.WriteFile("synthetic.bin", []byte("unrelated replacement"), 0o600)
+					return os.WriteFile(destination, []byte("unrelated replacement"), 0o600)
 				}}
 			}
 			response := &http.Response{Body: io.NopCloser(source), Header: http.Header{"Content-Disposition": {`attachment; filename="synthetic.bin"`}}}
@@ -522,16 +523,16 @@ func TestAutomaticDownloadFailureMessagesPreserveState(t *testing.T) {
 				if !strings.Contains(failure.Error(), "No automatic destination") {
 					t.Errorf("wrong pre-destination message: %q", failure.Error())
 				}
-				if _, err := os.Stat("synthetic.bin"); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("unexpected destination: %v", err)
+				if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+					t.Errorf("unexpected destination: %v, %v", entries, err)
 				}
 			case "partial retained":
-				data, err := os.ReadFile("synthetic.bin")
+				data, err := os.ReadFile(automaticDownloadName(t))
 				if err != nil || !bytes.Equal(data, content) || !strings.Contains(failure.Error(), "may contain partial output") {
 					t.Errorf("partial state or message changed: %q, %v", failure.Error(), err)
 				}
 			case "destination replaced":
-				data, err := os.ReadFile("synthetic.bin")
+				data, err := os.ReadFile(automaticDownloadName(t))
 				if err != nil || string(data) != "unrelated replacement" || !strings.Contains(failure.Error(), "destination changed") {
 					t.Errorf("replacement state or message changed: %q, %v", failure.Error(), err)
 				}
@@ -557,7 +558,7 @@ func TestAutomaticDownloadSourceCloseFailure(t *testing.T) {
 	if !strings.Contains(failure.Error(), "automatically selected file may remain") {
 		t.Errorf("late close message = %q", failure.Error())
 	}
-	data, readErr := os.ReadFile("synthetic.bin")
+	data, readErr := os.ReadFile(automaticDownloadName(t))
 	if readErr != nil || !bytes.Equal(data, content) {
 		t.Errorf("late close removed or changed retained file: %v", readErr)
 	}

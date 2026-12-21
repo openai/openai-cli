@@ -441,7 +441,6 @@ func TestWriteAutomaticBinaryResponsePreservesDetectionAndFilenames(t *testing.T
 		content         []byte
 		contentFilename string
 		wantStdout      bool
-		wantFilename    string
 		wantExtension   string
 		wantText        string
 	}{
@@ -478,8 +477,8 @@ func TestWriteAutomaticBinaryResponsePreservesDetectionAndFilenames(t *testing.T
 		{
 			name:            "content-disposition filename",
 			content:         append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte("a"), 1024)...),
-			contentFilename: "picture.png",
-			wantFilename:    "picture.png",
+			contentFilename: "picture.exe",
+			wantExtension:   ".png",
 		},
 	}
 
@@ -520,9 +519,6 @@ func TestWriteAutomaticBinaryResponsePreservesDetectionAndFilenames(t *testing.T
 			if filename == message {
 				t.Fatalf("writeAutomaticBinaryResponse(%q) message = %q, want file confirmation", test.name, message)
 			}
-			if test.wantFilename != "" && filename != test.wantFilename {
-				t.Errorf("writeAutomaticBinaryResponse(%q) filename = %q, want %q", test.name, filename, test.wantFilename)
-			}
 			if test.wantExtension != "" && filepath.Ext(filename) != test.wantExtension {
 				t.Errorf("writeAutomaticBinaryResponse(%q) extension = %q, want %q", test.name, filepath.Ext(filename), test.wantExtension)
 			}
@@ -553,8 +549,8 @@ func TestWriteAutomaticBinaryResponsePreservesFilenameCollisions(t *testing.T) {
 		t.Fatalf("writeAutomaticBinaryResponse(existing filename) returned error: %v", err)
 	}
 	filename := strings.TrimPrefix(message, "Wrote output to: ")
-	if filename == "existing.pdf" || !strings.HasPrefix(filepath.Base(filename), "existing-") || filepath.Ext(filename) != ".pdf" {
-		t.Errorf("writeAutomaticBinaryResponse(existing filename) filename = %q, want existing-*.pdf", filename)
+	if filename == "existing.pdf" || !strings.HasPrefix(filepath.Base(filename), "file-") || filepath.Ext(filename) != ".pdf" {
+		t.Errorf("writeAutomaticBinaryResponse(existing filename) filename = %q, want file-*.pdf", filename)
 	}
 	content, err := os.ReadFile("existing.pdf")
 	if err != nil {
@@ -571,13 +567,15 @@ func TestWriteAutomaticBinaryResponsePreservesReplacedDestination(t *testing.T) 
 	}
 	t.Chdir(t.TempDir())
 	content := append([]byte{0xff}, bytes.Repeat([]byte("a"), 8192)...)
+	var destination string
 	body := &inspectingDownloadReader{
 		Reader: bytes.NewReader(content),
 		inspect: func() error {
-			if err := os.Rename("download.bin", "original.bin"); err != nil {
+			destination = automaticDownloadName(t)
+			if err := os.Rename(destination, "original.bin"); err != nil {
 				return err
 			}
-			return os.WriteFile("download.bin", []byte("unrelated replacement"), 0o600)
+			return os.WriteFile(destination, []byte("unrelated replacement"), 0o600)
 		},
 	}
 	response := &http.Response{
@@ -590,7 +588,7 @@ func TestWriteAutomaticBinaryResponsePreservesReplacedDestination(t *testing.T) 
 	}
 	for filename, want := range map[string][]byte{
 		"original.bin": content,
-		"download.bin": []byte("unrelated replacement"),
+		destination:    []byte("unrelated replacement"),
 	} {
 		got, err := os.ReadFile(filename)
 		if err != nil || !bytes.Equal(got, want) {
