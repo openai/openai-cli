@@ -357,6 +357,13 @@ func (m *imagePicker) restoreHistoryDraft(e imageHistoryEntry) error {
 		return otherwise
 	}
 	s := imagePickerSettings{prompt: setting("prompt", ""), model: setting("model", defaultSavedImageModel), size: setting("size", "auto"), quality: setting("quality", "auto"), format: setting("output_format", "png"), count: setting("n", "1"), background: setting("background", "auto"), outputDir: filepath.Dir(e.Files[0].Path)}
+	// The parser removes the leading backslash from a literal \@. As with
+	// prompts, don't submit a different value when it cannot round-trip.
+	for _, value := range []string{s.model, s.size, s.quality, s.format, s.background} {
+		if strings.HasPrefix(value, `\@`) {
+			return errors.New(`Studio cannot restore a setting beginning with \@. Press E to edit the saved result.`)
+		}
+	}
 	if e.Operation == "edit" {
 		if err := s.restoreHistoryEditInputs(e); err != nil {
 			return err
