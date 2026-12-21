@@ -309,6 +309,7 @@ def observe(config, navigation, server=None):
         if action in ("discover", "inspect", "watch", "watch-without-flag", "live"):
             if action in ("discover", "inspect"):
                 direct = "--pager" in config["args"]
+                pager_frame = None
                 # The full-screen loading frame also offers inline mode. Wait for data controls before quitting.
                 controls = ("Space:", "Space ", "End ", "Resize ") if direct else ("↑↓: row", "Space: browse", "↑↓ Space b q")
                 deadline = time.monotonic() + 5
@@ -334,11 +335,15 @@ def observe(config, navigation, server=None):
                     if action == "inspect" and config["width"] < 40:
                         terminal.send(b" ")
                         terminal.wait("BQQD", timeout=5)
+                    if direct:
+                        # Cursor moves and tabs position the columns. Capture the visible
+                        # screen before quitting restores the primary terminal.
+                        pager_frame = navigation.terminal_module.screen(terminal.raw, *terminal.size()).decode()
                     if not config.get("quitAfterCopy"):
                         terminal.send(b"q")
             navigation.finish(terminal, config["expected"])
             if action in ("discover", "inspect"):
-                text = terminal.text()
+                text = pager_frame if pager_frame is not None else terminal.text()
                 for marker in config.get("markers") or []:
                     assert marker in text, (marker, text)
                 for marker in config.get("omit") or []:
