@@ -217,8 +217,8 @@ func duplicateInventory(ctx context.Context, service Service, id string, total i
 
 func (s *sdkService) submitDuplicateBatch(ctx context.Context, id string, files []duplicateFile) error {
 	var attempt mutationAttempt
-	batch, err := s.client.VectorStores.FileBatches.New(ctx, id, openai.VectorStoreFileBatchNewParams{},
-		option.WithJSONSet("files", files), option.WithMaxRetries(0), option.WithMiddleware(attempt.observe))
+	opts := []option.RequestOption{option.WithJSONSet("files", files), option.WithMaxRetries(0), option.WithMiddleware(attempt.observe)}
+	batch, err := s.client.VectorStores.FileBatches.New(ctx, id, openai.VectorStoreFileBatchNewParams{}, append(opts, s.storeCreationOptions...)...)
 	batch, err = checkBatch(batch, err, id, "")
 	if err == nil && !duplicateBatchAccepted(batch, int64(len(files))) {
 		err = workspaceFailure(fmt.Sprintf("The API did not confirm all %d files.", len(files)), nil)
