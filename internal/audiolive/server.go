@@ -103,7 +103,6 @@ type capture struct {
 	listening  bool
 	sequence   uint64
 	stopping   bool
-	drainTimer *time.Timer
 }
 
 func LanguageName(code string) string { return languages[code] }
@@ -280,11 +279,6 @@ func (c *companion) receive(active *capture) {
 	defer func() {
 		active.session.Abort()
 		active.cancel()
-		active.mu.Lock()
-		if active.drainTimer != nil {
-			active.drainTimer.Stop()
-		}
-		active.mu.Unlock()
 		close(active.events)
 		c.mu.Lock()
 		if c.active == active {
@@ -399,14 +393,23 @@ func (c *companion) appendInput(ctx context.Context, query url.Values, body io.R
 	active.mu.Lock()
 	defer active.mu.Unlock()
 	sequence, sequenceErr := strconv.ParseUint(query.Get("sequence"), 10, 64)
-	if sequenceErr != nil || sequence != active.sequence || active.stopping {
+	if sequenceErr != nil || sequence != active.sequence || active.stopping || active.ctx.Err() != nil {
 		return http.StatusConflict, "Audio arrived out of order. Stop and start a new translation."
 	}
 	data, err := io.ReadAll(body)
 	if err != nil || len(data)%2 != 0 {
 		return http.StatusBadRequest, "The browser could not send complete audio. Start the session again."
 	}
-	if err := active.session.Append(ctx, data); err != nil {
+	// A browser can stop a capture while its last message is still arriving.
+	// Keep both the request and the capture able to interrupt the API write.
+	if active.ctx.Err() != nil {
+		return http.StatusGone, "This translation has ended. Start a new session."
+	}
+	upload, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(active.ctx, cancel)
+	defer stop()
+	if err := active.session.Append(upload, data); err != nil {
 		active.cancel()
 		active.session.Abort()
 		return http.StatusBadGateway, "The translation connection was interrupted. Start a new session."
@@ -415,29 +418,38 @@ func (c *companion) appendInput(ctx context.Context, query url.Values, body io.R
 	return http.StatusNoContent, ""
 }
 
+func (active *capture) abortAndWait(ctx context.Context) {
+	active.cancel()
+	active.session.Abort()
+	// Confirm receiver teardown before the browser can accept a retry.
+	select {
+	case <-active.done:
+	case <-ctx.Done():
+	}
+}
+
 func (c *companion) stop(w http.ResponseWriter, r *http.Request) {
 	active := c.find(r.URL.Query().Get("id"))
 	if active == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	// Stop now must not wait for the lock held by a stalled read or Append.
+	if r.URL.Query().Get("abort") == "1" {
+		active.abortAndWait(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	active.mu.Lock()
-	if !active.listening || r.URL.Query().Get("abort") == "1" {
-		// Setup cancellation and failed captures have nothing left to drain.
-		// Confirm receiver teardown before the browser can accept a retry.
+	if !active.listening {
 		active.stopping = true
-		active.cancel()
-		active.session.Abort()
 		active.mu.Unlock()
-		select {
-		case <-active.done:
-		case <-r.Context().Done():
-		}
+		active.abortAndWait(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	defer active.mu.Unlock()
-	if !active.stopping {
+	if !active.stopping && active.ctx.Err() == nil {
 		active.stopping = true
 		if err := active.session.FinishInput(r.Context()); err != nil {
 			active.cancel()
@@ -445,10 +457,12 @@ func (c *companion) stop(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The connection ended before translation finished. Received audio remains available.", http.StatusBadGateway)
 			return
 		}
-		active.drainTimer = time.AfterFunc(20*time.Second, func() {
+		drainTimer := time.AfterFunc(20*time.Second, func() {
 			active.cancel()
 			active.session.Abort()
 		})
+		// Receiver cleanup must also be independent of the input lock.
+		context.AfterFunc(active.ctx, func() { drainTimer.Stop() })
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

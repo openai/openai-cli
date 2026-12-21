@@ -764,6 +764,89 @@ func TestCompanionAbortSubscribedWaitsForReleaseBeforeRetry(t *testing.T) {
 	}
 }
 
+type stalledAppendSession struct {
+	*fakeSession
+	entered chan struct{}
+}
+
+func (s *stalledAppendSession) Append(ctx context.Context, data []byte) error {
+	close(s.entered)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestCompanionStopNowDuringMediaUpload(t *testing.T) {
+	for _, stage := range []string{"read", "append"} {
+		t.Run(stage, func(t *testing.T) {
+			first := &stalledAppendSession{fakeSession: newFakeSession(), entered: make(chan struct{})}
+			var starts atomic.Int32
+			c, _ := testCompanion(t, func(context.Context, Config) (Session, error) {
+				if starts.Add(1) == 1 {
+					return first, nil
+				}
+				return newFakeSession(), nil
+			})
+			id := startCapture(t, c)
+			stream := call(t, c, http.MethodGet, "/events?id="+id, nil)
+			defer stream.Body.Close()
+			reader, writer := io.Pipe()
+			defer writer.Close()
+			result := make(chan error, 1)
+			go func() {
+				defer reader.Close()
+				_, err := c.receiveMedia("id="+id+"&sequence=0", reader)
+				result <- err
+			}()
+			if _, err := writer.Write([]byte("xx")); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "append" {
+				writer.Close()
+				select {
+				case <-first.entered:
+				case <-time.After(3 * time.Second):
+					t.Fatal("append did not start")
+				}
+			}
+			stop := httptest.NewRequest(http.MethodPost, "/stop?id="+id+"&abort=1", nil)
+			stopped := make(chan int, 1)
+			go func() {
+				w := httptest.NewRecorder()
+				c.stop(w, stop)
+				stopped <- w.Code
+			}()
+			select {
+			case code := <-stopped:
+				if code != http.StatusNoContent {
+					t.Fatalf("abort status %d", code)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("abort blocked behind the upload")
+			}
+			next := startCapture(t, c)
+			writer.Close()
+			select {
+			case err := <-result:
+				if err == nil {
+					t.Fatal("canceled input accepted")
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("upload did not observe cancellation")
+			}
+			if stage == "read" {
+				select {
+				case <-first.entered:
+					t.Fatal("late body reached the canceled session")
+				default:
+				}
+			}
+			if _, err := c.receiveMedia("id="+next+"&sequence=0", strings.NewReader("yy")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestCompanionMediaUsesActiveCaptureAndSequence(t *testing.T) {
 	session := newFakeSession()
 	c, _ := testCompanion(t, func(context.Context, Config) (Session, error) { return session, nil })
