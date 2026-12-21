@@ -10,6 +10,7 @@ function openMediaChannel(token, proof) {
   }
   const socket = new WebSocket('ws://' + location.host + '/media');
   let pending;
+  let canceledReceipts = 0;
   const opened = new Promise((resolve, reject) => {
     const timeout = setTimeout(() => socket.close(), 10000);
     socket.onopen = () => socket.send(token);
@@ -26,6 +27,8 @@ function openMediaChannel(token, proof) {
         return;
       }
       socket.onmessage = ({data}) => {
+        // The CLI replies in send order, including for a canceled session.
+        if (canceledReceipts) { canceledReceipts--; return; }
         const receipt = pending;
         pending = null;
         if (!receipt) return socket.close();
@@ -48,11 +51,19 @@ function openMediaChannel(token, proof) {
     await ready();
     signal?.throwIfAborted();
     if (pending) throw failure();
-    const abort = () => socket.close();
+    // Cancel this wait only. Session cleanup still needs the verified socket.
+    let receipt;
+    const abort = () => {
+      if (pending !== receipt) return;
+      pending = null;
+      canceledReceipts++;
+      receipt.reject(signal.reason);
+    };
     signal?.addEventListener('abort', abort, {once:true});
     try {
       await new Promise((resolve, reject) => {
-        pending = {resolve, reject};
+        receipt = {resolve, reject};
+        pending = receipt;
         socket.send(header);
         socket.send(data);
       });

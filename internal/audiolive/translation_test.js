@@ -91,6 +91,10 @@ function page(options = {}) {
   };
   context.window=context;
   function emit(event){eventController.enqueue(new TextEncoder().encode(JSON.stringify(event)+'\n'));if(event.type==='session.closed')eventController.close();}
+  if(options.WebSocket){
+    context.WebSocket=options.WebSocket;
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../browsercompanion/media.js'),'utf8'),context);
+  }
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'translation.js'),'utf8'),context);
   return {elements,calls,contexts,nodes,tracks,downloads,emit,timers,frame:()=>frame(),close:()=>context.pagehide?.()};
 }
@@ -371,6 +375,39 @@ test('capture upload Stop now clears its drain timer before another session',asy
   assert.equal(timer.active,false);assert.equal(pending[0].config.signal.aborted,true);
   options.input=null;await p.elements.get('start').onclick();
   assert.equal(p.elements.get('status').textContent,'Translating');assert.equal(p.elements.get('error').textContent,'');p.close();
+});
+
+test('Stop now can abort a pending receipt and start again on the same media channel',{timeout:2000},async()=>{
+  const sockets=[],sent=[];
+  class WebSocket {
+    static OPEN=1;
+    constructor(){sockets.push(this);}
+    send(data){sent.push(data);}
+    close(){this.readyState=3;this.onclose();}
+    receive(data){this.onmessage({data});}
+  }
+  const p=page({WebSocket}),socket=sockets[0],start=p.elements.get('start');
+  socket.readyState=WebSocket.OPEN;socket.onopen();socket.receive('proof');
+  await start.onclick();
+  p.nodes[0].port.onmessage({data:new ArrayBuffer(9600)});
+  const stopping=start.onclick();await settle();
+  assert.equal(start.textContent,'Stop now');
+  assert.equal(sent[1],'id=synthetic-session-1&sequence=0');
+  await start.onclick();await stopping;await settle();
+  assert.deepEqual(p.calls.filter(c=>c.url?.startsWith('/stop')).map(c=>c.url),['/stop?id=synthetic-session-1&abort=1']);
+  assert.equal(start.disabled,false);
+
+  await start.onclick();
+  for(let i=0;i<2;i++)p.nodes[1].port.onmessage({data:new ArrayBuffer(9600)});
+  await settle();
+  assert.equal(sent[3],'id=synthetic-session-2&sequence=0');
+  socket.receive('error');await settle(); // Late receipt from the stopped session.
+  assert.equal(sent.length,5);
+  socket.receive('ok');await settle();
+  assert.equal(sent[5],'id=synthetic-session-2&sequence=1');
+  socket.receive('ok');await settle();
+  assert.equal(p.elements.get('status').textContent,'Translating');
+  assert.equal(sockets.length,1);p.close();
 });
 
 test('capture upload repeated retries reset the pending budget and sequence',async()=>{

@@ -62,7 +62,10 @@ test('canceling an upload releases the pending receipt without retrying', async 
   const sending = channel.send('one', 'audio', controller.signal);
   await new Promise(resolve => setImmediate(resolve));
   controller.abort();
-  await assert.rejects(sending, /Reopen/);
+  await assert.rejects(sending, {name:'AbortError'});
+  channel.check();
+  socket.receive('ok');
+  channel.check();
   assert.equal(sockets.length, 1);
   assert.deepEqual(socket.sent, ['client', 'one', 'audio']);
 });
