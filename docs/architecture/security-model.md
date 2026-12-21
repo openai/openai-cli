@@ -178,9 +178,20 @@ essential.
   controlling the operator's environment or local files. Those inputs remain
   real security boundaries wherever they reach parsing, file access, terminal
   rendering, output paths, request destinations, or credentials.
-- An API or custom backend controls response bytes and response metadata but
-  does not control the caller's local process, filesystem, terminal, or
-  credentials beyond what the CLI intentionally sends.
+- For the default endpoint, assume the official OpenAI service operates as
+  designed. Treat scenarios that require compromising that service as defense
+  in depth. Assess operator-configured backends separately and state who
+  controls the endpoint selection.
+- Trace response fields to their producers. An authenticated response can
+  carry a file created by a project member or generated in a container.
+  Neither the endpoint nor the artifact producer has authority to select
+  local paths, run code, control the terminal, or access credentials beyond
+  those the operator intentionally sends.
+- For example, a mock response with a chosen `Content-Disposition` header
+  demonstrates how the CLI handles a filename. To establish exposure through
+  the official API, identify an endpoint that returns the relevant filename
+  and bytes, who can influence both, and which operator actions are required
+  ([automatic downloads](../../internal/app/cmdutil.go)).
 - A pull-request author controls candidate repository contents. They do not
   control protected release credentials, trusted workflow code from `main`, or
   repository settings unless a workflow crosses that boundary.
