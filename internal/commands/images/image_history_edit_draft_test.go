@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,6 +87,7 @@ func TestImageHistoryRestoresOriginalEditOrKeepsPreviousDraft(t *testing.T) {
 		name   string
 		mutate func(*imageHistoryEntry)
 	}{
+		{"unrepresentable model", func(e *imageHistoryEntry) { e.Request["model"] = raw(`\@fixture`) }},
 		{"partial", func(e *imageHistoryEntry) { e.IncompleteRecipe = true }},
 		{"missing source", func(e *imageHistoryEntry) {
 			e.Request["image"] = raw([]string{source.Path, filepath.Join(t.TempDir(), "missing.png")})
@@ -119,4 +121,50 @@ func TestImageHistoryRestoresOriginalEditOrKeepsPreviousDraft(t *testing.T) {
 	require.Equal(t, []string{result.Path}, m.settings.attachments().sources)
 	require.Empty(t, m.settings.editMarkup)
 	require.Empty(t, m.result.Args)
+}
+
+func TestImageHistoryRestoresLiteralSettings(t *testing.T) {
+	source := historyTestImage(t)
+	image, err := json.Marshal([]string{source.Path})
+	require.NoError(t, err)
+	fields := []struct{ key, flag, value string }{
+		{"model", "--model", "@" + source.Path},
+		{"prompt", "--prompt", "@file://" + source.Path},
+		{"quality", "--quality", "@data://" + source.Path},
+		{"background", "--background", "@-"},
+		{"output_format", "--output-format", "@fixture"},
+		{"size", "--size", "@file://" + source.Path},
+	}
+	for _, tc := range []struct {
+		operation string
+		style     request.FileEmbedStyle
+	}{
+		{"generate", request.EmbedText},
+		{"edit", request.EmbedIOReader},
+	} {
+		t.Run(tc.operation, func(t *testing.T) {
+			entry := imageHistoryEntry{Operation: tc.operation, Files: []imageHistoryFile{source}, Request: map[string]json.RawMessage{}}
+			if tc.operation == "edit" {
+				entry.Request["image"] = image
+			}
+			for _, field := range fields {
+				raw, err := json.Marshal(field.value)
+				require.NoError(t, err)
+				entry.Request[field.key] = raw
+			}
+			m := pickerForTest(t)
+			require.NoError(t, m.restoreHistoryDraft(entry))
+			args := m.settings.args()
+			if tc.operation == "edit" {
+				require.Equal(t, source.Path, pickerArg(t, args, "--image"))
+			}
+			for _, field := range fields {
+				value := pickerArg(t, args, field.flag)
+				got, err := request.EmbedFiles(value, tc.style, &request.OnceStdinReader{})
+				require.NoError(t, err, field.key)
+				defer request.CloseFileUploads(got)
+				require.Equal(t, field.value, got, field.key)
+			}
+		})
+	}
 }
