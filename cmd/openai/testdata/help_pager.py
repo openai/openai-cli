@@ -53,19 +53,25 @@ def answer_status_request(master, slave, handoff, pending_command):
     if handoff in ("split", "large"):
         # An emulator can have generated wheel reports before it sees the reset.
         report = b"\x1b[<65;75;28M"
-        os.write(master, report[:5])
+        write_all(master, report[:5])
         time.sleep(.016)
-        write_all(master, report[5:] + report * (10000 if handoff == "large" else 180))
+        backlog = report[5:] + report * (10000 if handoff == "large" else 180)
         if sys.platform == "darwin":
-            # A successful master write need not leave space in the Darwin
-            # tty input queue. Let the pager drain the synthetic wheel flood
-            # before sending the reply and command together, still in raw mode.
+            # Darwin reprocesses pending input in place when the tty returns
+            # to canonical mode. A command wrapping around the raw queue can
+            # lose its newline even when there is plenty of free space.
+            write_all(master, backlog[:-len(report)])
             deadline = time.monotonic() + 2
-            while struct.unpack("i", fcntl.ioctl(slave, termios.FIONREAD, bytes(4)))[0] > 512:
+            while struct.unpack("i", fcntl.ioctl(slave, termios.FIONREAD, bytes(4)))[0]:
                 if time.monotonic() >= deadline:
                     raise AssertionError("pager did not drain the wheel backlog")
                 time.sleep(.001)
             assert not termios.tcgetattr(slave)[3] & termios.ICANON, "pager left before the reply"
+            # Start from an empty queue and still exercise the handoff with
+            # the last report, status reply and shell command in one write.
+            reply = report + reply
+        else:
+            write_all(master, backlog)
     if handoff in ("split", "large", "signal typeahead"):
         reply += pending_command
     write_all(master, reply)

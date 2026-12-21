@@ -178,7 +178,7 @@ func TestBrowseFindAndSelectFile(t *testing.T) {
 		require.Contains(t, view(), "Notes-24.txt")
 		modelKey(m, tea.KeyEnter)
 		require.Equal(t, "upload", m.page)
-		require.Equal(t, filepath.Join(root, "Notes-24.txt"), m.selectedUploadPath)
+		require.Equal(t, filepath.Join(root, "Notes-24.txt"), m.pickedUpload.path)
 		require.Equal(t, 2, m.focus)
 		require.False(t, m.busy)
 	}

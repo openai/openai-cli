@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -50,19 +51,20 @@ type workMessage struct {
 	copiedID    string
 	confirmed   bool
 	managementResult
-	reset        bool
-	id           uint64
-	kind         string
-	err          error
-	stores       StorePage
-	files        FilePage
-	search       SearchPage
-	store        *openai.VectorStore
-	file         *openai.FileObject
-	attached     *openai.VectorStoreFile
-	statusChecks int
-	entries      []browserEntry
-	directory    string
+	reset         bool
+	id            uint64
+	kind          string
+	err           error
+	stores        StorePage
+	files         FilePage
+	search        SearchPage
+	store         *openai.VectorStore
+	file          *openai.FileObject
+	attached      *openai.VectorStoreFile
+	statusChecks  int
+	entries       []browserEntry
+	directory     string
+	directoryInfo os.FileInfo
 }
 
 // The search field and five store actions precede the match list in tab order.
@@ -89,7 +91,7 @@ type workspace struct {
 	focus, selected, resultSelected, offset       int
 	editor                                        textarea.Model
 	query, submittedQuery, uploadPath, createName string
-	selectedUploadPath                            string
+	pickedUpload                                  pickedUpload
 	stores                                        []openai.VectorStore
 	storesLoaded                                  bool
 	store                                         *openai.VectorStore
@@ -103,6 +105,7 @@ type workspace struct {
 	retainedUploads                               map[string]retainedUpload
 	names                                         map[string]string
 	directory                                     string
+	directoryInfo                                 os.FileInfo
 	directoryEntries, entries                     []browserEntry
 	browserFilter                                 string
 	findingFile                                   bool
@@ -249,8 +252,8 @@ func (m *workspace) enter(page string) tea.Cmd {
 			m.focus = 2 // Continue with the existing upload.
 		}
 		m.editor.SetValue(m.uploadPath)
-		if m.selectedUploadPath != "" {
-			m.editor.SetValue(cleanLine(m.selectedUploadPath))
+		if m.pickedUpload.path != "" {
+			m.editor.SetValue(cleanLine(m.pickedUpload.path))
 		}
 		m.editor.Placeholder = "Paste a file path"
 	default:
@@ -266,7 +269,7 @@ func (m *workspace) saveInput() {
 	case "create":
 		m.createName = m.editor.Value()
 	case "upload":
-		if m.selectedUploadPath == "" {
+		if m.pickedUpload.path == "" {
 			m.uploadPath = m.editor.Value()
 		}
 	}
@@ -550,7 +553,7 @@ func (m *workspace) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				m.filterFolder(m.editor.Value())
 			}
 			if m.page == "upload" {
-				m.selectedUploadPath = ""
+				m.pickedUpload = pickedUpload{}
 			}
 		}
 		m.saveInput()
@@ -726,7 +729,7 @@ func (m *workspace) activate() tea.Cmd {
 			if m.pendingFile != "" {
 				m.note = "Source file " + cleanLine(m.pendingFile) + " remains in Files storage."
 				m.pendingFile, m.pendingName, m.uploadPath = "", "", ""
-				m.selectedUploadPath = ""
+				m.pickedUpload = pickedUpload{}
 				m.pendingAttached = false
 				m.attachOptions = AttachOptions{}
 				m.editor.SetValue("")
@@ -742,8 +745,8 @@ func (m *workspace) activate() tea.Cmd {
 				return m.checkAttachment()
 			}
 			path := m.editor.Value()
-			if m.selectedUploadPath != "" {
-				path = m.selectedUploadPath
+			if m.pickedUpload.path != "" {
+				path = m.pickedUpload.path
 			}
 			if strings.TrimSpace(path) == "" {
 				m.note = "Choose a file first."
@@ -759,8 +762,9 @@ func (m *workspace) activate() tea.Cmd {
 			}
 			m.uploadPath = m.editor.Value()
 			m.pendingName = filepath.Base(path)
+			expected := m.pickedUpload.info
 			return m.start("upload", "Uploading file…", func(ctx context.Context) workMessage {
-				file, err := m.service.UploadFile(ctx, path, nil)
+				file, err := m.service.UploadFile(ctx, path, expected)
 				return workMessage{file: file, err: err}
 			})
 		case 3:
@@ -788,8 +792,12 @@ func (m *workspace) activate() tea.Cmd {
 			if len(m.selectedPaths) > 0 {
 				return m.enter("upload-review")
 			}
+			info := m.browserFileInfo(entry.name)
+			if info == nil {
+				return nil
+			}
 			m.uploadPath = path
-			m.selectedUploadPath = path
+			m.pickedUpload = pickedUpload{path, info}
 			m.enter("upload")
 			m.focus = 2
 			return m.syncFocus()
@@ -820,24 +828,35 @@ func (m *workspace) filterFolder(query string) {
 
 func (m *workspace) readDirectory(path string) tea.Cmd {
 	return m.start("browse", "Reading folder…", func(ctx context.Context) workMessage {
-		entries, err := os.ReadDir(path)
-		if err != nil {
+		failed := func(err error) workMessage {
 			return workMessage{err: workspaceFailure("Could not read this folder. Choose another folder or enter a file path.", err)}
+		}
+		before, err := os.Lstat(path)
+		if err != nil || !before.IsDir() {
+			return failed(err)
+		}
+		folder, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return failed(err)
+		}
+		defer folder.Close()
+		info, err := folder.Stat()
+		if err != nil || !os.SameFile(before, info) {
+			return failed(err)
+		}
+		entries, err := folder.ReadDir(-1)
+		if err != nil {
+			return failed(err)
 		}
 		result := make([]browserEntry, 0, len(entries))
 		for _, entry := range entries {
 			if err := ctx.Err(); err != nil {
 				return workMessage{err: err}
 			}
-			directory := entry.IsDir()
 			if entry.Type()&os.ModeSymlink != 0 {
-				info, err := os.Stat(filepath.Join(path, entry.Name()))
-				if err != nil {
-					continue
-				}
-				directory = info.IsDir()
+				continue
 			}
-			result = append(result, browserEntry{entry.Name(), directory})
+			result = append(result, browserEntry{entry.Name(), entry.IsDir()})
 		}
 		sort.SliceStable(result, func(i, j int) bool {
 			if result[i].directory != result[j].directory {
@@ -845,7 +864,7 @@ func (m *workspace) readDirectory(path string) tea.Cmd {
 			}
 			return result[i].name < result[j].name
 		})
-		return workMessage{entries: result, directory: path}
+		return workMessage{entries: result, directory: path, directoryInfo: info}
 	})
 }
 
@@ -1066,7 +1085,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 			m.pendingFile, m.pendingName = "", ""
 			m.pendingAttached = false
 			m.attachOptions = AttachOptions{}
-			m.uploadPath, m.selectedUploadPath = "", ""
+			m.uploadPath, m.pickedUpload = "", pickedUpload{}
 			m.editor.SetValue("")
 			// The store snapshot predates this attachment. Refresh it before showing a total.
 			m.store.FileCounts = openai.VectorStoreFileCounts{}
@@ -1091,7 +1110,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 			m.pendingFile, m.pendingName = "", ""
 			m.pendingAttached = false
 			m.attachOptions = AttachOptions{}
-			m.uploadPath, m.selectedUploadPath = "", ""
+			m.uploadPath, m.pickedUpload = "", pickedUpload{}
 			m.editor.SetValue("")
 			m.focus = 3 // Back to this store without uploading the same file again.
 		default:
@@ -1161,6 +1180,7 @@ func (m *workspace) complete(msg workMessage) tea.Cmd {
 		return m.syncFocus()
 	case "browse":
 		m.directoryEntries, m.directory = msg.entries, msg.directory
+		m.directoryInfo = msg.directoryInfo
 		m.findingFile = false
 		m.filterFolder("")
 		if len(m.entries) == 0 {
