@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -50,8 +49,7 @@ func testRetiredCommand(t *testing.T, input []byte, args []string) bool {
 	command := exec.CommandContext(ctx, binary, append([]string{"--base-url", server.URL}, args...)...)
 	// Use the public invocation name instead of the temporary binary's path.
 	command.Args[0] = "openai"
-	command.Env = []string{"HOME=" + t.TempDir(), "SystemRoot=" + os.Getenv("SystemRoot"),
-		"OPENAI_CLI_NO_UPDATE_CHECK=1", "OPENAI_CLI_NO_AUTO_UPDATE=1"}
+	command.Env = mockCLIEnv(t)
 	command.Stdin = bytes.NewReader(input)
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
