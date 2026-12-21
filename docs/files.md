@@ -237,8 +237,10 @@ openai files download file-download-id -o "downloaded copy.bin"
 Redirected stdout receives the exact contents, including binary bytes.
 Upload receipts and metadata do not appear in downloaded contents.
 
-With terminal stdout and no destination, download keeps the existing content behavior.
-The CLI displays text safely and saves binary contents to a generated local file.
+When stdout is a terminal and you omit `--output`, the CLI displays text safely.
+It saves binary content in the current directory under a random name such as
+`file-<random>.pdf`. The CLI ignores server-suggested names and uses `.bin` for
+unrecognized content. Use `--output` to choose a specific path.
 Use `--output -` to force contents to stdout.
 Successful save receipts go to stderr. Quiet mode and structured error selection suppress these optional receipts.
 A receipt-write failure returns a nonzero status while retaining the completed download.

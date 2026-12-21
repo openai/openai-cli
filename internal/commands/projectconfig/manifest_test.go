@@ -180,3 +180,40 @@ func TestFieldOwnership(t *testing.T) {
 		t.Fatal("missing retrieval accepted")
 	}
 }
+
+func TestSharedSkillInputsMustAgree(t *testing.T) {
+	dir := t.TempDir()
+	const name = "shared/SKILL.md"
+	fixture(t, dir, name, skillDoc)
+	file := fixture(t, dir, "config.yaml", targetYAML+`resources:
+  first: {kind: skill, directory: shared, ownership: create}
+  second: {kind: skill, directory: shared, ownership: create}
+`)
+	approved, err := loadManifest(file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if approved.Resources["first"].digest != approved.Resources["second"].digest {
+		t.Fatal("identical shared skill inputs produced different content")
+	}
+
+	// Change the file between the two resources' reads, restoring the approved
+	// version for the second read. Neither individual read sees a concurrent write.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := sources{root: root, inputs: map[string]string{}}
+	fixture(t, dir, name, skillDoc+"Changed.\n")
+	if err := s.skill(&resource{Directory: "shared"}); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, dir, name, skillDoc)
+	if err := s.skill(&resource{Directory: "shared"}); err == nil || !strings.Contains(err.Error(), "shared source file changed") {
+		t.Fatalf("expected a changed source error, got %v", err)
+	}
+	if s.inputs[name] != hash([]byte(skillDoc+"Changed.\n")) {
+		t.Fatal("replaced the fingerprint of the first read")
+	}
+}

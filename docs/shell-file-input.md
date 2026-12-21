@@ -262,7 +262,9 @@ Another process with the same user's write authority can modify files during a s
 The CLI detects common destination replacements but does not lock out arbitrary external writers.
 
 Special destinations, such as `/dev/null` and named pipes, retain direct streaming behavior.
-Automatic terminal downloads retain their existing destination selection and partial-file behavior.
+Automatic terminal downloads use a randomly generated name in the current directory.
+The CLI ignores server-suggested filenames. A failed transfer can leave a partial file.
+Use `--output` to select the path yourself.
 
 Successful API download receipts go to stderr, leaving stdout available for data.
 Structured error formats and error extraction suppress optional receipts.
