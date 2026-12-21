@@ -7,8 +7,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 
+	"github.com/openai/openai-cli/internal/browsercompanion"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/terminalimage"
 )
@@ -50,4 +53,46 @@ func exportHistoryResult(ctx context.Context, out io.Writer, file imageHistoryFi
 		return err
 	}
 	return clioutput.CopyBinaryOutput(ctx, out, stage)
+}
+
+// Keep the bytes we verified in the same private cache as browser attachments.
+// Drafts can outlive the picker, but canceled or superseded jobs own no draft.
+func snapshotHistoryEdit(ctx context.Context, source imageHistoryFile) (path string, claim func() bool, err error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", nil, err
+	}
+	parent := filepath.Join(cache, "openai", "image-attachments")
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return "", nil, err
+	}
+	dir, err := browsercompanion.PrivateDirectory(parent, "edit-")
+	if err != nil {
+		return "", nil, err
+	}
+	discard := func() { os.RemoveAll(dir) }
+	defer func() {
+		if err != nil {
+			discard()
+		}
+	}()
+	file, err := os.CreateTemp(dir, "image-")
+	if err != nil {
+		return "", nil, err
+	}
+	if err := errors.Join(copyHistoryResult(ctx, file, source), file.Close()); err != nil {
+		return "", nil, err
+	}
+	verified, kind, err := openAttachmentImage(file.Name())
+	if err != nil {
+		return "", nil, err
+	}
+	if err := verified.Close(); err != nil {
+		return "", nil, err
+	}
+	path = file.Name() + "." + strings.TrimPrefix(kind, "image/")
+	if err := os.Rename(file.Name(), path); err != nil {
+		return "", nil, err
+	}
+	return path, context.AfterFunc(ctx, discard), nil
 }
