@@ -87,7 +87,13 @@ func (s sources) readFile(name string, stat func(string) (os.FileInfo, error)) (
 		return nil, unsafeInput
 	}
 	if s.inputs != nil {
-		s.inputs[name] = hash(data)
+		// One plan input can supply multiple resources. All of them must
+		// use the bytes represented by the single fingerprint for this path.
+		sum := hash(data)
+		if previous, seen := s.inputs[name]; seen && previous != sum {
+			return nil, errors.New("A shared source file changed while reading the configuration. Check the files and try again.")
+		}
+		s.inputs[name] = sum
 	}
 	return data, nil
 }
