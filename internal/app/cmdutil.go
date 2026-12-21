@@ -4,16 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -128,7 +126,7 @@ func writeAutomaticBinaryResponse(response *http.Response, stdout io.Writer) (st
 		return "", nil
 	}
 
-	file, err := createDownloadFile(response, sample)
+	file, err := createDownloadFile(sample)
 	if err != nil {
 		return "", clioutput.NewDownloadSaveError("Download incomplete. An automatic destination file could not be created.", err)
 	}
@@ -162,71 +160,22 @@ func copyDownloadFile(file io.WriteCloser, source io.Reader) (err error) {
 	return clioutput.CopyDownloadData(context.Background(), file, source)
 }
 
-// Return a writable file handle to a new file, which attempts to choose a good filename
-// based on the Content-Disposition header or sniffing the MIME filetype of the response.
-func createDownloadFile(response *http.Response, data []byte) (*os.File, error) {
-	filename := "file"
-	disp := response.Header.Get("Content-Disposition")
-	_, params, err := mime.ParseMediaType(disp)
-	if err == nil {
-		if dispFilename, ok := params["filename"]; ok {
-			// Only use the last path component to prevent directory traversal
-			filename = filepath.Base(dispFilename)
-			// MIME decoding can introduce controls absent from the HTTP header.
-			// Normalize the automatic name before both exclusive and fallback creation.
-			filename = normalizeDownloadFilename(filename)
-			if strings.HasPrefix(filename, ".") {
-				// Server suggestions must not select hidden configuration files,
-				// including through the collision fallback below.
-				filename = "file"
-			} else {
-				// Try to create the file with exclusive flag to avoid race conditions
-				file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-				if err == nil {
-					return file, nil
-				}
-			}
-		}
+// Never let a response choose a name in the working directory. Even a new,
+// non-hidden file can be loaded automatically by build tools or interpreters.
+// Use only known extensions, independent of the server and local MIME registry.
+func createDownloadFile(data []byte) (*os.File, error) {
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		return nil, err
 	}
-
-	ext := filepath.Ext(filename)
-	if ext == "" {
-		ext = guessExtension(data)
-	}
-	base := strings.TrimSuffix(filename, ext)
-	file, err := os.CreateTemp(".", base+"-*"+ext)
-	if err == nil {
-		return file, nil
-	}
-	// The suggested name may leave no room for CreateTemp's collision suffix.
-	// A short content-derived name works without assuming a filesystem limit.
-	file, fallbackErr := os.CreateTemp(".", "file-*"+guessExtension(data))
-	if fallbackErr != nil {
-		return nil, errors.Join(err, fallbackErr)
-	}
-	return file, nil
-}
-
-func normalizeDownloadFilename(filename string) string {
-	var normalized strings.Builder
-	normalized.Grow(len(filename))
-	for offset := 0; offset < len(filename); {
-		r, width := utf8.DecodeRuneInString(filename[offset:])
-		if unicode.IsControl(r) {
-			normalized.WriteByte('_')
-		} else {
-			// Preserve original bytes, including invalid UTF-8 in legacy names.
-			normalized.WriteString(filename[offset : offset+width])
-		}
-		offset += width
-	}
-	return normalized.String()
+	defer root.Close()
+	return clioutput.CreatePrivateDownloadFile(root, "file-"+rand.Text()+guessExtension(data))
 }
 
 func guessExtension(data []byte) string {
 	ct := http.DetectContentType(data)
 
-	// Prefer common extensions over obscure ones
+	// Restrict automatic files to known media and archive types.
 	switch ct {
 	case "application/gzip":
 		return ".gz"
@@ -250,14 +199,7 @@ func guessExtension(data []byte) string {
 		return ".mp4"
 	}
 
-	exts, err := mime.ExtensionsByType(ct)
-	if err == nil && len(exts) > 0 {
-		return exts[0]
-	} else if requestconfig.IsUTF8TextFile(data) {
-		return ".txt"
-	} else {
-		return ".bin"
-	}
+	return ".bin"
 }
 
 func formatJSON(res gjson.Result, opts ShowJSONOpts) ([]byte, error) {

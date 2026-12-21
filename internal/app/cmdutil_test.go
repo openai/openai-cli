@@ -105,127 +105,8 @@ func TestWriteBinaryResponse(t *testing.T) {
 }
 
 func TestCreateDownloadFile(t *testing.T) {
-	t.Run("creates file with filename from header", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="test.txt"`},
-			},
-		}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Equal(t, "test.txt", filepath.Base(file.Name()))
-		assertDownloadPermissions(t, file.Name(), 0600)
-		_, err = file.WriteString("original content")
-		require.NoError(t, err)
-
-		// Create a second file with the same name to ensure it doesn't clobber the first
-		resp2 := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="test.txt"`},
-			},
-		}
-		file2, err := createDownloadFile(resp2, []byte("second content"))
-		require.NoError(t, err)
-		defer file2.Close()
-		assert.NotEqual(t, file.Name(), file2.Name(), "second file should have a different name")
-		assert.Contains(t, filepath.Base(file2.Name()), "test")
-		assertDownloadPermissions(t, file2.Name(), 0600)
-		original, err := os.ReadFile(file.Name())
-		require.NoError(t, err)
-		assert.Equal(t, "original content", string(original))
-	})
-
-	t.Run("creates temp file when no header", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-
-		resp := &http.Response{Header: http.Header{}}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Contains(t, filepath.Base(file.Name()), "file-")
-		assertDownloadPermissions(t, file.Name(), 0600)
-	})
-
-	t.Run("prevents directory traversal", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="../../../etc/passwd"`},
-			},
-		}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Equal(t, "passwd", filepath.Base(file.Name()))
-		assertDownloadPermissions(t, file.Name(), 0600)
-	})
-
-	t.Run("prevents encoded directory traversal", func(t *testing.T) {
-		root := t.TempDir()
-		downloadDir := filepath.Join(root, "downloads")
-		require.NoError(t, os.Mkdir(downloadDir, 0700))
-		t.Chdir(downloadDir)
-
-		outside := filepath.Join(root, "outside.txt")
-		require.NoError(t, os.WriteFile(outside, []byte("untouched"), 0600))
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{"attachment; filename*=UTF-8''..%2Foutside.txt"},
-			},
-		}
-
-		file, err := createDownloadFile(resp, []byte("download content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Equal(t, "outside.txt", filepath.Base(file.Name()))
-		assertDownloadPermissions(t, file.Name(), 0600)
-		original, err := os.ReadFile(outside)
-		require.NoError(t, err)
-		assert.Equal(t, "untouched", string(original))
-	})
-
-	t.Run("does not follow an existing symlink", func(t *testing.T) {
-		root := t.TempDir()
-		downloadDir := filepath.Join(root, "downloads")
-		require.NoError(t, os.Mkdir(downloadDir, 0700))
-		t.Chdir(downloadDir)
-
-		target := filepath.Join(root, "target.txt")
-		require.NoError(t, os.WriteFile(target, []byte("untouched"), 0600))
-		if err := os.Symlink(target, "download.txt"); err != nil {
-			if runtime.GOOS == "windows" {
-				t.Skipf("creating symlinks on Windows requires an available privilege: %v", err)
-			}
-			require.NoError(t, err)
-		}
-
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="download.txt"`},
-			},
-		}
-		file, err := createDownloadFile(resp, []byte("download content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.NotEqual(t, "download.txt", filepath.Base(file.Name()))
-		assertDownloadPermissions(t, file.Name(), 0600)
-		original, err := os.ReadFile(target)
-		require.NoError(t, err)
-		assert.Equal(t, "untouched", string(original))
-	})
-
 	t.Run("concurrent downloads use unique private files", func(t *testing.T) {
 		t.Chdir(t.TempDir())
-
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="download.txt"`},
-			},
-		}
 		body := []byte("download content")
 		type result struct {
 			filename string
@@ -236,7 +117,7 @@ func TestCreateDownloadFile(t *testing.T) {
 
 		for range downloadCount {
 			go func() {
-				file, err := createDownloadFile(resp, body)
+				file, err := createDownloadFile(body)
 				if err != nil {
 					results <- result{err: err}
 					return
@@ -267,7 +148,6 @@ func TestCreateDownloadFile(t *testing.T) {
 			assert.Equal(t, body, content)
 		}
 		assert.Len(t, filenames, downloadCount)
-		assert.True(t, filenames["download.txt"], "one download should use the suggested filename")
 	})
 }
 

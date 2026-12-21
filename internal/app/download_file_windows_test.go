@@ -132,6 +132,16 @@ func TestShellFileAutomaticConsoleHelper(t *testing.T) {
 	}
 }
 
+func TestWindowsAutomaticDownloadPrivateCreation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	file, err := createDownloadFile([]byte{0xff})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	filepermstest.AssertPrivate(t, file)
+}
+
 func TestWindowsDownloadPrivateCreation(t *testing.T) {
 	directory := t.TempDir()
 	root, err := os.OpenRoot(directory)
