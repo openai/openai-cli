@@ -2,6 +2,7 @@ package images
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/png"
 	"mime/multipart"
@@ -11,7 +12,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/stretchr/testify/require"
 )
 
@@ -111,6 +114,56 @@ func TestAttachmentMediaCommitsAfterReceipt(t *testing.T) {
 	require.True(t, editor.closed)
 	require.Empty(t, editor.finish)
 	finish()
+	require.Len(t, editor.finish, 1)
+	saved := <-editor.finish
+	require.Len(t, saved.sources, 1)
+	require.FileExists(t, saved.sources[0])
+}
+
+func TestAttachmentMediaDisconnectAfterMultipartBoundary(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	server := httptest.NewUnstartedServer(nil)
+	editor := &attachmentEditor{
+		ctx: ctx, origin: "http://" + server.Listener.Addr().String(),
+		token: "client", proof: "server", folder: t.TempDir(), finish: make(chan *editAttachments, 1),
+	}
+	done := make(chan struct{})
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		editor.ServeHTTP(w, r)
+	})
+	server.Start()
+	defer server.Close()
+	conn, _, err := websocket.Dial(ctx, server.URL+"/media", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {editor.origin}},
+	})
+	require.NoError(t, err)
+	defer conn.CloseNow()
+	require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(editor.token)))
+	_, proof, err := conn.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, editor.proof, string(proof))
+
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("source", "sample.png")
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(part, image.NewNRGBA(image.Rect(0, 0, 4, 3))))
+	require.NoError(t, form.Close())
+	require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(form.FormDataContentType())))
+	message, err := conn.Writer(ctx, websocket.MessageBinary)
+	require.NoError(t, err)
+	// Flush the multipart boundary but drop the connection before the final frame.
+	_, err = message.Write(append(body.Bytes(), make([]byte, 64*1024)...))
+	require.NoError(t, err)
+	require.NoError(t, conn.CloseNow())
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("editor did not return after disconnect")
+	}
+	require.True(t, editor.closed)
 	require.Len(t, editor.finish, 1)
 	saved := <-editor.finish
 	require.Len(t, saved.sources, 1)

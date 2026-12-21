@@ -22,7 +22,7 @@ func ServeMediaScript(w http.ResponseWriter) {
 // ServeMedia authenticates both ends of one connection with independent
 // credentials from the private launch file. Only the CLI sends the proof.
 // Each upload is one text metadata message followed by one binary message.
-// A final callback commits the result after writing the receipt.
+// A final callback delivers an accepted result even if the receipt is lost.
 func ServeMedia(ctx context.Context, w http.ResponseWriter, r *http.Request, origin, token, proof string, receive func(string, io.Reader) (finish func(), err error)) {
 	if token == "" || proof == "" || r.Header.Get("Origin") != origin || !SameOrigin(r, origin) {
 		http.Error(w, "Reopen this page from the CLI.", http.StatusForbidden)
@@ -58,6 +58,11 @@ func ServeMedia(ctx context.Context, w http.ResponseWriter, r *http.Request, ori
 			return
 		}
 		finish, receiveErr := receive(string(header), body)
+		if finish != nil {
+			// A complete multipart body may precede the final WebSocket frame.
+			// Once accepted, deliver the result on every exit from this transfer.
+			defer finish()
+		}
 		if _, err := io.Copy(io.Discard, body); err != nil {
 			return
 		}
@@ -67,11 +72,7 @@ func ServeMedia(ctx context.Context, w http.ResponseWriter, r *http.Request, ori
 			receipt = "error"
 		}
 		err = conn.Write(ctx, websocket.MessageText, []byte(receipt))
-		if finish != nil {
-			finish()
-			return
-		}
-		if err != nil {
+		if finish != nil || err != nil {
 			return
 		}
 	}
