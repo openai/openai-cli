@@ -11,7 +11,7 @@ const staticPage = html.replace(scripts[0][0], "");
 assert.match(staticPage, /current Chrome or Edge/);
 assert.doesNotMatch(staticPage, /synthetic-local-test-token|0123456789abcdef/);
 
-const expected = "http://0123456789abcdef0123456789abcdef.localhost:12345/#synthetic-local-test-token";
+const expected = "http://0123456789abcdef0123456789abcdef.localhost:12345/#synthetic-local-test-token.synthetic-proof";
 const desktop = (changes = {}) => ({
   mobile: false,
   platform: "Windows",

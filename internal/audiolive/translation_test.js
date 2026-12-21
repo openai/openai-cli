@@ -57,7 +57,19 @@ function page(options = {}) {
   const context = {
     console,AbortController,DOMException,TextDecoderStream,ReadableStream,Blob,Response,DataView,ArrayBuffer,Int16Array,Float32Array,Uint8Array,
     AudioContext,AudioWorkletNode,devicePixelRatio:1,Option:class{constructor(text,value){this.text=text;this.value=value;}},
-    location:{hash:'#synthetic-local-test-token'},history:{replaceState(){context.location.hash='';}},
+    openMediaChannel:()=>({
+      ready:async()=>{if(options.disconnected)throw new Error('Reopen this page from the CLI.');},
+      check:()=>{},
+      send:async(header,body,signal)=>{
+        const url='/input?'+header, config={body,signal};
+        calls.push({url,config});
+        if(options.input){
+          const result=await options.input(url,config);
+          if(!result.ok)throw new Error(await result.text());
+        }
+      },
+    }),
+    location:{hash:'#synthetic-local-test-token.proof'},history:{replaceState(){context.location.hash='';}},
     document:{getElementById:id=>elements.get(id),documentElement:{},createTextNode:text=>({textContent:text}),createElement:()=>new Element('link')},
     navigator:{mediaDevices:{enumerateDevices:async()=>[],getUserMedia:async()=>{calls.push({kind:'microphone'});if(options.permission)throw new DOMException('denied','NotAllowedError');return options.capture?options.capture:capture();},getDisplayMedia:async()=>{calls.push({kind:'tab'});return options.capture?options.capture:capture();}}},
     fetch:async(url,config)=>{
@@ -68,7 +80,7 @@ function page(options = {}) {
         return options.failStart ? new Response('Your API key was not accepted.',{status:401}) : new Response(JSON.stringify({id}),{headers:{'X-OpenAI-Audio-Session':id}});
       }
       if(url.startsWith('/events')){const eventStream=new ReadableStream({start(controller){eventController=controller;}});const controller=eventController;config.signal.addEventListener('abort',()=>{try{controller.error(new DOMException('aborted','AbortError'));}catch(_){}},{once:true});return new Response(eventStream);}
-      if(url.startsWith('/input') && options.input)return options.input(url,config);
+      if(url.startsWith('/input'))throw new Error('Unexpected HTTP audio upload');
       if(url.startsWith('/stop')){if(options.stop)return options.stop(url,config);if(eventController && !url.endsWith('&abort=1'))emit({type:'session.closed'});}
       return new Response(null,{status:204});
     },
@@ -766,4 +778,13 @@ test('late ended event from a released track cannot stop replacement capture',as
   old.end();await settle();
   assert.equal(p.calls.filter(call=>call.url?.startsWith('/stop')).length,stops);
   assert.equal(p.elements.get('status').textContent,'Translating');assert.equal(p.tracks[0].stopped,false);p.close();
+});
+
+test('a disconnected companion cannot start new capture',async()=>{
+  const p=page({disconnected:true});
+  await p.elements.get('start').onclick();
+  assert.equal(p.tracks[0].enabled,true);
+  assert.equal(p.calls.length,0);
+  assert.match(p.elements.get('error').textContent,/Reopen/);
+  p.close();
 });

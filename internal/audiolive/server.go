@@ -83,6 +83,7 @@ type companion struct {
 	options Options
 	origin  string
 	token   string
+	proof   string
 	mu      sync.Mutex
 	active  *capture
 	opening bool
@@ -129,7 +130,7 @@ func Run(ctx context.Context, options Options) error {
 	var hostname [16]byte
 	rand.Read(hostname[:])
 	origin := "http://" + net.JoinHostPort(hex.EncodeToString(hostname[:])+".localhost", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
-	c := &companion{ctx: ctx, options: options, origin: origin, token: rand.Text()}
+	c := &companion{ctx: ctx, options: options, origin: origin, token: rand.Text(), proof: rand.Text()}
 	launch, cleanup, err := c.launchFile()
 	if err != nil {
 		return Failure("Could not create the private browser launch page. Check temporary-folder permissions.")
@@ -172,19 +173,27 @@ func Run(ctx context.Context, options Options) error {
 }
 
 func (c *companion) launchFile() (string, func(), error) {
-	return browsercompanion.LaunchFile(c.origin, c.token)
+	return browsercompanion.LaunchFile(c.origin, c.token, c.proof)
 }
 
 func (c *companion) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws://"+strings.TrimPrefix(c.origin, "http://")+"; worker-src 'self'; media-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	if r.Host != strings.TrimPrefix(c.origin, "http://") {
 		http.Error(w, "Use the private launch page opened by the CLI.", http.StatusForbidden)
 		return
 	}
 	if r.Method == http.MethodGet {
+		switch r.URL.Path {
+		case "/media.js":
+			browsercompanion.ServeMediaScript(w)
+			return
+		case "/media":
+			browsercompanion.ServeMedia(c.ctx, w, r, c.origin, c.token, c.proof, c.receiveMedia)
+			return
+		}
 		path := map[string]string{"/": "translation.html", "/translation.css": "translation.css", "/translation.js": "translation.js", "/capture-worklet.js": "capture-worklet.js"}[r.URL.Path]
 		if path != "" {
 			kind := "text/javascript; charset=utf-8"
@@ -316,17 +325,17 @@ func (c *companion) receive(active *capture) {
 	}
 }
 
-func (c *companion) find(r *http.Request) *capture {
+func (c *companion) find(id string) *capture {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.active != nil && r.URL.Query().Get("id") == c.active.id {
+	if c.active != nil && id == c.active.id {
 		return c.active
 	}
 	return nil
 }
 
 func (c *companion) stream(w http.ResponseWriter, r *http.Request) {
-	active := c.find(r)
+	active := c.find(r.URL.Query().Get("id"))
 	if active == nil {
 		http.Error(w, "This translation has ended. Start a new session.", http.StatusGone)
 		return
@@ -363,35 +372,51 @@ func (c *companion) stream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *companion) input(w http.ResponseWriter, r *http.Request) {
-	active := c.find(r)
-	if active == nil {
-		http.Error(w, "This translation has ended. Start a new session.", http.StatusGone)
+	status, message := c.appendInput(r.Context(), r.URL.Query(), r.Body)
+	if message != "" {
+		http.Error(w, message, status)
 		return
+	}
+	w.WriteHeader(status)
+}
+
+func (c *companion) receiveMedia(header string, body io.Reader) (func(), error) {
+	query, err := url.ParseQuery(header)
+	if err != nil {
+		return nil, err
+	}
+	if _, message := c.appendInput(c.ctx, query, body); message != "" {
+		return nil, Failure(message)
+	}
+	return nil, nil
+}
+
+func (c *companion) appendInput(ctx context.Context, query url.Values, body io.Reader) (int, string) {
+	active := c.find(query.Get("id"))
+	if active == nil {
+		return http.StatusGone, "This translation has ended. Start a new session."
 	}
 	active.mu.Lock()
 	defer active.mu.Unlock()
-	sequence, sequenceErr := strconv.ParseUint(r.URL.Query().Get("sequence"), 10, 64)
+	sequence, sequenceErr := strconv.ParseUint(query.Get("sequence"), 10, 64)
 	if sequenceErr != nil || sequence != active.sequence || active.stopping {
-		http.Error(w, "Audio arrived out of order. Stop and start a new translation.", http.StatusConflict)
-		return
+		return http.StatusConflict, "Audio arrived out of order. Stop and start a new translation."
 	}
-	data, err := io.ReadAll(r.Body)
+	data, err := io.ReadAll(body)
 	if err != nil || len(data)%2 != 0 {
-		http.Error(w, "The browser could not send complete audio. Start the session again.", http.StatusBadRequest)
-		return
+		return http.StatusBadRequest, "The browser could not send complete audio. Start the session again."
 	}
-	if err := active.session.Append(r.Context(), data); err != nil {
+	if err := active.session.Append(ctx, data); err != nil {
 		active.cancel()
 		active.session.Abort()
-		http.Error(w, "The translation connection was interrupted. Start a new session.", http.StatusBadGateway)
-		return
+		return http.StatusBadGateway, "The translation connection was interrupted. Start a new session."
 	}
 	active.sequence++
-	w.WriteHeader(http.StatusNoContent)
+	return http.StatusNoContent, ""
 }
 
 func (c *companion) stop(w http.ResponseWriter, r *http.Request) {
-	active := c.find(r)
+	active := c.find(r.URL.Query().Get("id"))
 	if active == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

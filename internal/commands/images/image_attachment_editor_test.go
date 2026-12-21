@@ -93,3 +93,26 @@ func TestImageAttachmentPreviewAndCancelAreSessionBound(t *testing.T) {
 	}
 	require.Nil(t, <-editor.finish)
 }
+
+func TestAttachmentMediaCommitsAfterReceipt(t *testing.T) {
+	editor := &attachmentEditor{folder: t.TempDir(), finish: make(chan *editAttachments, 1)}
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("source", "sample.png")
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(part, image.NewNRGBA(image.Rect(0, 0, 4, 3))))
+	require.NoError(t, form.Close())
+
+	_, err = editor.receiveMedia("invalid", &body)
+	require.Error(t, err)
+	require.False(t, editor.closed)
+	finish, err := editor.receiveMedia(form.FormDataContentType(), &body)
+	require.NoError(t, err)
+	require.True(t, editor.closed)
+	require.Empty(t, editor.finish)
+	finish()
+	require.Len(t, editor.finish, 1)
+	saved := <-editor.finish
+	require.Len(t, saved.sources, 1)
+	require.FileExists(t, saved.sources[0])
+}
