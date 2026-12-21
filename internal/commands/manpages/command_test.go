@@ -8,13 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	appconfig "github.com/openai/openai-cli/internal/app"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	manpagecmd "github.com/openai/openai-cli/internal/commands/manpages"
-	appconfig "github.com/openai/openai-cli/internal/app"
 	"github.com/urfave/cli/v3"
 )
 
@@ -334,4 +335,74 @@ func manpageJSONErrorCommand(t *testing.T) *cli.Command {
 		t.Fatal(err)
 	}
 	return root
+}
+
+func TestManpageOutputLinks(t *testing.T) {
+	for _, part := range []string{"man", "man1", "openai.1", "openai.1.gz", "hardlink"} {
+		t.Run(part, func(t *testing.T) {
+			parent, other := t.TempDir(), t.TempDir()
+			dir := filepath.Join(parent, "man")
+			section := filepath.Join(dir, "man1")
+			dest := filepath.Join(section, part)
+			target := filepath.Join(other, "original")
+			if err := os.WriteFile(target, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			link := os.Symlink
+			switch part {
+			case "man":
+				dest, target = dir, other
+			case "man1":
+				dest, target = section, other
+			case "hardlink":
+				link, dest = os.Link, filepath.Join(section, "openai.1")
+			}
+			if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := link(target, dest); err != nil {
+				if runtime.GOOS == "windows" {
+					t.Skipf("links unavailable: %v", err)
+				}
+				t.Fatal(err)
+			}
+			root, _ := manpageTestCommand(t, dir)
+			err := root.Run(t.Context(), []string{"openai", "@manpages"})
+			if part == "hardlink" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil {
+				t.Error("accepted a linked destination")
+			}
+			got, err := os.ReadFile(filepath.Join(other, "original"))
+			if err != nil || string(got) != "keep" {
+				t.Errorf("changed an unrelated file: %v", err)
+			}
+			entries, err := os.ReadDir(other)
+			if err != nil || len(entries) != 1 {
+				t.Errorf("wrote through a directory link: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func TestManpageOutputKeepsReadOnlyPage(t *testing.T) {
+	dir := t.TempDir()
+	section := filepath.Join(dir, "man1")
+	if err := os.Mkdir(section, 0755); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(section, "openai.1")
+	if err := os.WriteFile(name, []byte("keep"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(name, 0600)
+	root, _ := manpageTestCommand(t, dir)
+	if err := root.Run(t.Context(), []string{"openai", "@manpages"}); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("expected permission error, got %v", err)
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "keep" {
+		t.Fatalf("read-only page changed: %v", err)
+	}
 }
