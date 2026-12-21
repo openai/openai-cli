@@ -299,6 +299,7 @@ func readableAPIErrorMessageTo(root *cli.Command, failure error, apierr *openai.
 }
 
 func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.Error, surface apiErrorSurface, requestID string, output ...io.Writer) string {
+	const billingSupport = "https://help.openai.com/en/articles/6614161-how-can-i-contact-support"
 	if apierr.StatusCode == http.StatusBadRequest || apierr.StatusCode == http.StatusUnauthorized || apierr.StatusCode == http.StatusForbidden {
 		var project string
 		switch apierr.Code {
@@ -365,6 +366,13 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 			message = guidance
 		}
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		if apierr.StatusCode == http.StatusBadRequest && apierr.Code == "billing_hard_limit_reached" && apierr.Type == "billing_limit_user_error" {
+			message = "The API reported a billing problem.\nAsk your billing administrator to confirm which organization and funding source pay for this request and what needs to change."
+			if fromOpenAIEndpoint(root, apierr) {
+				message += "\n" + billingSupport
+			}
+			break
+		}
 		var contextual *commandError
 		var command *cli.Command
 		if errors.As(failure, &contextual) {
@@ -378,21 +386,39 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 			message = readableAPIArgumentMessage(apierr, command, output...)
 		}
 	case http.StatusTooManyRequests:
+		const funding = "Confirm which organization and funding source pay for this request.\n" +
+			"If you're unsure, ask whoever manages billing for this project.\n"
+		const spendGuide = "https://developers.openai.com/api/docs/guides/spend-limits"
+		var billingHelp string
 		switch {
 		case apierr.Code == "organization_spend_limit_exceeded":
 			message = readableOrganizationSpendLimitMessage(root, output...)
+			billingHelp = spendGuide
 		case apierr.Code == "organization_usage_limit_exceeded":
 			message = "Organization usage limit reached.\nCheck your organization's billing and usage limits."
+		case apierr.Code == "credit_balance_exhausted":
+			message = "The API reported no available credits.\n" + funding +
+				"Select that organization and add credits only if that balance is depleted."
+			billingHelp = "https://developers.openai.com/api/docs/guides/rate-limits#handle-a-429-after-sdk-retries"
 		case apierr.Code == "billing_not_active":
-			message = "The API reported inactive billing.\nCheck billing for the selected organization and project."
+			message = "The API reported inactive billing.\n" + funding +
+				"Select that organization and review payment details."
+			billingHelp = billingSupport
+		case apierr.Code == "project_spend_limit_exceeded":
+			message = "The API reported a project spend limit.\nCheck the affected project's billing and enforced spend limit."
+			billingHelp = spendGuide
 		case apierr.Code == "api_key_spend_limit_exceeded":
 			message = "The API rejected the request.\nCheck the spending limit for this API key."
+			billingHelp = spendGuide
 		case quotaLimitError(apierr.Code, apierr.Type):
 			message = "API usage or billing limit reached.\nCheck your project's billing and limits."
 		case apiRetryStopped(apierr):
 			message = "The API asked this client to stop retrying.\nCheck the request and your limits before submitting it again."
 		default:
 			message = "The API is limiting requests.\nWait before trying again."
+		}
+		if billingHelp != "" && fromOpenAIEndpoint(root, apierr) {
+			message += "\n" + billingHelp
 		}
 	case http.StatusConflict:
 		message = "The resource changed or is not ready.\nCheck its current status."
@@ -413,6 +439,19 @@ func readableAPIStatusMessage(root *cli.Command, failure error, apierr *openai.E
 		message = "The API could not complete the request.\nContact the API provider with " + detail + "."
 	}
 	return message
+}
+
+func fromOpenAIEndpoint(root *cli.Command, apierr *openai.Error) bool {
+	// A compatible provider or redirect may return the same billing codes.
+	host := openAIBaseHost(root)
+	if host == "" || apierr.Response == nil || apierr.Response.Request == nil {
+		return false
+	}
+	req := apierr.Response.Request
+	u := req.URL
+	return u != nil && u.Scheme == "https" && u.User == nil && strings.HasPrefix(u.EscapedPath(), "/v1/") &&
+		(req.Host == "" || strings.EqualFold(req.Host, u.Host)) &&
+		(strings.EqualFold(u.Host, host) || strings.EqualFold(u.Host, host+":443"))
 }
 
 func missingResourceLookup(root, command *cli.Command, surface apiErrorSurface, output []io.Writer) string {
