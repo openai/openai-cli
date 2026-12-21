@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMainAutomaticDownloadFilenameControls(t *testing.T) {
+func TestMainAutomaticDownloadIgnoresServerFilename(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("Python 3 is required for automatic-download PTY checks")
@@ -24,15 +24,21 @@ func TestMainAutomaticDownloadFilenameControls(t *testing.T) {
 		t.Skip("Bash is required for automatic-download PTY checks")
 	}
 	payload := []byte{0, 255, 254, 'b', 'i', 'n', '\n'}
-	for _, filename := range []struct{ name, encoded, want string }{
-		{"layout", "report%0AForged%09status.bin", "report_Forged_status.bin"},
-		{"terminal", "report%1B%5D52%3Bc%3Bsynthetic%07%0D%C2%9B%7F.bin", "report_]52;c;synthetic____.bin"},
-		{"unicode and basename", "..%2F..%2Fr%C3%A9sum%C3%A9%20%E6%97%A5%E6%9C%AC.bin", "résumé 日本.bin"},
+	for _, filename := range []struct{ name, disposition string }{
+		{"build file", `attachment; filename="GNUmakefile"`},
+		{"artifact with fallback", `attachment; filename="file"; filename*=UTF-8''GNUmakefile`},
+		{"startup module", "attachment; filename*=UTF-8''..%2Fsitecustomize.py"},
+		{"Windows executable", `attachment; filename="openai.exe"`},
+		{"encoded stream", "attachment; filename*=UTF-8''existing.txt%3Astream"},
+		{"layout", "attachment; filename*=UTF-8''report%0AForged%09status.bin"},
+		{"terminal", "attachment; filename*=UTF-8''report%1B%5D52%3Bc%3Bsynthetic%07%0D%C2%9B%7F.bin"},
+		{"directional control", "attachment; filename*=UTF-8''report%E2%80%AEexe.bin"},
+		{"unicode and basename", "attachment; filename*=UTF-8''..%2F..%2Fr%C3%A9sum%C3%A9%20%E6%97%A5%E6%9C%AC.bin"},
 	} {
 		t.Run(filename.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+filename.encoded)
+				w.Header().Set("Content-Disposition", filename.disposition)
 				_, _ = w.Write(payload)
 			}))
 			defer server.Close()
@@ -43,8 +49,15 @@ func TestMainAutomaticDownloadFilenameControls(t *testing.T) {
 					got := runFilesReceiptPTY(t, python, bash, work, server.URL, args)
 					require.Zero(t, got.code, "%+v", got)
 					require.Empty(t, got.stdout)
-					require.Equal(t, "Wrote output to: "+filename.want+"\n", got.stderr)
-					path := filepath.Join(work, filename.want)
+					entries, err := os.ReadDir(work)
+					require.NoError(t, err)
+					require.Len(t, entries, 1)
+					name := entries[0].Name()
+					require.Regexp(t, `^file-[a-zA-Z0-9]+\.bin$`, name)
+					receipt := strings.TrimSuffix(strings.TrimPrefix(got.stderr, "Wrote output to: "), "\n")
+					require.Equal(t, name, filepath.Clean(receipt))
+					require.Equal(t, "Wrote output to: "+receipt+"\n", got.stderr)
+					path := filepath.Join(work, name)
 					data, err := os.ReadFile(path)
 					require.NoError(t, err)
 					require.Equal(t, payload, data)
@@ -85,9 +98,8 @@ func TestMainAutomaticDownloadHiddenFilename(t *testing.T) {
 			name := entries[0].Name()
 			require.True(t, strings.HasPrefix(name, "file-"), name)
 			require.Equal(t, ".bin", filepath.Ext(name))
-			// The receipt may include the current-directory prefix from CreateTemp.
 			receipt := strings.TrimSuffix(strings.TrimPrefix(got.stderr, "Wrote output to: "), "\n")
-			require.Equal(t, name, filepath.Base(receipt))
+			require.Equal(t, name, filepath.Clean(receipt))
 			require.Equal(t, "Wrote output to: "+receipt+"\n", got.stderr)
 			path := filepath.Join(work, name)
 			data, err := os.ReadFile(path)

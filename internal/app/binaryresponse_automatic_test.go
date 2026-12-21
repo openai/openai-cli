@@ -35,16 +35,16 @@ func TestWriteAutomaticBinaryResponseRetainsIncompleteOwnedDestination(t *testin
 			if _, err := writeAutomaticBinaryResponse(response, io.Discard); !errors.Is(err, failure.err) {
 				t.Errorf("writeAutomaticBinaryResponse(%s) error = %v, want %v", failure.name, err, failure.err)
 			}
-			partial, err := os.ReadFile("download.bin")
+			partial, err := os.ReadFile(automaticDownloadName(t))
 			if err != nil {
-				t.Fatalf("os.ReadFile(download.bin after %s) = %v, want retained owned destination", failure.name, err)
+				t.Fatalf("os.ReadFile(automatic download after %s) = %v, want retained owned destination", failure.name, err)
 			}
 			if !bytes.Equal(partial, content) {
 				t.Errorf("writeAutomaticBinaryResponse(%s) retained content = %q, want %q", failure.name, partial, content)
 			}
-			info, err := os.Stat("download.bin")
+			info, err := os.Stat(automaticDownloadName(t))
 			if err != nil {
-				t.Fatalf("os.Stat(download.bin after %s) = %v, want retained private destination", failure.name, err)
+				t.Fatalf("os.Stat(automatic download after %s) = %v, want retained private destination", failure.name, err)
 			}
 			if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 				t.Errorf("writeAutomaticBinaryResponse(%s) retained permissions = %#o, want 0600", failure.name, info.Mode().Perm())
@@ -64,10 +64,11 @@ func TestWriteAutomaticBinaryResponsePreservesReplacementOnFailure(t *testing.T)
 			err:    context.Canceled,
 		},
 		inspect: func() error {
-			if err := os.Rename("download.bin", "original.bin"); err != nil {
+			destination := automaticDownloadName(t)
+			if err := os.Rename(destination, "original.bin"); err != nil {
 				return err
 			}
-			return os.WriteFile("download.bin", []byte("unrelated replacement"), 0o600)
+			return os.WriteFile(destination, []byte("unrelated replacement"), 0o600)
 		},
 	}
 	response := &http.Response{
@@ -78,9 +79,9 @@ func TestWriteAutomaticBinaryResponsePreservesReplacementOnFailure(t *testing.T)
 	if _, err := writeAutomaticBinaryResponse(response, io.Discard); !errors.Is(err, context.Canceled) {
 		t.Errorf("writeAutomaticBinaryResponse(replaced canceled destination) error = %v, want %v", err, context.Canceled)
 	}
-	content, err := os.ReadFile("download.bin")
+	content, err := os.ReadFile(automaticDownloadName(t))
 	if err != nil || string(content) != "unrelated replacement" {
-		t.Errorf("os.ReadFile(download.bin) = %q, %v, want %q, nil", content, err, "unrelated replacement")
+		t.Errorf("os.ReadFile(automatic download) = %q, %v, want %q, nil", content, err, "unrelated replacement")
 	}
 }
 
@@ -92,7 +93,7 @@ func TestWriteAutomaticBinaryResponseRejectsMissingCompletedDestination(t *testi
 	body := &inspectingDownloadReader{
 		Reader: bytes.NewReader(append([]byte{0xff}, bytes.Repeat([]byte("a"), 8192)...)),
 		inspect: func() error {
-			return os.Rename("download.bin", "original.bin")
+			return os.Rename(automaticDownloadName(t), "original.bin")
 		},
 	}
 	response := &http.Response{

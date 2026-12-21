@@ -3,6 +3,7 @@ package manpages
 import (
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
@@ -41,13 +42,18 @@ func Configure(root *cli.Command, reportReceipt func(*cli.Command, string) error
 		}
 
 		dir := command.String("output")
-		if err := os.MkdirAll(filepath.Join(dir, "man1"), 0755); err != nil {
+		folder, err := manpageFolder(filepath.Clean(dir))
+		if err != nil {
 			return &localcommands.LocalError{Message: "Could not create the manpage folder for --output. Check the destination path and permissions.", Cause: err}
 		}
+		defer folder.Close()
 		writingStarted := false
 		writeFile := func(name string, compressed bool) error {
-			file, err := os.Create(filepath.Join(dir, "man1", name))
-			if err != nil {
+			if err := saveManpage(folder, name, manpage, compressed); err != nil {
+				var local *localcommands.LocalError
+				if errors.As(err, &local) {
+					return err
+				}
 				message := "Could not create a manpage file for --output. Check the destination path and permissions."
 				if writingStarted {
 					message += " Some manpage files may be incomplete; check them before using them."
@@ -55,7 +61,7 @@ func Configure(root *cli.Command, reportReceipt func(*cli.Command, string) error
 				return &localcommands.LocalError{Message: message, Cause: err}
 			}
 			writingStarted = true
-			return writeManpageFile(file, manpage, compressed)
+			return nil
 		}
 		if command.Bool("text") {
 			if err := writeFile("openai.1", false); err != nil {
@@ -104,6 +110,79 @@ func ConfigureHelp(root *cli.Command) {
 		{Owner: command, Names: []string{"gzip"}, Usage: "Write the compressed openai.1.gz file."},
 		{Owner: command, Names: []string{"text"}, Usage: "Write the uncompressed openai.1 file."},
 	}
+}
+
+// Pin both output directories before creating files. OpenRoot alone would
+// follow a link at the root itself.
+func manpageFolder(dir string) (*os.Root, error) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	parent, err := checkedDirectory(info, dir, os.OpenRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	if err := parent.Mkdir("man1", 0755); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	info, err = parent.Lstat("man1")
+	if err != nil {
+		return nil, err
+	}
+	return checkedDirectory(info, "man1", parent.OpenRoot)
+}
+
+func checkedDirectory(info os.FileInfo, name string, open func(string) (*os.Root, error)) (*os.Root, error) {
+	if !info.IsDir() {
+		return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrInvalid}
+	}
+	root, err := open(name)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, actual) {
+		root.Close()
+		return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrInvalid}
+	}
+	return root, nil
+}
+
+func saveManpage(folder *os.Root, name, manpage string, compressed bool) error {
+	mode := os.FileMode(0666)
+	info, err := folder.Lstat(name)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		return &os.PathError{Op: "open", Path: name, Err: os.ErrInvalid}
+	case info.Mode().Perm()&0222 == 0:
+		return &os.PathError{Op: "open", Path: name, Err: os.ErrPermission}
+	default:
+		mode = info.Mode().Perm()
+	}
+	// Write a fresh file so replacing an existing page never truncates
+	// another name for the same file.
+	tmp := ".openai-manpage-" + rand.Text()
+	file, err := folder.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	if err := writeManpageFile(file, manpage, compressed); err != nil {
+		folder.Remove(tmp)
+		return err
+	}
+	if err := folder.Rename(tmp, name); err != nil {
+		folder.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // writeManpageFile owns file and finishes compression before closing it.

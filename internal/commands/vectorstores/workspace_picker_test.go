@@ -2,8 +2,10 @@ package vectorstores
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -123,4 +125,99 @@ func TestBrowserSelectAcrossBatchBoundary(t *testing.T) {
 	require.Equal(t, "upload-review", m.page)
 	require.Equal(t, paths, m.selectedPaths)
 	require.False(t, m.busy)
+}
+
+func TestBrowserSingleUploadChecksSelectionBeforeSending(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.txt")
+	require.NoError(t, os.WriteFile(path, []byte("first"), 0600))
+	calls := 0
+	m := managementModel(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	m.enter("browse")
+	modelComplete(t, m, m.readDirectory(dir))
+	modelKey(m, tea.KeyEnter)
+	require.Equal(t, "upload", m.page)
+	require.NoError(t, os.Rename(path, path+".old"))
+	require.NoError(t, os.WriteFile(path, []byte("other"), 0600))
+	modelComplete(t, m, modelKey(m, tea.KeyEnter))
+	require.Zero(t, calls)
+	require.Contains(t, m.note, "File changed")
+}
+
+func TestBrowserSkipsLinkedFilesAndFolders(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	target := filepath.Join(outside, "notes.txt")
+	require.NoError(t, os.WriteFile(target, nil, 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "regular.txt"), nil, 0600))
+	for _, path := range []string{target, outside} {
+		browserTestLink(t, path, filepath.Join(dir, filepath.Base(path)))
+	}
+	m := modelForTest(t, modelService{})
+	m.enter("browse")
+	modelComplete(t, m, m.readDirectory(dir))
+	require.Equal(t, []browserEntry{{name: "regular.txt"}}, m.entries)
+}
+
+func TestBrowserRechecksLinksOnSelection(t *testing.T) {
+	for _, key := range []rune{tea.KeyEnter, tea.KeySpace} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "notes.txt")
+		require.NoError(t, os.WriteFile(path, nil, 0600))
+		m := modelForTest(t, modelService{})
+		m.enter("browse")
+		modelComplete(t, m, m.readDirectory(dir))
+		require.NoError(t, os.Rename(path, path+".old"))
+		browserTestLink(t, path+".old", path)
+		modelKey(m, key)
+		require.Equal(t, "browse", m.page)
+		require.Empty(t, m.selectedPaths)
+		require.Contains(t, m.note, "regular file")
+	}
+}
+
+func browserTestLink(t *testing.T, target, path string) {
+	t.Helper()
+	err := os.Symlink(target, path)
+	if err != nil && runtime.GOOS == "windows" {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	require.NoError(t, err)
+}
+
+func TestBrowserRechecksDisplayedDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "docs")
+	require.NoError(t, os.Mkdir(dir, 0700))
+	path := filepath.Join(dir, "notes.txt")
+	require.NoError(t, os.WriteFile(path, nil, 0600))
+	m := modelForTest(t, modelService{})
+	m.enter("browse")
+	modelComplete(t, m, m.readDirectory(dir))
+	require.NoError(t, os.Rename(dir, dir+".old"))
+	require.NoError(t, os.Mkdir(dir, 0700))
+	require.NoError(t, os.WriteFile(path, nil, 0600))
+	modelKey(m, tea.KeySpace)
+	require.Empty(t, m.selectedPaths)
+	modelKey(m, tea.KeyEnter)
+	require.Equal(t, "browse", m.page)
+	require.Empty(t, m.pickedUpload)
+}
+
+func TestEditingBrowserSelectionClearsSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes"), nil, 0600))
+	m := modelForTest(t, modelService{})
+	m.enter("browse")
+	modelComplete(t, m, m.readDirectory(dir))
+	modelKey(m, tea.KeyEnter)
+	require.NotNil(t, m.pickedUpload.info)
+	for range 3 {
+		modelKey(m, tea.KeyTab)
+	}
+	require.True(t, m.editing())
+	m.Update(tea.PasteMsg{Content: ".txt"})
+	require.Empty(t, m.pickedUpload)
+	require.Equal(t, filepath.Join(dir, "notes.txt"), m.editor.Value())
 }
