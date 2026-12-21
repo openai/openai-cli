@@ -25,7 +25,7 @@ require (
 	github.com/tidwall/pretty v1.3.1
 	github.com/tiktoken-go/tokenizer v0.10.0
 	github.com/urfave/cli-docs/v3 v3.2.0
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/urfave/cli/v3 v3.14.0
 	github.com/xo/terminfo v1.3.1
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.49.0
