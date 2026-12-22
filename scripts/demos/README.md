@@ -8,8 +8,9 @@ environment. No live OpenAI requests or uploads are made.
 rendering and media assembly across this recorder, image models and streaming
 text. Each recorder keeps its own scenes, rendering settings and assertions.
 Failures stop the recording; exit and interruption clean up its fixture and
-temporary state. Each run requires an empty output directory outside the
-repository so it cannot overwrite previous evidence.
+temporary state. Each run uses Python 3 to create a private output directory outside the
+repository or check an existing empty directory you own with mode `0700`.
+Use a path without symlinks or shared write access. A sticky parent such as `/tmp` is supported.
 
 The tested replay tools are asciinema 3.2.1, agg 1.9.0 and ffmpeg 4.4.8. Install
 these tools independently and put `asciinema`, `agg`, `ffmpeg` and `ffprobe` on
