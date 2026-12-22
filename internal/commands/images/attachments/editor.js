@@ -1,7 +1,8 @@
 'use strict';
 
-const token = location.hash.slice(1);
+const [token, proof] = location.hash.slice(1).split('.');
 history.replaceState(null, '', location.pathname);
+const media = openMediaChannel(token, proof);
 const byID = (id) => document.getElementById(id);
 const canvas = byID('canvas');
 const display = canvas.getContext('2d');
@@ -22,7 +23,9 @@ let loading = true;
 let initialMarkupMissing = false;
 
 async function request(path, options = {}) {
+  await media.ready();
   const response = await fetch(path, {
+    redirect: 'error',
     ...options,
     headers: { Authorization: 'Bearer ' + token },
     cache: 'no-store'
@@ -425,7 +428,8 @@ byID('save').onclick = protect(async () => {
       );
       form.append('markup', png, 'markup.png');
     }
-    await request('/save', { method: 'POST', body: form });
+    const payload = new Response(form);
+    await media.send(payload.headers.get('Content-Type'), await payload.blob());
     finish(
       'Attachments are ready. Return to the terminal to review and submit.'
     );

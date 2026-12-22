@@ -1,7 +1,8 @@
 'use strict';
 (() => {
-  const token = location.hash.slice(1);
+  const [token, proof] = location.hash.slice(1).split('.');
   history.replaceState(null, '', '/');
+  const media = openMediaChannel(token, proof);
   const $ = id => document.getElementById(id);
   const controls = ['source','language','microphone','noise'];
   // Bound pending local capture to five seconds of 24 kHz PCM16 in 200 ms chunks.
@@ -17,7 +18,8 @@
   const time = value => `${String(Math.floor(value / 60)).padStart(2,'0')}:${String(Math.floor(value % 60)).padStart(2,'0')}.${String(Math.floor(value * 1000) % 1000).padStart(3,'0')}`;
   const endpoint = (route, id) => route + (id ? '?id=' + encodeURIComponent(id) : '');
   async function request(route, options = {}, received) {
-    const response = await fetch(route, {...options, cache:'no-store', headers:{'X-OpenAI-Audio':token,...options.headers}});
+    media.check();
+    const response = await fetch(route, {...options, redirect:'error', cache:'no-store', headers:{'X-OpenAI-Audio':token,...options.headers}});
     received?.(response);
     if (!response.ok) throw new Error(await response.text());
     return response;
@@ -106,6 +108,7 @@
     setState('starting'); status('Choose your audio source');
     try {
       await stopOutput();
+      await media.ready();
       if (current !== run) return;
       const tab = $('source').value === 'tab';
       if (tab) {
@@ -126,6 +129,7 @@
       devices().catch(() => {});
       run.context = new AudioContext({sampleRate:24000});
       if (run.context.sampleRate !== 24000) throw new Error('This browser cannot capture the required audio format. Try Chrome or Edge.');
+      media.check();
       await run.context.audioWorklet.addModule('/capture-worklet.js');
       await run.context.resume();
       if (current !== run) { releaseCapture(run); return; }
@@ -162,7 +166,7 @@
           return;
         }
         run.pendingInputs++; run.pendingInputBytes += data.byteLength;
-        run.queue = run.queue.then(() => { if (!run.closed && !run.failed) return request(endpoint('/input',run.id) + '&sequence=' + run.sequence++,{method:'POST',signal:run.controller.signal,body:data}); })
+        run.queue = run.queue.then(() => { if (!run.closed && !run.failed) return media.send('id=' + encodeURIComponent(run.id) + '&sequence=' + run.sequence++, data, run.controller.signal); })
           .catch(error => { if (!run.closed) return fail(run,error); })
           .finally(() => { run.pendingInputs--; run.pendingInputBytes -= data.byteLength; });
       };

@@ -191,7 +191,9 @@ func debugLiveAudioCompanion(t *testing.T, launch string) (*http.Client, string,
 		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort("127.0.0.1", u.Port()))
 	}}
 	t.Cleanup(transport.CloseIdleConnections)
-	return &http.Client{Transport: transport, Timeout: 5 * time.Second}, u.Scheme + "://" + u.Host, u.Fragment
+	token, _, ok := strings.Cut(u.Fragment, ".")
+	require.True(t, ok)
+	return &http.Client{Transport: transport, Timeout: 5 * time.Second}, u.Scheme + "://" + u.Host, token
 }
 
 func debugLiveAudioUpstream(t *testing.T, drain bool) (*httptest.Server, <-chan []byte, <-chan error) {

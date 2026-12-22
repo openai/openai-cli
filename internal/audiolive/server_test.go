@@ -524,7 +524,12 @@ func TestCompanionRunIsolatesLaunchOrigins(t *testing.T) {
 						t.Fatal("separate launches reused a hostname")
 					}
 					hosts[u.Hostname()] = true
-					origin, token = u.Scheme+"://"+u.Host, u.Fragment
+					origin = u.Scheme + "://" + u.Host
+					var proof string
+					token, proof, ok = strings.Cut(u.Fragment, ".")
+					if !ok || proof == "" || proof == token {
+						t.Fatal("missing independent media credential")
+					}
 					if u.Scheme != "http" || u.Path != "/" || u.Port() == "" || u.RawQuery != "" || token == "" || strings.Contains(u.Host, strings.ToLower(token)) {
 						t.Fatal("launch URL did not separate its origin and fragment capability")
 					}
@@ -610,7 +615,7 @@ func TestCompanionLaunchFileBrowserGate(t *testing.T) {
 	if err != nil {
 		t.Skip("Node.js is required to execute the private launch script")
 	}
-	c := &companion{origin: "http://0123456789abcdef0123456789abcdef.localhost:12345", token: "synthetic-local-test-token"}
+	c := &companion{origin: "http://0123456789abcdef0123456789abcdef.localhost:12345", token: "synthetic-local-test-token", proof: "synthetic-proof"}
 	launch, cleanup, err := c.launchFile()
 	if err != nil {
 		t.Fatal(err)
@@ -756,5 +761,114 @@ func TestCompanionAbortSubscribedWaitsForReleaseBeforeRetry(t *testing.T) {
 				t.Fatal("stale abort stopped the replacement")
 			}
 		})
+	}
+}
+
+type stalledAppendSession struct {
+	*fakeSession
+	entered chan struct{}
+}
+
+func (s *stalledAppendSession) Append(ctx context.Context, data []byte) error {
+	close(s.entered)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestCompanionStopNowDuringMediaUpload(t *testing.T) {
+	for _, stage := range []string{"read", "append"} {
+		t.Run(stage, func(t *testing.T) {
+			first := &stalledAppendSession{fakeSession: newFakeSession(), entered: make(chan struct{})}
+			var starts atomic.Int32
+			c, _ := testCompanion(t, func(context.Context, Config) (Session, error) {
+				if starts.Add(1) == 1 {
+					return first, nil
+				}
+				return newFakeSession(), nil
+			})
+			id := startCapture(t, c)
+			stream := call(t, c, http.MethodGet, "/events?id="+id, nil)
+			defer stream.Body.Close()
+			reader, writer := io.Pipe()
+			defer writer.Close()
+			result := make(chan error, 1)
+			go func() {
+				defer reader.Close()
+				_, err := c.receiveMedia("id="+id+"&sequence=0", reader)
+				result <- err
+			}()
+			if _, err := writer.Write([]byte("xx")); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "append" {
+				writer.Close()
+				select {
+				case <-first.entered:
+				case <-time.After(3 * time.Second):
+					t.Fatal("append did not start")
+				}
+			}
+			stop := httptest.NewRequest(http.MethodPost, "/stop?id="+id+"&abort=1", nil)
+			stopped := make(chan int, 1)
+			go func() {
+				w := httptest.NewRecorder()
+				c.stop(w, stop)
+				stopped <- w.Code
+			}()
+			select {
+			case code := <-stopped:
+				if code != http.StatusNoContent {
+					t.Fatalf("abort status %d", code)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("abort blocked behind the upload")
+			}
+			next := startCapture(t, c)
+			writer.Close()
+			select {
+			case err := <-result:
+				if err == nil {
+					t.Fatal("canceled input accepted")
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("upload did not observe cancellation")
+			}
+			if stage == "read" {
+				select {
+				case <-first.entered:
+					t.Fatal("late body reached the canceled session")
+				default:
+				}
+			}
+			if _, err := c.receiveMedia("id="+next+"&sequence=0", strings.NewReader("yy")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCompanionMediaUsesActiveCaptureAndSequence(t *testing.T) {
+	session := newFakeSession()
+	c, _ := testCompanion(t, func(context.Context, Config) (Session, error) { return session, nil })
+	id := startCapture(t, c)
+	header := "id=" + id + "&sequence=0"
+	for _, tc := range []struct {
+		header   string
+		accepted bool
+	}{
+		{"id=other&sequence=0", false},
+		{header, true},
+		{header, false},
+		{"id=" + id + "&sequence=1", true},
+	} {
+		finish, err := c.receiveMedia(tc.header, strings.NewReader("xx"))
+		if (err == nil) != tc.accepted || finish != nil {
+			t.Fatal("unexpected capture receipt")
+		}
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if string(session.audio) != "xxxx" {
+		t.Fatal("wrong bytes delivered to the session")
 	}
 }

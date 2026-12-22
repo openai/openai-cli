@@ -11,7 +11,7 @@ import (
 )
 
 // LaunchFile keeps the session capability out of command-line arguments.
-func LaunchFile(origin, token string) (string, func(), error) {
+func LaunchFile(origin, token, proof string) (string, func(), error) {
 	directory, err := PrivateDirectory(os.TempDir(), "openai-browser-")
 	if err != nil {
 		return "", nil, err
@@ -30,7 +30,7 @@ func LaunchFile(origin, token string) (string, func(), error) {
 	// The capability stays in a private file and browser memory, never process arguments.
 	// The launch requires desktop Chromium's built-in loopback resolution.
 	// Client Hints exclude browsers that merely advertise a compatible user-agent string.
-	launchURL, _ := json.Marshal(origin + "/#" + token)
+	launchURL, _ := json.Marshal(origin + "/#" + token + "." + proof)
 	_, err = fmt.Fprintf(file, `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Open the CLI browser companion</title>
 <p>Open this private launch page in current Chrome or Edge.</p>
 <script>

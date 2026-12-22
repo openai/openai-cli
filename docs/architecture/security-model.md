@@ -98,7 +98,7 @@ Client Hints confirm a supported browser. Otherwise, it shows instructions
 for current Chrome or Edge without navigating to the local address.
 The CLI prints the private launch file path for opening it in another browser.
 Loopback binding alone does not authorize private operations.
-The server validates the exact Host on every request. Private routes require
+The server validates the exact Host on every request. Private HTTP operations require
 an unpredictable capability header. They reject a supplied Origin that differs
 from the local Origin. Write requests also require that Origin header.
 If supplied on private routes, `Sec-Fetch-Site` must be `same-origin`.
@@ -115,6 +115,16 @@ existing protected Windows file helpers
 [Windows private files](../../internal/browsercompanion/private_windows.go)).
 Static page assets contain no credential or retained recording. Their delivery
 does not authorize private routes.
+
+Live translation and the image attachment editor send media over one
+[WebSocket](../../internal/browsercompanion/media.go) per page. The launch
+fragment carries two independent credentials. After checking the host and
+origin, the CLI checks the browser credential and returns the second credential
+on that connection. The [browser](../../internal/browsercompanion/media.js)
+verifies it before sending media. A disconnected page must be reopened from
+the CLI. The browser never retries media on a new connection. This protects
+an already loaded companion page and assumes the original page and scripts
+came from the CLI.
 
 On explicit Start, the page requests microphone or display-capture permission
 through browser APIs. Tab capture forwards audio samples, not its video track.

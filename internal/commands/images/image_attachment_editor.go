@@ -33,11 +33,12 @@ type editAttachments struct {
 }
 
 type attachmentEditor struct {
-	initial               editAttachments
-	origin, token, folder string
-	finish                chan *editAttachments
-	mu                    sync.Mutex
-	closed                bool
+	initial                      editAttachments
+	origin, token, proof, folder string
+	ctx                          context.Context
+	finish                       chan *editAttachments
+	mu                           sync.Mutex
+	closed                       bool
 }
 
 func openAttachmentEditor(ctx context.Context, initial editAttachments, open func(context.Context, string) error) (editAttachments, error) {
@@ -53,8 +54,10 @@ func openAttachmentEditor(ctx context.Context, initial editAttachments, open fun
 	}
 	// A unique localhost origin isolates this session from previous local applications.
 	origin := "http://" + net.JoinHostPort(strings.ToLower(rand.Text())+".localhost", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
-	editor := &attachmentEditor{initial: initial, origin: origin, token: rand.Text(), folder: filepath.Join(cache, "openai", "image-attachments"), finish: make(chan *editAttachments, 1)}
-	launchFile, cleanup, err := browsercompanion.LaunchFile(origin, editor.token)
+	mediaCtx, stopMedia := context.WithCancel(ctx)
+	defer stopMedia()
+	editor := &attachmentEditor{ctx: mediaCtx, initial: initial, origin: origin, token: rand.Text(), proof: rand.Text(), folder: filepath.Join(cache, "openai", "image-attachments"), finish: make(chan *editAttachments, 1)}
+	launchFile, cleanup, err := browsercompanion.LaunchFile(origin, editor.token, editor.proof)
 	if err != nil {
 		return initial, err
 	}
@@ -64,6 +67,7 @@ func openAttachmentEditor(ctx context.Context, initial editAttachments, open fun
 	go func() { ended <- server.Serve(listener) }()
 	defer func() {
 		// Stop active readers on cancellation and wait for any commit in progress.
+		stopMedia()
 		server.Close()
 		editor.mu.Lock()
 		editor.closed = true
@@ -96,7 +100,7 @@ func (e *attachmentEditor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'self' ws://"+strings.TrimPrefix(e.origin, "http://")+"; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	if r.Host != strings.TrimPrefix(e.origin, "http://") {
 		http.Error(w, "Unknown editor.", http.StatusForbidden)
 		return
@@ -106,6 +110,12 @@ func (e *attachmentEditor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
 			asset, kind = "index.html", "text/html; charset=utf-8"
+		case "/media.js":
+			browsercompanion.ServeMediaScript(w)
+			return
+		case "/media":
+			browsercompanion.ServeMedia(e.ctx, w, r, e.origin, e.token, e.proof, e.receiveMedia)
+			return
 		case "/editor.js":
 			asset, kind = "editor.js", "text/javascript; charset=utf-8"
 		case "/editor.css":
@@ -183,6 +193,22 @@ func (e *attachmentEditor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (e *attachmentEditor) receiveMedia(contentType string, body io.Reader) (func(), error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return nil, errors.New("editor already closed")
+	}
+	r := &http.Request{Header: make(http.Header), Body: io.NopCloser(body)}
+	r.Header.Set("Content-Type", contentType)
+	next, err := e.save(r)
+	if err != nil {
+		return nil, err
+	}
+	e.closed = true
+	return func() { e.finish <- &next }, nil
 }
 
 func openAttachmentImage(path string) (*os.File, string, error) {
