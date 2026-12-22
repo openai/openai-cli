@@ -54,6 +54,19 @@ func restoreNetwork(origClient, origDefault http.RoundTripper) {
 	http.DefaultClient.Transport, http.DefaultTransport = origClient, origDefault
 }
 
+// Mock requests use the fixture's explicit flags. Give each CLI its own home
+// so it also starts without a developer's saved profiles or preferences.
+func mockCLIEnv(t *testing.T) []string {
+	t.Helper()
+	home := fileperms.PrivateTempDir(t)
+	return []string{
+		"HOME=" + home, "USERPROFILE=" + home, "XDG_CONFIG_HOME=" + home,
+		"APPDATA=" + home, "LOCALAPPDATA=" + home, "SystemRoot=" + os.Getenv("SystemRoot"),
+		"TMPDIR=" + home, "TMP=" + home, "TEMP=" + home,
+		"OPENAI_CLI_NO_UPDATE_CHECK=1", "OPENAI_CLI_NO_AUTO_UPDATE=1",
+	}
+}
+
 func TestRunMockTestWithFlags(t *testing.T, args ...string) {
 	t.Helper()
 	TestRunMockTestWithPipeAndFlags(t, nil, args...)
@@ -92,6 +105,7 @@ func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...stri
 	args = append([]string{"--base-url", mockServerURL.String()}, args...)
 	t.Logf("Testing command: openai %s", strings.Join(args, " "))
 	cmd := exec.CommandContext(t.Context(), binary, args...)
+	cmd.Env = mockCLIEnv(t)
 	cmd.Stdin = bytes.NewReader(pipeData)
 	output, err := cmd.CombinedOutput()
 	if err != nil {

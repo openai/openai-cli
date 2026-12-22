@@ -63,6 +63,7 @@ type historyEditVerified struct {
 	panel *imageHistoryPanel
 	job   uint64
 	path  string
+	claim func() bool
 	err   error
 }
 type historyRestored struct {
@@ -104,10 +105,12 @@ func (p *imagePickerInline) historyMessages(msg tea.Msg) (bool, tea.Cmd) {
 		}
 	case historyEditVerified:
 		if h == msg.panel && h.job == msg.job {
+			defer h.cancel()
 			h.mode = "list"
-			if msg.err != nil {
-				h.notice = "The saved image is missing, unreadable, or changed."
+			if msg.err != nil || !msg.claim() {
+				h.notice = "Could not copy the saved image. Check the file and local storage."
 			} else if err := p.model.stageHistoryOutput(msg.path); err != nil {
+				os.RemoveAll(filepath.Dir(msg.path))
 				h.notice = err.Error()
 			} else {
 				p.closeImageHistory()
@@ -278,8 +281,8 @@ func (p *imagePickerInline) historyKey(key string) (bool, tea.Cmd) {
 			job := h.job
 			h.mode = "verify"
 			return true, func() tea.Msg {
-				defer cancel()
-				return historyEditVerified{h, job, file.Path, copyHistoryResult(ctx, io.Discard, file)}
+				path, claim, err := snapshotHistoryEdit(ctx, file)
+				return historyEditVerified{panel: h, job: job, path: path, claim: claim, err: err}
 			}
 		case "g", "a":
 			rows := []imageHistoryRow{row}
@@ -357,6 +360,13 @@ func (m *imagePicker) restoreHistoryDraft(e imageHistoryEntry) error {
 		return otherwise
 	}
 	s := imagePickerSettings{prompt: setting("prompt", ""), model: setting("model", defaultSavedImageModel), size: setting("size", "auto"), quality: setting("quality", "auto"), format: setting("output_format", "png"), count: setting("n", "1"), background: setting("background", "auto"), outputDir: filepath.Dir(e.Files[0].Path)}
+	// The parser removes the leading backslash from a literal \@. As with
+	// prompts, don't submit a different value when it cannot round-trip.
+	for _, value := range []string{s.model, s.size, s.quality, s.format, s.background} {
+		if strings.HasPrefix(value, `\@`) {
+			return errors.New(`Studio cannot restore a setting beginning with \@. Press E to edit the saved result.`)
+		}
+	}
 	if e.Operation == "edit" {
 		if err := s.restoreHistoryEditInputs(e); err != nil {
 			return err

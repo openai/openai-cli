@@ -7,6 +7,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	"github.com/openai/openai-cli/internal/commands/vectorstores"
+	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v4"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
@@ -25,7 +26,9 @@ func configureVectorStoreWorkspace(root *cli.Command) {
 				return nil, err
 			}
 			client := openai.NewClient(append(GetDefaultRequestOptions(command), options...)...)
-			return vectorstores.NewService(client), nil
+			// Confirmation covers the original store and batch writes only.
+			// Inventory reads keep the client's normal retry and redirect policy.
+			return vectorstores.NewService(client, request.ConfirmedMutationOptions(command, false)...), nil
 		},
 		WriteStore: func(ctx context.Context, cmd *cli.Command, store *openai.VectorStore) error {
 			root := cmd.Root()

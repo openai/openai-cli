@@ -6,17 +6,23 @@ import (
 	"github.com/openai/openai-cli/internal/terminal"
 )
 
-func (s imagePickerSettings) args() []string {
-	prompt := s.prompt
-	if strings.HasPrefix(prompt, "@") {
-		// The existing request parser expands @file arguments. User text entered
-		// into the picker is always literal, including file-looking strings.
-		prompt = `\` + prompt
+// Picker text, including settings restored from history, is already a
+// request value. Escape it only when constructing CLI arguments.
+func pickerLiteral(value string) string {
+	if strings.HasPrefix(value, "@") {
+		return `\` + value
 	}
+	return value
+}
+
+func (s imagePickerSettings) args() []string {
 	// Keep settings ahead of potentially long prompt text so live previews show
 	// setting changes even when the prompt tail needs to be truncated.
-	args := []string{"images", "generate", "--model", s.model, "--size", s.size,
-		"--quality", s.quality, "--output-format", s.format, "--background", s.background, "--count", s.count}
+	args := []string{"images", "generate",
+		"--model", pickerLiteral(s.model), "--size", pickerLiteral(s.size),
+		"--quality", pickerLiteral(s.quality), "--output-format", pickerLiteral(s.format),
+		"--background", pickerLiteral(s.background), "--count", s.count,
+	}
 	args = s.appendStudioArgs(args)
 	if edit := s.attachments(); len(edit.sources) != 0 {
 		args[1] = "edit"
@@ -30,7 +36,7 @@ func (s imagePickerSettings) args() []string {
 	if s.outputDir != "" {
 		args = append(args, "--output-dir", s.outputDir)
 	}
-	return append(args, "--prompt", prompt)
+	return append(args, "--prompt", pickerLiteral(s.prompt))
 }
 
 const imagePickerUnsupportedShell = "Use Bash, zsh or fish; PowerShell 7 needs UTF-8 arguments."

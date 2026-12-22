@@ -95,7 +95,9 @@ without claiming that an image was saved.
 
 Press Ctrl+Y in Images Studio to open the current project's local history.
 Choose a result with the arrows. Enter shows its settings, sources, usage, and output path.
-Press R to restore settings without submitting. E stages the selected result for editing.
+Press R to restore settings without submitting. E copies the verified result into the private
+`openai/image-attachments` cache for editing. The draft keeps that copy even if
+the original changes or you clear history.
 G restores one result to the gallery. A restores all. X clears the gallery.
 C asks before clearing history. Delete removes the selected image from the active gallery when the gallery has focus.
 These actions keep the original image files.

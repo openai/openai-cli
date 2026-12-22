@@ -62,10 +62,16 @@ type Service interface {
 	Search(context.Context, string, string) (SearchPage, error)
 }
 
-type sdkService struct{ client openai.Client }
+type sdkService struct {
+	client               openai.Client
+	storeCreationOptions []option.RequestOption
+}
 
-// NewService uses the client's existing authentication, transport, and request policies.
-func NewService(client openai.Client) Service { return &sdkService{client: client} }
+// NewService applies storeCreationOptions to store creation and the file
+// batches submitted as part of a duplicate operation.
+func NewService(client openai.Client, storeCreationOptions ...option.RequestOption) Service {
+	return &sdkService{client: client, storeCreationOptions: storeCreationOptions}
+}
 
 // The SDK decodes numeric and boolean fields into strings. Only trust IDs sent as strings.
 func validResponseID(field respjson.Field) bool {
@@ -203,8 +209,8 @@ func (s *sdkService) CreateStore(ctx context.Context, name string) (*openai.Vect
 
 func (s *sdkService) createConfiguredStore(ctx context.Context, params openai.VectorStoreNewParams) (*openai.VectorStore, error) {
 	var attempt mutationAttempt
-	store, err := s.client.VectorStores.New(ctx, params,
-		option.WithMaxRetries(0), option.WithMiddleware(attempt.observe))
+	opts := []option.RequestOption{option.WithMaxRetries(0), option.WithMiddleware(attempt.observe)}
+	store, err := s.client.VectorStores.New(ctx, params, append(opts, s.storeCreationOptions...)...)
 	if err != nil {
 		return nil, attempt.failure(err)
 	}

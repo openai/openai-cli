@@ -18,14 +18,18 @@ func TestMainVectorStoreDuplicate(t *testing.T) {
 	const target = `{"id":"vs_copy","name":"Copy","status":"completed","file_counts":{"completed":0,"total":0},"metadata":{}}`
 	const file = `{"id":"file-a","vector_store_id":"vs_source","status":"completed","attributes":{},"chunking_strategy":{"type":"static","static":{"max_chunk_size_tokens":800,"chunk_overlap_tokens":100}}}`
 	for _, tc := range []struct {
-		name               string
-		options, source    []string
-		failBatch, renamed bool
-		want               string
+		name                          string
+		options, source               []string
+		failBatch, renamed            bool
+		redirectCreate, redirectBatch int
+		want                          string
 	}{
 		{name: "ID", source: []string{"vs_source"}, want: "Created vs_copy. Check indexing with openai vector-stores files list vs_copy.\n"},
 		{name: "name", options: []string{"--format", "json"}, source: []string{"--store-name", "Docs"}, want: target},
 		{name: "extract", options: []string{"--transform", "id", "--raw-output"}, source: []string{"--vector-store-id", "vs_source"}, want: "vs_copy\n"},
+		{name: "create redirect", source: []string{"vs_source"}, redirectCreate: http.StatusTemporaryRedirect},
+		{name: "create read redirect", source: []string{"--store-name", "Docs"}, redirectCreate: http.StatusSeeOther},
+		{name: "batch redirect", source: []string{"vs_source"}, redirectBatch: http.StatusPermanentRedirect},
 		{name: "changed source", source: []string{"--store-name", "Docs"}, renamed: true},
 		{name: "partial", source: []string{"--store-name", "Docs"}, failBatch: true},
 		{name: "partial JSON", options: []string{"--format-error", "json"}, source: []string{"vs_source"}, failBatch: true},
@@ -51,9 +55,17 @@ func TestMainVectorStoreDuplicate(t *testing.T) {
 					body, err := io.ReadAll(r.Body)
 					assert.NoError(t, err)
 					assert.JSONEq(t, `{"name":"Copy","metadata":{}}`, string(body))
+					if tc.redirectCreate != 0 {
+						http.Redirect(w, r, "/vector_stores/vs_copy", tc.redirectCreate)
+						return
+					}
 					_, _ = io.WriteString(w, target)
 				case "POST /vector_stores/vs_copy/file_batches":
 					assert.EqualValues(t, 2, writes.Add(1))
+					if tc.redirectBatch != 0 {
+						http.Redirect(w, r, "/vector_stores/vs_other/file_batches", tc.redirectBatch)
+						return
+					}
 					if tc.failBatch {
 						w.WriteHeader(400)
 						_, _ = io.WriteString(w, `{"error":{"message":"private failure detail"}}`)
@@ -75,8 +87,15 @@ func TestMainVectorStoreDuplicate(t *testing.T) {
 				assert.Zero(t, writes.Load())
 				return
 			}
+			if tc.redirectCreate != 0 {
+				require.EqualValues(t, 1, writes.Load())
+				require.NotZero(t, got.code)
+				assert.Empty(t, got.stdout)
+				assert.Contains(t, got.stderr, "Store creation was not confirmed")
+				return
+			}
 			require.EqualValues(t, 2, writes.Load(), "%+v", got)
-			if tc.failBatch {
+			if tc.failBatch || tc.redirectBatch != 0 {
 				require.NotZero(t, got.code)
 				assert.Empty(t, got.stdout)
 				assert.Contains(t, got.stderr, "vs_copy")
