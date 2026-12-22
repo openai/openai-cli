@@ -248,6 +248,13 @@ and caches dependencies using the fork's frozen Deno lockfile. It requires
 Git, Node.js, curl, unzip, and sha256sum or shasum. The installation supports
 macOS and Linux on x64/ARM64, and Windows x64 through Git Bash.
 
+Keep `scripts/steady/.cache` private to the checkout. On macOS and Linux the
+installer creates new entries with a private umask. The launcher requires the
+cache directory, runtime files and source tree to be owned by your user or root
+with no group or other write permission. If you have a shared cache, reinstall
+in a private checkout. Restrict writers separately on Windows and on
+filesystems with additional access controls, such as macOS extended ACLs.
+
 `./scripts/run-steady` verifies the local source and runtime, then runs without
 downloading dependencies. It bypasses emitted JavaScript and V8 execution caches;
 dependency sources remain cached for offline use and checked against the frozen

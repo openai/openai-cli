@@ -25,7 +25,7 @@ fi
 
 echo "==> Starting mock server with URL ${URL}"
 
-STEADY="$(./scripts/steady/install --print-executable)"
+STEADY="$(./scripts/steady/install --print-executable)" || exit 1
 
 fixture=""
 if [[ "$use_list_fixtures" == 1 ]]; then

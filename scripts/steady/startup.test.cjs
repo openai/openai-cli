@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { execFileSync, spawn } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -98,6 +98,16 @@ async function main() {
     for (const file of ['scripts/mock', 'scripts/test']) fs.copyFileSync(path.join(repo, file), path.join(root, file));
     fs.writeFileSync(path.join(root, '.castiron.stats.yml'), 'openapi_transformed_spec_hash: 99914b932bd37a50b983c5e7c90ae93b\n');
     fs.writeFileSync(path.join(root, 'api_reference/openapi.transformed.yml'), '{}');
+    // Sourcing from a shell conditional suppresses errexit in the entire script.
+    executable('scripts/steady/install', '#!/bin/sh\nexit 1\n');
+    fs.writeFileSync(path.join(root, 'scripts/steady/settings'), 'touch unexpected-settings; exit 1\n');
+    const failed = spawnSync('bash', ['-c', 'source ./scripts/mock --daemon || exit 1'], {
+      cwd: root, timeout: 5000, encoding: 'utf8',
+    });
+    assert.ifError(failed.error);
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.equal(fs.existsSync(path.join(root, 'unexpected-settings')), false);
+
     executable('scripts/steady/install', '#!/bin/sh\necho "$PWD/bin/steady"\n');
     fs.writeFileSync(path.join(root, 'scripts/steady/settings'), 'DENO_DIRECTORY=/usr/bin\nDENO_BINARY=true\nSTEADY_SOURCE=.\n');
     executable('bin/steady', '#!/bin/sh\nexec node "$STARTUP_FIXTURE" serve\n');
