@@ -1,7 +1,9 @@
 package images
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"image"
@@ -17,6 +19,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/openai/openai-cli/internal/imagegallery"
 	"github.com/openai/openai-cli/internal/imageoutput"
+	clioutput "github.com/openai/openai-cli/internal/output"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
 	"github.com/openai/openai-cli/internal/terminalimage"
 )
@@ -74,7 +77,7 @@ func (w *imagePickerWorkspace) expandedView(m *imagePicker, busy bool) []string 
 	if busy {
 		exit[1] = "Cancel"
 	}
-	keys := [][2]string{{"Esc", "Back"}, {"O", "Open"}}
+	keys := [][2]string{{"Esc", "Back"}, {"O", "Open copy"}}
 	width := max(0, m.width-6)
 	if m.width < 40 || m.height < 12 {
 		return []string{"  Enlarge the terminal.", "    " + m.workspaceKeys(keys, width), "    " + m.workspaceKeys([][2]string{exit}, width)}[:min(3, max(0, m.height))]
@@ -520,6 +523,38 @@ type imagePickerOpened struct {
 	index int
 }
 
+// The desktop launcher can return before the viewer opens its file. Keep
+// one private copy per image, refreshed atomically on each explicit Open.
+func galleryViewerFile(ctx context.Context, saved imageoutput.SavedImage) (string, error) {
+	data, format, err := terminalimage.ReadSavedSnapshot(ctx, saved.Path, saved.SHA256)
+	if err != nil {
+		return "", err
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(cache, "openai", "image-previews", fmt.Sprintf("%x.%s", saved.SHA256, format))
+	root, name, err := openImagePickerStateParent(path, true)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	staging := ".preview-" + rand.Text()
+	file, err := clioutput.CreatePrivateDownloadFile(root, staging)
+	if err != nil {
+		return "", err
+	}
+	defer root.Remove(staging)
+	if err := errors.Join(clioutput.CopyDownloadData(ctx, file, bytes.NewReader(data)), file.Close(), ctx.Err()); err != nil {
+		return "", err
+	}
+	if err := root.Rename(staging, name); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
 // Open only an explicitly selected saved image, using the filtered desktop helper.
 func (p *imagePickerInline) openSavedImage() tea.Cmd {
 	w := p.workspace
@@ -542,10 +577,7 @@ func (p *imagePickerInline) openSavedImage() tea.Cmd {
 	go func() {
 		err := func() error {
 			defer cancel()
-			if _, err := terminalimage.ReadSavedMatching(ctx, entry.file.Path, entry.file.SHA256); err != nil {
-				return err
-			}
-			path, err := filepath.Abs(entry.file.Path)
+			path, err := galleryViewerFile(ctx, entry.file)
 			if err != nil {
 				return err
 			}
