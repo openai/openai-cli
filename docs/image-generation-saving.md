@@ -37,7 +37,11 @@ In supported Konsole sessions, Expand uses a temporary screen with native image 
 Resize the terminal while Expand is open to refit the image.
 Press Esc to return to the picker with your draft, settings, and selection intact.
 New results stay available without replacing the image you are viewing.
-Disabled previews remain disabled. **Open file** retains its existing behavior.
+Disabled previews remain disabled. Press O for **Open copy** to view a verified image in the
+desktop viewer. Studio refreshes one copy per image in the user cache under
+`openai/image-previews`. It can remain there after Studio exits or history is
+cleared. Reopening replaces edits made to the copy. Open the original path directly
+if you want to edit the saved file.
 The expanded image does not remain in terminal history after you close Expand.
 Expand does not require a patched Konsole build or `OPENAI_KONSOLE_IMAGES=1`.
 

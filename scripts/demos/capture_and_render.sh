@@ -22,14 +22,42 @@ demo_prepare_capture() {
   demo_agg="$(command -v agg)"
   demo_ffmpeg="$(command -v ffmpeg)"
   demo_ffprobe="$(command -v ffprobe)"
-  mkdir -p "$demo_output"
-  demo_output="$(cd "$demo_output" && pwd -P)"
-  case "$demo_output/" in "$demo_root/"*) echo 'Keep recorded media outside the repository.' >&2; return 2;; esac
-  # A fresh directory preserves previously reviewed recordings.
-  if [ -n "$(ls -A "$demo_output")" ]; then
-    echo 'Use an empty output directory for the recording.' >&2
-    return 2
-  fi
+  # Later tools reopen files by name. Check parents before creating children,
+  # including when the caller supplies a previously created empty directory.
+  demo_output="$(python3 -I - "$demo_root" "$demo_output" <<'PYTHON'
+import os
+from pathlib import Path
+import stat
+import sys
+
+root, requested = sys.argv[1:]
+if not requested or "\n" in requested:
+    sys.exit("Choose an output directory for the recording.")
+output = Path(os.path.abspath(requested))
+# macOS exposes its system temporary directories through /tmp and /var.
+if sys.platform == "darwin" and output.parts[1:2] in [("tmp",), ("var",)]:
+    output = Path("/private", *output.parts[1:])
+root_info = os.stat(root)
+
+uid = os.geteuid()
+for directory in [*reversed(output.parents), output]:
+    try:
+        directory.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = directory.lstat()
+    if os.path.samestat(info, root_info):
+        sys.exit("Keep recorded media outside the repository.")
+    # A sticky parent such as /tmp protects entries owned by this user.
+    sticky_parent = directory != output and info.st_mode & stat.S_ISVTX
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid)
+            or (info.st_mode & 0o022 and not sticky_parent)):
+        sys.exit("Choose a private output directory under a trusted parent.")
+if info.st_uid != uid or info.st_mode & 0o077 or any(output.iterdir()):
+    sys.exit("Use an empty private output directory you own for the recording.")
+print(output)
+PYTHON
+)" || return 2
   demo_runtime="$(mktemp -d "${TMPDIR:-/tmp}/cli-demo.XXXXXX")"
   demo_server_pid=""
   demo_capture_pid=""

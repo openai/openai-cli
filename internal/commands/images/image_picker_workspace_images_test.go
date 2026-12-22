@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -200,7 +201,69 @@ func TestImagePickerFileURLs(t *testing.T) {
 	}
 }
 
+func galleryOpenCache(t *testing.T) string {
+	t.Helper()
+	cache := filepath.Join(t.TempDir(), "cache #1")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LOCALAPPDATA", cache)
+	t.Setenv("HOME", cache)
+	path, err := os.UserCacheDir()
+	require.NoError(t, err)
+	return filepath.Join(path, "openai", "image-previews")
+}
+
+func TestImagePickerOpenKeepsVerifiedBytesForDelayedViewer(t *testing.T) {
+	cache := galleryOpenCache(t)
+	source := historyTestImage(t).Path
+	original, err := os.ReadFile(source)
+	require.NoError(t, err)
+	// Choose the viewer using the decoded format even for a renamed result.
+	path := filepath.Join(t.TempDir(), "renamed.jpg")
+	require.NoError(t, os.WriteFile(path, original, 0600))
+	messages := make(chan tea.Msg, 1)
+	var address string
+	w := &imagePickerWorkspace{
+		send:      func(msg tea.Msg) { messages <- msg },
+		images:    []imagePickerWorkspaceImage{{file: imageoutput.SavedImage{Path: path, SHA256: sha256.Sum256(original)}}},
+		openImage: func(_ context.Context, url string) error { address = url; return nil },
+	}
+	p := &imagePickerInline{workspace: w}
+	for i := 0; i < 2; i++ {
+		p.openSavedImage()
+		select {
+		case msg := <-messages:
+			require.NoError(t, msg.(imagePickerOpened).err)
+		case <-time.After(3 * time.Second):
+			t.Fatal("desktop handoff timed out")
+		}
+		w.opening = false
+		// Desktop handlers can return before the viewer reads the URL.
+		require.NoError(t, os.WriteFile(path, []byte("later contents"), 0600))
+		u, err := url.Parse(address)
+		require.NoError(t, err)
+		require.Equal(t, "file", u.Scheme)
+		name := filepath.Join(cache, filepath.Base(u.Path))
+		require.Equal(t, imagePickerFileURL(name, runtime.GOOS == "windows"), address)
+		require.Equal(t, ".png", filepath.Ext(name))
+		got, err := os.ReadFile(name)
+		require.NoError(t, err)
+		require.Equal(t, original, got)
+		if runtime.GOOS != "windows" {
+			info, err := os.Stat(name)
+			require.NoError(t, err)
+			require.Zero(t, info.Mode().Perm()&0077)
+		}
+		// A viewer may edit its copy. Opening again must refresh it.
+		require.NoError(t, os.WriteFile(name, []byte("viewer edit"), 0600))
+		require.NoError(t, os.WriteFile(path, original, 0600))
+	}
+	entries, err := os.ReadDir(cache)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+}
+
 func TestImagePickerOpeningJoinsAndRejectsDuplicates(t *testing.T) {
+	galleryOpenCache(t)
 	var data bytes.Buffer
 	require.NoError(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 2))))
 	path := filepath.Join(t.TempDir(), "a # image.png")

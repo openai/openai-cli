@@ -105,6 +105,61 @@ func TestCaptureSignalsCleanUpFixtureAndTemporaryFiles(t *testing.T) {
 	}
 }
 
+func TestCaptureOutputDirectory(t *testing.T) {
+	for _, scenario := range []string{"new", "writable", "traversable", "symlink", "writable parent", "inside repository", "repository alias"} {
+		t.Run(scenario, func(t *testing.T) {
+			capture := newCaptureTest(t)
+			switch scenario {
+			case "new":
+				capture.media = filepath.Join(capture.media, "new parent", "recording")
+			case "writable":
+				if err := os.Chmod(capture.media, 0777); err != nil {
+					t.Fatal(err)
+				}
+			case "traversable":
+				if err := os.Chmod(capture.media, 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				link := filepath.Join(filepath.Dir(capture.media), "link")
+				if err := os.Symlink(capture.media, link); err != nil {
+					t.Fatal(err)
+				}
+				capture.media = link
+			case "writable parent":
+				if err := os.Chmod(capture.media, 0777); err != nil {
+					t.Fatal(err)
+				}
+				capture.media = filepath.Join(capture.media, "child")
+			case "repository alias":
+				capture.media = "/" + filepath.Join(capture.root, "recording")
+			case "inside repository":
+				capture.media = filepath.Join(capture.root, "recording")
+			}
+			cmd, output := capture.command(t, captureTestScene+captureTestFinish)
+			if scenario == "new" {
+				if err := cmd.Run(); err != nil {
+					t.Fatalf("new output: %v\n%s", err, output)
+				}
+				info, err := os.Stat(capture.media)
+				if err != nil || info.Mode().Perm() != 0700 {
+					t.Fatalf("expected a private output directory, got %v, %v", info, err)
+				}
+				capture.requireCleanup(t)
+				return
+			}
+			requireCaptureExit(t, cmd.Run(), 2, output)
+			capture.requireFile(t, "fixture.pid", false)
+			capture.requireFile(t, "runtime", false)
+			if scenario == "writable parent" || scenario == "inside repository" || scenario == "repository alias" {
+				if _, err := os.Stat(capture.media); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("unexpected output created: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestCapturePreservesExistingRecordings(t *testing.T) {
 	capture := newCaptureTest(t)
 	previous := filepath.Join(capture.media, "before.cast")
