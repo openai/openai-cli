@@ -196,3 +196,46 @@ func TestMainBatchesWaitTerminalErrorChannels(t *testing.T) {
 		})
 	}
 }
+
+func TestMainBatchesTerminalJSONControls(t *testing.T) {
+	const label = "report-\u202ecod.exe\u202c-\u009b31m-日"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/batches/batch_example":
+			fmt.Fprint(w, "{\"id\":\"batch_example\",\"input_file_id\":\"file_in\",\"output_file_id\":\"file_out\"}")
+		case "/files/file_in/content", "/files/file_out/content":
+			fmt.Fprintf(w, "{\"custom_id\":\"%s\",\"body\":{\"input\":\"hello\"}}\n", label)
+		case "/batches":
+			fmt.Fprintf(w, "{\"object\":\"list\",\"has_more\":false,\"data\":[{\"id\":\"batch_example\",\"metadata\":{\"title\":\"%s\"}}]}", label)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"input", []string{"--format", "json", "batches", "results", "batch_example", "--file", "input"}},
+		{"output", []string{"--format", "jsonl", "batches", "results", "batch_example"}},
+		{"raw", []string{"--format", "raw", "batches", "results", "batch_example"}},
+		{"matched", []string{"--format", "jsonl", "batches", "results", "batch_example", "--match-input"}},
+		{"watch", []string{"--format", "jsonl", "batches", "list", "--watch", "--watch-count", "1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			piped := runReadableCommand(t, server, tc.args...)
+			if piped.code != 0 || !strings.Contains(piped.stdout, label) {
+				t.Fatalf("pipe exit %d, output %q", piped.code, piped.stdout)
+			}
+			got := runBatchTerminal(t, server, "", tc.args...)
+			if got.Code != 0 || strings.ContainsAny(got.Stdout, "\u202e\u202c\u009b") || !strings.Contains(got.Stdout, "report-\\u202ecod.exe\\u202c-\\u009b31m-日") {
+				t.Fatalf("terminal exit %d, output %q", got.Code, got.Stdout)
+			}
+			var result any
+			if err := json.Unmarshal([]byte(got.Stdout), &result); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

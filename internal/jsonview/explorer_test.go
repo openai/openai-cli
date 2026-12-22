@@ -304,3 +304,22 @@ func TestMarshalItemsToJSONArray_WithoutHasRawJSON(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `[{"id":1,"name":"alice"},{"id":2,"name":"bob"}]`, string(got))
 }
+
+func TestExplorerRawAndPrintPreserveJSONWithoutLiteralControls(t *testing.T) {
+	const object = "{\"name\":\"a\u202eb\u009b日\",\"nested\":[\"c\u2066d\"]}"
+	view, err := newTableView("", gjson.Parse("["+object+"]"), false)
+	require.NoError(t, err)
+	v := &JSONViewer{stack: []JSONView{view}, help: help.New()}
+	v.resize(120, 24)
+	explorerKey(v, "r")
+	require.Contains(t, v.current().View(), "a\\u202eb\\u009b日")
+	require.NotContains(t, v.current().View(), "\u2066")
+	explorerKey(v, "p")
+	require.Equal(t, EscapeTerminalJSON(object), v.message)
+	require.JSONEq(t, object, v.message)
+	require.Equal(t, object, view.rowData[0].Raw)
+	text, err := newTextView("", gjson.Parse("\"a\u202eb\""))
+	require.NoError(t, err)
+	v.stack = []JSONView{text}
+	require.Equal(t, "\"a\\u202eb\"", v.getSelectedContent())
+}
