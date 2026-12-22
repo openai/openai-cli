@@ -169,7 +169,7 @@ func (m *imagePicker) workspaceCommandLines(width int, text, muted, accent lipgl
 func (m *imagePicker) workspaceFooter(width int, key, muted lipgloss.Style) []string {
 	primary := [][2]string{{"Ctrl+C", "Exit"}}
 	secondary := [][2]string{{"Ctrl+G", m.settings.actionLabel()}}
-	imageControls := [][2]string{{"Esc", "Prompt"}, {"↑↓", "Scroll"}, {"Enter", "Expand"}, {"O", "Open"}}
+	imageControls := [][2]string{{"Esc", "Prompt"}, {"↑↓", "Scroll"}, {"Enter", "Expand"}, {"O", "Open copy"}}
 	draftRows := 0
 	switch m.focus {
 	case "prompt":
