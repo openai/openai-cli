@@ -9,6 +9,7 @@ const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../..');
+if (process.platform !== 'win32') process.umask(0o077);
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'steady fork test '));
 const fixture = path.join(temporary, 'checkout');
 let child;
@@ -46,7 +47,7 @@ async function main() {
   const publication = spawnSync(process.execPath, [path.join(__dirname, 'publication.test.cjs')], { stdio: 'inherit' });
   assert.equal(publication.status, 0, 'Concurrent publication must succeed');
   fs.mkdirSync(path.join(fixture, 'scripts/steady'), { recursive: true });
-  for (const file of ['scripts/run-steady', 'scripts/steady/settings', 'scripts/steady/source-sha256.cjs', 'scripts/steady/manifest.json']) {
+  for (const file of ['scripts/run-steady', 'scripts/steady/settings', 'scripts/steady/cache-permissions.cjs', 'scripts/steady/source-sha256.cjs', 'scripts/steady/manifest.json']) {
     fs.copyFileSync(path.join(root, file), path.join(fixture, file));
   }
   rejects(/Missing/);

@@ -11,6 +11,7 @@ const { spawnSync, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 
 const root = path.resolve(__dirname, '../..');
+if (process.platform !== 'win32') process.umask(0o077);
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "steady cache $() ' ; test "));
 const fixture = path.join(temporary, 'checkout');
 const env = { PATH: process.env.PATH, HOME: temporary, DENO_NO_UPDATE_CHECK: '1' };
@@ -40,7 +41,7 @@ function digest(file) {
 
 async function main() {
   fs.mkdirSync(path.join(fixture, 'scripts/steady'), { recursive: true });
-  for (const file of ['scripts/run-steady', 'scripts/steady/settings', 'scripts/steady/source-sha256.cjs', 'scripts/steady/manifest.json']) {
+  for (const file of ['scripts/run-steady', 'scripts/steady/settings', 'scripts/steady/cache-permissions.cjs', 'scripts/steady/source-sha256.cjs', 'scripts/steady/manifest.json']) {
     fs.copyFileSync(path.join(root, file), path.join(fixture, file));
   }
   const [source, runtime, deps] = settings(fixture);
@@ -69,6 +70,31 @@ async function main() {
   const launch = () => command('bash', [path.join(fixture, 'scripts/run-steady')], { env: launcherEnv, cwd: temporary });
 
   assert.equal(succeeds(launch()), 'ORIGINAL', 'Empty offline cache must work for local source');
+  if (process.platform !== 'win32') {
+    const cache = path.dirname(runtime);
+    for (const file of [cache, runtime, binary, path.join(runtime, 'deno.zip'), source, path.dirname(entry), entry]) {
+      const previous = fs.statSync(file).mode & 0o777;
+      try {
+        fs.chmodSync(file, previous | 0o020);
+        const result = launch();
+        assert.notEqual(result.status, 0, `Accepted shared write access to ${file}`);
+        assert.match(result.stderr, /Steady cache permissions/);
+        assert.equal(result.stdout, '');
+      } finally {
+        fs.chmodSync(file, previous);
+      }
+    }
+    const archive = path.join(runtime, 'deno.zip');
+    fs.renameSync(archive, archive + '.saved');
+    try {
+      fs.symlinkSync(archive + '.saved', archive);
+      assert.notEqual(launch().status, 0, 'Expected a regular archive');
+    } finally {
+      fs.unlinkSync(archive);
+      fs.renameSync(archive + '.saved', archive);
+    }
+    assert.equal(succeeds(launch()), 'ORIGINAL');
+  }
   assert.equal(fs.existsSync(path.join(deps, 'v8_code_cache_v2')), false, 'Launcher must not create a V8 executable cache');
   assert.equal(succeeds(direct()), 'ORIGINAL');
   function findEmit(directory) {

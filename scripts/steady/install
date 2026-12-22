@@ -4,8 +4,11 @@ set -euo pipefail
 STEADY_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 source "$STEADY_ROOT/scripts/steady/settings"
 
+# Keep new runtime and source entries private even under a shared group umask.
+umask 077
 mkdir -p "$STEADY_CACHE"
 [[ "$(cd "$STEADY_CACHE" && pwd -P)" == "$STEADY_CACHE" ]] || steady_fail 'Steady cache cannot be a symlink.'
+node "$STEADY_ROOT/scripts/steady/cache-permissions.cjs" "$STEADY_CACHE"
 temporary="$(mktemp -d "$STEADY_CACHE/install.XXXXXXXX")"
 trap 'rm -rf "$temporary"' EXIT
 
