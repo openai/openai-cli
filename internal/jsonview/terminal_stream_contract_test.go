@@ -120,3 +120,43 @@ type terminalErrorWriter struct{ err error }
 func (w terminalErrorWriter) Write(p []byte) (int, error) {
 	return len(p) / 2, w.err
 }
+
+type flushingJSONBuffer struct {
+	bytes.Buffer
+	flushes int
+}
+
+func (b *flushingJSONBuffer) Flush() error {
+	b.flushes++
+	return nil
+}
+
+func TestWriteJSONStreamSplitControlsAndFlush(t *testing.T) {
+	const record = "{\r\n\t\"key\u202e\":\"\\u202e\u009b\u007f\u2066\u2028日🌍\"}\n"
+	for _, terminal := range []bool{true, false} {
+		var dst flushingJSONBuffer
+		err := WriteJSONStream(&dst, terminal, func(out io.Writer) error {
+			for i := 0; i < len(record); i++ {
+				if _, err := out.Write([]byte{record[i]}); err != nil {
+					return err
+				}
+			}
+			return out.(interface{ Flush() error }).Flush()
+		})
+		want := record
+		if terminal {
+			want = EscapeTerminalJSON(record)
+		}
+		if err != nil || dst.String() != want || dst.flushes != 1 {
+			t.Fatalf("terminal %t: got %q, %d flushes, error %v", terminal, dst.String(), dst.flushes, err)
+		}
+	}
+}
+
+func TestTerminalJSONMalformedBytes(t *testing.T) {
+	const input = "{\"label\":\"\x9b日\xff\xfe�\xe2\"}"
+	const want = "{\"label\":\"\\ufffd日\\ufffd\\ufffd�\\ufffd\"}"
+	if got := EscapeTerminalJSON(input); got != want {
+		t.Fatalf("escaped = %q, want %q", got, want)
+	}
+}

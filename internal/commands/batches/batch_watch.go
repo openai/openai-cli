@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openai/openai-cli/internal/clihelp"
+	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-cli/internal/terminal"
@@ -121,7 +122,7 @@ func (w workflow) showBatchSnapshot(ctx context.Context, cmd *cli.Command, snaps
 	observed := time.Now().Truncate(time.Second)
 	if jsonl {
 		prefix := `{"object":"batch.list_snapshot","sequence":` + strconv.FormatInt(sequence, 10) + `,"observed_at":` + strconv.Quote(observed.UTC().Format(time.RFC3339)) + `,"complete":` + strconv.FormatBool(complete) + `,"data":[`
-		return writeBatchStdout(ctx, cmd.Root().Writer, func(out io.Writer) error {
+		write := func(out io.Writer) error {
 			writer := clioutput.Writer{Context: ctx, Sink: out}
 			if _, err := writer.WriteString(prefix); err != nil {
 				return err
@@ -141,6 +142,9 @@ func (w workflow) showBatchSnapshot(ctx context.Context, cmd *cli.Command, snaps
 			}
 			_, err := writer.WriteString("]}\n")
 			return err
+		}
+		return writeBatchStdout(ctx, cmd.Root().Writer, func(out io.Writer) error {
+			return jsonview.WriteJSONStream(out, isTerminal(out), write)
 		})
 	}
 	label := ""

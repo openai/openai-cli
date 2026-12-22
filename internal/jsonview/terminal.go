@@ -30,6 +30,14 @@ func escapeRunes(text string, shouldEscape func(rune) bool) string {
 	var b strings.Builder
 	start := 0
 	for i, r := range text {
+		if r == utf8.RuneError {
+			if _, width := utf8.DecodeRuneInString(text[i:]); width == 1 {
+				b.WriteString(text[start:i])
+				b.WriteString(`\ufffd`)
+				start = i + 1
+			}
+			continue
+		}
 		if shouldEscape(r) {
 			b.WriteString(text[start:i])
 			fmt.Fprintf(&b, `\u%04x`, r)
@@ -105,7 +113,21 @@ func NewTerminalTextWriter(dst io.Writer) io.WriteCloser {
 	return &terminalTextWriter{dst: dst}
 }
 
+// WriteJSONStream quotes controls only for terminal display. Pass nonterminal
+// writers through unchanged, including any record-level flush behavior.
+func WriteJSONStream(dst io.Writer, terminal bool, produce func(io.Writer) error) error {
+	if !terminal {
+		return produce(dst)
+	}
+	w := &terminalTextWriter{dst: dst, json: true}
+	if err := produce(w); err != nil {
+		return err
+	}
+	return w.Close()
+}
+
 type terminalTextWriter struct {
+	json    bool
 	dst     io.Writer
 	tail    [utf8.UTFMax]byte
 	pending int
@@ -116,6 +138,14 @@ func (w *terminalTextWriter) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// Batch streams flush after each complete record, before the next network read.
+func (w *terminalTextWriter) Flush() error {
+	if f, ok := w.dst.(interface{ Flush() error }); ok {
+		return f.Flush()
+	}
+	return nil
 }
 
 func (w *terminalTextWriter) Close() error {
@@ -137,7 +167,12 @@ func (w *terminalTextWriter) writeChunk(data []byte, final bool) error {
 		}
 	}
 	if end > 0 {
-		text := sanitizeTerminalString(string(data[:end]), true)
+		text := string(data[:end])
+		if w.json {
+			text = EscapeTerminalJSON(text)
+		} else {
+			text = sanitizeTerminalString(text, true)
+		}
 		n, err := io.WriteString(w.dst, text)
 		if err != nil {
 			return err

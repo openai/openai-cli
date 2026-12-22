@@ -550,7 +550,7 @@ func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (v *JSONViewer) getSelectedContent() string {
 	tableView, ok := v.current().(*TableView)
 	if !ok {
-		return v.current().GetData().Raw
+		return EscapeTerminalJSON(v.current().GetData().Raw)
 	}
 
 	// An empty array or object builds a table with no rows, so there is no row
@@ -558,14 +558,14 @@ func (v *JSONViewer) getSelectedContent() string {
 	// the view is already displaying.
 	cursor := tableView.table.Cursor()
 	if cursor < 0 || cursor >= len(tableView.rowData) {
-		return tableView.GetData().Raw
+		return EscapeTerminalJSON(tableView.GetData().Raw)
 	}
 
 	selected := tableView.rowData[cursor]
 	if selected.Type == gjson.String {
 		return SanitizeTerminalString(selected.Str)
 	}
-	return selected.Raw
+	return EscapeTerminalJSON(selected.Raw)
 }
 
 func (tv *TableView) canOpenRow() bool {
@@ -861,7 +861,7 @@ func createTable(columns []table.Column, rows []table.Row, bgColor color.Color) 
 
 func formatValue(value gjson.Result, raw bool) string {
 	if raw {
-		return value.Get("@ugly").Raw
+		return EscapeTerminalJSON(value.Get("@ugly").Raw)
 	}
 
 	switch {

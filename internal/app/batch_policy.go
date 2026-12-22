@@ -10,6 +10,7 @@ import (
 
 	"github.com/openai/openai-cli/internal/apiquery"
 	batchcommands "github.com/openai/openai-cli/internal/commands/batches"
+	"github.com/openai/openai-cli/internal/jsonview"
 	clioutput "github.com/openai/openai-cli/internal/output"
 	"github.com/openai/openai-cli/internal/readable"
 	"github.com/openai/openai-go/v4/option"
@@ -96,11 +97,12 @@ func showBatchRecords(ctx context.Context, command *cli.Command, records batchco
 	if format != "json" && format != "jsonl" && format != "raw" {
 		return showPreparedJSON(gjson.Parse("{}"), opts)
 	}
+	terminal := isTerminal(out)
 	stream := batchJSONOutput{
 		out:    bufio.NewWriterSize(clioutput.Writer{Context: ctx, Sink: out}, 32*1024),
-		indent: format == "json", raw: format == "raw", color: format != "raw" && clioutput.UseColors(isTerminal(out)),
+		indent: format == "json", raw: format == "raw", color: format != "raw" && clioutput.UseColors(terminal),
 	}
-	if err := writeJSON(&stream); err != nil {
+	if err := jsonview.WriteJSONStream(&stream, terminal, writeJSON); err != nil {
 		return err
 	}
 	if err := stream.out.WriteByte('\n'); err != nil {
