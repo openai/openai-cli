@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.66.2](https://github.com/openai/openai-cli/compare/v1.66.1...v1.66.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* bind browser media uploads to the active CLI session ([#1085](https://github.com/openai/openai-cli/issues/1085)) ([9f465f5](https://github.com/openai/openai-cli/commit/9f465f570f82b10abea7285a2e81357d9e7b37e4))
+* bump googleapis/release-please-action from 5.0.0 to 5.0.2 ([#1072](https://github.com/openai/openai-cli/issues/1072)) ([81b7b28](https://github.com/openai/openai-cli/commit/81b7b287971eecf9d3861cbf65202afe44d92a53))
+* bump the codeql group across 1 directory with 2 updates ([#1071](https://github.com/openai/openai-cli/issues/1071)) ([f25c32b](https://github.com/openai/openai-cli/commit/f25c32b179d7293d430cc8ca80dce5be5963413c))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#1070](https://github.com/openai/openai-cli/issues/1070)) ([c0fa1eb](https://github.com/openai/openai-cli/commit/c0fa1eb03adfdc7ede1a9642e03ac405a7414987))
+* bump the golang-x group across 1 directory with 3 updates ([#1069](https://github.com/openai/openai-cli/issues/1069)) ([6883d66](https://github.com/openai/openai-cli/commit/6883d663fa15bf7f9482b20cbfdf1353c26bc79b))
+* check Steady cache ownership and permissions before launch ([#1089](https://github.com/openai/openai-cli/issues/1089)) ([25e72ce](https://github.com/openai/openai-cli/commit/25e72ce156d691c7ff28babfee2d03cb67c05736))
+* check vector store file selections before upload ([#1081](https://github.com/openai/openai-cli/issues/1081)) ([1e003f3](https://github.com/openai/openai-cli/commit/1e003f313a7e2b90b32c7feced9ec6754a2cacd6))
+* generate local filenames for automatic binary downloads ([#1075](https://github.com/openai/openai-cli/issues/1075)) ([1f1df1c](https://github.com/openai/openai-cli/commit/1f1df1cc6d2e1acd807cbce388bc5326c48e82de))
+* keep confirmed vector store writes on their original routes ([#1078](https://github.com/openai/openai-cli/issues/1078)) ([fd27d9d](https://github.com/openai/openai-cli/commit/fd27d9d2d93c97348566986301d69f4203127dfa))
+* keep image history settings literal in Studio ([#1077](https://github.com/openai/openai-cli/issues/1077)) ([46953ef](https://github.com/openai/openai-cli/commit/46953eff490b917c2cdbc16de5cce25e57f47075))
+* keep shared project inputs consistent across resources ([#1080](https://github.com/openai/openai-cli/issues/1080)) ([22465c1](https://github.com/openai/openai-cli/commit/22465c134dd9d28c8e7c7f2c7e4508ca1a8a6861))
+* keep verified image history results stable in edit drafts ([#1084](https://github.com/openai/openai-cli/issues/1084)) ([03cb4ac](https://github.com/openai/openai-cli/commit/03cb4acecb591d80140f1dfb18703266823acb82))
+* open verified gallery copies in the desktop viewer ([#1087](https://github.com/openai/openai-cli/issues/1087)) ([a277684](https://github.com/openai/openai-cli/commit/a277684a3c97f36988421f38fd906923ecd9b5a5))
+* prepare private output directories for demo recordings ([#1086](https://github.com/openai/openai-cli/issues/1086)) ([7663a06](https://github.com/openai/openai-cli/commit/7663a0656ab9c609a7d14a0a8f631fe65c98c85d))
+* preserve JSON values when displaying batch records and Explorer selections ([#1088](https://github.com/openai/openai-cli/issues/1088)) ([83ebbdd](https://github.com/openai/openai-cli/commit/83ebbdd0d7afff085865a95494beea43fa0aca83))
+* replace completed manpages in the selected output folder ([#1082](https://github.com/openai/openai-cli/issues/1082)) ([fb5a216](https://github.com/openai/openai-cli/commit/fb5a2160c445f91c40f3f500a20e87ce58032852))
+
+
+### Chores
+
+* **deps:** update openai-go to v4.15.0 ([#1068](https://github.com/openai/openai-cli/issues/1068)) ([c5af5e0](https://github.com/openai/openai-cli/commit/c5af5e08c9184ec4c1ddee8988c5f5870138ba30))
+
+
+### Documentation
+
+* clarify trust assumptions for API responses ([#1074](https://github.com/openai/openai-cli/issues/1074)) ([4272a57](https://github.com/openai/openai-cli/commit/4272a57abfc67679be86cf86fd19ece5a15ab497))
+* distinguish operator choices from control of local inputs ([#1083](https://github.com/openai/openai-cli/issues/1083)) ([cde0b9e](https://github.com/openai/openai-cli/commit/cde0b9e560796960c4c4d9864d94be07637afd0e))
+
 ## [1.66.1](https://github.com/openai/openai-cli/compare/v1.66.0...v1.66.1) (2026-12-20)
 
 
