@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -156,8 +157,8 @@ func TestListSchemaExamples(t *testing.T) {
 			}
 			name := strings.TrimPrefix(items.Ref, "#/components/schemas/")
 			if name != "" {
-				require.Contains(t, spec.Components.Schemas, name)
-				resolved := spec.Components.Schemas[name]
+				resolved, found := spec.Components.Schemas[name]
+				require.True(t, found, "unknown schema %q", name)
 				items = &resolved
 			}
 			examples := []*yaml.Node{&get.Meta.Examples}
@@ -178,9 +179,7 @@ func TestListSchemaExamples(t *testing.T) {
 			}
 			require.True(t, item.IsObject(), "expected a list item from %s", tc.path)
 			require.True(t, hasCap)
-			for _, field := range items.Required {
-				require.True(t, item.Get(field).Exists(), "%s requires %s", name, field)
-			}
+			require.NoError(t, checkListSchemaFields(name, items.Required, item))
 			operation := "(resource) " + resource + " > (method) " + method
 			// One row with additional metadata must not change the rest of the page.
 			expanded := gjson.Parse(strings.TrimSuffix(item.Raw, "}") + `,"extra_flag":false,"revision":0,"region_hint":"test","future":null}`)
@@ -209,4 +208,20 @@ func TestListSchemaExamples(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkListSchemaFields(name string, required []string, item gjson.Result) error {
+	for _, field := range required {
+		if !item.Get(field).Exists() {
+			return fmt.Errorf("%q requires %q", name, field)
+		}
+	}
+	return nil
+}
+
+func TestListSchemaFieldDiagnostics(t *testing.T) {
+	item := gjson.Parse(`{"id":"test","name":null}`)
+	require.NoError(t, checkListSchemaFields("Model", []string{"id", "name"}, item))
+	err := checkListSchemaFields("Model\u202e", []string{"id", "missing\x1b[2J\n日"}, item)
+	require.EqualError(t, err, `"Model\u202e" requires "missing\x1b[2J\n日"`)
 }
