@@ -129,3 +129,43 @@ func TestProjectLimitsOverviewCancellationAndLargeUnknownField(t *testing.T) {
 		t.Fatalf("large unknown field lost: length=%d, error=%v", len(value.Raw), err)
 	}
 }
+
+func TestProjectLimitsOverviewRateSources(t *testing.T) {
+	const rate = `{"object":"project.rate_limit","sources":{"max_requests_per_1_minute":"project_override","max_tokens_per_1_minute":"organization_default","max_tokens_per_1_day":"future","max_images_per_1_minute":"organization_default","future":"project_override"},"max_requests_per_1_\u006dinute":0,"max_tokens_per_1_minute":9007199254740993123456789,"max_tokens_per_1_day":9,"max_images_per_1_minute":null,"future":42}`
+	raw := `{"scope":"project","project_rate_limits":[` + rate + `]}`
+	value, err := ProjectLimitsOverview(t.Context(), gjson.Parse(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := value.Get("project_rate_limits.0")
+	for key, want := range map[string]string{
+		"max_requests_per_minute": `"0 (project override)"`,
+		"max_tokens_per_minute":   `"9,007,199,254,740,993,123,456,789 (inherited from organization)"`,
+		"max_tokens_per_day":      "9",
+		"max_images_per_1_minute": "null",
+		"future":                  "42",
+		"sources":                 `{"max_tokens_per_1_day":"future","max_images_per_1_minute":"organization_default","future":"project_override"}`,
+	} {
+		if got := row.Get(key).Raw; got != want {
+			t.Errorf("%s = %s, want %s", key, got, want)
+		}
+	}
+}
+
+func TestProjectRateLimitUnmatchedSources(t *testing.T) {
+	for _, sources := range []string{
+		`null`, `[]`, `"future"`, `{}`,
+		`{"max_requests_per_1_minute":"project_override"}`,
+		`{"max_tokens_per_1_minute":true}`,
+		`{"max_tokens_per_1_minute":"project_override","max_tokens_per_1_\u006dinute":"organization_default"}`,
+	} {
+		raw := `{"object":"project.rate_limit","max_tokens_per_1_minute":200000,"sources":` + sources + `}`
+		row, err := projectLimitsOverviewRate(t.Context(), gjson.Parse(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.Get("max_tokens_per_minute").Raw != "200000" || row.Get("sources").Raw != sources {
+			t.Errorf("misrepresented sources: %s", row.Raw)
+		}
+	}
+}

@@ -37,8 +37,9 @@ func TestAdminOrganizationProjectsRateLimitsUpdateRateLimit(t *testing.T) {
 			"--max-audio-megabytes-per-1-minute", "0",
 			"--max-images-per-1-minute", "0",
 			"--max-requests-per-1-day", "0",
-			"--max-requests-per-1-minute", "0",
+			"--max-requests-per-1-minute", "500",
 			"--max-tokens-per-1-minute", "0",
+			"--source", "project_override",
 		)
 	})
 
@@ -49,8 +50,9 @@ func TestAdminOrganizationProjectsRateLimitsUpdateRateLimit(t *testing.T) {
 			"max_audio_megabytes_per_1_minute: 0\n" +
 			"max_images_per_1_minute: 0\n" +
 			"max_requests_per_1_day: 0\n" +
-			"max_requests_per_1_minute: 0\n" +
-			"max_tokens_per_1_minute: 0\n")
+			"max_requests_per_1_minute: 500\n" +
+			"max_tokens_per_1_minute: 0\n" +
+			"source: project_override\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--api-key", "string",

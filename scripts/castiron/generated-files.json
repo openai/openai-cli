@@ -195,11 +195,11 @@
     },
     "generated/commands/adminorganizationprojectratelimit.go": {
       "mode": "100644",
-      "sha256": "65ac2f680ad7f8af82c6c0d17aeee93caea6c8b447cdde35e50080e6d5abe267"
+      "sha256": "d3fbcd218414e83f76196fa3b908969d5d8e6e7721490348d3528e7df7f1d2ef"
     },
     "generated/commands/adminorganizationprojectratelimit_test.go": {
       "mode": "100644",
-      "sha256": "147a6c5170548c2ebfa37844ab9b570a7a710d11188c1e4c71597207b75eb5b6"
+      "sha256": "c2e16b4d75df41e3ceb59b24d2d4f4232a907b5506102cf34b8eba1c3310597a"
     },
     "generated/commands/adminorganizationprojectrole.go": {
       "mode": "100644",

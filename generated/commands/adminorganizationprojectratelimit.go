@@ -51,7 +51,7 @@ var adminOrganizationProjectsRateLimitsListRateLimits = cli.Command{
 
 var adminOrganizationProjectsRateLimitsUpdateRateLimit = cli.Command{
 	Name:    "update-rate-limit",
-	Usage:   "Updates a project rate limit.",
+	Usage:   "Updates a project rate limit. Setting a limit to the current organization value\nsaves a project override. A later increase in the organization limit leaves the\noverride in place. Send `{\"source\": \"organization_default\"}` alone to check\nwhether the project inherits its limits. This check never removes overrides. If\nthe project has any stored rate-limit profile, even for another model, the API\nreturns HTTP 400 with error code `rate_limit_reset_conflict`.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -93,6 +93,11 @@ var adminOrganizationProjectsRateLimitsUpdateRateLimit = cli.Command{
 			Name:     "max-tokens-per-1-minute",
 			Usage:    "The maximum tokens per minute.",
 			BodyPath: "max_tokens_per_1_minute",
+		},
+		&requestflag.Flag[string]{
+			Name:     "source",
+			Usage:    `Allowed values: "organization_default", "project_override".`,
+			BodyPath: "source",
 		},
 	},
 	Action:          handleAdminOrganizationProjectsRateLimitsUpdateRateLimit,
