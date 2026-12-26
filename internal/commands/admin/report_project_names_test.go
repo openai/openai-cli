@@ -21,6 +21,12 @@ func TestReportProjectNamesRejectAmbiguousDirectory(t *testing.T) {
 	}{
 		{"archived and unnamed", `{"object":"list","data":[` + valid + `,{"id":"proj_c","name":null}],"has_more":false,"error":null}`, map[string]string{"proj_a": "Alpha", "proj_b": "Beta"}},
 		{"empty and omitted names", `{"data":[{"id":"proj_b","name":""},{"id":"proj_c"}],"has_more":false}`, map[string]string{"proj_a": "Alpha"}},
+		{"duplicate outside report on last page", `{"data":[{"id":"proj_d","name":"Alpha","status":"archived"}],"has_more":false}`, map[string]string{"proj_a": "Alpha (proj_a)"}},
+		{
+			"literal ID and suffix outside report",
+			`{"data":[{"id":"proj_b","name":"Alpha (proj_d)"},{"id":"proj_c","name":"proj_d"},{"id":"proj_d","name":"Alpha"}],"has_more":false}`,
+			map[string]string{"proj_a": "Alpha (proj_a)", "proj_b": "Alpha (proj_d) (proj_b)", "proj_c": "proj_d (proj_c)"},
+		},
 		{"wrong object", `{"data":[{"id":"proj_b","name":"Other","object":"organization.user"}],"has_more":false}`, nil},
 		{"record error", `{"data":[{"id":"proj_b","name":"Other","error":{"code":"failed"}}],"has_more":false}`, nil},
 		{"duplicate id", `{"data":[{"id":"proj_b","id":"proj_c","name":"Other"}],"has_more":false}`, nil},
