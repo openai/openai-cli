@@ -25,6 +25,30 @@ import (
 
 var projectSetupFormats = []string{"auto", "text", "json", "jsonl", "pretty", "raw", "yaml"}
 
+// Setup used to parse 01000 as 512 cents. Silently switching to decimal
+// could raise an existing script's spending limit. Require an explicit choice.
+type setupSpendLimitFlag struct {
+	cli.Int64Flag
+	implicitOctal bool
+}
+
+func (f *setupSpendLimitFlag) Set(name, value string) error {
+	if err := f.Int64Flag.Set(name, value); err != nil {
+		return err
+	}
+	digits := strings.TrimPrefix(value, "+")
+	f.implicitOctal = len(digits) > 1 && digits[0] == '0' && !strings.ContainsRune("xXbBoO", rune(digits[1]))
+	return nil
+}
+
+func (f *setupSpendLimitFlag) RunAction(ctx context.Context, cmd *cli.Command) error {
+	// A single significant octal digit means the same amount in decimal.
+	if f.implicitOctal && cmd.Int64(f.Name) >= 8 {
+		return &SetupError{message: "Enter --monthly-spend-limit-cents without leading zeros. For octal, use the 0o prefix.", code: 3}
+	}
+	return f.Int64Flag.RunAction(ctx, cmd)
+}
+
 // RegisterProjectSetup adds the workflow before the admin and projects shortcuts are cloned.
 func RegisterProjectSetup(root *cli.Command, policy Options) {
 	projects := root.Command("admin:organization:projects")
@@ -44,7 +68,7 @@ func RegisterProjectSetup(root *cli.Command, policy Options) {
 			&cli.StringFlag{Name: "group-id", Usage: "Grant this organization group access to the project."},
 			&cli.StringFlag{Name: "group-role-id", Usage: "Project role ID for the group. Scoped roles require the matching --project-id."},
 			&cli.StringSliceFlag{Name: "rate-limit", Usage: "Set a model rate limit with MODEL:FIELD=VALUE. Repeat for each field or model."},
-			&cli.Int64Flag{Name: "monthly-spend-limit-cents", Usage: "Set the monthly hard spend limit in USD cents.", OnlyOnce: true},
+			&setupSpendLimitFlag{Int64Flag: cli.Int64Flag{Name: "monthly-spend-limit-cents", Usage: "Set the monthly hard spend limit in USD cents without leading zeros. For octal, use the 0o prefix.", OnlyOnce: true}},
 			&cli.StringFlag{Name: "model-permission-mode", Usage: "Replace the model policy with allow_list or deny_list. Use with --model-id.", OnlyOnce: true},
 			&cli.StringSliceFlag{Name: "model-id", Usage: "Model ID for the replacement policy. Repeat for each model."},
 			&cli.StringSliceFlag{Name: "enable-tool", Usage: "Enable a hosted tool. Repeat for each tool."},
