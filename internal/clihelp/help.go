@@ -289,6 +289,8 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 	help, legacy, all := false, false, false
 	completionOption := false
 	subjectIndex := -1
+	commandStart := -1
+	unknown := false
 	end := len(args)
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
@@ -387,6 +389,12 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 		if arg == "" {
 			continue
 		}
+		if commandStart < 0 {
+			commandStart = i
+		}
+		if unknown {
+			continue
+		}
 		next := current.Command(arg)
 		if next == nil {
 			if current != root && len(current.VisibleCommands()) == 0 {
@@ -394,7 +402,8 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 				// intact while looking for a genuine help switch later on.
 				continue
 			}
-			return args, false
+			unknown = true
+			continue
 		}
 		chain = append(chain, next)
 		supplied = nil
@@ -410,9 +419,18 @@ func normalizeHelpFlag(root *cli.Command, args []string) ([]string, bool) {
 	}
 	out := make([]string, 0, len(args)+1)
 	for i, arg := range args[:end] {
+		if unknown && i == commandStart {
+			// Explicit help keeps unknown topics as errors; the framework
+			// otherwise ignores them when help came from a flag.
+			out = append(out, "help")
+		}
 		if !remove[i] {
 			out = append(out, arg)
 		}
+	}
+	if unknown {
+		out = append(out, args[end:]...)
+		return out, true
 	}
 	out = append(out, "--help")
 	out = append(out, args[end:]...)

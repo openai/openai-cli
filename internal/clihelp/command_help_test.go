@@ -435,8 +435,15 @@ func TestGroupHelpRendererIsScopedToConfiguredRoot(t *testing.T) {
 			}
 			if got := output.String(); configured && got != "SCOPED GROUP TEMPLATE\n" {
 				t.Errorf("configured root lost its group template: %q", got)
-			} else if !configured && (strings.Contains(got, "SCOPED GROUP TEMPLATE") || !strings.Contains(got, "child")) {
-				t.Errorf("unconfigured root's native group renderer changed: %q", got)
+			} else if !configured {
+				var native bytes.Buffer
+				root.Writer = &native
+				if err := cli.DefaultShowSubcommandHelp(group); err != nil {
+					t.Fatal(err)
+				}
+				if got != native.String() {
+					t.Errorf("unconfigured root's native group renderer changed: got %q; want %q", got, native.String())
+				}
 			}
 		})
 	}

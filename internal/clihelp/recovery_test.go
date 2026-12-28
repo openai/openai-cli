@@ -71,12 +71,23 @@ func TestCommandRecoveryParsedCommands(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := recoveryCommandFixture(t)
-			err := root.Run(t.Context(), append([]string{"openai"}, test.args...))
-			var exit cli.ExitCoder
-			if !errors.As(err, &exit) || exit.ExitCode() != 3 {
-				t.Fatalf("expected unknown-command status 3, got %v", err)
+			args, _, err := Configure(root, append([]string{"openai"}, test.args...))
+			if err != nil {
+				t.Fatal(err)
 			}
-			if got := RecoveryMessage(root); got != test.want {
+			err = root.Run(t.Context(), args)
+			var topic *UnknownTopicError
+			var got string
+			if errors.As(err, &topic) {
+				got = RecoveryAt(topic.Parent, topic.Topic, topic.Remaining, true)
+			} else {
+				var exit cli.ExitCoder
+				if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+					t.Fatalf("expected unknown-command status 3 or unknown-help error, got %v", err)
+				}
+				got = RecoveryMessage(root)
+			}
+			if got != test.want {
 				t.Fatalf("recovery = %q; want %q", got, test.want)
 			}
 		})
