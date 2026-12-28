@@ -9,14 +9,17 @@ import (
 const autoplayMarker = ".autoplay"
 
 func autoplayFile(root *os.Root) (os.FileInfo, error) {
-	info, err := root.Lstat(autoplayMarker)
+	file, info, err := openPrivateFile(root, autoplayMarker)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if err == nil && (!privateMode(info, false) || info.Size() != 0) {
-		return nil, ErrInvalid
+	if err != nil {
+		return nil, err
 	}
-	return info, err
+	if info.Size() != 0 {
+		return nil, errors.Join(ErrInvalid, file.Close())
+	}
+	return info, file.Close()
 }
 
 func (s Store) Autoplay() (bool, error) {

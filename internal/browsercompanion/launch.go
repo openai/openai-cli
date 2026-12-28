@@ -8,24 +8,54 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"github.com/openai/openai-cli/internal/privatefile"
 )
+
+// PrivateDirectory creates a private directory for browser attachments.
+func PrivateDirectory(parent, prefix string) (string, error) {
+	path, root, err := privatefile.TempDir(parent, prefix)
+	if err != nil {
+		return "", err
+	}
+	if err := root.Close(); err != nil {
+		return "", errors.Join(err, os.Remove(path))
+	}
+	return path, nil
+}
 
 // LaunchFile keeps the session capability out of command-line arguments.
 func LaunchFile(origin, token, proof string) (string, func(), error) {
-	directory, err := PrivateDirectory(os.TempDir(), "openai-browser-")
+	directory, root, err := privatefile.TempDir(os.TempDir(), "openai-browser-")
 	if err != nil {
 		return "", nil, err
 	}
-	root, err := os.OpenRoot(directory)
+	identity, err := root.Stat(".")
 	if err != nil {
-		os.Remove(directory)
+		return "", nil, errors.Join(err, root.Close())
+	}
+	removeDirectory := func() {
+		root.Close()
+		if current, err := os.Lstat(directory); err == nil && os.SameFile(current, identity) {
+			os.Remove(directory)
+		}
+	}
+	file, err := privatefile.Create(root, "start.html")
+	if err != nil {
+		removeDirectory()
 		return "", nil, err
 	}
-	cleanup := func() { root.Remove("start.html"); root.Close(); os.Remove(directory) }
-	file, err := privateFile(root, "start.html")
+	created, err := file.Stat()
 	if err != nil {
-		cleanup()
+		file.Close()
+		removeDirectory()
 		return "", nil, err
+	}
+	cleanup := func() {
+		if current, err := root.Lstat("start.html"); err == nil && os.SameFile(current, created) {
+			root.Remove("start.html")
+		}
+		removeDirectory()
 	}
 	// The capability stays in a private file and browser memory, never process arguments.
 	// The launch requires desktop Chromium's built-in loopback resolution.

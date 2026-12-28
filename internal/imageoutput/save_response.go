@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 // Decode items independently, without retaining another raw copy of large
@@ -186,8 +188,8 @@ func createImageFile(ctx context.Context, directory, stem, extension string) (*o
 		// Exclusive creation handles concurrent saves atomically and never
 		// follows an existing symlink or overwrites a user's file.
 		path := filepath.Join(directory, name+extension)
-		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if errors.Is(err, os.ErrExist) {
+		file, err := privatefile.CreatePath(path)
+		if imageNameOccupied(path, err) {
 			if sequence == maxImageSequence {
 				return nil, errors.New("no unused image filename remains")
 			}
