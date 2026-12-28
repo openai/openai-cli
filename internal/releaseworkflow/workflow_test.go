@@ -160,7 +160,7 @@ func TestSDKSourcePreparationIsIsolatedFromPRCode(t *testing.T) {
 		t.Fatalf("SDK preparation must check out trusted target code without persisting credentials: %#v", checkout)
 	}
 	tokenIndex, token := requireStep(t, job, "Create read-only Go repository token")
-	if token.Uses != "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc" || !reflect.DeepEqual(token.With, map[string]any{
+	if token.Uses != "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" || !reflect.DeepEqual(token.With, map[string]any{
 		"client-id": "${{ vars.OPENAI_SDKS_APP_CLIENT_ID }}", "private-key": "${{ secrets.OPENAI_SDKS_APP_PRIVATE_KEY }}",
 		"owner": "openai", "repositories": "openai-go-internal", "permission-contents": "read",
 	}) {
