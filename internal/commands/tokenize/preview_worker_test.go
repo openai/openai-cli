@@ -59,12 +59,10 @@ func init() {
 	var output io.Writer = os.Stdout
 	encode := tokenizer.Encode
 	stopObserver := func() {}
-	if mode == "observe-work" {
-		ready := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_READY")
-		output = &tokenizerObservedOutput{Writer: os.Stdout, marker: ready + ".output"}
-		// The indexed merger can finish before the observer is scheduled.
-		// Keep doing real work throughout the observation window. An uncanceled
-		// child still returns its final result through the normal output path.
+	if mode == "observe-work" || mode == "repeat-work" {
+		// A single encode can finish before the observer runs or the parent
+		// deadline expires. Keep real work in flight for either test, bounded
+		// so an uncanceled child still returns through the normal output path.
 		encode = func(text, encoding string, inspect bool) (tokenizer.Result, error) {
 			deadline := time.Now().Add(tokenizerMergeObservationTimeout)
 			for {
@@ -74,6 +72,10 @@ func init() {
 				}
 			}
 		}
+	}
+	if mode == "observe-work" {
+		ready := os.Getenv("OPENAI_TEST_TOKENIZER_PREVIEW_READY")
+		output = &tokenizerObservedOutput{Writer: os.Stdout, marker: ready + ".output"}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
 		go func() { defer close(done); observeTokenizerMerge(ctx, ready) }()
@@ -170,7 +172,7 @@ func TestTokenizerPreviewRealBPECancellationDuringChildWork(t *testing.T) {
 }
 
 func TestTokenizerPreviewPreservesDeadline(t *testing.T) {
-	t.Setenv("OPENAI_TEST_TOKENIZER_PREVIEW", "worker")
+	t.Setenv("OPENAI_TEST_TOKENIZER_PREVIEW", "repeat-work")
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
 	started := time.Now()
