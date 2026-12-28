@@ -112,6 +112,8 @@ jobs:
       - uses: ./.github/actions/setup-go
       - name: Check upload cancellation and EOF
         run: go test ./internal/binaryparam ./tests/cli -run 'Test(CancellableFIFO|FilesCreateCLICancelClosesStalledFIFO|FilesCreateCLIStreamsSparseFile|ImagesEditCLIStreamsMultipleFiles)' -count=1
+      - name: Check native macOS media file permissions
+        run: go test ./internal/privatefile ./internal/audiohistory ./internal/browsercompanion ./internal/commands/audio ./internal/commands/batches ./internal/commands/images ./internal/imageoutput ./internal/output -run '^TestPrivateMedia' -count=1 -v
       - name: Check native macOS picker metadata and profile transactions
         run: go test ./internal/autocomplete -run '^TestPicker' -count=1 -v
       - name: Check native macOS shell targeting and setup decisions
@@ -902,6 +904,11 @@ jobs:
         env:
           GOMAXPROCS: '2'
           OPENAI_CLI_REQUIRE_NATIVE_SHELLS: cmd,powershell,pwsh
+      - name: Check native Windows media file permissions
+        if: matrix.existing-checks
+        run: go test -p 2 ./internal/privatefile ./internal/audiohistory ./internal/commands/images ./internal/imageoutput -run '^TestPrivateMedia' -count=1 -v
+        env:
+          GOMAXPROCS: '2'
       - name: Check native Windows download completion and cleanup
         if: matrix.existing-checks
         run: go test -p 2 ./internal/app ./internal/output -run '^(TestWindowsDownload|TestManagedDownload|TestDownload|TestAutomaticDownload|TestBinaryResponsePreserves|TestWriteBinaryResponse|TestReportSaveReceipt|TestSaveReceiptContext|TestResponseSaveReceipt)' -count=1 -v

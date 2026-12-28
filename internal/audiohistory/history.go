@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 // Settings records the explicitly private history of one audio request.
@@ -261,7 +263,7 @@ func (s Store) open(create bool) (*os.Root, error) {
 		return nil, ErrInvalid
 	}
 	if create {
-		if err := os.MkdirAll(s.Directory, 0700); err != nil {
+		if err := privatefile.MkdirAll(s.Directory); err != nil {
 			return nil, err
 		}
 	}
@@ -280,6 +282,9 @@ func (s Store) open(create bool) (*os.Root, error) {
 	if err != nil || !os.SameFile(info, actual) {
 		return nil, errors.Join(err, ErrChanged, root.Close())
 	}
+	if err := privatefile.CheckRoot(root); err != nil {
+		return nil, errors.Join(ErrInvalid, err, root.Close())
+	}
 	return root, nil
 }
 
@@ -289,7 +294,7 @@ func createEntryDirectory(root *os.Root) (string, *os.Root, os.FileInfo, error) 
 		if err != nil {
 			return "", nil, nil, err
 		}
-		if err := root.Mkdir(id, 0700); errors.Is(err, os.ErrExist) {
+		if err := privatefile.Mkdir(root, id); errors.Is(err, os.ErrExist) {
 			continue
 		} else if err != nil {
 			return "", nil, nil, err
@@ -315,11 +320,14 @@ func openEntryDirectory(root *os.Root, id string) (*os.Root, os.FileInfo, error)
 	if err != nil || !os.SameFile(info, actual) {
 		return nil, nil, errors.Join(err, ErrChanged, directory.Close())
 	}
+	if err := privatefile.CheckRoot(directory); err != nil {
+		return nil, nil, errors.Join(ErrInvalid, err, directory.Close())
+	}
 	return directory, info, nil
 }
 
 func createPrivateFile(root *os.Root, name string) (*os.File, os.FileInfo, error) {
-	file, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := privatefile.Create(root, name)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -345,6 +353,9 @@ func openPrivateFile(root *os.Root, name string) (*os.File, os.FileInfo, error) 
 	actual, statErr := file.Stat()
 	if statErr != nil || !privateMode(actual, false) || !os.SameFile(info, actual) {
 		return nil, nil, errors.Join(statErr, ErrChanged, file.Close())
+	}
+	if err := privatefile.Check(file); err != nil {
+		return nil, nil, errors.Join(ErrInvalid, err, file.Close())
 	}
 	if err := verifyFile(root, name, actual); err != nil {
 		return nil, nil, errors.Join(err, file.Close())

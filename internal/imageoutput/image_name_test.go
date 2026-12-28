@@ -202,3 +202,19 @@ func symlinkImageOutputFixture(t *testing.T, target, link string) {
 		t.Fatal(err)
 	}
 }
+
+func TestImageNameOccupiedConfirmsDirectoryOnAccessDenied(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "private.png")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !imageNameOccupied(dir, os.ErrPermission) {
+		t.Fatal("existing directory did not advance the filename")
+	}
+	for _, path := range []string{file, filepath.Join(dir, "missing")} {
+		if imageNameOccupied(path, os.ErrPermission) {
+			t.Fatal("misclassified a permission failure as a filename collision")
+		}
+	}
+}

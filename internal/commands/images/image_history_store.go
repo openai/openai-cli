@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openai/openai-cli/internal/privatefile"
 	"github.com/openai/openai-cli/internal/request"
 
 	"github.com/urfave/cli/v3"
@@ -98,7 +99,7 @@ func (s imageHistoryStore) open(create bool) (*os.Root, error) {
 	}
 	for _, name := range []string{"image-history", s.scope} {
 		if create {
-			err = parent.Mkdir(name, 0700)
+			err = privatefile.Mkdir(parent, name)
 			if err != nil && !errors.Is(err, os.ErrExist) {
 				parent.Close()
 				return nil, err
@@ -122,6 +123,9 @@ func (s imageHistoryStore) open(create bool) (*os.Root, error) {
 		if err != nil || !os.SameFile(actual, info) {
 			child.Close()
 			return nil, errImagePickerStateChanged
+		}
+		if err := privatefile.CheckRoot(child); err != nil {
+			return nil, errors.Join(err, child.Close())
 		}
 		parent = child
 	}
@@ -148,7 +152,7 @@ func (s imageHistoryStore) record(ctx context.Context, e imageHistoryEntry) erro
 	e.Created = time.Now().UTC()
 	e.Version = 1
 	tmp := "." + e.ID
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := privatefile.Create(root, tmp)
 	if err != nil {
 		return err
 	}
@@ -169,14 +173,20 @@ func (s imageHistoryStore) record(ctx context.Context, e imageHistoryEntry) erro
 	// Repeated saves must not reread every older prompt. Check retention at
 	// most once a day here. Listing history always filters and prunes by age.
 	const marker = ".retention"
-	if info, err := root.Lstat(marker); err == nil && privateImagePickerState(info) && e.Created.Sub(info.ModTime()) < 24*time.Hour {
-		return nil
+	if markerFile, err := openImageHistoryFile(root, marker); err == nil {
+		info, statErr := markerFile.Stat()
+		if closeErr := markerFile.Close(); closeErr != nil {
+			return closeErr
+		}
+		if statErr == nil && e.Created.Sub(info.ModTime()) < 24*time.Hour {
+			return nil
+		}
 	}
 	if _, err = s.list(ctx, true); err != nil {
 		return err
 	}
 	mark := ".retention-" + e.ID
-	f, err = root.OpenFile(mark, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err = privatefile.Create(root, mark)
 	if err != nil {
 		return err
 	}
@@ -187,28 +197,39 @@ func (s imageHistoryStore) record(ctx context.Context, e imageHistoryEntry) erro
 	return root.Rename(mark, marker)
 }
 
+func openImageHistoryFile(root *os.Root, name string) (*os.File, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !privateImagePickerState(info) {
+		return nil, errors.New("invalid image history file")
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) {
+		return nil, errors.Join(errImagePickerStateChanged, f.Close())
+	}
+	if err := privatefile.Check(f); err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
+}
+
 func readImageHistoryFile(root *os.Root, id string) (imageHistoryEntry, error) {
 	var e imageHistoryEntry
 	if !imageHistoryID(id) {
 		return e, errors.New("invalid image history ID")
 	}
 	name := id + ".json"
-	info, err := root.Lstat(name)
-	if err != nil {
-		return e, err
-	}
-	if !privateImagePickerState(info) {
-		return e, errors.New("invalid image history file")
-	}
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := openImageHistoryFile(root, name)
 	if err != nil {
 		return e, err
 	}
 	defer f.Close()
-	actual, err := f.Stat()
-	if err != nil || !os.SameFile(info, actual) {
-		return e, errImagePickerStateChanged
-	}
 	decoder := json.NewDecoder(f)
 	if err := decoder.Decode(&e); err != nil {
 		return e, errors.New("could not read image history record")
