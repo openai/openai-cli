@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"unsafe"
 
 	"github.com/openai/openai-cli/internal/windowsfile"
@@ -28,12 +29,33 @@ func Mkdir(parent *os.Root, name string) error {
 	return dir.Close()
 }
 
+var queryVolumeInformation = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtQueryVolumeInformationFile")
+
+// Ask only for FileFsAttributeInformation, which SMB supports. Query the
+// same handle as the security descriptor, even for mapped drives and DFS.
+func hasPersistentACLs(handle windows.Handle) bool {
+	if queryVolumeInformation.Find() != nil {
+		return false
+	}
+	const fileFsAttributeInformation = 5
+	// FILE_FS_ATTRIBUTE_INFORMATION has a variable-length UTF-16 name.
+	var info struct {
+		attributes, maxComponentLength, nameLength uint32
+		name                                       [256]uint16
+	}
+	var io windows.IO_STATUS_BLOCK
+	status, _, _ := queryVolumeInformation.Call(uintptr(handle), uintptr(unsafe.Pointer(&io)),
+		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), fileFsAttributeInformation)
+	return windows.NTStatus(status) == windows.STATUS_SUCCESS && io.Information >= unsafe.Offsetof(info.name) &&
+		info.attributes&windows.FILE_PERSISTENT_ACLS != 0
+}
+
 // Check accepts an existing private store even if its trusted grants were
 // inherited. New objects always get a protected DACL at creation.
 func Check(file *os.File) error {
+	defer runtime.KeepAlive(file)
 	handle := windows.Handle(file.Fd())
-	var flags uint32
-	if err := windows.GetVolumeInformationByHandle(handle, nil, 0, nil, nil, &flags, nil, 0); err != nil || flags&windows.FILE_PERSISTENT_ACLS == 0 {
+	if !hasPersistentACLs(handle) {
 		return errPermissions
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
