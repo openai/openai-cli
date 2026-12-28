@@ -6,12 +6,13 @@ import (
 	"errors"
 	"os"
 
+	"github.com/openai/openai-cli/internal/privatefile"
 	"github.com/openai/openai-cli/internal/windowsfile"
 )
 
 // CreatePrivateDownloadFile exclusively creates private download staging inside root.
 func CreatePrivateDownloadFile(root *os.Root, name string) (*os.File, error) {
-	file, err := windowsfile.CreatePrivate(root, name)
+	file, err := privatefile.Create(root, name)
 	switch {
 	case errors.Is(err, windowsfile.ErrInvalidName):
 		return nil, errors.New("download staging requires a local filename")

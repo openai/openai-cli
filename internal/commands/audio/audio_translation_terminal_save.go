@@ -11,6 +11,7 @@ import (
 	"time"
 
 	clioutput "github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 // Each explicit Save creates a private, unique directory. Repeated recordings
@@ -34,18 +35,13 @@ func saveTerminalTranslation(ctx context.Context, result terminalTranslationResu
 	if err = os.MkdirAll(parent, 0700); err != nil {
 		return "", err
 	}
-	directory, err := terminalTranslationDirectory(parent, "translation-"+time.Now().Format("20060102-150405")+"-")
+	directory, root, err := privatefile.TempDir(parent, "translation-"+time.Now().Format("20060102-150405")+"-")
 	if err != nil {
 		return "", err
 	}
-	identity, err := os.Lstat(directory)
+	identity, err := root.Stat(".")
 	if err != nil {
-		return "", err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		_ = os.Remove(directory)
-		return "", err
+		return "", errors.Join(err, root.Close())
 	}
 	owned := map[string]os.FileInfo{}
 	defer func() {

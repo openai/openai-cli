@@ -5,11 +5,13 @@ package output
 import (
 	"os"
 	"syscall"
+
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 // CreatePrivateDownloadFile exclusively creates private download staging inside root.
 func CreatePrivateDownloadFile(root *os.Root, name string) (*os.File, error) {
-	return root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	return privatefile.Create(root, name)
 }
 
 // OpenDownloadDestination opens an existing output without following its final

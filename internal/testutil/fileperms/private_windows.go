@@ -58,3 +58,38 @@ func AssertPrivate(t *testing.T, file *os.File) {
 		t.Fatal("download is missing an intended access grant")
 	}
 }
+
+// GrantRead models a shared cache or an exposed pre-existing entry.
+func GrantRead(t *testing.T, path string, inherit bool) {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	flags := ""
+	if inherit {
+		flags = "OICI"
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;" + flags + ";FR;;;WD)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// AssertPrivatePath inspects a newly published object through its handle.
+func AssertPrivatePath(t *testing.T, path string) {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	AssertPrivate(t, file)
+}

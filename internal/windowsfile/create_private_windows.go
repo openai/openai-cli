@@ -23,25 +23,22 @@ var (
 // The protected DACL grants full access to the current user, SYSTEM, and Administrators.
 // Set it at creation: later changes cannot revoke access through existing handles.
 func CreatePrivate(root *os.Root, name string) (*os.File, error) {
-	return createPrivate(root, name, 0, 0)
+	return createPrivate(root, name, 0, windows.FILE_NON_DIRECTORY_FILE)
 }
 
 // CreateTemporary creates a private file that Windows removes when its last handle closes.
 func CreateTemporary(root *os.Root, name string) (*os.File, error) {
-	return createPrivate(root, name, windows.DELETE, windows.FILE_DELETE_ON_CLOSE)
+	return createPrivate(root, name, windows.DELETE, windows.FILE_NON_DIRECTORY_FILE|windows.FILE_DELETE_ON_CLOSE)
 }
 
-func createPrivate(root *os.Root, name string, extraAccess, extraOptions uint32) (*os.File, error) {
+// CreatePrivateDirectoryAt creates a private directory relative to a pinned parent.
+func CreatePrivateDirectoryAt(root *os.Root, name string) (*os.File, error) {
+	return createPrivate(root, name, 0, windows.FILE_DIRECTORY_FILE)
+}
+
+func createPrivate(root *os.Root, name string, extraAccess, options uint32) (*os.File, error) {
 	if !filepath.IsLocal(name) || filepath.Base(name) != name {
 		return nil, ErrInvalidName
-	}
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return nil, ErrOwner
-	}
-	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.User.Sid.String() + ")(A;;FA;;;SY)(A;;FA;;;BA)")
-	if err != nil {
-		return nil, ErrPermissions
 	}
 	objectName, err := windows.NewNTUnicodeString(name)
 	if err != nil {
@@ -52,37 +49,28 @@ func createPrivate(root *os.Root, name string, extraAccess, extraOptions uint32)
 		return nil, err
 	}
 	defer directory.Close()
-	attributes := windows.OBJECT_ATTRIBUTES{
+	return createObject(name, windows.OBJECT_ATTRIBUTES{
 		RootDirectory: windows.Handle(directory.Fd()), ObjectName: objectName,
-		Attributes: windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE, SecurityDescriptor: descriptor,
-	}
-	attributes.Length = uint32(unsafe.Sizeof(attributes))
-	var handle windows.Handle
-	err = windows.NtCreateFile(&handle, windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE|extraAccess, &attributes, &windows.IO_STATUS_BLOCK{}, nil,
-		windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_CREATE,
-		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT|extraOptions, 0, 0)
-	if err != nil {
-		if status, ok := err.(windows.NTStatus); ok {
-			err = status.Errno()
-		}
-		return nil, &os.PathError{Op: "open", Path: name, Err: err}
-	}
-	return os.NewFile(uintptr(handle), name), nil
+		Attributes: windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE,
+	}, extraAccess, options)
 }
 
 var freeUnicodeString = windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlFreeUnicodeString")
 
 // CreatePrivateDirectory creates path with a protected, inheritable private DACL.
-// It preserves parent traversal without requiring permission to list the parent.
 func CreatePrivateDirectory(path string) (*os.File, error) {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return nil, ErrOwner
+	return createPath(path, windows.FILE_DIRECTORY_FILE)
+}
+
+// CreatePrivatePath creates a new file without requiring list access to the parent.
+func CreatePrivatePath(path string) (*os.File, error) {
+	if !filepath.IsLocal(filepath.Base(path)) {
+		return nil, ErrInvalidName
 	}
-	descriptor, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
-	if err != nil {
-		return nil, ErrPermissions
-	}
+	return createPath(path, windows.FILE_NON_DIRECTORY_FILE)
+}
+
+func createPath(path string, options uint32) (*os.File, error) {
 	dosName, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -96,19 +84,40 @@ func CreatePrivateDirectory(path string) (*os.File, error) {
 		return nil, err
 	}
 	defer freeUnicodeString.Call(uintptr(unsafe.Pointer(&objectName)))
-	attributes := windows.OBJECT_ATTRIBUTES{
-		ObjectName: &objectName, Attributes: windows.OBJ_CASE_INSENSITIVE, SecurityDescriptor: descriptor,
+	return createObject(path, windows.OBJECT_ATTRIBUTES{
+		ObjectName: &objectName, Attributes: windows.OBJ_CASE_INSENSITIVE,
+	}, 0, options)
+}
+
+func createObject(name string, attributes windows.OBJECT_ATTRIBUTES, extraAccess, options uint32) (*os.File, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, ErrOwner
+	}
+	op := "open"
+	access := uint32(windows.FILE_GENERIC_READ|windows.FILE_GENERIC_WRITE) | extraAccess
+	flags := uint32(windows.FILE_ATTRIBUTE_NORMAL)
+	grants := "D:P(A;;FA;;;" + user.User.Sid.String() + ")(A;;FA;;;SY)(A;;FA;;;BA)"
+	if options&windows.FILE_DIRECTORY_FILE != 0 {
+		op = "mkdir"
+		access = windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
+		flags = windows.FILE_ATTRIBUTE_DIRECTORY
+		grants = "D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	}
+	attributes.SecurityDescriptor, err = windows.SecurityDescriptorFromString(grants)
+	if err != nil {
+		return nil, ErrPermissions
 	}
 	attributes.Length = uint32(unsafe.Sizeof(attributes))
 	var handle windows.Handle
-	err = windows.NtCreateFile(&handle, windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.SYNCHRONIZE, &attributes, &windows.IO_STATUS_BLOCK{}, nil,
-		windows.FILE_ATTRIBUTE_DIRECTORY, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_CREATE,
-		windows.FILE_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	err = windows.NtCreateFile(&handle, access, &attributes, &windows.IO_STATUS_BLOCK{}, nil,
+		flags, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_CREATE,
+		options|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
 	if err != nil {
 		if status, ok := err.(windows.NTStatus); ok {
 			err = status.Errno()
 		}
-		return nil, &os.PathError{Op: "mkdir", Path: path, Err: err}
+		return nil, &os.PathError{Op: op, Path: name, Err: err}
 	}
-	return os.NewFile(uintptr(handle), path), nil
+	return os.NewFile(uintptr(handle), name), nil
 }

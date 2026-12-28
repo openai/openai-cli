@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 // The allocator and preflight share a bound so every numbered filename fits
@@ -74,13 +76,26 @@ func CheckName(ctx context.Context, directory, normalizedName string) error {
 	// limits, including its encoding and full-path rules. An existing probe
 	// already proves the name fits; never modify it or add a second suffix.
 	path := filepath.Join(directory, normalizedName+"-"+strconv.FormatInt(maxImageSequence, 10)+".jpeg")
-	probe, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	// Windows reports EISDIR when the existing probe is a directory.
-	if errors.Is(err, os.ErrExist) || errors.Is(err, syscall.EISDIR) {
+	probe, err := privatefile.CreatePath(path)
+	if imageNameOccupied(path, err) {
 		return ctx.Err()
 	}
 	if err != nil {
 		return fmt.Errorf("cannot use this image name in the output folder; try a shorter name or another folder: %w", err)
 	}
 	return errors.Join(removeProbe(probe), ctx.Err())
+}
+
+// Keep preflight and allocation in agreement. A native Windows create can
+// report access denied for a directory instead of EISDIR. Only a confirmed
+// directory counts as a collision in that case. Never follow a symlink.
+func imageNameOccupied(path string, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrExist) || errors.Is(err, syscall.EISDIR) {
+		return true
+	}
+	info, statErr := os.Lstat(path)
+	return statErr == nil && info.IsDir()
 }

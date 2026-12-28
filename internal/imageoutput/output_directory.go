@@ -1,11 +1,14 @@
 package imageoutput
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 // ResolveDirectory returns an absolute, writable output directory. It creates
@@ -42,7 +45,7 @@ func ResolveDirectory(requested string) (string, error) {
 		return "", fmt.Errorf("image output path is not a directory: %q", directory)
 	}
 	// A real write handles ACLs and read-only filesystems, unlike mode bits.
-	probe, err := os.CreateTemp(directory, ".gpt-image-write-check-*")
+	probe, err := privatefile.CreatePath(filepath.Join(directory, ".gpt-image-write-check-"+rand.Text()))
 	if err != nil {
 		return "", imagePathError("image output directory is not writable", directory, err)
 	}

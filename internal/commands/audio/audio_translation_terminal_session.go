@@ -16,6 +16,7 @@ import (
 	"github.com/openai/openai-cli/internal/audiolive"
 	"github.com/openai/openai-cli/internal/audiomedia"
 	clioutput "github.com/openai/openai-cli/internal/output"
+	"github.com/openai/openai-cli/internal/privatefile"
 )
 
 type terminalTranslationOptions struct {
@@ -85,16 +86,11 @@ type terminalTranslationStage struct {
 }
 
 func newTerminalTranslationStage() (*terminalTranslationStage, error) {
-	directory, err := terminalTranslationDirectory("", "openai-translation-")
+	directory, root, err := privatefile.TempDir("", "openai-translation-")
 	if err != nil {
 		return nil, err
 	}
-	s := &terminalTranslationStage{directory: directory}
-	s.root, err = os.OpenRoot(directory)
-	if err != nil {
-		_ = os.Remove(directory)
-		return nil, err
-	}
+	s := &terminalTranslationStage{directory: directory, root: root}
 	for _, name := range []string{"translation.pcm", "original.txt", "translation.txt", "input-fragments"} {
 		file, err := clioutput.CreatePrivateDownloadFile(s.root, name)
 		if err != nil {
