@@ -1,9 +1,9 @@
-name: Link matching internal Go SDK
+name: Link approved internal Go SDK
 description: Consume credential-free Go source prepared by the trusted workflow
 runs:
   using: composite
   steps:
-    - name: Link matching Go source
+    - name: Link approved Go source
       if: >-
         github.repository == 'openai/openai-cli-internal' &&
         github.repository_id == '1253662577' &&

@@ -1,10 +1,11 @@
-"""Fetch private Go source in trusted CI; consume it in ordinary PR jobs.
+"""Fetch approved Go exports in trusted CI; consume it in ordinary PR jobs.
 
 The producer never extracts or executes either candidate. Only the consumer
 runs Go, and it runs without the App credential or credential environment.
 """
 
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -24,6 +25,9 @@ import zipfile
 REPOSITORY = "openai/openai-cli-internal"
 REPOSITORY_ID = 1253662577
 GO_REPOSITORY = "openai/openai-go-internal"
+GO_REPOSITORY_ID = 1253662992
+EXPORT_BRANCH = "cli-sdk-exports"
+EXPORT_AUDIENCE = "all-cli-artifact-readers-and-untrusted-pr-code"
 MODULE = "github.com/openai/openai-go/v4"
 WORKFLOW = ".github/workflows/sdk-cross-link.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -79,8 +83,8 @@ def identity(event):
             pr["base"]["repo"]["id"] != REPOSITORY_ID or pr["base"]["ref"] != "main"):
         raise RuntimeError("Cross-linking is limited to same-repository internal PRs into main")
     head = pr["head"]["sha"]
-    if not SHA.fullmatch(head):
-        raise RuntimeError("Invalid CLI commit")
+    if type(event["number"]) is not int or event["number"] < 1 or not SHA.fullmatch(head):
+        raise RuntimeError("Invalid CLI PR or commit")
     return {"repository_id": REPOSITORY_ID, "pr": event["number"],
             "head_sha": head, "branch": pr["head"]["ref"],
             "updated_at": pr["updated_at"]}
@@ -90,38 +94,87 @@ def artifact_name(context):
     # Both pull_request and pull_request_target receive the same PR payload.
     # Reopening a PR produces a new identity; a rerun reuses the same snapshot.
     digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
-    return "go-sdk-" + digest
+    # Never select a snapshot from the former branch-based producer.
+    return "go-sdk-v2-" + digest
 
 
-def produce(event, cli, sdk, destination, run_id, attempt):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise RuntimeError("Duplicate Go export field")
+    return fields
+
+
+def approved_export(sdk, context, author_id, ruleset_id):
+    """Read grants only from the private SDK owners' restricted branch."""
+    if not re.fullmatch(r"[1-9][0-9]*", ruleset_id):
+        raise RuntimeError("Invalid Go export ruleset ID")
+    root = f"repos/{GO_REPOSITORY}"
+    repo = sdk.get(root)
+    if (repo["id"] != GO_REPOSITORY_ID or repo["full_name"] != GO_REPOSITORY or
+            repo["private"] is not True):
+        raise RuntimeError("Unexpected Go repository")
+    # The branch's protected flag alone can mean just a required status
+    # check. Require the SDK-owned ruleset provisioned for this purpose.
+    policy = sdk.get(f"{root}/rulesets/{ruleset_id}")
+    ref = f"refs/heads/{EXPORT_BRANCH}"
+    if (policy["id"] != int(ruleset_id) or policy["source_type"] != "Repository" or
+            policy["source"] != GO_REPOSITORY or policy["target"] != "branch" or
+            policy["enforcement"] != "active" or
+            policy["conditions"] != {"ref_name": {"include": [ref], "exclude": []}} or
+            not {"creation", "update", "deletion"} <= {rule["type"] for rule in policy["rules"]}):
+        raise RuntimeError("Expected SDK owner restrictions on Go exports")
+    branch = sdk.get(f"{root}/branches/{EXPORT_BRANCH}")
+    revision = branch["commit"]["sha"]
+    if (branch["name"] != EXPORT_BRANCH or branch["protected"] is not True or
+            not SHA.fullmatch(revision)):
+        raise RuntimeError("Expected protected Go export branch")
+
+    # Neither the approval location nor the archive ref uses the CLI branch.
+    path = f".github/cli-sdk-exports/{context['pr']}/{context['head_sha']}.json"
+    try:
+        entry = sdk.get(f"{root}/contents/{path}?ref={revision}")
+    except APIError as error:
+        if error.status == 404:
+            return None
+        raise
+    if entry["type"] != "file" or entry["path"] != path or entry["encoding"] != "base64":
+        raise RuntimeError("Unexpected Go export record")
+    raw = base64.b64decode("".join(entry["content"].split()), validate=True)
+    grant = json.loads(raw, object_pairs_hook=unique_fields)
+    expected = {"schema": 1, "cli_repository_id": REPOSITORY_ID, "cli_pr": context["pr"],
+                "cli_head_sha": context["head_sha"], "cli_author_id": author_id,
+                "sdk_repository_id": GO_REPOSITORY_ID, "audience": EXPORT_AUDIENCE}
+    if (not isinstance(grant, dict) or set(grant) != expected.keys() | {"sdk_pr", "sdk_sha", "archive_sha256"} or
+            any(type(grant[k]) is not type(v) or grant[k] != v for k, v in expected.items()) or
+            type(grant["sdk_pr"]) is not int or grant["sdk_pr"] < 1 or
+            not SHA.fullmatch(grant["sdk_sha"]) or not re.fullmatch(r"[0-9a-f]{64}", grant["archive_sha256"])):
+        raise RuntimeError("Invalid Go export authorization")
+    return grant
+
+
+def produce(event, cli, sdk, destination, run_id, attempt, ruleset_id=""):
     context = identity(event)
     current = cli.get(f"repos/{REPOSITORY}/pulls/{context['pr']}")
-    if (current["state"] != "open" or current["head"]["sha"] != context["head_sha"] or
-            current["head"]["ref"] != context["branch"] or
+    author_id = current["user"]["id"]
+    if (current["state"] != "open" or current["number"] != context["pr"] or
+            type(author_id) is not int or author_id < 1 or author_id != event["pull_request"]["user"]["id"] or
+            current["head"]["sha"] != context["head_sha"] or current["head"]["ref"] != context["branch"] or
             current["head"]["repo"]["id"] != REPOSITORY_ID or
-            current["base"]["ref"] != "main"):
+            current["base"]["repo"]["id"] != REPOSITORY_ID or current["base"]["ref"] != "main"):
         raise RuntimeError("PR changed before the Go source could be prepared")
-    # Establish repository access before interpreting a missing ref as fallback.
-    sdk.get(f"repos/{GO_REPOSITORY}")
-    branch = urllib.parse.quote(context["branch"], safe="")
-    manifest = {"schema": 1, "context": context, "run_id": run_id,
-                "run_attempt": attempt, "go_repository": GO_REPOSITORY}
-    try:
-        ref = sdk.get(f"repos/{GO_REPOSITORY}/git/ref/heads/{branch}")
-    except APIError as error:
-        if error.status != 404:
-            raise
-        manifest["mode"] = "released"
-    else:
-        sha = ref["object"]["sha"]
-        if ref["ref"] != "refs/heads/" + context["branch"] or not SHA.fullmatch(sha):
-            raise RuntimeError("Unexpected Go branch response")
+    grant = approved_export(sdk, context, author_id, ruleset_id) if ruleset_id else None
+    manifest = {"schema": 2, "context": context, "run_id": run_id, "run_attempt": attempt,
+                "go_repository": GO_REPOSITORY, "mode": "released"}
+    # A released-only run must never upload leftovers from an earlier attempt.
+    destination.mkdir(parents=True, exist_ok=False)
+    if grant is not None:
+        sha = grant["sdk_sha"]
         archive = sdk.get(f"repos/{GO_REPOSITORY}/tarball/{sha}", binary=True)
-        destination.mkdir(parents=True, exist_ok=True)
+        if hashlib.sha256(archive).hexdigest() != grant["archive_sha256"]:
+            raise RuntimeError("Go archive differs from the authorized export")
         (destination / "sdk.tar.gz").write_bytes(archive)
-        manifest.update(mode="linked", go_sha=sha,
-                        archive_sha256=hashlib.sha256(archive).hexdigest())
-    destination.mkdir(parents=True, exist_ok=True)
+        manifest.update(mode="linked", go_sha=sha, archive_sha256=grant["archive_sha256"])
     (destination / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return artifact_name(context)
 
@@ -162,7 +215,10 @@ def unpack_artifact(data, context, run_id):
                 {"manifest.json"}, {"manifest.json", "sdk.tar.gz"}):
             raise RuntimeError("Unexpected Go source artifact files")
         manifest = json.loads(artifact.read("manifest.json"))
-        if (manifest["schema"] != 1 or manifest["context"] != context or
+        # During rollout a PR can still receive a manifest from main's prior
+        # producer. Only source-free release manifests are backwards compatible.
+        legacy_release = manifest["schema"] == 1 and manifest["mode"] == "released"
+        if ((manifest["schema"] != 2 and not legacy_release) or manifest["context"] != context or
                 manifest["run_id"] != run_id or manifest["go_repository"] != GO_REPOSITORY):
             raise RuntimeError("Go source artifact does not match this PR event")
         if manifest["mode"] == "released" and names == ["manifest.json"]:
@@ -232,10 +288,11 @@ def main():
             raise RuntimeError("Producer must run from main")
         run_id = int(os.environ["GITHUB_RUN_ID"])
         reused = existing_snapshot(api, context, run_id)
+        ruleset_id = os.environ.get("SDK_EXPORT_RULESET_ID", "")
         name = artifact_name(context) if reused else produce(
-            event, api, GitHub(os.environ.get("SDK_TOKEN")),
+            event, api, GitHub(os.environ.get("SDK_TOKEN")) if ruleset_id else None,
             Path(os.environ["RUNNER_TEMP"]) / "go-sdk-artifact",
-            run_id, int(os.environ["GITHUB_RUN_ATTEMPT"]))
+            run_id, int(os.environ["GITHUB_RUN_ATTEMPT"]), ruleset_id)
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             output.write(f"artifact-name={name}\n")
             output.write(f"upload={'false' if reused else 'true'}\n")
@@ -245,7 +302,7 @@ def main():
         run_id = json.loads(artifact.read("manifest.json"))["run_id"]
     manifest, archive = unpack_artifact(data, context, run_id)
     if archive is None:
-        summary = "No matching Go SDK branch; using the committed released dependency."
+        summary = "No approved Go SDK export; using the committed released dependency."
     else:
         source = Path(tempfile.mkdtemp(prefix="go-sdk-", dir=os.environ["RUNNER_TEMP"]))
         extract_source(archive, source)

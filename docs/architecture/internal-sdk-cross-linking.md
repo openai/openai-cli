@@ -1,17 +1,16 @@
 # Internal Go SDK cross-linking
 
-Same-repository pull requests into `main` in `openai/openai-cli-internal`
-automatically use the same-named branch of `openai/openai-go-internal` when it
-exists. Publish the Go branch before opening or updating the CLI pull request.
-For example, both repositories can use `apcha/my-feature` to validate an
-API that is not yet available in a released Go SDK.
+CLI checks use the released Go SDK pinned in `go.mod` by default. For a
+same-repository pull request into `main` in `openai/openai-cli-internal`,
+SDK maintainers can approve an export of a specific Go commit for that PR
+and CLI head. Each new head needs its own approval. For development with
+your own checkout, see [Linking a local Go SDK](../../CONTRIBUTING.md#linking-a-local-go-sdk).
 
-The `Prepare Go SDK` workflow runs trusted tooling from `main`. Its isolated
-fetch job uses the main-only `sdk-cross-link` environment and requests a
-short-lived App token restricted to reading the Go repository. It downloads
-source without executing either feature branch, then shares a source artifact
-with ordinary PR checks. The artifact identifies the PR event, CLI commit, and
-resolved Go commit.
+The `Prepare Go SDK` workflow runs trusted tooling from `main`. With exports
+disabled it produces a release manifest without requesting an SDK token.
+When enabled, it uses a short-lived read-only App token to verify the SDK
+approval and download the approved revision. It checks the archive digest
+before staging source. Neither candidate executes in this job.
 
 A separate preparation job checks out the CLI as data, downloads the verified
 SDK artifact, and packages both for its workflow run. It executes only reviewed
@@ -19,9 +18,8 @@ workflow instructions and SDK download tooling from `main`, never a candidate
 script or local action. Its repository token cannot read the Go repository.
 Build, test, help, and CodeQL analysis jobs have `permissions: {}`: they restore
 these fixed inputs through same-run artifact access, without a repository-read
-token or App credential. Their job
-summaries show the selected Go commit, and their local module replacements are
-never committed.
+token or App credential. Their job summaries show the selected Go commit or
+the released dependency. Local module replacements are never committed.
 
 Cross-linking applies to CI, help compatibility, and Go CodeQL analysis.
 CodeQL analyzes candidate code without repository permissions and stages SARIF
@@ -54,28 +52,12 @@ not attest that candidate-produced SARIF faithfully represents the analysis:
 candidate builds can influence their own reports. Protecting report integrity
 against malicious build code requires a separate analysis design.
 
-If the Go branch does not exist, checks explicitly use the committed released
-dependency. Authentication and download failures do not fall back. If checks
-time out waiting for source, inspect `Prepare Go SDK` first. Public and fork
-pull requests, main pushes, merge queues, and releases keep their existing
-dependency behavior.
+If there is no approval for the current PR and head, checks use the released
+dependency. Invalid approvals, authentication failures and checksum mismatches
+fail preparation. If checks time out waiting for source, inspect
+`Prepare Go SDK` first. Public and fork PRs, main pushes, merge queues and
+releases keep their existing dependency behavior.
 
-Only snapshots from successful producer attempts are reused. A later failed
-rerun does not invalidate an earlier successful snapshot; a producer rerun
-replaces an artifact whose original attempt failed after uploading it.
-
-Rerunning consumer checks reuses the snapshot for that PR event while its
-artifact remains available (seven days). To select an updated Go branch,
-recover from an expired artifact, or publish a Go branch that was initially
-missing, update the CLI branch or close and reopen its PR. A Go-only push does
-not automatically rerun CLI checks. The trusted workflow must first be merged
-into `main` before its credential flow can be tested on an internal PR.
-
-## Rollout order
-
-Land the trusted producer first, and wait for public `main` to mirror into
-internal `main` before enabling the consumer action in a follow-up PR.
-`pull_request_target` can only prepare artifacts once its workflow exists on
-internal `main`; enabling consumers in the first internal PR would leave them
-waiting for an artifact that cannot yet be created. The producer-only stage
-leaves existing build and test jobs unchanged.
+Reruns reuse the successful snapshot for the same event for up to seven days.
+A later failed attempt does not invalidate an earlier successful one. Reopen
+the PR to pick up a new approval or recover from an expired snapshot.
