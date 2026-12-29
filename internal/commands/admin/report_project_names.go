@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"mime"
 	"net/http"
 	"os"
@@ -29,7 +30,7 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 	secrets := request.ConfiguredCredentials(cmd.Root(), os.LookupEnv)
 	names := make(map[string]string)
 	counts := make(map[string]int)
-	_, gap := collectAuditIDs(ctx, "", auditResourceID, func(after string) (*pagination.ConversationCursorPage[openai.Project], error) {
+	listed, gap := collectAuditIDs(ctx, "", auditResourceID, func(after string) (*pagination.ConversationCursorPage[openai.Project], error) {
 		query := openai.AdminOrganizationProjectListParams{Limit: openai.Int(100), IncludeArchived: openai.Bool(true)}
 		if after != "" {
 			query.After = openai.String(after)
@@ -68,21 +69,29 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 			return p.ID, false
 		}
 		name := strings.TrimSpace(label.Str)
-		if ids[p.ID] && projectSetupField(label.Str) && !containsConfiguredAdminCredential(name, secrets) {
-			names[p.ID] = name
+		if projectSetupField(label.Str) && !containsConfiguredAdminCredential(name, secrets) {
+			// A namesake may be archived or have no activity in this period.
 			counts[name]++
+			if ids[p.ID] {
+				names[p.ID] = name
+			}
 		}
 		return p.ID, p.JSON.ID.Valid()
 	})
 	if gap != nil || ctx.Err() != nil {
 		return nil
 	}
+	// A literal name can match an ID or a label used in another period.
+	knownIDs := maps.Clone(ids)
+	for _, id := range listed {
+		knownIDs[id] = true
+	}
 	for id, name := range names {
 		// A literal name like "Sales (proj_a)" can otherwise impersonate
 		// the disambiguated label for a second project called "Sales".
 		suffix := strings.LastIndex(name, " (")
-		hasID := suffix >= 0 && strings.HasSuffix(name, ")") && ids[name[suffix+2:len(name)-1]]
-		if counts[name] > 1 || ids[name] || hasID {
+		hasID := suffix >= 0 && strings.HasSuffix(name, ")") && knownIDs[name[suffix+2:len(name)-1]]
+		if counts[name] > 1 || knownIDs[name] || hasID {
 			names[id] = name + " (" + id + ")"
 		}
 	}
