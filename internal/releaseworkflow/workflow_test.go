@@ -163,9 +163,10 @@ func TestSDKSourcePreparationIsIsolatedFromPRCode(t *testing.T) {
 	if token.If != "vars.CLI_SDK_EXPORT_RULESET_ID != ''" ||
 		token.Uses != "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" || !reflect.DeepEqual(token.With, map[string]any{
 		"client-id": "${{ vars.CLI_SDK_EXPORT_APP_CLIENT_ID }}", "private-key": "${{ secrets.CLI_SDK_EXPORT_APP_PRIVATE_KEY }}",
-		"owner": "openai", "repositories": "openai-go-internal", "permission-contents": "read",
+		"owner": "openai", "repositories": "openai-go-internal",
+		"permission-contents": "read", "permission-metadata": "read",
 	}) {
-		t.Fatalf("SDK preparation App token must be restricted to reading the Go repository: %#v", token)
+		t.Fatalf("SDK preparation App token must be restricted to Go repository contents and metadata reads: %#v", token)
 	}
 	sourceIndex, source := requireStep(t, job, "Prepare approved Go export without executing it")
 	_, upload := requireStep(t, job, "Share approved inputs with ordinary PR checks")

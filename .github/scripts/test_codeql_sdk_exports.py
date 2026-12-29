@@ -76,7 +76,7 @@ class ExportTest(unittest.TestCase):
                         content=base64.encodebytes(data.encode()).decode())
         if route == f"{self.root}/tarball/{'c' * 40}" and binary:
             return self.archive
-        self.fail(f"Unexpected SDK request: {route}")
+        raise AssertionError(f"Unexpected SDK request: {route}")
 
     def produce(self):
         self.calls.clear()
@@ -99,16 +99,21 @@ class ExportTest(unittest.TestCase):
         self.assertEqual([p.name for p in self.out.iterdir()], ["manifest.json"])
         self.assertEqual(json.loads((self.out / "manifest.json").read_bytes())["mode"], "released")
 
-    def test_missing_ruleset_or_branch_is_not_a_missing_grant(self):
-        for suffix in ["/rulesets/902", "/branches/cli-sdk-exports"]:
-            with self.subTest(suffix=suffix):
-                def missing(route, binary=False):
+    def test_unavailable_ruleset_or_branch_is_not_a_missing_grant(self):
+        for suffix, status in [("/rulesets/902", 403), ("/rulesets/902", 404),
+                               ("/branches/cli-sdk-exports", 404)]:
+            with self.subTest(suffix=suffix, status=status):
+                def unavailable(route, binary=False):
                     if route == self.root + suffix:
-                        raise sdk.APIError(404)
+                        raise sdk.APIError(status)
                     return self.get(route, binary)
 
-                with self.assertRaises(sdk.APIError):
-                    sdk.produce(self.event, self.cli, Mock(get=missing), self.out, 123, 1, "902")
+                api = Mock()
+                api.get.side_effect = unavailable
+                with self.assertRaises(sdk.APIError) as error:
+                    sdk.produce(self.event, self.cli, api, self.out, 123, 1, "902")
+                self.assertEqual(error.exception.status, status)
+                api.get.assert_called_with(self.root + suffix)
                 self.assertFalse(self.out.exists())
 
     def test_protection_must_restrict_creation_update_and_deletion(self):

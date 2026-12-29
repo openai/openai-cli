@@ -45,6 +45,8 @@ jobs:
           owner: openai
           repositories: openai-go-internal
           permission-contents: read
+          # Read the repository ruleset used to validate SDK approvals.
+          permission-metadata: read
 
       - name: Prepare approved Go export without executing it
         id: source
