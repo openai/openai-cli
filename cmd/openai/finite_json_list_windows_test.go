@@ -28,7 +28,7 @@ func setFiniteJSONListOutputProcess(child *exec.Cmd) {
 	child.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 }
 
-func TestMainDispatchFiniteJSONListWindowsClosedConsumerMatchesPreservedOutput(t *testing.T) {
+func TestMainDispatchFiniteJSONListClosedConsumerPreservesFailure(t *testing.T) {
 	// The preserved raw-output path buffers a screen before writing. Exceed its
 	// 37-line fallback with one object so both paths can reach the same gate.
 	fields := make(map[string]any, 64)
@@ -43,16 +43,10 @@ func TestMainDispatchFiniteJSONListWindowsClosedConsumerMatchesPreservedOutput(t
 	firstPage := fmt.Sprintf(`{"object":"list","data":[%s],"has_more":true,"last_id":"file_a"}`, firstJSON)
 	secondPage := fmt.Sprintf(`{"object":"list","data":[{"id":"file_b","object":"file","padding":%q}],"has_more":true,"last_id":"file_b"}`, strings.Repeat("x", 16384))
 	const apiMessage = "synthetic later page failure"
-	const localMessage = "A local file could not be read or written. Check your file arguments and permissions."
-	type result struct {
-		code       int
-		diagnostic map[string]any
-	}
 	for _, upstreamFailure := range []bool{false, true} {
 		t.Run(fmt.Sprintf("upstream_failure=%t", upstreamFailure), func(t *testing.T) {
-			var results [2]result
-			for index, rawOutput := range []bool{false, true} {
-				if !t.Run(fmt.Sprintf("raw_output=%t", rawOutput), func(t *testing.T) {
+			for _, rawOutput := range []bool{false, true} {
+				t.Run(fmt.Sprintf("raw_output=%t", rawOutput), func(t *testing.T) {
 					var requests atomic.Int32
 					requested, release := make(chan struct{}), make(chan struct{})
 					var releaseOnce sync.Once
@@ -197,31 +191,21 @@ func TestMainDispatchFiniteJSONListWindowsClosedConsumerMatchesPreservedOutput(t
 					if requests.Load() != 2 {
 						t.Fatalf("closed consumer made %d requests, want exactly 2", requests.Load())
 					}
-					got := result{code: code}
-					if code == 0 {
-						if upstreamFailure || stderr.Len() != 0 {
-							t.Fatalf("unexpected successful exit: upstream=%t stderr=%q", upstreamFailure, stderr.String())
+					if !upstreamFailure {
+						if code != 0 || stderr.Len() != 0 {
+							t.Fatalf("closed stdout alone should stop quietly: code=%d stderr=%q", code, stderr.String())
 						}
-					} else {
-						if err := json.Unmarshal(stderr.Bytes(), &got.diagnostic); err != nil {
-							t.Fatalf("invalid complete diagnostic: %q error=%v", stderr.String(), err)
-						}
-						want := map[string]any{"message": localMessage}
-						if upstreamFailure {
-							want = map[string]any{"message": apiMessage, "type": "invalid_request_error"}
-						}
-						if !reflect.DeepEqual(got.diagnostic, want) {
-							t.Fatalf("unexpected diagnostic: got=%#v want=%#v", got.diagnostic, want)
-						}
+						return
 					}
-					results[index] = got
-					t.Logf("Windows closed consumer: raw_output=%t upstream_failure=%t exit=%d requests=2", rawOutput, upstreamFailure, code)
-				}) {
-					return
-				}
-			}
-			if !reflect.DeepEqual(results[0], results[1]) {
-				t.Fatalf("finite JSON changed preserved output behavior: finite=%+v raw=%+v", results[0], results[1])
+					var diagnostic map[string]any
+					if err := json.Unmarshal(stderr.Bytes(), &diagnostic); err != nil {
+						t.Fatalf("invalid complete diagnostic: %q error=%v", stderr.String(), err)
+					}
+					want := map[string]any{"message": apiMessage, "type": "invalid_request_error"}
+					if code != 1 || !reflect.DeepEqual(diagnostic, want) {
+						t.Fatalf("closed stdout hid the page failure: code=%d got=%#v want=%#v", code, diagnostic, want)
+					}
+				})
 			}
 		})
 	}
