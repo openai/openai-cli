@@ -17,7 +17,7 @@ RESPONSES = DOCS + "guides/model-selection.md"
 SPEECH = DOCS + "guides/text-to-speech.md"
 IMAGE = DOCS + "guides/image-generation.md"
 TRANSLATION = DOCS + "guides/realtime-translation.md"
-CAPTIONS = SITE + "cookbook/examples/voice_solutions/realtime_translation_guide.md"
+CAPTIONS = SITE + "cookbook/examples/voice_solutions/realtime_translation_guide/readme.md"
 CAPTION_EVENTS = SITE + "api/reference/resources/realtime/translation-client-events.md"
 DEPRECATIONS = DOCS + "deprecations.md"
 INVENTORY = Path("internal/modeldefaults/defaults.go")
@@ -26,10 +26,10 @@ MODEL_ID = r"[a-z0-9][a-z0-9.-]*"
 # Review changes to model advice even if the source retains an older recommendation.
 REVIEWED_GUIDANCE = {
     RESPONSES: "52444c7fb6d06d31d6e73a64ee2851c48d78eaaeee9cc58c1e70a52522456650",
-    SPEECH: "ad909c091653804093adc9b14acce2c3cecc8c75b42ce14105c4b3b8410713ab",
+    SPEECH: "9916dac08145261fb301507140308688977ec98ef733f6433480bf28e42288fa",
     IMAGE: "33ccc40a4a7f8e318be32f769990ae07c64896064c5b5e6a9f676986d9b89c77",
     TRANSLATION: "72151611b657f702a6fc305a50ce3653ef67cc784907a5fdba01dfd9dd997932",
-    CAPTIONS: "63277ceaeecb302c55041832339562bb79f70820f1d1a87e5fc0e28f136ea2cb",
+    CAPTIONS: "d4d09097b03490100779081de1b17906cae8462d8df5e3a9091cabe56a49a398",
 }
 
 
