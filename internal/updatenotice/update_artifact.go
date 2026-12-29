@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,6 +34,10 @@ func (d *releaseDelivery) prepare(ctx context.Context, cache *noticeCache, selec
 	}
 	defer archive.Close()
 	defer cache.root.Remove("archive")
+	if !safeCacheMember(archive) {
+		response.Body.Close()
+		return "", errCache
+	}
 	written, copyErr := io.Copy(archive, io.LimitReader(contextReader{ctx, response.Body}, selected.Size+1))
 	response.Body.Close()
 	if copyErr != nil || written != selected.Size {
@@ -58,7 +64,12 @@ func (d *releaseDelivery) prepare(ctx context.Context, cache *noticeCache, selec
 	}
 	defer next.Close()
 	defer cache.root.Remove("next.tmp")
-	if err := extractUpdate(ctx, archive, next); err != nil {
+	if !safeCacheMember(next) {
+		return "", errCache
+	}
+	// Derive the preparation receipt directly from the authenticated stream.
+	extracted := sha256.New()
+	if err := extractUpdate(ctx, archive, io.MultiWriter(next, extracted)); err != nil {
 		return "", err
 	}
 	if !binaryIdentity(next, selected.Version, selected.Commit) {
@@ -67,6 +78,9 @@ func (d *releaseDelivery) prepare(ctx context.Context, cache *noticeCache, selec
 	digest, err = fileDigest(ctx, next)
 	if err != nil {
 		return "", err
+	}
+	if digest != hex.EncodeToString(extracted.Sum(nil)) {
+		return "", errUpdate
 	}
 	if err := next.Chmod(0700); err != nil {
 		return "", err
@@ -86,7 +100,7 @@ func (d *releaseDelivery) prepare(ctx context.Context, cache *noticeCache, selec
 	return digest, nil
 }
 
-func extractUpdate(ctx context.Context, archive, next *os.File) error {
+func extractUpdate(ctx context.Context, archive *os.File, next io.Writer) error {
 	info, err := archive.Stat()
 	if err != nil {
 		return err
@@ -194,6 +208,10 @@ func (d *releaseDelivery) authenticate(ctx context.Context, cache *noticeCache, 
 		return err
 	}
 	defer cache.root.Remove(updateBundleName)
+	if !safeCacheMember(bundle) {
+		bundle.Close()
+		return errCache
+	}
 	for _, entry := range response.Attestations {
 		if _, err := bundle.Write(append(entry.Bundle, '\n')); err != nil {
 			bundle.Close()
@@ -203,9 +221,15 @@ func (d *releaseDelivery) authenticate(ctx context.Context, cache *noticeCache, 
 	if err := bundle.Close(); err != nil {
 		return err
 	}
+	if !cache.validLock() || !cache.unchangedState() {
+		return errCache
+	}
 	args := []string{"attestation", "verify", filepath.Join(cache.directory, "archive")}
 	args = append(args, releaseAttestationFlags(filepath.Join(cache.directory, updateBundleName))...)
-	command := d.verifierCommand(ctx, cache.directory, args...)
+	command, err := d.verifierCommand(ctx, cache.directory, args...)
+	if err != nil {
+		return err
+	}
 	var output limitedVerification
 	command.Stdout = &output
 	if err := command.Run(); err != nil {
@@ -236,12 +260,15 @@ func releaseAttestationFlags(bundle string) []string {
 	}
 }
 
-func (d *releaseDelivery) verifierCommand(ctx context.Context, directory string, args ...string) *exec.Cmd {
+func (d *releaseDelivery) verifierCommand(ctx context.Context, directory string, args ...string) (*exec.Cmd, error) {
+	if err := d.pinVerifier(ctx, directory); err != nil {
+		return nil, err
+	}
 	command := exec.CommandContext(ctx, d.verifier, args...)
 	command.Env = append(updateEnvironment(), "GH_CONFIG_DIR="+filepath.Join(directory, "gh-config"), "GH_NO_UPDATE_NOTIFIER=1", "GH_NO_EXTENSION_UPDATE_NOTIFIER=1", "GH_PROMPT_DISABLED=1")
 	command.WaitDelay = time.Second
 	isolateVerifier(command)
-	return command
+	return command, nil
 }
 
 func archiveVerifierStatus() string {
@@ -287,6 +314,7 @@ func (d *releaseDelivery) closeVerifier() {
 	if d.verifierCleanup != nil {
 		d.verifierCleanup()
 		d.verifierCleanup = nil
+		d.verifierSnapshot = nil
 	}
 }
 
@@ -307,7 +335,7 @@ func (d *releaseDelivery) checkVerifier(ctx context.Context, cache *noticeCache)
 
 func (d *releaseDelivery) checkVerifierCapabilities(ctx context.Context, directory string) error {
 	timeout := 2 * time.Second
-	if d.verifierCleanup != nil {
+	if runtime.GOOS == "darwin" {
 		// macOS can inspect a newly cloned or copied executable on first launch.
 		// This probe runs in explicit setup or an already detached worker.
 		timeout = 15 * time.Second
@@ -318,10 +346,13 @@ func (d *releaseDelivery) checkVerifierCapabilities(ctx context.Context, directo
 	// setup works when a new GitHub CLI release changes its help text.
 	args := append([]string{"attestation", "verify"}, releaseAttestationFlags(filepath.Join(directory, updateBundleName))...)
 	probe := func(args []string) error {
-		command := d.verifierCommand(ctx, directory, args...)
+		command, err := d.verifierCommand(ctx, directory, args...)
+		if err != nil {
+			return err
+		}
 		var output limitedVerification
 		command.Stdout = &output
-		err := command.Run()
+		err = command.Run()
 		if output.exceeded {
 			return errUpdate
 		}

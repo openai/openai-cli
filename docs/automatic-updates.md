@@ -198,6 +198,11 @@ GitHub CLI verifies existing GitHub artifact provenance. The updater downloads p
 It supplies those bundles to `gh attestation verify`. Verification works without a GitHub login.
 Homebrew setup can use its own GitHub CLI. Linux package setup can download a verified copy for your account.
 For a standalone archive, install a compatible GitHub CLI on `PATH`.
+On macOS, use a GitHub CLI executable and parent directories protected from changes by other accounts.
+The updater checks macOS access controls and uses a private copy for verification.
+If your Homebrew directories are shared, use the [Homebrew setup helper](#set-up-automatic-updates-with-homebrew-on-macos) to select the formula directly.
+It also stores a preparation receipt as an extended attribute on the private `bin` directory.
+If a pending update lacks a matching receipt, the updater discards it and prepares a fresh copy on a later check.
 Verification requires `--bundle`, `--cert-identity`, `--source-ref`, and `--deny-self-hosted-runners` support.
 The detached helper checks required options before downloading an update.
 If GitHub CLI lacks support, bare interactive `openai` can show a manual update notice.
