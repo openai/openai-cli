@@ -98,33 +98,11 @@ func NewMTLSHTTPClient(certFile, keyFile, baseURL string) (*http.Client, error) 
 		Transport: transport,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if !sameURLOrigin(request.URL, endpoint) {
-				return http.ErrUseLastResponse
+				return errRedirectOrigin
 			}
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
-			}
-			return nil
+			return checkRequestRedirect(request, via)
 		},
 	}, nil
-}
-
-func sameURLOrigin(left, right *url.URL) bool {
-	return strings.EqualFold(left.Scheme, right.Scheme) &&
-		strings.EqualFold(left.Hostname(), right.Hostname()) &&
-		effectiveURLPort(left) == effectiveURLPort(right)
-}
-
-func effectiveURLPort(parsedURL *url.URL) string {
-	if port := parsedURL.Port(); port != "" {
-		return port
-	}
-	if strings.EqualFold(parsedURL.Scheme, "https") {
-		return "443"
-	}
-	if strings.EqualFold(parsedURL.Scheme, "http") {
-		return "80"
-	}
-	return ""
 }
 
 func readMTLSFile(kind, path string) ([]byte, error) {

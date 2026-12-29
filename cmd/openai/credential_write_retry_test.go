@@ -129,6 +129,37 @@ func TestMainCredentialWriteDoesNotRetry(t *testing.T) {
 	}
 }
 
+func TestMainCredentialWriteRejectsRedirectToAnotherPort(t *testing.T) {
+	var requests, targets atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targets.Add(1)
+	}))
+	defer target.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/next" {
+			http.Redirect(w, r, "/next", http.StatusTemporaryRedirect)
+			return
+		}
+		w.Header().Set("Location", target.URL+"/end?id=private-fixture")
+		w.Header().Set("X-Should-Retry", "true")
+		w.WriteHeader(http.StatusPermanentRedirect)
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer source.Close()
+
+	result := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_ADMIN_KEY=synthetic-admin"},
+		"openai", "--base-url", source.URL+"/v1", "--format-error", "text",
+		"admin", "projects", "service-accounts", "create", "proj_fixture", "--name", "Synthetic")
+	if result.code != 1 || result.stdout != "" || !strings.Contains(result.stderr, "Check the key or service-account inventory") ||
+		strings.Contains(result.stderr, "private-fixture") {
+		t.Errorf("expected safe recovery guidance for an unconfirmed write, got %+v", result)
+	}
+	if requests.Load() != 2 || targets.Load() != 0 {
+		t.Errorf("got %d source requests and %d target requests, want 2 and 0", requests.Load(), targets.Load())
+	}
+}
+
 func TestMainCredentialWriteKeepsConnectionGuidance(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -149,8 +149,8 @@ func TestNewMTLSHTTPClientPreservesDefaultTransport(t *testing.T) {
 
 	crossOriginRedirect, err := http.NewRequest(http.MethodGet, "https://other.example.test", nil)
 	require.NoError(t, err)
-	assert.ErrorIs(t, client.CheckRedirect(crossOriginRedirect, []*http.Request{request}), http.ErrUseLastResponse)
+	assert.ErrorIs(t, client.CheckRedirect(crossOriginRedirect, []*http.Request{request}), errRedirectOrigin)
 	crossOriginPortRedirect, err := http.NewRequest(http.MethodGet, "https://api.example.test:8443", nil)
 	require.NoError(t, err)
-	assert.ErrorIs(t, client.CheckRedirect(crossOriginPortRedirect, []*http.Request{request}), http.ErrUseLastResponse)
+	assert.ErrorIs(t, client.CheckRedirect(crossOriginPortRedirect, []*http.Request{request}), errRedirectOrigin)
 }
