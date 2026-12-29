@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/term"
 	localcommands "github.com/openai/openai-cli/internal/commands"
 	cliterminal "github.com/openai/openai-cli/internal/terminal"
@@ -230,7 +229,7 @@ func runInteractiveImagePreview(ctx context.Context, cancel context.CancelCauseF
 	if _, err := term.MakeRaw(input.Fd()); err != nil {
 		return err
 	}
-	source, err := uv.NewCancelReader(input)
+	source, err := newInteractiveImageReader(input)
 	if err != nil {
 		return err
 	}
