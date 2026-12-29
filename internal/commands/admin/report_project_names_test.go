@@ -14,7 +14,7 @@ import (
 func TestReportProjectNamesRejectAmbiguousDirectory(t *testing.T) {
 	const first = `{"data":[{"id":"proj_a","name":"Alpha"}],"last_id":"proj_a","has_more":true}`
 	const valid = `{"id":"proj_b","name":"Beta","object":"organization.project","status":"archived","future":42}`
-	ids := map[string]bool{"proj_a": true, "proj_b": true, "proj_c": true}
+	ids := map[string]bool{"proj_a": true, "proj_b": true, "proj_c": true, "proj_missing\u034f": true}
 	for _, tc := range []struct {
 		name, last string
 		want       map[string]string
@@ -26,6 +26,31 @@ func TestReportProjectNamesRejectAmbiguousDirectory(t *testing.T) {
 			"literal ID and suffix outside report",
 			`{"data":[{"id":"proj_b","name":"Alpha (proj_d)"},{"id":"proj_c","name":"proj_d"},{"id":"proj_d","name":"Alpha"}],"has_more":false}`,
 			map[string]string{"proj_a": "Alpha (proj_a)", "proj_b": "Alpha (proj_d) (proj_b)", "proj_c": "proj_d (proj_c)"},
+		},
+		{
+			"combining grapheme joiner in a generated label",
+			`{"data":[{"id":"proj_b","name":"Alpha (proj_a\u034f)"},{"id":"proj_d","name":"Alpha","status":"archived"}],"has_more":false}`,
+			map[string]string{"proj_a": "Alpha (proj_a)", "proj_b": "Alpha (proj_a\u034f) (proj_b)"},
+		},
+		{
+			"variation selectors in a literal ID and suffix",
+			`{"data":[{"id":"proj_b","name":"proj_\ufe0ed"},{"id":"proj_c","name":"Alpha (proj_d\ufe0f)"},{"id":"proj_d","name":null}],"has_more":false}`,
+			map[string]string{"proj_a": "Alpha", "proj_b": "proj_\ufe0ed (proj_b)", "proj_c": "Alpha (proj_d\ufe0f) (proj_c)"},
+		},
+		{
+			"report ID absent from directory",
+			`{"data":[{"id":"proj_b","name":"proj_missing\u034f"},{"id":"proj_c","name":"Alpha (proj_missing)"}],"has_more":false}`,
+			map[string]string{"proj_a": "Alpha", "proj_b": "proj_missing\u034f (proj_b)", "proj_c": "Alpha (proj_missing) (proj_c)"},
+		},
+		{
+			"shared name preserves original spelling",
+			`{"data":[{"id":"proj_b","name":"Al\u034fpha"},{"id":"proj_c","name":"Support \u2764\ufe0f"}],"has_more":false}`,
+			map[string]string{"proj_a": "Alpha (proj_a)", "proj_b": "Al\u034fpha (proj_b)", "proj_c": "Support \u2764\ufe0f"},
+		},
+		{
+			"invisible name falls back to ID",
+			`{"data":[{"id":"proj_b","name":"\u034f \ufe0f"}],"has_more":false}`,
+			map[string]string{"proj_a": "Alpha"},
 		},
 		{"wrong object", `{"data":[{"id":"proj_b","name":"Other","object":"organization.user"}],"has_more":false}`, nil},
 		{"record error", `{"data":[{"id":"proj_b","name":"Other","error":{"code":"failed"}}],"has_more":false}`, nil},
