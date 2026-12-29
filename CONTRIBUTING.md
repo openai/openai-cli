@@ -394,6 +394,8 @@ An unchanged recommendation keeps the same model ID.
 
 If model advice changes, read the linked guide before updating its reviewed digest.
 The digest covers the guide’s prose, including new recommendations beside older ones. It excludes fenced examples and ignores whitespace changes.
+For the translation Cookbook, it also ignores the shared commit ID that each build inserts into demo and image links.
+Changes to link text, paths, or individual revisions still require review.
 Update the model and its routing if the guide recommends a different choice.
 If the documentation changes format, verify the guidance before updating the parser and its offline fixtures.
 A failed download or ambiguous recommendation blocks verification. Retry a temporary outage after documentation access returns.

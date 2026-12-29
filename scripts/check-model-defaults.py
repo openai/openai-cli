@@ -22,6 +22,10 @@ CAPTION_EVENTS = SITE + "api/reference/resources/realtime/translation-client-eve
 DEPRECATIONS = DOCS + "deprecations.md"
 INVENTORY = Path("internal/modeldefaults/defaults.go")
 MODEL_ID = r"[a-z0-9][a-z0-9.-]*"
+TRANSLATION_LINK = re.compile(
+    r"(\]\(https://github\.com/openai/openai-cookbook/(?:blob|tree)/)([0-9a-f]{40})"
+    r"(?=/(?:examples/voice_solutions|images)/realtime_translation_guide/)"
+)
 
 # Review changes to model advice even if the source retains an older recommendation.
 REVIEWED_GUIDANCE = {
@@ -29,19 +33,25 @@ REVIEWED_GUIDANCE = {
     SPEECH: "9916dac08145261fb301507140308688977ec98ef733f6433480bf28e42288fa",
     IMAGE: "33ccc40a4a7f8e318be32f769990ae07c64896064c5b5e6a9f676986d9b89c77",
     TRANSLATION: "72151611b657f702a6fc305a50ce3653ef67cc784907a5fdba01dfd9dd997932",
-    CAPTIONS: "d4d09097b03490100779081de1b17906cae8462d8df5e3a9091cabe56a49a398",
+    CAPTIONS: "7963a025ca3430ca76611a8babeb71c7dac4613614c4b72185e08d4127e72066",
 }
 
 
-def guidance_digest(page):
+def guidance_digest(url, page):
     prose = re.sub(r"^```[^\n]*\n.*?^```[ \t]*$", "", page, flags=re.MULTILINE | re.DOTALL)
+    if url == CAPTIONS:
+        # Each Cookbook build repins the demo and image links to one repository commit.
+        # Ignore that shared revision, keeping mixed revisions and path changes visible.
+        revisions = {match[2] for match in TRANSLATION_LINK.finditer(prose)}
+        if len(revisions) == 1:
+            prose = TRANSLATION_LINK.sub(r"\g<1>" + "0" * 40, prose)
     # New recommendations may use unfamiliar wording or an entirely new model family.
     return hashlib.sha256(" ".join(prose.split()).encode()).hexdigest()
 
 
 def verify_reviewed_guidance(read, reviewed):
     for url, recorded in reviewed.items():
-        fresh = guidance_digest(read(url))
+        fresh = guidance_digest(url, read(url))
         if fresh != recorded:
             raise ValueError(f"Model guidance changed. Review {url} before recording its new digest {fresh}")
 
