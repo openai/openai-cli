@@ -27,24 +27,26 @@ def section_command(path, heading):
 
 
 _, ssh_paste = section_command("docs/automatic-updates.md", "Install over SSH")
-# Verify new pins against the published installer before updating these expectations.
-revision = "334f332fc6a5f8298b20548d4fbbbb30c940cdc5"
-pin = "b0c05af08bd5e168366063bde36147d880f90fba337ce57fff928aa5f3633ce5"
-origin = "https://raw.githubusercontent.com"
-url = f"{origin}/openai/openai-cli/{revision}/scripts/install-linux-release.sh"
+# Pin by content so the published launcher still works after a squash merge.
+script = (repo / "scripts/install-linux-release.sh").read_bytes()
+blob = hashlib.sha1(f"blob {len(script)}\0".encode() + script, usedforsecurity=False).hexdigest()
+pin = hashlib.sha256(script).hexdigest()
+origin = "https://api.github.com"
+url = f"{origin}/repos/openai/openai-cli/git/blobs/{blob}"
 installer = b'echo installer >> "$CALLS"\nexit "$INSTALL_RC"\n'
 
 # Run the paste verbatim. Map its pinned checksum to our synthetic installer.
 # The system checksum tool still verifies the exact bytes returned by curl.
 fixtures = r'''
 curl() {
-  local previous= protocol= redirect= urls=
+  local previous= protocol= redirect= urls= accept=
   for arg do
-    case "$previous" in --proto) protocol=$arg ;; --proto-redir) redirect=$arg ;; esac
+    case "$previous" in --proto) protocol=$arg ;; --proto-redir) redirect=$arg ;; -H) accept=$arg ;; esac
     case "$arg" in *://*) urls="$urls $arg" ;; esac
     previous=$arg
   done
-  [ "$protocol" = '=https' ] && [ "$redirect" = '=https' ] && [ "$urls" = " $GUIDE_URL" ] || return 90
+  [ "$protocol" = '=https' ] && [ "$redirect" = '=https' ] && [ "$urls" = " $GUIDE_URL" ] &&
+    [ "$accept" = 'Accept: application/vnd.github.raw+json' ] || return 90
   command curl "$@" --noproxy '*' --connect-to "::127.0.0.1:$PORT" --cacert "$CERT"
 }
 sha256sum() {
@@ -88,7 +90,7 @@ with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), Download
     cert, key, calls = (Path(tmp) / name for name in ("cert", "key", "calls"))
     (Path(tmp) / "openai.sh").write_bytes(launcher)
     subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-x509", "-days", "1",
-                    "-subj", "/CN=raw.githubusercontent.com", "-addext", "subjectAltName=DNS:raw.githubusercontent.com",
+                    "-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com",
                     "-keyout", key, "-out", cert], check=True, capture_output=True)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2

@@ -19,7 +19,8 @@ fi
   trap 'exit 143' TERM
   printf 'Downloading the OpenAI CLI installer...\n' >&2
   curl -qfsSL --retry 3 --retry-max-time 60 --max-time 60 --proto '=https' --proto-redir '=https' \
-    -o "$installer" https://raw.githubusercontent.com/openai/openai-cli/334f332fc6a5f8298b20548d4fbbbb30c940cdc5/scripts/install-linux-release.sh || exit
-  printf '%s  %s\n' b0c05af08bd5e168366063bde36147d880f90fba337ce57fff928aa5f3633ce5 "$installer" | sha256sum --check --quiet || exit
+    -H 'Accept: application/vnd.github.raw+json' \
+    -o "$installer" https://api.github.com/repos/openai/openai-cli/git/blobs/54377bb636b1f9e59a8aaf435183a548d8c305e8 || exit
+  printf '%s  %s\n' e0f3815985d769f021694c468729a8deb655e6dd6797d0b6402fd1ca0cbbacd1 "$installer" | sha256sum --check --quiet || exit
   /bin/bash -p "$installer"
 ) && source /usr/share/openai-cli/enable-updates.sh

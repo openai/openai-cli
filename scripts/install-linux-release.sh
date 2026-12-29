@@ -21,7 +21,7 @@ linux_release_verified_version() (
     expected_version=$(dpkg-deb --field "$package" Version) || incompatible
     if dpkg --compare-versions "$package_version" eq "$expected_version"; then
       # APT can keep different same-version bytes. Check the three trusted files against the downloaded DEB.
-      control=$(mktemp -d "${package%/*}/control.XXXXXXXX") || incompatible
+      control=$(mktemp -d "$work/control.XXXXXXXX") || incompatible
       dpkg-deb --control "$package" "$control" || incompatible
       canonical=$control/md5sums
       [[ -f $canonical ]] || incompatible
@@ -56,6 +56,208 @@ linux_release_verified_version() (
   printf '%s\n' "$release"
 )
 
+# The launcher downloads this file alone. Use isolated system Python for GitHub
+# JSON, and the updater's pinned GitHub CLI for the actual signature checks.
+linux_release_provenance() {
+  python3 -I -S - "$1" "$work" "$tag" "$name" "$digest" "$arch" "$request_timeout" <<'PY'
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+
+mode, directory, tag, name, digest, arch, timeout = sys.argv[1:]
+deadline = time.monotonic() + int(timeout)
+os.chdir(directory)
+repo = "openai/openai-cli"
+origin = "https://github.com/" + repo
+workflow = ".github/workflows/publish-release.yml"
+identity = origin + "/" + workflow + "@refs/heads/main"
+version = "2.103.3"
+pins = {
+    "386": ("fe105cd3cb52cde68623778f67a438d95a0b66b9372f1c0b707c07a0f045f71d", "a9eab42ca10c0e8dacbe3bf85c889eb1f9e8b212305cb075eb37f9b40d56397f"),
+    "amd64": ("4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d", "b768184570b12536be4ac1528893f6340d1c6a7b40b56ad45bca9cd0e87ad34d"),
+    "arm64": ("ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63", "a82a52e1bbe05bcd485f8cbbd5aa67e11a76fce6bdad394a2d179e1c24cfe367"),
+    "armv6": ("57f56848b069cad21f4fa72f2cc38c2ac01f5f69f443159213a42183a73c89ea", "09eb91328a96d314b67041af4bc5da63ab1a3138fdfc3a6e6cdff6dc092ed928"),
+}
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid release evidence")
+
+
+def remaining():
+    seconds = deadline - time.monotonic()
+    require(seconds > 0)
+    return seconds
+
+
+def unique(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs))
+    return result
+
+
+def get(route, missing_ok=False):
+    # Metadata must come directly from the public GitHub API. Never follow
+    # links supplied by release data or send a user's GitHub credentials.
+    result = subprocess.run([
+        "curl", "-q", "--silent", "--proto", "=https", "--max-time", str(remaining()),
+        "--connect-timeout", "15", "--max-filesize", "4194304", "--write-out", "%{http_code}",
+        "https://api.github.com/repos/" + repo + "/" + route,
+    ], stdout=subprocess.PIPE, check=True)
+    body, code = result.stdout[:-3], result.stdout[-3:]
+    if missing_ok and code == b"404":
+        raise SystemExit(75)
+    require(code == b"200" and len(body) <= 4194304)
+    return json.loads(body, object_pairs_hook=unique)
+
+
+def positive(value):
+    return type(value) is int and value > 0
+
+
+def selection():
+    release = get("releases/tags/" + tag)
+    require(release["tag_name"] == tag and release["draft"] is False and
+            release["prerelease"] is False and positive(release["id"]))
+    datetime.strptime(release["published_at"], "%Y-%m-%dT%H:%M:%SZ")
+    require(isinstance(release["assets"], list))
+    matches = [asset for asset in release["assets"] if asset["name"] == name]
+    if not matches and mode == "select":
+        raise SystemExit(75)
+    asset, = matches
+    require(asset["state"] == "uploaded" and positive(asset["id"]) and positive(asset["size"]) and
+            asset["digest"] == "sha256:" + digest)
+    datetime.strptime(asset["updated_at"], "%Y-%m-%dT%H:%M:%SZ")
+    ref = get("git/ref/tags/" + tag)
+    require(ref["ref"] == "refs/tags/" + tag)
+    obj = ref["object"]
+    for _ in range(5):
+        sha = obj["sha"]
+        require(re.fullmatch("[0-9a-f]{40}", sha))
+        if obj["type"] == "commit":
+            return dict(release_id=release["id"], published=release["published_at"], tag=tag, commit=sha,
+                        asset_id=asset["id"], name=name, size=asset["size"], updated=asset["updated_at"], digest=digest)
+        require(obj["type"] == "tag")
+        obj = get("git/tags/" + sha)["object"]
+    raise ValueError("Unresolved release tag")
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def verifier():
+    archive_digest, binary_digest = pins[arch]
+    base = "gh_" + version + "_linux_" + arch
+    if not Path("gh").exists():
+        subprocess.run([
+            "curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https",
+            "--connect-timeout", "15", "--max-time", str(remaining()), "--max-filesize", "67108864",
+            "--output", "gh.tar.gz", "https://github.com/cli/cli/releases/download/v" + version + "/" + base + ".tar.gz",
+        ], check=True, stderr=subprocess.DEVNULL)
+        require(sha256("gh.tar.gz") == archive_digest)
+        with tarfile.open("gh.tar.gz", "r:gz") as archive, open("gh", "xb") as output:
+            entry = archive.getmember(base + "/bin/gh")
+            require(entry.isfile())
+            with archive.extractfile(entry) as binary:
+                shutil.copyfileobj(binary, output)
+    require(sha256("gh") == binary_digest)
+    os.chmod("gh", 0o700)
+    return "./gh"
+
+
+def published(item, selected):
+    result = item["verificationResult"]
+    cert = result["signature"]["certificate"]
+    source = cert["sourceRepositoryDigest"]
+    if (cert["subjectAlternativeName"] != identity or not re.fullmatch("[0-9a-f]{40}", source) or
+            cert["sourceRepositoryURI"] != origin or cert["sourceRepositoryRef"] != "refs/heads/main" or
+            cert["runnerEnvironment"] != "github-hosted"):
+        return False
+    statement = result["statement"]
+    subjects = statement["subject"]
+    if statement["predicateType"] != "https://slsa.dev/provenance/v1" or not isinstance(subjects, list):
+        return False
+
+    def hashes(filename):
+        return [s["digest"]["sha256"] for s in subjects if s["name"] == filename]
+
+    if hashes(name) != [digest]:
+        return False
+    # A dispatch may use a newer main than the packaged tag. Only the reviewed
+    # pre-transition release can omit the source record (release-inputs job
+    # 156386563045). Never infer the packaged revision from a dispatch SHA.
+    record = hashes("openai-release-source.txt")
+    expected = hashlib.sha256((tag + " " + selected["commit"] + "\n").encode()).hexdigest()
+    legacy = (tag == "v1.66.1" and selected["release_id"] == 490414358 and
+              selected["commit"] == source == "2da68f91fdf2c82696ddd12b66fe58b7dab4210e" and
+              cert["runInvocationURI"] == origin + "/actions/runs/50681071938/attempts/1")
+    if record != [expected] and not (legacy and not record):
+        return False
+    match = re.fullmatch(re.escape(origin) + r"/actions/runs/([1-9][0-9]*)/attempts/([1-9][0-9]*)",
+                         cert["runInvocationURI"])
+    if not match:
+        return False
+    run_id, attempt = match.groups()
+    run = get("actions/runs/" + run_id + "/attempts/" + attempt)
+    if not (positive(run["id"]) and run["id"] == int(run_id) and positive(run["run_attempt"]) and
+            run["run_attempt"] == int(attempt) and run["repository"]["full_name"] == repo and
+            run["event"] == "workflow_dispatch" and run["head_branch"] == "main" and
+            run["path"] in (workflow, workflow + "@main") and run["head_sha"] == source):
+        return False
+    if run["status"] in ("queued", "requested", "in_progress", "pending", "waiting") and run["conclusion"] is None:
+        raise SystemExit(75)
+    return run["status"] == "completed" and run["conclusion"] == "success"
+
+
+def verify(selected):
+    package = "/proc/self/fd/8"
+    require(os.fstat(8).st_size == selected["size"])
+    entries = get("attestations/sha256:" + digest, missing_ok=True)["attestations"]
+    require(isinstance(entries, list) and len(entries) <= 30)
+    if not entries:
+        raise SystemExit(75)
+    with open("bundles.jsonl", "w") as bundles:
+        for entry in entries:
+            require(isinstance(entry["bundle"], dict))
+            print(json.dumps(entry["bundle"]), file=bundles)
+    env = {k: os.environ[k] for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy",
+                                      "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR") if k in os.environ}
+    env.update(HOME=directory, PATH="/usr/bin:/bin", GH_NO_UPDATE_NOTIFIER="1")
+    output = subprocess.run([
+        verifier(), "attestation", "verify", package, "--bundle", "bundles.jsonl", "--hostname", "github.com",
+        "--repo", repo, "--cert-identity", identity, "--source-ref", "refs/heads/main",
+        "--deny-self-hosted-runners", "--format", "json",
+    ], pass_fds=(8,), env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=remaining())
+    results = json.loads(output.stdout, object_pairs_hook=unique)
+    require(isinstance(results, list) and any(published(item, selected) for item in results))
+    require(selection() == selected and sha256(package) == digest)
+
+
+try:
+    if mode == "select":
+        Path("selection.json").write_text(json.dumps(selection()))
+    else:
+        verify(json.loads(Path("selection.json").read_text()))
+except Exception:
+    # API payloads and verifier diagnostics may contain sensitive URLs.
+    sys.exit("OpenAI CLI: Could not verify the Linux package and its release provenance. Check GitHub access and retry.")
+PY
+}
+
 install_linux_release() (
   set -euo pipefail
   caller_umask=$(umask)
@@ -65,6 +267,7 @@ install_linux_release() (
   fail() { printf 'OpenAI CLI: %s\n' "$1" >&2; exit 1; }
   github=https://github.com/openai/openai-cli
   [ "$(uname -s)" = Linux ] && [ "$EUID" -ne 0 ] || fail 'Run this installer as an ordinary Linux user.'
+  command -v python3 >/dev/null || fail 'Python 3 is required to verify the Linux package. Install it or use a verified tarball.'
   if command -v apt >/dev/null && command -v dpkg >/dev/null; then
     format=deb
     machine=$(dpkg --print-architecture)
@@ -175,6 +378,32 @@ install_linux_release() (
       [[ $tag == "$selected" ]] || return 1
       # Poll without a progress bar until the package exists, then download it normally.
       if [[ $display == --progress-bar ]]; then probe=true; fi
+    done
+  }
+  # The publisher uploads packages before its attestation job finishes.
+  # Back off within the existing availability budget, including on a stamped install.
+  provenance() {
+    local rc delay=15
+    while :; do
+      remaining
+      rc=0
+      linux_release_provenance "$1" || rc=$?
+      case "$rc" in
+        0) return 0 ;;
+        75) ;;
+        *) exit 1 ;;
+      esac
+      remaining
+      printf 'Waiting for verified publication of %s. Press Ctrl-C to cancel.\n' "$tag" >&2
+      sleep "$((left < delay ? left : delay))" &
+      wait_pid=$!
+      wait "$wait_pid" || fail 'Interrupted while waiting for publication.'
+      wait_pid=''
+      if (( delay < 120 )); then delay=$((delay * 2)); fi
+      if [[ -z $pinned ]]; then
+        select_latest
+        [[ $tag == "$selected" ]] || return 1
+      fi
     done
   }
   # The unprivileged check and protected transaction use the same package database rules.
@@ -336,6 +565,7 @@ RPM
 TRANSACTION
   while :; do
     selected=$tag
+    exec 8<&-
     rm -f -- "$work/checksums" "$work/package"
     name="openai_${tag#v}_linux_$arch.$format"
     download "openai_${tag#v}_checksums.txt" "$work/checksums" --silent || continue
@@ -345,11 +575,19 @@ TRANSACTION
       if ($2 == name) value=$1
     } END { if (count[name] != 1 || count["install-linux-release.sh"] != 1 || bad) exit 1; print value }' "$work/checksums") ||
       fail "The release manifest lacks a unique valid checksum for $name or its supported installer."
+    provenance select || continue
     printf 'Downloading %s...\n' "$name" >&2
     download "$name" "$work/package" --progress-bar || continue
-    printf '%s  %s\n' "$digest" "$work/package" | sha256sum --check --status ||
+    # Keep one inode through verification, package inspection and sudo. Opening
+    # /proc/self/fd/8 for independent reads leaves the transaction offset at zero.
+    exec 8< "$work/package" || fail 'Could not open the downloaded package.'
+    package=/proc/self/fd/8
+    printf '%s  %s\n' "$digest" "$package" | sha256sum --check --status ||
       fail 'The downloaded package failed its SHA-256 check.'
-    installed=$( /bin/sh -eu -c "$transaction" sh "$name" "$digest" "$format" check "$work/package" ) || exit 1
+    printf 'Verifying %s with the GitHub CLI...\n' "$name" >&2
+    provenance verify || continue
+    remaining
+    installed=$( /bin/sh -eu -c "$transaction" sh "$name" "$digest" "$format" check "$package" ) || exit 1
     if [[ -z $pinned ]]; then select_latest; fi
     [[ $selected == "$tag" ]] && break
   done
@@ -357,11 +595,11 @@ TRANSACTION
     command -v sudo >/dev/null || fail 'System packages require sudo. Use the Linux tarball without administrator access.'
     printf 'Verified %s. Installing the package...\n' "$name" >&2
     rc=0
-    (umask "$caller_umask"; sudo /bin/sh -eu -c "$transaction" sh "$name" "$digest" "$format" install) < "$work/package" || rc=$?
+    (umask "$caller_umask"; sudo /bin/sh -eu -c "$transaction" sh "$name" "$digest" "$format" install) <&8 8<&- || rc=$?
     case "$rc" in 0) ;; 76) installed=current ;; *) exit "$rc" ;; esac
   fi
 
-  release=$(linux_release_verified_version "$format" "$name" "$work/package" "$transaction") || exit 1
+  release=$(linux_release_verified_version "$format" "$name" "$package" "$transaction") || exit 1
   if [[ $installed == current ]]; then
     printf 'Keeping the installed OpenAI CLI %s and its verified automatic-update helper.\n' "$release" >&2
   fi

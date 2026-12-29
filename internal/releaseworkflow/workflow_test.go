@@ -465,6 +465,40 @@ func TestPublisherVerifiesIsolatedInputsBeforeReceivingSecrets(t *testing.T) {
 	}
 }
 
+func TestReleaseAttestationIncludesVerifiedTag(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the release attestation job runs Bash on Ubuntu")
+	}
+	job := readWorkflow(t, "publish-release.yml").Jobs["attest"]
+	recordIndex, record := requireStep(t, job, "Record the verified release source")
+	attestIndex, attest := requireStep(t, job, "Attest release artifacts")
+	if recordIndex >= attestIndex || attest.With["subject-path"] != "dist/*" ||
+		record.Env["TAG"] != "${{ inputs.tag }}" || record.Env["TAG_SHA"] != "${{ needs.release-inputs.outputs.tag-sha }}" {
+		t.Fatal("the attested subjects must include the tag and its independently verified commit")
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "dist"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const sha = "1234567890abcdef1234567890abcdef12345678"
+	run := func() error {
+		cmd := exec.Command("bash", "-c", record.Run)
+		cmd.Dir = dir
+		cmd.Env = []string{"TAG=v1.2.3", "TAG_SHA=" + sha}
+		return cmd.Run()
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "dist", "openai-release-source.txt"))
+	if err != nil || string(data) != "v1.2.3 "+sha+"\n" {
+		t.Fatalf("unexpected attested release source %q, error %v", data, err)
+	}
+	if run() == nil {
+		t.Fatal("an existing source record from the downloaded artifacts must fail publication")
+	}
+}
+
 func TestReleaseToolingUsesTheDispatchedMainRevision(t *testing.T) {
 	jobs := readWorkflow(t, "publish-release.yml").Jobs
 	for _, name := range []string{"release-inputs", "goreleaser"} {
