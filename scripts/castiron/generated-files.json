@@ -355,7 +355,7 @@
     },
     "generated/commands/audiotranslation.go": {
       "mode": "100644",
-      "sha256": "364ded8f5a469d2753ae828e7e3b512f9f835d83ded12df16d2cfa38b902adc2"
+      "sha256": "db62ed4f08cc40eccd1e0dcd17544222ea585cdd526ae2a9a04942f951443e4b"
     },
     "generated/commands/audiotranslation_test.go": {
       "mode": "100644",
@@ -539,11 +539,11 @@
     },
     "generated/commands/file.go": {
       "mode": "100644",
-      "sha256": "371a8325bf74d2553806c03410a03260e8be3a7a606cd3061de847b920fc451a"
+      "sha256": "f4a2d21a0c95728ce7dff79d55b0e2c9baf75f2f1d30656371f92a29b8c2749c"
     },
     "generated/commands/file_test.go": {
       "mode": "100644",
-      "sha256": "dccd4d43e9c795830ad9fb7c4128239f98523ba5043314e33240a44d5c1b1d84"
+      "sha256": "c88269a1bf0dc6f44e1e924f41ca4ec9c750e64aaea3f4041a6c78e2aebe90ee"
     },
     "generated/commands/finetuningalphagrader.go": {
       "mode": "100644",
@@ -695,7 +695,7 @@
     },
     "generated/commands/upload.go": {
       "mode": "100644",
-      "sha256": "451d12ceb781eb7df6987a934e96a459bb724a3586a4b6d01471388f46d9a923"
+      "sha256": "3bcb57e630a706ee25d721cc34a08c89d9f3d15072435e17e5e47ac988557305"
     },
     "generated/commands/upload_test.go": {
       "mode": "100644",
