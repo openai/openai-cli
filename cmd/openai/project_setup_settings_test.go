@@ -74,3 +74,42 @@ func TestMainProjectSetupValidatesAndPreviewsSettingsOffline(t *testing.T) {
 	require.Contains(t, got.stdout, "USD cents")
 	require.Contains(t, got.stdout, "Hosted tool mcp enabled: false")
 }
+
+func TestMainProjectSetupRejectsImplicitOctalLimitBeforeRequests(t *testing.T) {
+	server := projectSetupServer(t, nil, "")
+	for _, args := range [][]string{
+		{"--name", "Demo", "--monthly-spend-limit-cents", "01000", "--dry-run"},
+		{"--name", "Demo", "--monthly-spend-limit-cents=01000", "--email", "alex@example.test", "--yes"},
+		{"--project-id", "proj_created", "--monthly-spend-limit-cents", "+0_1000", "--yes"},
+	} {
+		got := runProjectSetup(t, server, t.TempDir(), setupAdminKey, args...)
+		require.Equal(t, 3, got.code, "%+v", got)
+		require.Contains(t, got.stderr, "without leading zeros")
+		require.Empty(t, got.stdout)
+	}
+	got := runMainDispatchWithEnv(t, "bash", []string{"OPENAI_ADMIN_KEY=" + setupAdminKey, "OPENAI_BASE_URL=" + server.URL},
+		"openai", "org", "projects", "bootstrap", "--name", "Demo", "--monthly-spend-limit-cents", "01000", "--yes")
+	require.Equal(t, 3, got.code, "%+v", got)
+	require.Contains(t, got.stderr, "without leading zeros")
+}
+
+func TestMainProjectSetupExplicitSpendLimits(t *testing.T) {
+	const path = "/organization/projects/proj_created/spend_limit"
+	for _, tc := range []struct{ input, cents string }{
+		{"1000", "1000"}, {"+1_000", "1000"}, {"0o1000", "512"}, {"0x200", "512"}, {"0b1000", "8"}, {"0007", "7"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			fields := `"currency":"USD","interval":"month","threshold_amount":` + tc.cents
+			read := `{"object":"project.spend_limit",` + fields + `}`
+			steps := []projectSetupStep{projectSetupSteps()[0],
+				{"POST", path, "{" + fields + "}", 200, read},
+				{"GET", path, "", 200, read}}
+			got := runProjectSetup(t, projectSetupServer(t, steps, "Bearer "+setupAdminKey), t.TempDir(), setupAdminKey,
+				"--name", "Demo", "--monthly-spend-limit-cents", tc.input, "--yes", "--format", "json")
+			require.Zero(t, got.code, "%+v", got)
+			var receipt struct{ Settings json.RawMessage }
+			require.NoError(t, json.Unmarshal([]byte(got.stdout), &receipt))
+			require.JSONEq(t, `{"monthly_spend_limit_cents":`+tc.cents+"}", string(receipt.Settings))
+		})
+	}
+}
