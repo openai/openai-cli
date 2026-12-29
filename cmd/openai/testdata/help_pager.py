@@ -135,7 +135,11 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
                     return
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"{name}: missing {marker!r}; output={bytes(data)!r}")
-                ready, _, _ = select.select([master], [], [], .05)
+                # The child can write its final resets and exit between a
+                # select timeout and poll. Require an empty read poll after
+                # observing exit, draining any queued bytes first.
+                exited = child.poll() is not None
+                ready, _, _ = select.select([master], [], [], 0 if exited else .05)
                 if ready:
                     try:
                         chunk = os.read(master, 65536)
@@ -158,7 +162,7 @@ def check(name, args=(), extra=None, redirected=None, action=b"q", code=0, width
                                 assert os.read(control[0], 1) == b"T"
                             answer_status_request(master, slave, mouse_handoff, pending_command)
                         continue
-                if child.poll() is not None:
+                if exited:
                     if marker:
                         raise AssertionError(f"{name}: exited before {marker!r}: {bytes(data)!r}")
                     return
