@@ -18,6 +18,35 @@ import (
 
 type outputPolicyKey struct{}
 type outputInvocationKey struct{}
+type verboseOutputKey struct{}
+
+// Keep a prepared, bounded writer alive until the action and its cleanup have
+// finished. The viewer may outlive the executable it started with.
+type verboseOutput struct{ writer io.WriteCloser }
+
+func retainVerboseOutput(ctx context.Context, writer io.WriteCloser) bool {
+	output, _ := ctx.Value(verboseOutputKey{}).(*verboseOutput)
+	if output == nil || output.writer != nil {
+		return false
+	}
+	output.writer = writer
+	return true
+}
+
+func (output *verboseOutput) finish(err, writeErr error) error {
+	failure := errors.Join(writeErr, output.writer.Close())
+	if failure == nil {
+		return err
+	}
+	// An empty exit message prevents ShowCommandError from trying the same
+	// blocked stderr again. Preserve the operation's status and both causes.
+	code := 1
+	var exit cli.ExitCoder
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	}
+	return errors.Join(cli.Exit("", code), err, &clioutput.DiagnosticError{Err: failure})
+}
 
 // One synchronous invocation owns this state. Nested actions retain its first identity.
 type outputInvocation struct {
@@ -183,11 +212,16 @@ func configureOutputPolicy(root *cli.Command) {
 			protocol := command.Name == "@completion"
 			command.Action = func(ctx context.Context, command *cli.Command) error {
 				ctx = outputPolicyContext(ctx, command)
-				if invocation, _ := ctx.Value(outputInvocationKey{}).(*outputInvocation); invocation != nil {
-					if invocation.command == nil {
-						invocation.command, invocation.label, invocation.protocol = command, label, protocol
-						invocation.context = ctx
-					}
+				invocation, _ := ctx.Value(outputInvocationKey{}).(*outputInvocation)
+				if invocation != nil && invocation.command != nil {
+					return next(ctx, command)
+				}
+				if root.Bool("verbose") && outputDiagnosticsAllowed(ctx) {
+					ctx = context.WithValue(ctx, verboseOutputKey{}, &verboseOutput{})
+				}
+				if invocation != nil {
+					invocation.command, invocation.label, invocation.protocol = command, label, protocol
+					invocation.context = ctx
 					return next(ctx, command)
 				}
 				started := time.Now()
@@ -203,7 +237,14 @@ func configureOutputPolicy(root *cli.Command) {
 	visit(root, nil)
 }
 
-func finishOutputPolicy(ctx context.Context, command *cli.Command, label string, protocol bool, err error, elapsed time.Duration) error {
+func finishOutputPolicy(ctx context.Context, command *cli.Command, label string, protocol bool, err error, elapsed time.Duration) (result error) {
+	output, _ := ctx.Value(verboseOutputKey{}).(*verboseOutput)
+	var writeErr error
+	retained := output != nil && output.writer != nil
+	if retained {
+		// An interruption can suppress the report, but still needs to release the worker.
+		defer func() { result = output.finish(result, writeErr) }()
+	}
 	root := command.Root()
 	if admin.IsProtectedKeyCreate(command) || protocol && !command.Bool("install-picker") && !command.Bool("uninstall-picker") ||
 		!root.Bool("verbose") || !outputDiagnosticsAllowed(ctx) {
@@ -221,6 +262,10 @@ func finishOutputPolicy(ctx context.Context, command *cli.Command, label string,
 	}
 	if !slices.Contains(OutputFormats, format) {
 		format = "unknown"
+	}
+	if retained {
+		writeErr = writeVerboseResult(output.writer, label, format, err, elapsed)
+		return err
 	}
 	var diagnosticErr error
 	if schemaSelected(root) {

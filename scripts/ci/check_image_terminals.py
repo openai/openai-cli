@@ -17,6 +17,13 @@ def check(directory):
     subprocess.run(["go", "test", "-c", "-p", "2", "-o", directory,
                     "./cmd/openai", "./internal/commands/images"], cwd=SCRIPTS.parent, check=True)
 
+    # Exercise final reporting and process exit through the public entrypoint.
+    cli = directory / "openai"
+    subprocess.run(["go", "build", "-o", cli, "./cmd/openai"], cwd=SCRIPTS.parent, check=True)
+    for case in ("verbose-quit", "verbose-blocked-stderr"):
+        subprocess.run([sys.executable, "-I", "-B", SCRIPTS / "check-image-konsole-interactive.py",
+                        cli, directory / case, "--case", case], check=True)
+
     # These observers release the synthetic response after seeing the
     # required terminal output or validate the transmitted image bytes.
     for name, binaries in [

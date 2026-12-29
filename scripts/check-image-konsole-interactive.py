@@ -6,6 +6,7 @@ process and byte contracts, not native Konsole appearance or scrollback.
 """
 import argparse
 import base64
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -86,6 +87,29 @@ def finish(terminal, expected, timeout=6, entered=True):
         require(ENTER not in raw and LEAVE not in raw, 'rejected command changed the screen')
 
 
+@contextlib.contextmanager
+def full_pipe():
+    # Launch with blocking stderr and leave the read end open and unread
+    # until the CLI exits, including any final error handling.
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, 'rb') as reader, os.fdopen(write_fd, 'wb') as pipe:
+        filled = 0
+        os.set_blocking(write_fd, False)
+        for chunk in (b'x' * 4096, b'x'):
+            try:
+                while True:
+                    filled += os.write(write_fd, chunk)
+            except BlockingIOError:
+                pass
+        os.set_blocking(write_fd, True)
+        yield pipe
+        require(os.get_blocking(write_fd), 'CLI made stderr nonblocking')
+        pipe.close()
+        os.set_blocking(read_fd, False)
+        require(reader.read() == b'x' * filled, 'CLI changed the full pipe')
+        require(os.read(read_fd, 1) == b'', 'a helper retained stderr after exit')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=pathlib.Path)
@@ -108,31 +132,39 @@ def main():
                    OPENAI_BASE_URL='http://127.0.0.1:1/v1', OPENAI_API_KEY='synthetic-unused-key')
 
         def run(name, interact=None, *, expected=0, extra=None, image=normal, entered=True,
-                extra_args=(), preview_args=(), stdin=None, stdout=None, stderr_tty=False, geometry=(80, 24)):
+                extra_args=(), preview_args=(), stdin=None, stdout=None, stderr_tty=False, geometry=(80, 24),
+                blocked_stderr=False, expect_footer=False):
             if args.case and args.case != name:
                 return
             source.write_bytes(image)
             current = dict(env, **(extra or {}))
             error_path = output / (name + '.stderr')
             arguments = [*extra_args, 'images', 'preview', '--interactive', *preview_args, str(source)]
-            with error_path.open('wb') as stderr:
-                terminal = Terminal(str(binary), arguments, current, width=geometry[0], height=geometry[1],
-                                    input_file=stdin, output_file=stdout,
-                                    stderr_file=None if stderr_tty else stderr)
+            terminal = None
             detail = {}
             try:
-                if interact:
-                    detail = interact(terminal) or {}
-                finish(terminal, expected, entered=entered)
+                with full_pipe() if blocked_stderr else error_path.open('wb') as stderr:
+                    terminal = Terminal(str(binary), arguments, current, width=geometry[0], height=geometry[1],
+                                        input_file=stdin, output_file=stdout,
+                                        stderr_file=None if stderr_tty else stderr)
+                    if interact:
+                        detail = interact(terminal) or {}
+                    finish(terminal, expected, entered=entered)
                 if entered and image == normal:
                     decoded = [checks.fixtures.decode_png(base64.b64decode(payload, validate=True))
                                for _, payload in frames(terminal.raw)]
                     require(decoded and all(d == (32, 16, pixels) for d in decoded), 'image pixels changed')
                 if not detail.get('replaced_source'):
                     require(source.read_bytes() == image, 'viewer changed the original image')
-                if expected == 0:
+                if not stderr_tty:
+                    require(b'Command result:' not in terminal.raw, 'verbose report leaked into stdout')
+                if expect_footer:
+                    require(re.fullmatch(rb'Command: images preview\nFormat option: auto\nElapsed: [^\n]+\n'
+                                         rb'Command result: completed\n', error_path.read_bytes()),
+                            'expected exactly one verbose report on stderr')
+                elif not blocked_stderr and expected == 0:
                     require(not error_path.read_bytes(), 'successful viewer emitted an error')
-                else:
+                elif not blocked_stderr:
                     require(b'\x1b]1337;' not in error_path.read_bytes(), 'graphics leaked into stderr')
                 row = dict(case=name, result='pass', exit=expected, frames=len(frames(terminal.raw)),
                            elapsed_seconds=round(time.monotonic() - terminal.started, 3), **detail)
@@ -142,10 +174,11 @@ def main():
                 evidence['results'].append(dict(case=name, result='fail', error=str(error)))
                 raise
             finally:
-                try:
-                    terminal.save(output / name)
-                finally:
-                    terminal.close()
+                if terminal is not None:
+                    try:
+                        terminal.save(output / name)
+                    finally:
+                        terminal.close()
 
         def close_key(key):
             def action(t):
@@ -266,6 +299,16 @@ def main():
 
         try:
             run('quit', close_key(b'q'))
+            verbose = ('--verbose', '--format-error', 'text')
+            run('verbose-quit', close_key(b'q'), extra_args=verbose, expect_footer=True)
+            run('verbose-blocked-stderr', close_key(b'q'), extra_args=verbose, blocked_stderr=True, expected=1)
+            run('verbose-escape', close_key(b'\x1b'), extra_args=('--verbose',), blocked_stderr=True, expected=1)
+            run('verbose-quiet', close_key(b'q'), extra_args=(*verbose, '--quiet'), blocked_stderr=True)
+            run('verbose-json-errors', close_key(b'q'), extra_args=('--verbose', '--format-error', 'json'),
+                blocked_stderr=True)
+            run('verbose-interrupt', close_key(b'\x03'), extra_args=verbose, blocked_stderr=True, expected=130)
+            run('verbose-malformed', extra_args=verbose, image=b'not an image', entered=False,
+                blocked_stderr=True, expected=1)
             run('escape', close_key(b'\x1b'))
             run('control-c', close_key(b'\x03'), expected=130)
             run('signal-int', close_signal(signal.SIGINT), expected=130)

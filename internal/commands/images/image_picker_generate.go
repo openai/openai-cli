@@ -62,7 +62,7 @@ func imagePickerWorkflow(next cli.ActionFunc, opts SavingOptions) cli.ActionFunc
 		defer func() {
 			resultErr = errors.Join(resultErr, closeOutput())
 			if reporter != nil {
-				resultErr = reportInteractiveImageFailure(command, reporter, imagePickerReportFailure(resultErr), PreviewOptions{ShowError: opts.ShowError})
+				resultErr = reportInteractiveImageFailure(ctx, command, reporter, imagePickerReportFailure(resultErr), PreviewOptions{ShowError: opts.ShowError})
 			}
 		}()
 		if opts.DiagnosticsAllowed(ctx) && !command.Root().Bool("debug") && opts.ErrorFormat(command.Root()) == "text" && command.Root().String("transform-error") == "" {
