@@ -49,17 +49,28 @@ func ValidateBaseURL(value, source string) error {
 
 func loopbackHost(endpoint *url.URL) bool {
 	host := endpoint.Hostname()
-	localhost := strings.EqualFold(host, "localhost") && !strings.HasPrefix(endpoint.Host, "[")
+	localhost := sameOriginHost(host, "localhost") && !strings.HasPrefix(endpoint.Host, "[")
 	return localhost || net.ParseIP(host).IsLoopback()
 }
 
-func usesLoopbackHTTP(cmd *cli.Command) bool {
+func configuredEndpoint(cmd *cli.Command) *url.URL {
 	baseURL := cmd.String("base-url")
 	if baseURL == "" {
 		baseURL = os.Getenv("OPENAI_BASE_URL")
 	}
+	if baseURL == "" {
+		return nil
+	}
 	endpoint, err := url.Parse(baseURL)
-	return err == nil && endpoint.Scheme == "http" && loopbackHost(endpoint)
+	if err != nil {
+		return nil
+	}
+	return endpoint
+}
+
+func usesLoopbackHTTP(cmd *cli.Command) bool {
+	endpoint := configuredEndpoint(cmd)
+	return endpoint != nil && endpoint.Scheme == "http" && loopbackHost(endpoint)
 }
 
 // DefaultOptions builds shared client configuration around caller-supplied middleware.
@@ -75,6 +86,7 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	for _, middleware := range middlewares {
 		opts = append(opts, option.WithMiddleware(middleware))
 	}
+	opts = append(opts, option.WithMiddleware(handleRedirectError))
 	if cmd.IsSet("api-key") {
 		opts = append(opts, option.WithAPIKey(cmd.String("api-key")))
 	}
@@ -102,8 +114,19 @@ func DefaultOptions(cmd *cli.Command, version string, middlewares ...option.Midd
 	}
 	if httpClient, ok := root.Metadata[MTLSHTTPClientMetadata].(*http.Client); ok {
 		opts = append(opts, option.WithHTTPClient(httpClient))
-	} else if usesLoopbackHTTP(cmd) {
-		opts = append(opts, option.WithUnsafeAllowHTTP())
+	} else if endpoint := configuredEndpoint(cmd); endpoint != nil {
+		if endpoint.Scheme == "http" && loopbackHost(endpoint) {
+			opts = append(opts, option.WithUnsafeAllowHTTP())
+		}
+		// Match the SDK's default timeout while applying CLI redirect policy to
+		// custom endpoints, even when linked with older SDK versions.
+		client := &http.Client{Transport: http.DefaultTransport, CheckRedirect: checkRequestRedirect}
+		if tr, ok := client.Transport.(*http.Transport); ok {
+			tr = tr.Clone()
+			tr.ResponseHeaderTimeout = openAISDKResponseHeaderTimeout
+			client.Transport = tr
+		}
+		opts = append(opts, option.WithHTTPClient(client))
 	}
 	return opts
 }

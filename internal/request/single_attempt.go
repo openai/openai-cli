@@ -1,7 +1,6 @@
 package request
 
 import (
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -59,22 +58,24 @@ func singleAttemptOptions(command *cli.Command, confirmed bool) []option.Request
 	}
 	if confirmed {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error {
-			return errors.New("the confirmed action returned a redirect; check the API address before trying again")
+			return redirectError("the confirmed action returned a redirect; check the API address before trying again")
 		}
-	} else if loopback {
+	} else if configured == nil {
 		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
+			if err := checkRequestRedirect(req, via); err != nil {
+				return err
 			}
 			// net/http creates a new request for each redirect.
-			req.Close = true
+			if loopback {
+				req.Close = true
+			}
 			return nil
 		}
 	}
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok {
 		// Keep custom transports intact, as the SDK does for wrapped defaults.
-		if confirmed || loopback {
+		if confirmed || configured == nil {
 			return append(options, option.WithHTTPClient(&client))
 		}
 		return options
