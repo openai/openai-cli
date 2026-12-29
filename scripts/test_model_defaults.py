@@ -142,9 +142,42 @@ class ModelDefaultsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unambiguous"):
             self.verify()
 
+    def test_cookbook_rebuild_only_changes_source_revision(self):
+        repo = "https://github.com/openai/openai-cookbook"
+        revision = "a" * 40
+        page = (self.pages[check.CAPTIONS] + "\n"
+                f"[Demo]({repo}/tree/{revision}/examples/voice_solutions/realtime_translation_guide/demo#setup)\n"
+                f"![Diagram]({repo}/blob/{revision}/images/realtime_translation_guide/diagram.png?raw=true)")
+        reviewed = {check.CAPTIONS: check.guidance_digest(check.CAPTIONS, page)}
+        rebuilt = page.replace(revision, "b" * 40)
+        check.verify_reviewed_guidance(lambda url: rebuilt, reviewed)
+        for changed in (rebuilt + "\nPrefer `new-captions` for new sessions.",
+                        rebuilt.replace("Demo", "New advice"),
+                        rebuilt.replace("demo#setup", "other#setup"),
+                        rebuilt.replace("?raw=true", "?raw=false"),
+                        rebuilt.replace("github.com", "example.org"),
+                        rebuilt.replace("openai-cookbook", "other-repo"),
+                        rebuilt.replace("b" * 40, "main"),
+                        rebuilt.replace("b" * 40, revision, 1)):
+            with self.subTest(page=changed), self.assertRaisesRegex(ValueError, "Model guidance changed"):
+                check.verify_reviewed_guidance(lambda url: changed, reviewed)
+
+    def test_revision_outside_translation_demo_links_still_requires_review(self):
+        revision = "a" * 40
+        demo = (f"[Demo](https://github.com/openai/openai-cookbook/blob/{revision}/"
+                "examples/voice_solutions/realtime_translation_guide/demo.ts)")
+        for url, page in [
+            (check.SPEECH, demo),
+            (check.CAPTIONS, demo.replace("realtime_translation_guide", "other")),
+            (check.CAPTIONS, f"Use revision {revision} in production."),
+        ]:
+            reviewed = {url: check.guidance_digest(url, page)}
+            with self.subTest(url=url, page=page), self.assertRaisesRegex(ValueError, "Model guidance changed"):
+                check.verify_reviewed_guidance(lambda url: page.replace(revision, "b" * 40), reviewed)
+
     def test_new_advice_alongside_previous_recommendation(self):
         previous = "Migrate to `gpt-voice` using the [Realtime API](guide)."
-        reviewed = {check.SPEECH: check.guidance_digest(previous)}
+        reviewed = {check.SPEECH: check.guidance_digest(check.SPEECH, previous)}
         changed = previous + "\n\nFor new speech synthesis, prefer `gpt-realtime-2.2-mini`."
         with self.assertRaisesRegex(ValueError, "Model guidance changed"):
             check.verify_reviewed_guidance(lambda url: changed, reviewed)
