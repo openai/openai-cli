@@ -18,7 +18,7 @@ func TestFilesCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"files", "create",
 			"--file", mocktest.TestFile(t, "Example data"),
-			"--purpose", "assistants",
+			"--purpose", "user_data",
 			"--expires-after", "{anchor: created_at, seconds: 3600}",
 		)
 	})
@@ -34,7 +34,7 @@ func TestFilesCreate(t *testing.T) {
 			"--admin-api-key", "string",
 			"files", "create",
 			"--file", mocktest.TestFile(t, "Example data"),
-			"--purpose", "assistants",
+			"--purpose", "user_data",
 			"--expires-after.anchor", "created_at",
 			"--expires-after.seconds", "3600",
 		)
@@ -45,7 +45,7 @@ func TestFilesCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeDataStr := "" +
 			"file: Example data\n" +
-			"purpose: assistants\n" +
+			"purpose: user_data\n" +
 			"expires_after:\n" +
 			"  anchor: created_at\n" +
 			"  seconds: 3600\n"

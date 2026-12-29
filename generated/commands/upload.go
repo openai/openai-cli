@@ -39,7 +39,7 @@ var uploadsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "purpose",
-			Usage:    "The intended purpose of the uploaded file. One of:\n- `assistants`: Used in the Assistants API\n- `batch`: Used in the Batch API\n- `fine-tune`: Used for fine-tuning\n- `vision`: Images used for vision fine-tuning\n- `user_data`: Flexible file type for any purpose\n- `evals`: Used for eval data sets\n",
+			Usage:    "The intended purpose of the uploaded file. Use `user_data` for\n[file inputs](https://developers.openai.com/api/docs/guides/file-inputs) and `batch` for\n[Batch API](https://developers.openai.com/api/docs/guides/batch) input files.\n",
 			Required: true,
 			BodyPath: "purpose",
 		},
