@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 const responseStreamOperation = "(resource) responses > (method) create"
 
 func TestTextStreamFailureSurvivesOutputErrorsAcrossFormats(t *testing.T) {
-	failure := errors.New("synthetic broken pipe")
+	failure := fmt.Errorf("synthetic write: %w", syscall.EPIPE)
 	for _, opts := range []ShowJSONOpts{
 		{Format: "text"}, {Format: "text", RawOutput: true},
 		{Format: "text", Transform: "response.error.message"},

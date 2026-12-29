@@ -50,7 +50,28 @@ def width(frame):
     return int(dict(field.split(b'=', 1) for field in header.split(b';'))[b'width'])
 
 
-def finish(terminal, expected, timeout=6, entered=True):
+def check_modes(fd, initial):
+    restored = termios.tcgetattr(fd)
+    initial = list(initial)
+    if sys.platform == 'darwin':
+        restored[3] &= ~termios.PENDIN
+        initial[3] &= ~termios.PENDIN
+    require(restored == initial, 'terminal input/output modes were not restored')
+
+
+def run_with_tty(arguments):
+    # Keep the session leader alive to inspect the PTY before Darwin revokes
+    # it on session exit. Only the CLI inherits /dev/tty as descriptor zero.
+    initial = termios.tcgetattr(0)
+    with open('/dev/tty', 'rb', buffering=0) as tty:
+        child = subprocess.Popen(arguments, stdin=tty)
+        signal.signal(signal.SIGTERM, lambda number, _: child.send_signal(number))
+        status = child.wait()
+    check_modes(0, initial)
+    return status
+
+
+def finish(terminal, expected, timeout=6, entered=True, redirect_tty=False):
     deadline = time.monotonic() + timeout
     while terminal.child.poll() is None:
         terminal.read()
@@ -66,12 +87,8 @@ def finish(terminal, expected, timeout=6, entered=True):
         require(time.monotonic() < drain_deadline, 'output did not become quiet after exit')
     require(terminal.child.returncode == expected,
             f'wrong exit {terminal.child.returncode}, expected {expected}: {terminal.text()[-500:]}')
-    restored = termios.tcgetattr(terminal.slave)
-    initial = list(terminal.initial)
-    if sys.platform == 'darwin':
-        restored[3] &= ~termios.PENDIN
-        initial[3] &= ~termios.PENDIN
-    require(restored == initial, 'terminal input/output modes were not restored')
+    if not redirect_tty:
+        check_modes(terminal.slave, terminal.initial)
     raw = bytes(terminal.raw)
     require(b'\x1b[3J' not in raw, 'viewer cleared terminal history')
     if entered:
@@ -133,23 +150,28 @@ def main():
 
         def run(name, interact=None, *, expected=0, extra=None, image=normal, entered=True,
                 extra_args=(), preview_args=(), stdin=None, stdout=None, stderr_tty=False, geometry=(80, 24),
-                blocked_stderr=False, expect_footer=False):
+                blocked_stderr=False, expect_footer=False, redirect_tty=False):
             if args.case and args.case != name:
                 return
             source.write_bytes(image)
             current = dict(env, **(extra or {}))
             error_path = output / (name + '.stderr')
             arguments = [*extra_args, 'images', 'preview', '--interactive', *preview_args, str(source)]
+            executable = str(binary)
+            if redirect_tty:
+                arguments = ['-I', '-B', __file__, '--tty-child', executable, *arguments]
+                executable = sys.executable
             terminal = None
             detail = {}
             try:
                 with full_pipe() if blocked_stderr else error_path.open('wb') as stderr:
-                    terminal = Terminal(str(binary), arguments, current, width=geometry[0], height=geometry[1],
+                    terminal = Terminal(executable, arguments, current, width=geometry[0], height=geometry[1],
+                                        controlling_terminal=redirect_tty,
                                         input_file=stdin, output_file=stdout,
                                         stderr_file=None if stderr_tty else stderr)
                     if interact:
                         detail = interact(terminal) or {}
-                    finish(terminal, expected, entered=entered)
+                    finish(terminal, expected, entered=entered, redirect_tty=redirect_tty)
                 if entered and image == normal:
                     decoded = [checks.fixtures.decode_png(base64.b64decode(payload, validate=True))
                                for _, payload in frames(terminal.raw)]
@@ -313,6 +335,10 @@ def main():
             run('control-c', close_key(b'\x03'), expected=130)
             run('signal-int', close_signal(signal.SIGINT), expected=130)
             run('signal-term', close_signal(signal.SIGTERM), expected=143)
+            run('tty-signal-term', close_signal(signal.SIGTERM), expected=143, redirect_tty=True)
+            run('tty-quit', close_key(b'q'), redirect_tty=True)
+            run('tty-escape', close_key(b'\x1b'), redirect_tty=True)
+            run('tty-control-c', close_key(b'\x03'), expected=130, redirect_tty=True)
             run('signal-hup', close_signal(signal.SIGHUP), expected=129)
             run('group-int', close_signal(signal.SIGINT, True), expected=130)
             run('group-term', close_signal(signal.SIGTERM, True), expected=143)
@@ -354,4 +380,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--tty-child']:
+        sys.exit(run_with_tty(sys.argv[2:]))
     main()

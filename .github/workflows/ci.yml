@@ -118,6 +118,14 @@ jobs:
         run: go test ./internal/autocomplete -run '^TestPicker' -count=1 -v
       - name: Check native macOS shell targeting and setup decisions
         run: go test ./internal/commands/images ./internal/app -run '^TestImagePicker(Shell|FirstRun|TabChoice|MacOS)' -count=1 -v
+      - name: Check interactive image preview cancellation on macOS
+        run: |
+          go test ./internal/commands/images -run '^TestInteractiveImage' -count=1
+          go build -o "$RUNNER_TEMP/openai" ./cmd/openai
+          for case_name in signal-term tty-signal-term tty-quit tty-escape tty-control-c; do
+            python3 -I -B scripts/check-image-konsole-interactive.py "$RUNNER_TEMP/openai" \
+              "$RUNNER_TEMP/$case_name" --case "$case_name"
+          done
 
   minimum-unix-shells:
     name: Minimum Unix executable suggestions
@@ -898,6 +906,9 @@ jobs:
       - name: Check Windows stdin startup probing
         if: matrix.powershell == 'current'
         run: go test ./internal/input -run '^TestWindowsPipedDataAvailable$' -count=1 -v
+      - name: Check native Windows output pipe errors
+        if: matrix.powershell == 'current'
+        run: go test -p 2 ./internal/output ./cmd/openai -run '^(TestBrokenPipe|TestMainDispatchFiniteJSONListClosedConsumerPreservesFailure$)' -count=1 -v
       - name: Check native Windows shell and file commands
         if: matrix.existing-checks
         run: go test -p 2 ./cmd/openai -run '^TestMainShell' -skip '^TestMainShell(Suggestions|WindowsProcessDiagnostics$)' -count=1 -v
