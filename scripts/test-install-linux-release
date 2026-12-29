@@ -3,11 +3,13 @@
 set -euo pipefail
 [[ $(uname -s) == Linux && $EUID != 0 ]] || { echo 'Run this test as an ordinary Linux user.' >&2; exit 1; }
 repo=$(cd "$(dirname "$0")/.." && pwd)
-source "$repo/scripts/install-linux-release.sh"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+export API_FIXTURE="$repo/scripts/ci/linux-release-fixture.py"
+python3 -I "$API_FIXTURE" build "$repo/scripts/install-linux-release.sh" "$work"
+source "$work/installer"
 mkdir "$work/bin"
-for cmd in uname mktemp awk sha256sum rm cat sort grep stat; do ln -s "$(command -v "$cmd")" "$work/bin/$cmd"; done
+for cmd in uname mktemp awk sha256sum rm cat sort grep stat python3; do ln -s "$(command -v "$cmd")" "$work/bin/$cmd"; done
 export FIXTURE="$work"
 printf 'new package\n' > "$work/package"
 digest=$(sha256sum < "$work/package")
@@ -16,6 +18,14 @@ cat > "$work/bin/curl" <<'MOCK'
 #!/bin/bash
 set -eu
 url=${!#}
+case "$url" in
+  https://api.github.com/*) exec python3 -I "$API_FIXTURE" "$@" ;;
+  https://github.com/cli/cli/releases/download/v2.103.3/gh_2.103.3_linux_*.tar.gz)
+    while [[ $1 != --output ]]; do shift; done
+    cat "$FIXTURE/${url##*/}" > "$2"
+    if [[ $CASE == bad-verifier ]]; then printf x >> "$2"; fi
+    exit 0 ;;
+esac
 printf '%s\n' "$url" >> "$FIXTURE/urls"
 out= left=0 retry_count=0 retry_window=0 head=false
 while [[ $# -gt 1 ]]; do
@@ -211,7 +221,7 @@ run() {
   for counter in clock latest-count download-count; do echo 0 > "$work/$counter"; done
   export FORMAT=$1 MACHINE=$2 NAME="openai_1.2.3_linux_$3.$1" CASE=$4 EXPECTED_VERSION=${5:-1.2.3}
   commands "$FORMAT"
-  PATH="$work/bin" install_linux_release > "$work/output" 2>&1
+  GH_TOKEN=synthetic OPENAI_API_KEY=synthetic PATH="$work/bin" install_linux_release > "$work/output" 2>&1
 }
 for spec in 'deb amd64 amd64' 'deb arm64 arm64' 'deb i386 386' 'deb armhf armv6' \
             'rpm x86_64 amd64' 'rpm aarch64 arm64' 'rpm i686 386' 'rpm armv7hl armv6'; do
@@ -220,6 +230,39 @@ for spec in 'deb amd64 amd64' 'deb arm64 arm64' 'deb i386 386' 'deb armhf armv6'
   [[ $(wc -l < "$work/sudo") == 1 && $(wc -l < "$work/urls") == 4 && ! -s $work/sleeps ]]
   [[ $(cat "$work/postcheck") == "$format" ]]
 done
+for problem in duplicate-asset wrong-size wrong-digest draft changed-release changed-asset changed-tag \
+    malformed-api redirect-api missing bad-verifier invalid-signature wrong-signer wrong-ref self-hosted \
+    unpublished bad-date no-record \
+    bad-uri wrong-subject wrong-hash wrong-source wrong-record wrong-run wrong-attempt wrong-repo wrong-event \
+    wrong-branch wrong-workflow wrong-sha failed modify-in-place; do
+  if run deb amd64 amd64 "$problem"; then echo "Unexpected success for $problem" >&2; exit 1; fi
+  [[ ! -s $work/sudo && ! -s $work/postcheck ]]
+  if [[ $problem == missing ]]; then
+    grep -Fq '30-minute wait' "$work/output"
+  else
+    grep -Fq 'Could not verify the Linux package' "$work/output"
+    [[ ! -s $work/sleeps ]]
+  fi
+  if grep -Fq 'synthetic-private-verifier-error' "$work/output"; then exit 1; fi
+done
+for valid in annotated republish swap-path deferred-asset delayed pending; do
+  run rpm x86_64 amd64 "$valid"
+  [[ $(wc -l < "$work/sudo") == 1 && $(cat "$work/postcheck") == rpm ]]
+done
+# Even a matching manifest and API digest cannot replace signature verification.
+(
+  printf 'different package\n' > "$work/package"
+  digest=$(sha256sum < "$work/package")
+  export DIGEST=${digest%% *}
+  for spec in 'deb amd64' 'rpm x86_64'; do
+    read -r format machine <<< "$spec"
+    if run "$format" "$machine" amd64 ok; then exit 1; fi
+    [[ ! -s $work/sudo && ! -s $work/postcheck ]]
+    grep -Fq 'Could not verify the Linux package' "$work/output"
+  done
+  printf 'new package\n' > "$work/package"
+)
+printf '%s\n' 'PASS authenticated package selection, signer and workflow policy, publication waits and open descriptor checks.'
 for masks in 'deb 0000 0022' 'deb 0077 0077' 'rpm 0022 0027' 'rpm 0000 0000'; do
   (
     read -r format CALLER_MASK SUDO_MASK <<< "$masks"
@@ -325,7 +368,7 @@ if run rpm x86_64 amd64 replaced; then exit 1; fi
 [[ $(wc -l < "$work/sudo") == 1 ]]
 grep -Fq 'staged package failed' "$work/output"
 # Build a release-stamped copy with the same literal substitution as the publisher.
-sed "s/^  tag=''$/  tag='v1.2.3'/" "$repo/scripts/install-linux-release.sh" > "$work/stamped"
+sed "s/^  tag=''$/  tag='v1.2.3'/" "$work/installer" > "$work/stamped"
 (
   source "$work/stamped"
   run deb amd64 amd64 ok

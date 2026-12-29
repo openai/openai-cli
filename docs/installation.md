@@ -48,8 +48,10 @@ Use the same package manager to upgrade. Debian and RPM packages install the CLI
 
 ### Install over SSH
 
-The same binary and package instructions work in an SSH session. You can download the release locally and transfer it.
-Verify the checksum on the destination machine before installation.
+On Debian, Ubuntu and Fedora, [install over SSH](automatic-updates.md#install-over-ssh)
+to verify the package automatically and set up per-user updates.
+For a manual installation, you can also download the release locally and transfer it.
+On the destination machine, match the filename and SHA-256 against the build attestation as described above.
 
 ## Windows
 
