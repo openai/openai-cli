@@ -906,6 +906,9 @@ jobs:
       - name: Check Windows stdin startup probing
         if: matrix.powershell == 'current'
         run: go test ./internal/input -run '^TestWindowsPipedDataAvailable$' -count=1 -v
+      - name: Check native Windows output pipe errors
+        if: matrix.powershell == 'current'
+        run: go test -p 2 ./internal/output ./cmd/openai -run '^(TestBrokenPipe|TestMainDispatchFiniteJSONListClosedConsumerPreservesFailure$)' -count=1 -v
       - name: Check native Windows shell and file commands
         if: matrix.existing-checks
         run: go test -p 2 ./cmd/openai -run '^TestMainShell' -skip '^TestMainShell(Suggestions|WindowsProcessDiagnostics$)' -count=1 -v

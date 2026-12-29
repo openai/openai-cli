@@ -3,12 +3,12 @@ package admin
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"mime"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/openai/openai-cli/internal/request"
 	"github.com/openai/openai-go/v4"
@@ -69,9 +69,10 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 			return p.ID, false
 		}
 		name := strings.TrimSpace(label.Str)
-		if projectSetupField(label.Str) && !containsConfiguredAdminCredential(name, secrets) {
+		key := reportProjectNameKey(name)
+		if key != "" && projectSetupField(label.Str) && !containsConfiguredAdminCredential(name, secrets) {
 			// A namesake may be archived or have no activity in this period.
-			counts[name]++
+			counts[key]++
 			if ids[p.ID] {
 				names[p.ID] = name
 			}
@@ -82,20 +83,35 @@ func ReportProjectNames(ctx context.Context, cmd *cli.Command, projects openai.A
 		return nil
 	}
 	// A literal name can match an ID or a label used in another period.
-	knownIDs := maps.Clone(ids)
+	knownIDs := make(map[string]bool, len(listed))
+	for id := range ids {
+		knownIDs[reportProjectNameKey(id)] = true
+	}
 	for _, id := range listed {
-		knownIDs[id] = true
+		knownIDs[reportProjectNameKey(id)] = true
 	}
 	for id, name := range names {
 		// A literal name like "Sales (proj_a)" can otherwise impersonate
 		// the disambiguated label for a second project called "Sales".
-		suffix := strings.LastIndex(name, " (")
-		hasID := suffix >= 0 && strings.HasSuffix(name, ")") && knownIDs[name[suffix+2:len(name)-1]]
-		if counts[name] > 1 || knownIDs[name] || hasID {
+		key := reportProjectNameKey(name)
+		suffix := strings.LastIndex(key, " (")
+		hasID := suffix >= 0 && strings.HasSuffix(key, ")") && knownIDs[key[suffix+2:len(key)-1]]
+		if counts[key] > 1 || knownIDs[key] || hasID {
 			names[id] = name + " (" + id + ")"
 		}
 	}
 	return names
+}
+
+// Terminals can render printable marks such as U+034F and variation selectors
+// invisibly. Ignore them for comparisons, keeping the original name for display.
+func reportProjectNameKey(name string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			return -1
+		}
+		return r
+	}, name))
 }
 
 // The SDK can coerce non-string names or choose one of two conflicting IDs.

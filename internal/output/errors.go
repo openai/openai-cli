@@ -1,6 +1,9 @@
 package output
 
-import "strings"
+import (
+	"io"
+	"syscall"
+)
 
 // DiagnosticError identifies failures that belong to stderr, even inside stdout's stream lifecycle.
 type DiagnosticError struct{ Err error }
@@ -18,26 +21,30 @@ func (e *WriteError) Unwrap() error { return e.Err }
 // IsBrokenPipe reports whether every cause is a broken output pipe, excluding
 // diagnostic writes and upstream failures.
 func IsBrokenPipe(err error) bool {
-	if _, diagnostic := err.(*DiagnosticError); diagnostic {
+	return isBrokenPipe(err, false)
+}
+
+// A sink can itself return a joined error. Carry the write marker down each
+// branch and check the individual causes, even below a WriteError.
+func isBrokenPipe(err error, fromSink bool) bool {
+	switch e := err.(type) {
+	case *DiagnosticError:
 		return false
-	}
-	if outputErr, ok := err.(*WriteError); ok {
-		return strings.Contains(outputErr.Error(), "broken pipe")
-	}
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		causes := joined.Unwrap()
-		if len(causes) == 0 {
-			return false
-		}
+	case *WriteError:
+		return isBrokenPipe(e.Err, true)
+	case interface{ Unwrap() []error }:
+		causes := e.Unwrap()
 		for _, cause := range causes {
-			if !IsBrokenPipe(cause) {
+			if !isBrokenPipe(cause, fromSink) {
 				return false
 			}
 		}
-		return true
+		return len(causes) > 0
+	case interface{ Unwrap() error }:
+		return isBrokenPipe(e.Unwrap(), fromSink)
+	case syscall.Errno:
+		return fromSink && isPipeErrno(e)
+	default:
+		return fromSink && err == io.ErrClosedPipe
 	}
-	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
-		return IsBrokenPipe(wrapped.Unwrap())
-	}
-	return false
 }
