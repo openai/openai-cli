@@ -80,8 +80,12 @@ func TestModelsListViewerPreservesErrorsAndCancellation(t *testing.T) {
 	require.ErrorIs(t, models.WriteList(iter, listViewerOptions(opts), 80, 0, true), context.Canceled)
 	require.Zero(t, source.Index())
 	require.Empty(t, out.String())
-	_, iter = staticModelIterator(t, `[{"id":"model-a","object":"model","owned_by":"synthetic"}]`, 1, upstream)
+
+	// A failure after a row still requires writing that row. An initial
+	// SDK error stops iteration before the viewer has anything to write.
 	opts.Context = context.Background()
+	partial := &listPageIterator[openai.Model]{Iterator: source, errAtEOF: upstream}
+	iter = clioutput.NewIterator(partial, clioutput.IteratorOptions{Context: opts.Context, Transform: transformers.Identity, Limit: -1})
 	opts.Stdout = staticTableFailedWriter{}
 	err := models.WriteList(iter, listViewerOptions(opts), 80, 0, true)
 	require.ErrorIs(t, err, io.ErrClosedPipe)
