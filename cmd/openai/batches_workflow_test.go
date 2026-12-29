@@ -266,8 +266,10 @@ func TestMainBatchesWaitTimeoutBoundsPollAndRetry(t *testing.T) {
 				}
 				w.Header().Set("Content-Type", "application/json")
 				if phase == "retry" {
+					// Exercise cancellation during backoff. The SDK can return a
+					// 429 immediately when its delay would exceed the deadline.
 					w.Header().Set("Retry-After", "60")
-					w.WriteHeader(http.StatusTooManyRequests)
+					w.WriteHeader(http.StatusServiceUnavailable)
 					io.WriteString(w, `{"error":{"message":"Synthetic retry."}}`)
 					return
 				}

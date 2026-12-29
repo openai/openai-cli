@@ -114,9 +114,8 @@ func stopModelsListLoading(opts ShowJSONOpts) {
 	}
 }
 
-// Models use the SDK's single-response Page, whose GetNextPage always returns
-// nil. Check that concrete pager before collecting its already-loaded items.
-// Cursor pagers never enter this path, even with misleading operation metadata.
+// Admit only the Models PageAutoPager and local selections. Other cursor
+// pagers must stay lazy even with misleading operation metadata.
 func showModelsListViewer[T, V any](source jsonview.Iterator[T], iter *clioutput.Iterator[V], opts ShowJSONOpts) (bool, error) {
 	// Inspect the underlying pager only for viewer eligibility. Keep reading
 	// through iter so reaching EOF before the requested limit still fails.

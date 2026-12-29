@@ -394,8 +394,8 @@ func checkListPagination[T any](source jsonview.Iterator[T], list *registeredLis
 	checked := &listPageIterator[T]{Iterator: underlying, list: list, history: history, bound: history != nil}
 	switch underlying.(type) {
 	case *pagination.PageAutoPager[T]:
-		// This SDK pager already holds its only page. It cannot follow
-		// has_more, so retain any promised continuation for the EOF check.
+		// PageAutoPager holds a loaded page. The Models SDK can also
+		// fetch subsequent pages through this same type.
 		checked.loadedPage = true
 	case *pagination.ConversationCursorPageAutoPager[T]:
 		checked.usesLastID = true
@@ -417,10 +417,11 @@ func checkListPagination[T any](source jsonview.Iterator[T], list *registeredLis
 		}
 	}
 	if checked.loadedPage {
-		// A single-response pager never issues requests inside Next.
-		// Save only the EOF error so capped writers can stop successfully.
+		// Keep observing a promised continuation. Older SDKs stop here,
+		// while newer model pagers can fetch the next page inside Next.
 		if page := checked.history.page; page != nil && page.more {
 			checked.errAtEOF = errIncompleteSinglePage
+			return checked
 		} else if page == nil && checked.history.unboundMore {
 			checked.errAtEOF = listSourceOwnershipError()
 		}
@@ -497,7 +498,11 @@ func (it *listPageIterator[T]) Next() bool {
 		return true
 	}
 	page := it.history.page
-	if it.Iterator.Err() == nil {
+	if it.errAtEOF != nil && page != nil && (page.more || !page.hasMoreField) {
+		// A missing cursor can produce an SDK error instead of clean EOF.
+		// Preserve the cause and the safe warning about partial output.
+		it.err = errors.Join(it.errAtEOF, it.Iterator.Err())
+	} else if it.Iterator.Err() == nil {
 		if page != nil && (page.more || it.usesLastID && !page.hasMoreField && page.hadItems) {
 			it.err = &listview.PaginationError{}
 		} else if page == nil && !it.bound {
