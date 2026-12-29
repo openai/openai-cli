@@ -202,6 +202,80 @@ func TestOutputInvocationPreservesDirectActionBoundary(t *testing.T) {
 	checkInvocationReport(t, details, "synthetic", "completed")
 }
 
+type invocationReportWriter struct {
+	io.Writer
+	closes   int
+	closeErr error
+}
+
+func (w *invocationReportWriter) Close() error {
+	w.closes++
+	return w.closeErr
+}
+
+func TestOutputInvocationRetainedDiagnostics(t *testing.T) {
+	cause := cli.Exit("action failure", 7)
+	for _, tc := range []struct {
+		name                                string
+		action, cleanup, writeErr, closeErr error
+		wantResult                          string
+		wantCode                            int
+	}{
+		{name: "after cleanup", cleanup: cause, wantResult: "failed", wantCode: 7},
+		{name: "blocked", writeErr: context.DeadlineExceeded, wantResult: "completed", wantCode: 1},
+		{name: "both failed", action: cause, writeErr: io.ErrClosedPipe, wantResult: "failed", wantCode: 7},
+		{name: "close failed", closeErr: io.ErrClosedPipe, wantResult: "completed", wantCode: 1},
+		{name: "interrupted", action: cli.Exit("", 130), wantCode: 130},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var report bytes.Buffer
+			output := &invocationReportWriter{Writer: &report, closeErr: tc.closeErr}
+			if tc.writeErr != nil {
+				output.Writer = io.MultiWriter(&report, outputPolicyFailureWriter{tc.writeErr})
+			}
+			root := invocationCommand(&cli.Command{Name: "synthetic", Action: func(ctx context.Context, _ *cli.Command) error {
+				if !ImagePreviewOptions().RetainDiagnostics(ctx, output) {
+					t.Fatal("did not take ownership of the diagnostic writer")
+				}
+				return tc.action
+			}})
+			details, err := captureInvocationStderr(t, func(*os.File) error {
+				return RunWithOutputPolicy(t.Context(), root, func(ctx context.Context) error {
+					actionErr := root.Run(ctx, []string{"openai", "--verbose", "synthetic"})
+					if output.closes != 0 || report.Len() != 0 {
+						t.Fatal("report or close preceded cleanup")
+					}
+					return errors.Join(actionErr, tc.cleanup)
+				})
+			})
+			if details != "" || output.closes != 1 {
+				t.Fatalf("stderr = %q, closes = %d", details, output.closes)
+			}
+			if tc.wantResult != "" {
+				checkInvocationReport(t, report.String(), "synthetic", tc.wantResult)
+			} else if report.Len() != 0 {
+				t.Fatal("reported after interruption")
+			}
+			var exit cli.ExitCoder
+			if !errors.As(err, &exit) || exit.ExitCode() != tc.wantCode {
+				t.Fatalf("want exit %d, got %v", tc.wantCode, err)
+			}
+			for _, cause := range []error{tc.action, tc.cleanup, tc.writeErr, tc.closeErr} {
+				if cause != nil && !errors.Is(err, cause) {
+					t.Fatalf("lost cause %v: %v", cause, err)
+				}
+			}
+			if tc.writeErr != nil || tc.closeErr != nil {
+				var diagnostic *clioutput.DiagnosticError
+				var retry bytes.Buffer
+				if !errors.As(err, &diagnostic) || ShowCommandError(root, err, &retry) != nil || retry.Len() != 0 {
+					t.Fatalf("lost diagnostic failure or retried stderr: %v, %q", err, retry.String())
+				}
+			}
+		})
+	}
+}
+
 func TestOutputInvocationElapsedIncludesBeforeAfterAndCleanup(t *testing.T) {
 	root := invocationCommand(&cli.Command{Name: "synthetic", Action: func(context.Context, *cli.Command) error { return nil }})
 	root.Before = func(ctx context.Context, _ *cli.Command) (context.Context, error) {

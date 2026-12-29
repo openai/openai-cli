@@ -52,7 +52,10 @@ func ImageSavingOptions() images.SavingOptions {
 
 // ImagePreviewOptions binds local previews to application receipt and error policy.
 func ImagePreviewOptions() images.PreviewOptions {
-	return images.PreviewOptions{Receipt: writeOutputReceipt, SuggestedReceipt: writeSuggestedImageReceipt, ShowError: ShowCommandError}
+	return images.PreviewOptions{
+		Receipt: writeOutputReceipt, SuggestedReceipt: writeSuggestedImageReceipt, ShowError: ShowCommandError,
+		RetainDiagnostics: retainVerboseOutput,
+	}
 }
 
 // Keep image preference receipts on the existing optional diagnostic channel.

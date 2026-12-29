@@ -110,7 +110,7 @@ func handleInteractiveImagePreview(parent context.Context, command *cli.Command,
 	defer func() {
 		resultErr = finishInteractiveImagePreview(ctx, errors.Join(resultErr, closeOutput()))
 		if reporter != nil {
-			resultErr = reportInteractiveImageFailure(command, reporter, resultErr, opts)
+			resultErr = reportInteractiveImageFailure(parent, command, reporter, resultErr, opts)
 		}
 	}()
 	executable, err := os.Executable()
@@ -152,8 +152,30 @@ func finishInteractiveImagePreview(ctx context.Context, err error) error {
 	return nil
 }
 
-func reportInteractiveImageFailure(command *cli.Command, output *cliterminal.Output, failure error, opts PreviewOptions) (result error) {
+// A failed write retires the worker. Never start a replacement from a path
+// that may have changed while the viewer was open.
+type previewDiagnostics struct {
+	*cliterminal.Output
+	err error
+}
+
+func (w *previewDiagnostics) Write(data []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	n, err := w.WriteContext(ctx, data)
+	w.err = err
+	return n, err
+}
+
+func reportInteractiveImageFailure(ctx context.Context, command *cli.Command, output *cliterminal.Output, failure error, opts PreviewOptions) (result error) {
+	writer := &previewDiagnostics{Output: output}
 	defer func() {
+		if opts.RetainDiagnostics != nil && opts.RetainDiagnostics(ctx, writer) {
+			return
+		}
 		if err := output.Close(); err != nil {
 			code := 1
 			var exit cli.ExitCoder
@@ -177,9 +199,7 @@ func reportInteractiveImageFailure(command *cli.Command, output *cliterminal.Out
 	var diagnostic bytes.Buffer
 	err := opts.ShowError(command.Root(), failure, &diagnostic)
 	if err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-		defer cancel()
-		_, err = output.WriteContext(ctx, diagnostic.Bytes())
+		_, err = writer.Write(diagnostic.Bytes())
 	}
 	return &reportedInteractiveImageFailure{cause: errors.Join(failure, err), code: code}
 }

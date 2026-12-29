@@ -36,4 +36,7 @@ type PreviewOptions struct {
 	Receipt          func(context.Context, string) error
 	SuggestedReceipt func(context.Context, *cli.Command, string, []string) error
 	ShowError        func(*cli.Command, error, io.Writer) error
+	// A true result transfers ownership of the viewer's diagnostic writer
+	// to the application for its final report.
+	RetainDiagnostics func(context.Context, io.WriteCloser) bool
 }
