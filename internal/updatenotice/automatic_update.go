@@ -356,6 +356,9 @@ func (worker updateWorker) run(ctx context.Context) error {
 		return errCache
 	}
 	state.Pending = &preparedUpdate{Release: selected, BinaryHash: binaryHash, PreviousHash: previousHash}
+	if err := worker.installation.recordPreparation(state.Pending); err != nil {
+		return err
+	}
 	return cache.saveState(state)
 }
 
@@ -363,12 +366,15 @@ func (worker updateWorker) activate(ctx context.Context, cache *noticeCache, sta
 	if !worker.policyUnchanged() {
 		return errUpdate
 	}
+	if !cache.validLock() || !cache.unchangedState() {
+		return errCache
+	}
 	pending := state.Pending
 	previous, err := worker.installation.digest(ctx)
 	if err != nil {
 		return err
 	}
-	if previous != pending.PreviousHash {
+	if previous != pending.PreviousHash || !worker.installation.matchesPreparation(pending) {
 		return errPreparedUpdate
 	}
 	if _, err := cache.root.Lstat("next"); os.IsNotExist(err) {

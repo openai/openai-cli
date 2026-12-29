@@ -13,3 +13,5 @@ func selectEnrolledHomebrewVerifier(context.Context, *releaseDelivery, *noticeCa
 func validHomebrewReceipt(*noticeCache, string) bool { return true }
 
 func probeHomebrewVerifier(context.Context, *releaseDelivery, string) bool { return false }
+
+func (d *releaseDelivery) pinVerifier(context.Context, string) error { return nil }

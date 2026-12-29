@@ -84,7 +84,7 @@ func openCache(ctx context.Context, directory string) (*noticeCache, error) {
 	}
 	cache := &noticeCache{ctx: ctx, directory: directory, directoryIdentity: info, root: root}
 	actual, err := root.Stat(".")
-	if err != nil || !os.SameFile(info, actual) {
+	if err != nil || !os.SameFile(info, actual) || !cache.safeDirectory() {
 		cache.close()
 		return nil, errCache
 	}
@@ -128,7 +128,7 @@ func (cache *noticeCache) close() {
 }
 
 func (cache *noticeCache) validLock() bool {
-	if cache.ctx.Err() != nil || !privateFile(cache.identity) {
+	if cache.ctx.Err() != nil || !privateFile(cache.identity) || !cache.safeDirectory() || !safeCacheMember(cache.lock) {
 		return false
 	}
 	directory, err := os.Lstat(cache.directory)
@@ -190,7 +190,7 @@ func (cache *noticeCache) readRecord(name string, record *cacheRecord) ([]byte, 
 	}
 	defer file.Close()
 	actual, err := file.Stat()
-	if err != nil || !privateRecord(name, actual) || !os.SameFile(info, actual) {
+	if err != nil || !privateRecord(name, actual) || !safeCacheMember(file) || !os.SameFile(info, actual) {
 		return nil, errCache
 	}
 	data, err := io.ReadAll(io.LimitReader(file, 4097))
@@ -221,7 +221,7 @@ func (cache *noticeCache) unchangedRecord(name string, record cacheRecord) bool 
 	}
 	defer file.Close()
 	actual, err := file.Stat()
-	if err != nil || !privateRecord(name, actual) || !os.SameFile(actual, record.identity) {
+	if err != nil || !privateRecord(name, actual) || !safeCacheMember(file) || !os.SameFile(actual, record.identity) {
 		return false
 	}
 	data, err := io.ReadAll(io.LimitReader(file, 4097))
@@ -288,6 +288,10 @@ func (cache *noticeCache) saveRecord(destination string, record *cacheRecord, st
 		return err
 	}
 	defer cache.root.Remove(name)
+	if !safeCacheMember(file) {
+		file.Close()
+		return errCache
+	}
 	data = append(data, '\n')
 	_, writeErr := file.Write(data)
 	syncErr := file.Sync()

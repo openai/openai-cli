@@ -86,11 +86,7 @@ func selectEnrolledHomebrewVerifier(ctx context.Context, d *releaseDelivery, cac
 	if json.Unmarshal(cache.state.data, &receipt) != nil || !validHomebrewPrefix(receipt.Prefix) || !protectedHomebrewState(cache) {
 		return false
 	}
-	if useHomebrewVerifier(ctx, d, receipt.Prefix, cache.directory) {
-		return true
-	}
-	d.selectHomebrewFallback(ctx, cache.directory)
-	return false
+	return useHomebrewVerifier(ctx, d, receipt.Prefix, cache.directory)
 }
 
 func useHomebrewVerifier(ctx context.Context, d *releaseDelivery, prefix, work string) bool {
@@ -109,13 +105,7 @@ func useHomebrewVerifier(ctx context.Context, d *releaseDelivery, prefix, work s
 // writes managed state. Its temporary verifier exists only during this probe.
 func probeHomebrewVerifier(ctx context.Context, d *releaseDelivery, work string) bool {
 	prefix := readHomebrewPrefix(ctx)
-	if prefix != "" && useHomebrewVerifier(ctx, d, prefix, work) {
-		return true
-	}
-	if prefix != "" || os.Getenv("OPENAI_CLI_HOMEBREW_SETUP") == "1" {
-		d.selectHomebrewFallback(ctx, work)
-	}
-	return false
+	return prefix != "" && useHomebrewVerifier(ctx, d, prefix, work)
 }
 
 func readHomebrewPrefix(ctx context.Context) string {
@@ -141,60 +131,8 @@ func readHomebrewPrefix(ctx context.Context) string {
 	return state.HomebrewPrefix
 }
 
-// A selected Homebrew installation without a suitable formula can reuse a
-// protected PATH program. Pin the exact descriptor we checked for this run.
-func (d *releaseDelivery) selectHomebrewFallback(ctx context.Context, work string) {
-	original := d.verifier
-	d.verifier = ""
-	if ctx.Err() != nil {
-		return
-	}
-	path := original
-	for links := 0; links <= 40; links++ {
-		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-			return
-		}
-		parent, err := openHomebrewPath(filepath.Dir(path))
-		if err != nil {
-			return
-		}
-		base := filepath.Base(path)
-		entry, err := parent.Lstat(base)
-		if err != nil || !trustedHomebrewOwner(entry) {
-			parent.Close()
-			return
-		}
-		if entry.Mode()&os.ModeSymlink != 0 {
-			target, err := parent.Readlink(base)
-			parent.Close()
-			if err != nil {
-				return
-			}
-			if filepath.IsAbs(target) {
-				path = target
-			} else {
-				path = filepath.Join(filepath.Dir(path), target)
-			}
-			continue
-		}
-		file, err := parent.OpenFile(base, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		parent.Close()
-		if err != nil {
-			return
-		}
-		defer file.Close()
-		actual, err := file.Stat()
-		selected, lookupErr := os.Stat(original)
-		if err != nil || lookupErr != nil || !os.SameFile(actual, entry) || !os.SameFile(actual, selected) || !safeHomebrewExecutable(file, actual) {
-			return
-		}
-		_ = d.snapshotHomebrewVerifier(ctx, file, work)
-		return
-	}
-}
-
-func safeHomebrewExecutable(file *os.File, info os.FileInfo) bool {
-	return info.Mode().IsRegular() && trustedHomebrewOwner(info) && info.Mode().Perm()&0022 == 0 && info.Mode().Perm()&0111 != 0 && info.Sys().(*syscall.Stat_t).Nlink == 1 && darwinacl.Check(file, darwinacl.ReadOnly) == nil
+func safeVerifierExecutable(file *os.File, info os.FileInfo) bool {
+	return info.Mode().IsRegular() && trustedVerifierOwner(info) && info.Mode().Perm()&0022 == 0 && info.Mode().Perm()&0111 != 0 && info.Sys().(*syscall.Stat_t).Nlink == 1 && darwinacl.Check(file, darwinacl.ReadOnly) == nil
 }
 
 func validHomebrewReceipt(cache *noticeCache, prefix string) bool {
@@ -205,35 +143,7 @@ func protectedHomebrewState(cache *noticeCache) bool {
 	if (cache.lock != nil && !cache.validLock()) || !cache.unchangedState() {
 		return false
 	}
-	trusted, err := openHomebrewPath(cache.directory)
-	if err != nil {
-		return false
-	}
-	named, err := trusted.Stat(".")
-	trusted.Close()
-	if err != nil || !os.SameFile(cache.directoryIdentity, named) {
-		return false
-	}
-	files := map[string]os.FileInfo{".": cache.directoryIdentity, stateName: cache.state.identity}
-	if cache.lock != nil {
-		files[".lock"] = cache.identity
-	}
-	for name, want := range files {
-		f, err := cache.root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-		if name == stateName && os.IsNotExist(err) && cache.state.identity == nil {
-			continue
-		}
-		if err != nil {
-			return false
-		}
-		info, err := f.Stat()
-		valid := err == nil && want != nil && os.SameFile(info, want) && ownedUpdatePath(info) && darwinacl.Check(f, darwinacl.ReadOnly) == nil
-		f.Close()
-		if !valid {
-			return false
-		}
-	}
-	return true
+	return cache.safeDirectory()
 }
 
 var homebrewKegVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z._-]*$`)
@@ -257,17 +167,17 @@ func (d *releaseDelivery) openHomebrewVerifier(ctx context.Context, prefix, work
 	}
 	defer file.Close()
 	actual, err := file.Stat()
-	if err != nil || !os.SameFile(actual, info) || !safeHomebrewExecutable(file, actual) {
+	if err != nil || !os.SameFile(actual, info) || !safeVerifierExecutable(file, actual) {
 		return errCache
 	}
 	build, err := buildinfo.Read(file)
 	if err != nil || build.Path != "github.com/cli/cli/v2/cmd/gh" || build.Main.Path != "github.com/cli/cli/v2" {
 		return errCache
 	}
-	return d.snapshotHomebrewVerifier(ctx, file, work)
+	return d.snapshotVerifier(ctx, file, work)
 }
 
-func (d *releaseDelivery) snapshotHomebrewVerifier(ctx context.Context, file *os.File, work string) error {
+func (d *releaseDelivery) snapshotVerifier(ctx context.Context, file *os.File, work string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -298,7 +208,23 @@ func (d *releaseDelivery) snapshotHomebrewVerifier(ctx context.Context, file *os
 		cleanup()
 		return err
 	}
-	d.verifier, d.verifierCleanup = target, cleanup
+	snapshot, err := os.OpenFile(target, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		cleanup()
+		return err
+	}
+	defer snapshot.Close()
+	info, err := snapshot.Stat()
+	if err != nil || !safeVerifierExecutable(snapshot, info) || !preservedQuarantine(file, snapshot) {
+		cleanup()
+		return errCache
+	}
+	d.verifier, d.verifierSnapshot = target, info
+	d.verifierCleanup = func() {
+		if named, err := os.Lstat(target); err == nil && os.SameFile(info, named) {
+			cleanup()
+		}
+	}
 	return nil
 }
 
@@ -311,7 +237,7 @@ func prepareHomebrewScratch(work string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	parent, err := openHomebrewPath(physical)
+	parent, err := openProtectedPath(physical)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +321,7 @@ func copyHomebrewVerifier(ctx context.Context, file *os.File, target string) err
 	return copy.Chmod(0700)
 }
 
-func trustedHomebrewOwner(info os.FileInfo) bool {
+func trustedVerifierOwner(info os.FileInfo) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	return ok && (stat.Uid == 0 || stat.Uid == uint32(os.Geteuid()))
 }
@@ -407,12 +333,12 @@ func openHomebrewFormula(prefix string) (*os.Root, error) {
 	if !validHomebrewPrefix(prefix) {
 		return nil, errCache
 	}
-	root, err := openHomebrewPath(prefix)
+	root, err := openProtectedPath(prefix)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { root.Close() }()
-	opt, err := homebrewDirectory(root, "opt", true)
+	opt, err := openVerifierDirectory(root, "opt", true)
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +347,7 @@ func openHomebrewFormula(prefix string) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if link.Mode()&os.ModeSymlink == 0 || !trustedHomebrewOwner(link) {
+	if link.Mode()&os.ModeSymlink == 0 || !trustedVerifierOwner(link) {
 		return nil, errCache
 	}
 	value, err := opt.Readlink("gh")
@@ -433,7 +359,7 @@ func openHomebrewFormula(prefix string) (*os.Root, error) {
 		return nil, errCache
 	}
 	for _, part := range []string{"Cellar", "gh", version, "bin"} {
-		next, err := homebrewDirectory(root, part, part == "Cellar")
+		next, err := openVerifierDirectory(root, part, part == "Cellar")
 		if err != nil {
 			return nil, err
 		}
@@ -443,7 +369,7 @@ func openHomebrewFormula(prefix string) (*os.Root, error) {
 	return root.OpenRoot(".")
 }
 
-func openHomebrewPath(path string) (*os.Root, error) {
+func openProtectedPath(path string) (*os.Root, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, errCache
 	}
@@ -455,7 +381,7 @@ func openHomebrewPath(path string) (*os.Root, error) {
 		return root, nil
 	}
 	for _, part := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
-		next, err := homebrewDirectory(root, part, false)
+		next, err := openVerifierDirectory(root, part, false)
 		root.Close()
 		if err != nil {
 			return nil, err
@@ -465,12 +391,12 @@ func openHomebrewPath(path string) (*os.Root, error) {
 	return root, nil
 }
 
-func homebrewDirectory(parent *os.Root, name string, allowAdmin bool) (*os.Root, error) {
+func openVerifierDirectory(parent *os.Root, name string, allowAdmin bool) (*os.Root, error) {
 	info, err := parent.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || !trustedHomebrewOwner(info) {
+	if !info.IsDir() || !trustedVerifierOwner(info) {
 		return nil, errCache
 	}
 	stat := info.Sys().(*syscall.Stat_t)

@@ -2,7 +2,9 @@ package updatenotice
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -64,4 +66,55 @@ func readQuarantine(file *os.File) ([]byte, error) {
 		return nil, errCache
 	}
 	return data, nil
+}
+
+// Publish a fresh inode. An outstanding write descriptor on the staged file
+// must not survive into the installation, even if its ACL has since changed.
+func pinActivationImage(ctx context.Context, root *os.Root, file *os.File, before os.FileInfo, expected string) (*os.File, os.FileInfo, error) {
+	next, err := root.OpenFile("next.tmp", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		if os.IsExist(err) {
+			return nil, nil, errPreparedUpdate
+		}
+		return nil, nil, err
+	}
+	defer root.Remove("next.tmp")
+	keep := false
+	defer func() {
+		if !keep {
+			next.Close()
+		}
+	}()
+	if !safeCacheMember(next) {
+		return nil, nil, errCache
+	}
+	if _, err := io.Copy(next, contextReader{ctx, io.NewSectionReader(file, 0, before.Size())}); err != nil {
+		return nil, nil, err
+	}
+	if err := next.Chmod(0700); err != nil {
+		return nil, nil, err
+	}
+	if err := preservePreparedImageTrust(file, next); err != nil {
+		return nil, nil, err
+	}
+	if err := next.Sync(); err != nil {
+		return nil, nil, err
+	}
+	digest, err := fileDigest(ctx, next)
+	if err != nil || digest != expected {
+		return nil, nil, errPreparedUpdate
+	}
+	info, err := next.Stat()
+	if err != nil || !safeOpenedUpdateFile(next) {
+		return nil, nil, errCache
+	}
+	named, err := root.Lstat("next")
+	if err != nil || !sameUpdateFile(before, named) || !safeOpenedUpdateFile(file) {
+		return nil, nil, errCache
+	}
+	if err := root.Rename("next.tmp", "next"); err != nil {
+		return nil, nil, err
+	}
+	keep = true
+	return next, info, nil
 }

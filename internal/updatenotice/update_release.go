@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -60,6 +61,7 @@ func (s releaseSelection) valid() bool {
 
 type releaseDelivery struct {
 	verifierCleanup        func()
+	verifierSnapshot       os.FileInfo
 	client                 *http.Client
 	verifier               string
 	privateVerifierEnabled bool
