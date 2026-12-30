@@ -144,12 +144,13 @@ companion listener. New sessions still require capability and origin checks
 
 ## 2. Threat model, trust boundaries, and assumptions
 
-[Internal Go SDK cross-linking](internal-sdk-cross-linking.md) uses a trusted
-producer to share private SDK source with ordinary PR checks. Only the producer
-can access the main-restricted credential environment; PR jobs receive source
-artifacts without App credentials. CI, help, and CodeQL execution jobs also have no repository-read token: an isolated preparation job stages their source through same-run artifacts. Reviewed workflow definitions remain trusted configuration; candidate application code is untrusted. The environment restricts key access, not
-the key's App-wide maximum authority, so protecting workflows on main remains
-essential.
+[Internal Go SDK cross-linking](internal-sdk-cross-linking.md) defaults to the
+released dependency. SDK owners can approve a specific archive for CLI
+artifact readers and candidate code. The trusted producer verifies the CLI
+repository, PR, author, head commit and approved SDK digest. Only this job
+uses the main-restricted credential environment. CI, help and CodeQL jobs
+receive fixed inputs through same-run artifacts without repository-read or
+App credentials. Workflow definitions and SDK approvals require trusted review.
 
 ### Protected assets and objectives
 

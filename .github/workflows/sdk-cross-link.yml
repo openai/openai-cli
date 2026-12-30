@@ -36,22 +36,27 @@ jobs:
 
       - name: Create read-only Go repository token
         id: token
+        # No cross-repository credential until the SDK owners enable exports.
+        if: vars.CLI_SDK_EXPORT_RULESET_ID != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ vars.OPENAI_SDKS_APP_CLIENT_ID }}
-          private-key: ${{ secrets.OPENAI_SDKS_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.CLI_SDK_EXPORT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CLI_SDK_EXPORT_APP_PRIVATE_KEY }}
           owner: openai
           repositories: openai-go-internal
           permission-contents: read
+          # Read the repository ruleset used to validate SDK approvals.
+          permission-metadata: read
 
-      - name: Download matching Go source without executing it
+      - name: Prepare approved Go export without executing it
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          SDK_EXPORT_RULESET_ID: ${{ vars.CLI_SDK_EXPORT_RULESET_ID }}
           SDK_TOKEN: ${{ steps.token.outputs.token }}
         run: python3 -I .github/scripts/sdk_cross_link.py produce
 
-      - name: Share source with ordinary PR checks
+      - name: Share approved inputs with ordinary PR checks
         if: steps.source.outputs.upload == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

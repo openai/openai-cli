@@ -32,7 +32,7 @@ class ArtifactStagingTest(unittest.TestCase):
             "head": {"repo": repo, "sha": "a" * 40, "ref": "synthetic"},
             "base": {"repo": repo, "ref": "main"}, "updated_at": "2026-01-01T00:00:00Z"}}
         context = sdk.identity(self.event)
-        self.manifest = {"schema": 1, "context": context, "run_id": 200,
+        self.manifest = {"schema": 2, "context": context, "run_id": 200,
                          "run_attempt": 1, "go_repository": sdk.GO_REPOSITORY, "mode": "released"}
         self.run = {"event": "pull_request_target", "path": sdk.WORKFLOW,
                     "repository": repo, "head_repository": repo,
@@ -170,6 +170,21 @@ class ArtifactStagingTest(unittest.TestCase):
         self.run.update(run_attempt=2, conclusion="failure")
         self.assert_staged()
         self.assertIn("runs/200/attempts/1", self.calls)
+
+    def test_legacy_source_cannot_be_republished_as_ci_inputs(self):
+        source = b"legacy SDK archive"
+        for mode in ["linked", "released"]:
+            with self.subTest(mode=mode):
+                self.manifest.update(schema=1, mode=mode, go_sha="b" * 40,
+                                     archive_sha256=hashlib.sha256(source).hexdigest())
+                output = io.BytesIO()
+                with zipfile.ZipFile(output, "w") as artifact:
+                    artifact.writestr("manifest.json", json.dumps(self.manifest))
+                    artifact.writestr("sdk.tar.gz", source)
+                self.trusted_payload = output.getvalue()
+                error, staged = self.stage()
+                self.assertIsInstance(error, RuntimeError)
+                self.assertFalse(staged)
 
     def test_linked_snapshot_bytes_and_checksum_are_preserved(self):
         # Staging validates the SDK archive's digest; extraction happens later.

@@ -160,14 +160,22 @@ func TestSDKSourcePreparationIsIsolatedFromPRCode(t *testing.T) {
 		t.Fatalf("SDK preparation must check out trusted target code without persisting credentials: %#v", checkout)
 	}
 	tokenIndex, token := requireStep(t, job, "Create read-only Go repository token")
-	if token.Uses != "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" || !reflect.DeepEqual(token.With, map[string]any{
-		"client-id": "${{ vars.OPENAI_SDKS_APP_CLIENT_ID }}", "private-key": "${{ secrets.OPENAI_SDKS_APP_PRIVATE_KEY }}",
-		"owner": "openai", "repositories": "openai-go-internal", "permission-contents": "read",
+	if token.If != "vars.CLI_SDK_EXPORT_RULESET_ID != ''" ||
+		token.Uses != "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e" || !reflect.DeepEqual(token.With, map[string]any{
+		"client-id": "${{ vars.CLI_SDK_EXPORT_APP_CLIENT_ID }}", "private-key": "${{ secrets.CLI_SDK_EXPORT_APP_PRIVATE_KEY }}",
+		"owner": "openai", "repositories": "openai-go-internal",
+		"permission-contents": "read", "permission-metadata": "read",
 	}) {
-		t.Fatalf("SDK preparation App token must be restricted to reading the Go repository: %#v", token)
+		t.Fatalf("SDK preparation App token must be restricted to Go repository contents and metadata reads: %#v", token)
 	}
-	sourceIndex, source := requireStep(t, job, "Download matching Go source without executing it")
-	_, upload := requireStep(t, job, "Share source with ordinary PR checks")
+	sourceIndex, source := requireStep(t, job, "Prepare approved Go export without executing it")
+	_, upload := requireStep(t, job, "Share approved inputs with ordinary PR checks")
+	if !reflect.DeepEqual(source.Env, map[string]any{
+		"GH_TOKEN": "${{ github.token }}", "SDK_TOKEN": "${{ steps.token.outputs.token }}",
+		"SDK_EXPORT_RULESET_ID": "${{ vars.CLI_SDK_EXPORT_RULESET_ID }}",
+	}) || upload.With["path"] != "${{ runner.temp }}/go-sdk-artifact/" {
+		t.Fatal("only approved SDK inputs may reach the upload directory")
+	}
 	if upload.With["overwrite"] != true {
 		t.Fatal("producer must be able to replace snapshots from unsuccessful attempts")
 	}
@@ -1186,7 +1194,7 @@ func TestBuildRequiresSnapshotAndVulnerabilityScan(t *testing.T) {
 		}
 	}
 	if setup < 0 || link <= setup {
-		t.Fatal("the scan must link the matching SDK after Go setup and before testing")
+		t.Fatal("the scan must link the approved SDK after Go setup and before testing")
 	}
 	_, step := requireStep(t, gate, "Require successful build")
 	if step.If != "" || step.ContinueOnError || step.Env["BUILD_RESULT"] != "${{ needs.build-artifacts.result }}" ||
@@ -1354,7 +1362,7 @@ func TestNativePickerLinksGoSDKBeforeBuild(t *testing.T) {
 		}
 	}
 	if setup < 0 || link <= setup {
-		t.Fatal("native picker must link the matching SDK after Go setup and before compilation")
+		t.Fatal("native picker must link the approved SDK after Go setup and before compilation")
 	}
 }
 
