@@ -543,7 +543,7 @@
     },
     "generated/commands/file_test.go": {
       "mode": "100644",
-      "sha256": "c88269a1bf0dc6f44e1e924f41ca4ec9c750e64aaea3f4041a6c78e2aebe90ee"
+      "sha256": "07641b05e16182f93c9df710de5ddc8f0572e74b96a8b4dee774570654e76a43"
     },
     "generated/commands/finetuningalphagrader.go": {
       "mode": "100644",
