@@ -19,7 +19,7 @@ func TestFilesCreate(t *testing.T) {
 			"files", "create",
 			"--file", mocktest.TestFile(t, "Example data"),
 			"--purpose", "user_data",
-			"--expires-after", "{anchor: created_at, seconds: 3600}",
+			"--expires-after", "{anchor: created_at, seconds: 2592000}",
 		)
 	})
 
@@ -36,7 +36,7 @@ func TestFilesCreate(t *testing.T) {
 			"--file", mocktest.TestFile(t, "Example data"),
 			"--purpose", "user_data",
 			"--expires-after.anchor", "created_at",
-			"--expires-after.seconds", "3600",
+			"--expires-after.seconds", "2592000",
 		)
 	})
 
@@ -48,7 +48,7 @@ func TestFilesCreate(t *testing.T) {
 			"purpose: user_data\n" +
 			"expires_after:\n" +
 			"  anchor: created_at\n" +
-			"  seconds: 3600\n"
+			"  seconds: 2592000\n"
 		pipeDataStr = strings.ReplaceAll(pipeDataStr, "Example data", testFile)
 		pipeData := []byte(pipeDataStr)
 		mocktest.TestRunMockTestWithPipeAndFlags(
