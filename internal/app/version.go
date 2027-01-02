@@ -1,3 +1,3 @@
 package app
 
-const Version = "1.66.1" // x-release-please-version
+const Version = "1.66.2" // x-release-please-version

@@ -1,5 +1,52 @@
 # Changelog
 
+## [1.66.2](https://github.com/openai/openai-cli/compare/v1.66.1...v1.66.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* apply consistent private permissions to media and temporary files ([#1101](https://github.com/openai/openai-cli/issues/1101)) ([124782f](https://github.com/openai/openai-cli/commit/124782f6a84a24aa7e732b4d6418f2098860eb76))
+* bind browser media uploads to the active CLI session ([#1085](https://github.com/openai/openai-cli/issues/1085)) ([9f465f5](https://github.com/openai/openai-cli/commit/9f465f570f82b10abea7285a2e81357d9e7b37e4))
+* bump actions/create-github-app-token from 3.4.0 to 3.5.0 ([#1099](https://github.com/openai/openai-cli/issues/1099)) ([5077aab](https://github.com/openai/openai-cli/commit/5077aab4d282c23a135546157d60702117e47b55))
+* bump github.com/charmbracelet/x/ansi from 0.12.0 to 0.12.1 in the charmbracelet group across 1 directory ([#1095](https://github.com/openai/openai-cli/issues/1095)) ([9677bba](https://github.com/openai/openai-cli/commit/9677bbaab5c567e12686d5f01b493dd078037b2f))
+* bump googleapis/release-please-action from 5.0.0 to 5.0.2 ([#1072](https://github.com/openai/openai-cli/issues/1072)) ([81b7b28](https://github.com/openai/openai-cli/commit/81b7b287971eecf9d3861cbf65202afe44d92a53))
+* bump googleapis/release-please-action from 5.0.2 to 5.0.4 ([#1098](https://github.com/openai/openai-cli/issues/1098)) ([1e5c080](https://github.com/openai/openai-cli/commit/1e5c0800983cf079ea2bdba3344e4c0870d007e8))
+* bump the codeql group across 1 directory with 2 updates ([#1071](https://github.com/openai/openai-cli/issues/1071)) ([f25c32b](https://github.com/openai/openai-cli/commit/f25c32b179d7293d430cc8ca80dce5be5963413c))
+* bump the codeql group across 1 directory with 2 updates ([#1097](https://github.com/openai/openai-cli/issues/1097)) ([6674dc4](https://github.com/openai/openai-cli/commit/6674dc462d34fbabaf5013167dd789d3eadf32b2))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#1070](https://github.com/openai/openai-cli/issues/1070)) ([c0fa1eb](https://github.com/openai/openai-cli/commit/c0fa1eb03adfdc7ede1a9642e03ac405a7414987))
+* bump the go-minor-and-patch group across 1 directory with 3 updates ([#1096](https://github.com/openai/openai-cli/issues/1096)) ([78bd3ef](https://github.com/openai/openai-cli/commit/78bd3ef380a4941fc982ca9c4149491d39a8d4fb))
+* bump the golang-x group across 1 directory with 3 updates ([#1069](https://github.com/openai/openai-cli/issues/1069)) ([6883d66](https://github.com/openai/openai-cli/commit/6883d663fa15bf7f9482b20cbfdf1353c26bc79b))
+* check Steady cache ownership and permissions before launch ([#1089](https://github.com/openai/openai-cli/issues/1089)) ([25e72ce](https://github.com/openai/openai-cli/commit/25e72ce156d691c7ff28babfee2d03cb67c05736))
+* check vector store file selections before upload ([#1081](https://github.com/openai/openai-cli/issues/1081)) ([1e003f3](https://github.com/openai/openai-cli/commit/1e003f313a7e2b90b32c7feced9ec6754a2cacd6))
+* distinguish project labels with invisible Unicode marks in reports ([#1115](https://github.com/openai/openai-cli/issues/1115)) ([2fef1fb](https://github.com/openai/openai-cli/commit/2fef1fb983a0f7369e655471f8d9d7e9c1bdc1c7))
+* distinguish projects with shared names in cost and usage reports ([#1093](https://github.com/openai/openai-cli/issues/1093)) ([d89ee6f](https://github.com/openai/openai-cli/commit/d89ee6fa0a0b3e230de2354ae6d3c4f7fb4746d5))
+* generate local filenames for automatic binary downloads ([#1075](https://github.com/openai/openai-cli/issues/1075)) ([1f1df1c](https://github.com/openai/openai-cli/commit/1f1df1cc6d2e1acd807cbce388bc5326c48e82de))
+* harden HTTP redirect handling for CLI requests ([#1116](https://github.com/openai/openai-cli/issues/1116)) ([a0e363a](https://github.com/openai/openai-cli/commit/a0e363a0db2833d9654ea9d83fdddbf6e5892a06))
+* **installer:** verify Linux package provenance before installation ([#1104](https://github.com/openai/openai-cli/issues/1104)) ([d9d8c54](https://github.com/openai/openai-cli/commit/d9d8c54ade0a7b61f77e805bc8eb765c52573cf0))
+* keep confirmed vector store writes on their original routes ([#1078](https://github.com/openai/openai-cli/issues/1078)) ([fd27d9d](https://github.com/openai/openai-cli/commit/fd27d9d2d93c97348566986301d69f4203127dfa))
+* keep image history settings literal in Studio ([#1077](https://github.com/openai/openai-cli/issues/1077)) ([46953ef](https://github.com/openai/openai-cli/commit/46953eff490b917c2cdbc16de5cce25e57f47075))
+* keep shared project inputs consistent across resources ([#1080](https://github.com/openai/openai-cli/issues/1080)) ([22465c1](https://github.com/openai/openai-cli/commit/22465c134dd9d28c8e7c7f2c7e4508ca1a8a6861))
+* keep verified image history results stable in edit drafts ([#1084](https://github.com/openai/openai-cli/issues/1084)) ([03cb4ac](https://github.com/openai/openai-cli/commit/03cb4acecb591d80140f1dfb18703266823acb82))
+* open verified gallery copies in the desktop viewer ([#1087](https://github.com/openai/openai-cli/issues/1087)) ([a277684](https://github.com/openai/openai-cli/commit/a277684a3c97f36988421f38fd906923ecd9b5a5))
+* prepare private output directories for demo recordings ([#1086](https://github.com/openai/openai-cli/issues/1086)) ([7663a06](https://github.com/openai/openai-cli/commit/7663a0656ab9c609a7d14a0a8f631fe65c98c85d))
+* preserve JSON values when displaying batch records and Explorer selections ([#1088](https://github.com/openai/openai-cli/issues/1088)) ([83ebbdd](https://github.com/openai/openai-cli/commit/83ebbdd0d7afff085865a95494beea43fa0aca83))
+* preserve model pagination warnings across Go SDK updates ([#1108](https://github.com/openai/openai-cli/issues/1108)) ([fbc4400](https://github.com/openai/openai-cli/commit/fbc44003105926a180f45e054f6df2ef1af4be33))
+* replace completed manpages in the selected output folder ([#1082](https://github.com/openai/openai-cli/issues/1082)) ([fb5a216](https://github.com/openai/openai-cli/commit/fb5a2160c445f91c40f3f500a20e87ce58032852))
+
+
+### Chores
+
+* **api:** clarify PDF uploads and audio translation inputs ([#1110](https://github.com/openai/openai-cli/issues/1110)) ([4d8e593](https://github.com/openai/openai-cli/commit/4d8e5931f1106ae0c87aeb88fcb1fc07d9c58101))
+* **api:** clarify PDF uploads and file expiration ([#1121](https://github.com/openai/openai-cli/issues/1121)) ([6df53f7](https://github.com/openai/openai-cli/commit/6df53f7051e7e0f67097a315e5fd8309b3368557))
+* **deps:** update openai-go to v4.15.0 ([#1068](https://github.com/openai/openai-cli/issues/1068)) ([c5af5e0](https://github.com/openai/openai-cli/commit/c5af5e08c9184ec4c1ddee8988c5f5870138ba30))
+* **deps:** update openai-go to v4.16.1 ([#1092](https://github.com/openai/openai-cli/issues/1092)) ([7490e19](https://github.com/openai/openai-cli/commit/7490e19cd76819ee5c3957bd742bb785386bcc6f))
+
+
+### Documentation
+
+* clarify trust assumptions for API responses ([#1074](https://github.com/openai/openai-cli/issues/1074)) ([4272a57](https://github.com/openai/openai-cli/commit/4272a57abfc67679be86cf86fd19ece5a15ab497))
+* distinguish operator choices from control of local inputs ([#1083](https://github.com/openai/openai-cli/issues/1083)) ([cde0b9e](https://github.com/openai/openai-cli/commit/cde0b9e560796960c4c4d9864d94be07637afd0e))
+
 ## [1.66.1](https://github.com/openai/openai-cli/compare/v1.66.0...v1.66.1) (2026-12-20)
 
 
